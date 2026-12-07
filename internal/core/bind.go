@@ -26,7 +26,7 @@ func ValidateBind(spec string) error {
 	if spec == "" {
 		return nil
 	}
-	if strings.ContainsAny(spec, " \t\r\n\x00") || strings.HasPrefix(spec, "-") {
+	if strings.ContainsAny(spec, "\t\r\n\x00") || strings.HasPrefix(spec, "-") {
 		return errors.New("bind address must be an IP address or interface name")
 	}
 	if _, err := netip.ParseAddr(spec); err == nil {

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"sync"
 	"testing"
 	"time"
 
@@ -25,6 +26,11 @@ func TestParseSearch(t *testing.T) {
 
 func TestLogAndSearchFoldBufferNames(t *testing.T) {
 	isolateConfig(t)
+	t.Cleanup(func() {
+		CloseHistory()
+		historyStore = nil
+		historyOnce = sync.Once{}
+	})
 	roster := irc.NewRoster()
 	at := time.Now()
 	LogLine("p1", roster, "#Go", "m1", at, "bob", "shipping the release", EventNone, false, false)

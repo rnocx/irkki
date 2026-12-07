@@ -3,11 +3,25 @@ package script
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 )
+
+// Windows exposes read-only attributes through Mode, rather than POSIX modes.
+// Check existence everywhere, and permission bits on systems that implement them.
+func checkPermissions(t *testing.T, path string, want os.FileMode) {
+	t.Helper()
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm() != want {
+		t.Errorf("%s: mode %v, want %v", path, info.Mode().Perm(), want)
+	}
+}
 
 type sink struct {
 	mu   sync.Mutex

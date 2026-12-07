@@ -66,10 +66,7 @@ func TestApprovalIsRequiredAndSaved(t *testing.T) {
 		t.Fatal(err)
 	}
 	loadAll(t, m, "logger")
-	st, err := os.Stat(filepath.Join(m.Root, "approvals.json"))
-	if err != nil || st.Mode().Perm() != 0o600 {
-		t.Fatalf("approvals file: %v %v", err, st)
-	}
+	checkPermissions(t, filepath.Join(m.Root, "approvals.json"), 0o600)
 	m3 := NewManager(m.Root, nil)
 	t.Cleanup(m3.Close)
 	if err := m3.Load("logger"); err != nil {
@@ -200,13 +197,8 @@ irkki.log("other-1.txt", "x")`})
 	if err != nil || string(b) != "first\nsecond\n" {
 		t.Fatalf("%q %v", b, err)
 	}
-	st, _ := os.Stat(filepath.Join(logDir(m, "l"), "chat.log"))
-	if st.Mode().Perm() != 0o600 {
-		t.Errorf("mode %v", st.Mode())
-	}
-	if d, _ := os.Stat(logDir(m, "l")); d.Mode().Perm() != 0o700 {
-		t.Errorf("dir mode %v", d.Mode())
-	}
+	checkPermissions(t, filepath.Join(logDir(m, "l"), "chat.log"), 0o600)
+	checkPermissions(t, logDir(m, "l"), 0o700)
 }
 
 func TestLogNamesAndLinesAreChecked(t *testing.T) {

@@ -249,9 +249,7 @@ irkki.on("input", function(ev) irkki.store.delete("count") end)`}
 	if !strings.Contains(string(b), `"count":2`) || !strings.Contains(string(b), `"nick":"bob"`) {
 		t.Fatalf("store = %s", b)
 	}
-	if st, _ := os.Stat(filepath.Join(m.Root, "data", "s", "store.json")); st.Mode().Perm() != 0o600 {
-		t.Errorf("mode %v", st.Mode())
-	}
+	checkPermissions(t, filepath.Join(m.Root, "data", "s", "store.json"), 0o600)
 	m.Reload("s")
 	m.Message(msg("c"))
 	b, _ = os.ReadFile(filepath.Join(m.Root, "data", "s", "store.json"))

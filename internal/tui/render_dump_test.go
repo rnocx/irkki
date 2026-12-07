@@ -18,7 +18,6 @@ import (
 // render of a deterministic fixture. Nothing is written by default.
 func renderFixture(t *testing.T) *app {
 	t.Helper()
-	time.Local = time.UTC
 	a := newApp()
 	t.Cleanup(a.cancel)
 	day := func(d, h, m, s int) time.Time { return time.Date(2026, 11, d, h, m, s, 0, time.UTC) }
