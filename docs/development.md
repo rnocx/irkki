@@ -22,7 +22,7 @@ That build includes the desktop client when cgo is on. For the terminal client a
 CGO_ENABLED=0 go build -o irkki ./cmd/irkki
 ```
 
-Tests run against local fixtures and never reach a public IRC server. The terminal client needs no C toolchain. The desktop interface (`irkki --gui`, built into `cmd/irkki` when cgo is on) uses [Fyne](https://docs.fyne.io/started/), which wants a C compiler and graphics libraries: Xcode tools on macOS, MSYS2/MinGW on Windows, `gcc libgl1-mesa-dev xorg-dev` on Debian and Ubuntu. For headless builds, add `-tags ci`:
+Tests run against local fixtures and never reach a public IRC server. The terminal client needs no C toolchain. The desktop interface (`irkki --gui`, built into `cmd/irkki` when cgo is on) uses [Fyne](https://docs.fyne.io/started/), which wants a C compiler and graphics libraries: Xcode tools on macOS, MSYS2/MinGW on Windows, `gcc libgl1-mesa-dev xorg-dev libxkbcommon-dev libwayland-dev` on Debian and Ubuntu. For headless builds, add `-tags ci`:
 
 ```sh
 go test -race -tags ci ./...
