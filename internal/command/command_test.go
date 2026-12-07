@@ -80,7 +80,7 @@ func TestCommandDocsMatchRegistry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	text := string(raw)
+	text := strings.ReplaceAll(string(raw), "\r\n", "\n")
 	start := strings.Index(text, "| Command | Action")
 	end := strings.Index(text, "| `//text`")
 	if start < 0 || end < 0 {
