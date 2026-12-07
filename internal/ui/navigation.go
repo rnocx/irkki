@@ -44,6 +44,9 @@ func (v *view) selectBuffer(target string) {
 	if v.isForegroundView() {
 		v.markRead(target)
 		if v.workspace != nil {
+			// markRead skips this when nothing was unread, but a switch still
+			// has to move the sidebar selection and tab label.
+			v.workspace.refreshTab(v)
 			v.workspace.selectionChanged()
 		}
 	}
@@ -256,9 +259,10 @@ func (v *view) showMentions() {
 	v.w.Canvas().Focus(query)
 }
 func (v *view) findLine(ref mentionRef) (chatLine, bool) {
-	for _, line := range v.history[ref.Buffer] {
-		if line.ID == ref.ID {
-			return line, true
+	lines := v.history[ref.Buffer]
+	for i := range lines {
+		if lines[i].ID == ref.ID {
+			return lines[i], true
 		}
 	}
 	return chatLine{}, false

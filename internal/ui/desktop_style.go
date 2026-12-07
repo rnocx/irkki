@@ -72,10 +72,17 @@ type ircRowLayout struct {
 	extra      int // characters the nick column grows by for a prefix, suffix or mode
 }
 
+// stampWidth is one number per font size. Measure it once, not per row.
+var stampWidth struct{ size, width float32 }
+
 func (l *ircRowLayout) columns() (float32, float32) {
 	stamp := float32(0)
 	if l.timestamp != nil {
-		stamp = fyne.MeasureText("00:00:00", activeFontSize, fyne.TextStyle{Monospace: true}).Width + 12
+		if stampWidth.size != activeFontSize {
+			stampWidth.size = activeFontSize
+			stampWidth.width = fyne.MeasureText("00:00:00", activeFontSize, fyne.TextStyle{Monospace: true}).Width + 12
+		}
+		stamp = stampWidth.width
 	}
 	return stamp, activeFontSize*(7.5+float32(l.extra)) + 12
 }

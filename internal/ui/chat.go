@@ -85,18 +85,24 @@ func (v *view) markRead(target string) {
 		return
 	}
 	lines := v.history[target]
+	// Following a live buffer calls this on every line. If nothing was
+	// unread, no badge changes, so don't repaint.
+	changed := v.counts.Unread(target) > 0 || v.counts.Highlights(target) > 0
 	for i := range lines {
+		changed = changed || lines[i].Unread
 		lines[i].Unread = false
 	}
 	v.advanceReadMarker(target, lines)
 	if len(lines) > 0 {
 		v.lastRead[target] = lines[len(lines)-1].ID
 	}
-	v.counts.Clear(target)
-	v.updateMentionButton()
-	v.sidebar.Refresh()
-	if v.workspace != nil {
-		v.workspace.refreshTab(v)
+	if changed {
+		v.counts.Clear(target)
+		v.updateMentionButton()
+		v.sidebar.Refresh()
+		if v.workspace != nil {
+			v.workspace.refreshTab(v)
+		}
 	}
 	if target == v.target {
 		v.updateScrollIndicator()
@@ -132,6 +138,7 @@ func (v *view) addLine(target string, line chatLine, incoming bool) {
 		line.Unread = false
 	}
 	evicted := len(v.history[target]) >= historyLimit
+	firstLine := len(v.history[target]) == 0
 	lines := append(v.history[target], line)
 	if len(lines) > historyLimit {
 		lines = lines[len(lines)-historyLimit:]
@@ -157,9 +164,12 @@ func (v *view) addLine(target string, line chatLine, incoming bool) {
 	}
 	if target == v.target {
 		hideEvent := (v.hideEvents || v.profile.BufferFlag(v.roster, target, core.FlagHideEvents)) && line.Kind.Hideable()
-		if hideEvent || v.search.Text != "" || (evicted && v.divider != 0) {
+		switch {
+		case hideEvent && !evicted && !firstLine && v.search.Text == "":
+			// Hidden line, nothing evicted: the feed looks the same.
+		case hideEvent || v.search.Text != "" || (evicted && v.divider != 0):
 			v.renderLines()
-		} else {
+		default:
 			offset := v.scroll.Offset
 			if evicted && len(v.feed.Objects) > 0 {
 				first := v.feed.Objects[0]
@@ -182,12 +192,16 @@ func (v *view) addLine(target string, line chatLine, incoming bool) {
 		}
 	}
 
-	if len(lines) == historyLimit {
+	// Only an evicted line can orphan a stored mention.
+	if evicted && len(v.mentions) > 0 {
 		v.updateMentionButton()
 	}
-	v.sidebar.Refresh()
-	if v.workspace != nil {
-		v.workspace.refreshTab(v)
+	// The sidebar shows names and unread badges. A line you can see changes neither.
+	if line.Unread || line.Highlight || firstLine {
+		v.sidebar.Refresh()
+		if v.workspace != nil {
+			v.workspace.refreshTab(v)
+		}
 	}
 }
 
