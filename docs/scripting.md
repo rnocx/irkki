@@ -1,0 +1,393 @@
+# Scripting (proposal)
+
+See [Writing your first script](writing-scripts.md) for a short guide.
+
+Status: all four steps of the implementation order are built. Open questions
+remain at the end.
+
+Irkki scripts are Lua files that react to chat events, rewrite or hide lines,
+add slash commands, and keep their own state. This page fixes the design before
+any code is written.
+
+## Goals
+
+- Power users and the public can write scripts for auto-replies, highlight
+  rules, reformatting, logging and custom commands.
+- One engine, shared by the terminal client and the desktop client.
+- A broken or hostile script can't freeze the UI, read files it wasn't given,
+  or reach the network without the user agreeing first.
+- The TUI keeps building without CGO on macOS, Linux and Windows.
+
+## Non-goals
+
+- Running existing irssi or WeeChat scripts. Their APIs differ and porting is
+  manual.
+- Running programs (`exec`). Left out of the first version.
+- Installing scripts from a URL. See [Distribution](#distribution).
+- Arbitrary access to Irkki's internals. Scripts see the `irkki` module and
+  nothing else.
+
+## Language and engine
+
+Lua 5.1 through [gopher-lua](https://github.com/yuin/gopher-lua), a pure Go
+implementation. HexChat and WeeChat both ship Lua, so many authors already know
+it. The `os`, `io`, `debug`, `package` and `dofile`/`loadfile` globals are never
+opened. Everything a script may do goes through `irkki.*`.
+
+The engine lives in `internal/script`, not `internal/tui`, so both clients use
+it. The parts of the wiring that do not depend on a client (turning a chat line
+into an event, applying a script's answer, parsing `/script`, the approval text)
+live in `internal/scripthost`, so a script behaves the same in either. Both
+clients read the same scripts folder, so autoload choices and approvals are
+shared.
+
+## Where scripts live
+
+```
+<config dir>/irkki/scripts/
+  autoreply.lua
+  autoload/                  scripts in here load at every start
+    greeter.lua
+  highlights/
+    init.lua
+    script.toml
+  data/<script name>/        per-script storage
+  logs/<script name>/        files written with the log permission
+```
+
+`<config dir>` is the same folder as `config.toml`. `autoload` is a reserved name. Scripts are never
+loaded from the working directory or from inside a repository.
+
+A script has a header, either a `script.toml` next to `init.lua` or a comment
+block at the top of a single file:
+
+```lua
+--[[irkki
+name = "autoreply"
+version = "1.0"
+author = "someone"
+description = "Reply when I'm away"
+permissions = ["log"]
+]]
+```
+
+## Isolation
+
+- Each script runs in its own Lua state. Globals never leak between scripts.
+- Every handler call has a time limit (default 250 ms; the top level of a script
+  gets 1 s). gopher-lua has no instruction counter, so the time limit is the
+  budget. When it is exceeded the call is cancelled, an error is printed to the
+  Server buffer, and after three failures in a row the script is disabled.
+- A script can hold at most 16 timers and 64 registered handlers.
+- Irkki cancels calls that grow the process heap by more than 64 MB. Lua stack
+  and string limits provide additional bounds. The heap check counts the whole
+  process, so it is not an exact per-script quota.
+- String functions accept and return strings up to 1 MiB. Patterns are
+  limited to 256 bytes, 4,096 matches per operation, 512 nested matching calls,
+  and 1,048,576 matching steps. Matching and replacement stop when cancelled.
+  `string.format` uses literal widths and precision; dynamic widths and argument
+  indexes are unavailable. `table.concat` also limits its output to 1 MiB.
+- Scripts run off the UI goroutine. Every effect (printing, sending, hiding a
+  line) is queued back to the UI through the existing `post` path, so tview state
+  is only touched on the UI goroutine.
+
+## Permissions
+
+Reading incoming messages and sending as the user is what scripting means, so it
+needs no permission. Everything else is off until the user approves it.
+
+| Permission | Grants |
+|---|---|
+| `log` | Append lines to files under `logs/<script name>/` through `irkki.log`. |
+| `net` | HTTP and HTTPS requests through `irkki.http`. |
+| `control` | Switch the buffer on screen and change the ignore list through `irkki.switch`, `irkki.ignore` and `irkki.unignore`. |
+
+Requested permissions are listed in the header. A script that asks for none
+loads without a prompt. A script that asks for any is held until the user
+approves it: the first `/script load`, `/script enable` or `/script reload` shows
+its name, version, author, description and everything it asks for, with Cancel
+as the default button. Allow saves exactly what was shown, in `approvals.json`.
+Cancel saves nothing. If a later version of the script asks for more, or for a
+different host, Irkki asks again; asking for less doesn't. If the file changes
+between the prompt and the answer, the new file is checked against what was
+approved and the prompt comes back. `exec` is deliberately absent.
+
+Scripts in autoload that are not approved are skipped at startup with a message
+in the Server buffer, because there is no screen to ask on yet. `/script revoke
+name` forgets an approval and unloads the script. Until a permission is granted,
+the matching function raises an error naming it.
+
+`net` is approved per host. A script that requests `net` must also list the
+hosts it talks to in the header:
+
+```lua
+permissions = ["net"]
+hosts = ["api.weather.example", "example.org"]
+```
+
+The approval prompt shows every host and marks the ones that name your own
+machine or network (`localhost`, IP literals in private ranges, `*.local`,
+`*.lan`, `*.internal`, `*.home.arpa`). A script with `net` and no `hosts` is
+refused at load.
+
+## API
+
+All of it is under the global `irkki` table.
+
+### Events
+
+```lua
+irkki.on(event, function(ev) ... end)
+```
+
+| Event | Fields in `ev` | Return value |
+|---|---|---|
+| `message` | `network`, `buffer`, `nick`, `text`, `action`, `self`, `highlight`, `time` | `false` hides the line, a string replaces the text, nothing leaves it alone |
+| `input` | `network`, `buffer`, `text` | `false` swallows what the user typed, a string replaces it |
+| `join`, `part`, `quit` | `network`, `buffer`, `nick`, `reason` | none |
+| `connect`, `disconnect` | `network` | none |
+| `buffer` | `network`, `buffer` (the selected buffer changed) | none |
+
+`input` is not run for slash commands. Those go to the command handlers below.
+A string returned from `input` that starts with a single `/` is sent as literal
+text, never run as a command.
+
+Where events come from in the first release:
+
+- `message` runs for live lines on direct IRC, soju, WeeChat relay and Injected
+  connections. It does not run for replayed history or for lines older than a
+  minute (bouncer backlog), so a script can't answer old messages. On relay and
+  Injected the text is shown without colour codes, and a rewrite replaces the
+  line's message with plain text. Buffer names are the relay's own names.
+- Your own echoed lines reach `message` with `self = true`. They can't be hidden
+  or rewritten, because the pending-send bookkeeping matches them by text. Lines
+  you send are only seen by `message` when the server echoes them.
+- `message` handlers run on the connection's reader goroutine, `input` handlers
+  on a worker, and the other events from a queue. A slow handler delays that
+  line or send by at most its time limit and never freezes drawing.
+
+Several scripts can handle the same event. Handlers run in load order. A
+`false` result stops the chain, and a string result is passed to the next
+handler as the new text.
+
+### Actions
+
+```lua
+irkki.send(buffer, text)        -- send a chat message to a buffer
+irkki.action(buffer, text)      -- like /me
+irkki.say(text)                 -- send to the selected buffer
+irkki.print(text)               -- show a line to the user only, in the selected buffer
+irkki.notify(text)              -- status bar message (the status line, in the desktop client)
+```
+
+`buffer` is a table `{network = "...", name = "#chan"}`, or a plain name for the
+selected network. The buffer must already exist, so a script can't open queries
+on its own. Sending to a network the script wasn't asked about is allowed, since
+the user already trusts the script with their messages.
+
+`send`, `action` and `say` send literal text, never a command. Text must be one
+line and at most 2000 bytes. Each script may send 5 messages back to back and
+then one per second; going over raises an error. Sends are queued and happen in
+order after the handler returns, and a failed send is reported to the Server
+buffer, not to the script.
+
+### Commands
+
+```lua
+irkki.command("/away", {
+  usage   = "[reason]",
+  summary = "set an away reply",
+}, function(args, ctx) ... end)
+```
+
+`name` is a slash and 1 to 32 lowercase letters, digits, `-` or `_`. `usage` and
+`summary` are optional single lines. The handler gets the text after the name as
+a string, and `ctx = {network, buffer, argv}` where `argv` is the same text split
+on whitespace.
+
+Script commands show up in a separate "Scripts" section of `/help`, in `/help
+/name` and in completion. They are not part of the static command registry, so
+`docs/commands.md` doesn't list them. A script can't replace a built-in command,
+a built-in alias or another script's command. Registering a name that exists is
+an error and the script fails to load. Names are released when the script
+unloads, reloads or fails to load. A command counts toward the 64 handler cap.
+
+Commands run on the same worker as `input` handlers, in the order typed, under
+the usual time limit. A command from a script that has stopped after errors
+reports that instead of running.
+
+### Context
+
+```lua
+irkki.nick()        irkki.network()      irkki.buffer()
+irkki.networks()    irkki.buffers()      irkki.version
+```
+
+All read-only, all return plain tables and strings.
+
+### Storage and timers
+
+```lua
+irkki.store.get(key)        irkki.store.set(key, value)     irkki.store.delete(key)
+irkki.timer(seconds, fn)    -- returns an id; fires once
+irkki.interval(seconds, fn) -- returns an id; minimum 1 second
+irkki.cancel(id)
+```
+
+The store holds strings, numbers, booleans and nested tables of those. It is a
+JSON file under `data/<script name>/`, written when a handler returns.
+
+### Windows
+
+```lua
+local w = irkki.window("links")  -- open, or reuse, a read-only window
+w:print("https://example.org")    -- add a line
+w:clear()                         -- empty it
+w:show()                          -- bring it to the front
+w:close()                         -- remove it
+```
+
+A window is a row in the network list, under Scripts, that only the script
+writes to. It needs no permission, because it only shows text to you. Nothing
+typed in a window is sent anywhere, and `irkki.send` cannot reach one. Titles
+are 1 to 40 characters with no `/`. A script can have 5 windows open, each keeps
+its last 1000 lines, and a script may add about 50 lines a second (a burst of
+100 first). Windows go away when the script unloads, and come back empty if it
+loads again. In the tabbed layout the network list has no window rows, so a
+window is reached through `w:show()` or a command the script provides; type
+`/close` to remove the one on screen. The terminal client lists windows below
+Scripts and `Ctrl+W` or `/close` removes one.
+
+### Permissioned
+
+```lua
+irkki.log(name, line)                        -- needs log
+irkki.http(url, {method, headers, body}, fn) -- needs net, callback gets (err, response)
+irkki.switch(buffer)                        -- needs control, show an existing buffer
+irkki.ignore(mask)                          -- needs control, nick or nick!user@host with * and ?
+irkki.unignore(mask)                        -- needs control
+irkki.ignores()                             -- the rules in force, as a list (no permission)
+irkki.setting(buffer, key)                  -- read a per-buffer setting: "mute" or "hide_events"
+irkki.setting(buffer, key, on)              -- needs control, change it
+```
+
+`irkki.setting` reads `mute` or `hide_events` for a buffer and, with `control`,
+changes it for good, the same as typing `/mute` or `/hideevents` there. The Server
+buffer has no settings.
+
+`irkki.switch` takes a buffer name or `{network=, name=}` and only works for a
+buffer that exists. Ignore rules are shared by every network. In the terminal
+client they hide messages from direct IRC connections only; a relay or Injected
+connection does its own filtering. The calls share the send rate limit.
+
+`irkki.log` appends one line to `logs/<script name>/<name>`. The name is a plain
+file name of up to 64 letters, digits, `.`, `_` and `-`, starting with a letter
+or digit, with no `..`. The folder is opened as a root, so a symlink can't send a
+write elsewhere. A line is at most 4000 bytes and a file at most 10 MB.
+
+`irkki.http(url, opts, fn)` returns at once. Later `fn(err, response)` runs under
+the usual limits. On success `err` is nil and `response` is `{status, headers,
+body}` with lowercase header names. Anything the policy refuses arrives as
+`err`, never as a request. The policy:
+
+- Only `http` and `https`, only ports 80 and 443, no username or password in the
+  URL, and only a host listed in the script's approval. A redirect is followed
+  only to another approved host, at most 5 times.
+- Methods `GET`, `HEAD`, `POST`, `PUT`, `PATCH` and `DELETE`. At most 16 headers,
+  never `Host` or `Content-Length`, no control characters. A request body is at
+  most 256 KB and a response at most 1 MB; a larger response is an error.
+- 10 seconds in all, and at most 4 requests in flight per script. Unloading a
+  script cancels its requests and drops their callbacks.
+- Proxy settings from the environment are ignored, because a proxy would see
+  past the host check.
+- Irkki resolves the name itself and connects to the address it checked, so an
+  answer can't change in between. Loopback, private, link-local, carrier-grade
+  NAT, multicast, unspecified and NAT64 addresses are refused, including when a
+  public name resolves to one. The one exception is a host the prompt marked as
+  local and the user approved, and only for that host.
+
+## Managing scripts
+
+In the desktop client `/script` (or `/script list`) opens a **Scripts** window
+with the same list: state, autoload, version, what each script needs and its
+description. Select a row, then **Load** or **Unload**, **Reload**, **Autoload**
+or **Stop autoloading**, and **Revoke approval**. **Refresh** rereads the folder.
+The buttons grey out while an operation runs, and the result appears under them.
+The commands below work in both clients. A script that needs approval opens an
+**Allow script?** window that lists everything it asks for, with **Cancel**
+focused, so pressing Enter alone grants nothing.
+
+In the terminal client `/script` (or `/script list`) opens the **Scripts** buffer, a read-only list of
+every script with its state, whether it autoloads, its version, what it needs
+and its description. A row shows `loaded`, `off`, `needs ok` (asks for
+something you haven't approved), `stopped` (three errors in a row) or `error`.
+With the composer empty, the keys act on the highlighted row:
+
+| Key | Does |
+|---|---|
+| `Up` / `Down`, `k` / `j` | move the highlight |
+| `Enter` | load the script, or unload it if it is loaded |
+| `l`, `u`, `r` | load, unload, reload |
+| `a` | add the script to autoload, or take it out |
+| `x` | forget its approved permissions and unload it |
+
+Start typing, or begin a line with `/`, and the composer takes over again.
+
+The buffer is not always on screen: close it with `Ctrl+W` or `/close` and its row leaves the buffer list, and Irkki remembers that (`hide_scripts` in `config.toml`, or **Show Scripts buffer** under the appearance settings). `/script` brings it back. The
+same actions exist as commands:
+
+| Command | What it does |
+|---|---|
+| `/script`, `/script list` | open the Scripts buffer (terminal) or window (desktop). It lists your local scripts and the official ones online, marked Local or Online, and fetches the online list when it is older than ten minutes |
+| `/script available` | open the list after fetching the official scripts from [irkki-scripts](https://github.com/rnocx/irkki-scripts) again |
+| `/script upgrade` | update every installed official script that has a newer version |
+| `/script install name` | download an official script into the scripts folder. It is checked against the published SHA-256 and is not loaded or approved |
+| `/script update name` | replace an installed official script with the published version, and reload it if it was loaded |
+| `/script load name` | load and run a script |
+| `/script unload name` | stop it and drop its handlers and timers |
+| `/script reload [name]` | unload and load again |
+| `/script autoload name` | move it into `autoload/`, without loading it now |
+| `/script unautoload name` | move it back out of `autoload/` |
+| `/script enable name`, `/script disable name` | autoload and load / unautoload and unload |
+| `/script revoke name` | forget the approved permissions and unload the script |
+
+In the terminal list, the flag column follows WeeChat: `i` installed, `a` autoloads, `r` running, `N` a newer version is online. Enter on an Online script installs it, `U` updates the selected script (or all, when it has no update), and `r` fetches the online list again. The desktop window has Install, Update, Update all and Refresh buttons.
+
+The index and the scripts come from the same repository over HTTPS, so the checksum catches a damaged or swapped download, not a compromised repository. Read what a script asks for in the approval prompt, as with any script.
+
+Autoload is a folder, not a setting. Every script in `scripts/autoload/` loads at
+startup, before any network connects, in name order. Dropping a file there by
+hand works. Adding a script to autoload from Irkki moves its file or folder
+into `autoload/` and `unautoload` moves it back; nothing is overwritten, and a
+name that exists in both places is an error. A script that needs approval asks
+when you add it to autoload, not at the next start. Errors go to the Server
+buffer with the script name and line number.
+
+## Distribution
+
+First version: drop a file into the scripts folder. There is no install command,
+no registry, and no automatic update. Fetching code from the network and running
+it needs a checksum or a signature scheme first, and that is its own design.
+
+## Implementation order
+
+1. Engine, sandbox and `/script` management. Load, unload, errors, limits.
+2. Events and actions, including the `message` and `input` filters and the
+   threading rules.
+3. Script commands, with their own dispatch path and `/help` and completion
+   entries.
+4. Permissions, `irkki.log`, `irkki.http` and the approval prompt, including
+   the per-host `net` allowlist.
+
+Each step ships with tests: sandbox escapes (`os`, `io`, `load`, `require`,
+string-built globals), runaway loops, timer and handler caps, filter ordering,
+and a check that script commands don't collide with the registry.
+
+`TestEveryRegisteredTUICommandIsRecognized` and `docs/commands.md` only cover the
+static command registry, so script commands get a separate test and a separate
+section in `/help` rather than being added to it.
+
+## Open questions
+
+- Whether `message` handlers should be able to see lines the user has ignored.
+- How much of `irkki.buffers()` to expose (names only, or unread counts too).

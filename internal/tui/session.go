@@ -1,0 +1,508 @@
+package tui
+
+import (
+	"fmt"
+	"github.com/rnocx/irkki/internal/appearance"
+	"github.com/rnocx/irkki/internal/core"
+	"github.com/rnocx/irkki/internal/irc"
+	"github.com/rnocx/irkki/internal/relay"
+	"github.com/rivo/tview"
+	"strings"
+	"time"
+)
+
+func (a *app) pauseChildren(parent *network) {
+	if parent.profile.ID == "" {
+		return
+	}
+	for _, child := range a.networks {
+		if child.profile.ParentID != parent.profile.ID {
+			continue
+		}
+		child.generation++
+		if child.cancel != nil {
+			child.cancel()
+		}
+		if child.irc != nil {
+			child.irc.Close()
+		}
+		child.irc = nil
+		child.status = "waiting for bouncer"
+		a.suspendConnectionBuffers(child)
+	}
+}
+func (a *app) lost(n *network, generation int, err error) {
+	if n.generation != generation || a.ctx.Err() != nil || n.ctx == nil || n.ctx.Err() != nil {
+		return
+	}
+	// Invalidate queued events immediately; repeated failures from the same
+	// session must not schedule multiple retries or apply stale messages.
+	n.generation++
+	generation = n.generation
+	if n.irc != nil {
+		n.irc.Close()
+	}
+	if n.relay != nil {
+		a.restoreFSet(n)
+		n.relay.Close()
+	}
+	n.irc = nil
+	n.relay = nil
+	n.pending = nil
+	n.connectionError = err.Error()
+	a.suspendConnectionBuffers(n)
+	a.pauseChildren(n)
+	n.state.Buffer("Server").Append("Connection lost: " + err.Error())
+	n.status = "disconnected"
+	a.emit("disconnect", map[string]any{"network": n.profile.Name})
+	decision, delay := n.retry.Next(err, n.profile.Reconnect)
+	if decision == core.ReconnectDenied {
+		n.status = "authentication failed · reconnect stopped"
+	}
+	core.Debugf("reconnect: network=%q err=%q enabled=%t decision=%d delay=%s attempts=%d", n.profile.Name, err, n.profile.Reconnect, decision, delay, n.retry.Attempts)
+	if decision != core.ReconnectRetry {
+		a.message(err.Error())
+		a.render()
+		return
+	}
+	n.status = fmt.Sprintf("retry in %s", delay)
+	ctx := n.ctx
+	time.AfterFunc(delay, func() {
+		if ctx.Err() != nil {
+			return
+		}
+		a.post(func() {
+			if n.generation != generation || ctx.Err() != nil {
+				core.Debugf("reconnect: network=%q timer dropped (stale generation or cancelled)", n.profile.Name)
+				return
+			}
+			core.Debugf("reconnect: network=%q dialing again", n.profile.Name)
+			a.connectNetwork(n.profile, n.secret, "", false)
+		})
+	})
+	a.message(n.profile.Name + ": " + n.status)
+	a.render()
+}
+func (a *app) ircMessage(n *network, m irc.Message) {
+	a.emitMembership(n, m)
+	if a.typingMessage(n, m) {
+		return
+	}
+	if m.Command == "MARKREAD" || m.Command == "READ" {
+		if len(m.Params) > 1 && !n.closed.Has(n.state.Roster, m.Params[0]) {
+			raw := strings.TrimPrefix(m.Params[1], "timestamp=")
+			if at, e := time.Parse(time.RFC3339Nano, raw); e == nil {
+				b := n.state.Buffer(m.Params[0])
+				b.MarkRead(at)
+				a.saveRead(n, b)
+			}
+		}
+		return
+	}
+	if (m.Command == "PRIVMSG" || m.Command == "NOTICE") && len(a.visual.IgnoreRules) > 0 && !n.state.Roster.Same(m.Nick(), n.state.Nick) && core.Ignored(n.state.Roster, a.visual.IgnoreRules, m.Prefix) {
+		return
+	}
+	if n.closed.Swallows(n.state.Roster, n.state.Nick, m) {
+		n.state.Roster.Apply(m, n.state.Nick)
+		return
+	}
+	if (m.Command == "PRIVMSG" || m.Command == "NOTICE") && len(m.Params) > 1 && n.state.Roster.Same(m.Nick(), n.state.Nick) {
+		if a.reconcilePending(n, m) {
+			return
+		}
+	}
+	if (m.Command == "PRIVMSG" || m.Command == "NOTICE") && len(m.Params) > 0 && n.state.Roster.Same(m.Params[0], n.state.Nick) {
+		a.reopenClosedBuffer(n, m.Nick())
+	}
+	n.state.Apply(m)
+	a.answerTopicQuery(n, m)
+	for _, b := range n.state.Buffers {
+		if at := n.profile.ReadMarkers[n.state.Roster.Fold(b.Name)]; at.After(b.ReadAt) {
+			b.MarkRead(at)
+		}
+	}
+	if m.Command == "001" {
+		n.retry.Reset()
+		n.status = "connected"
+		n.connectionError = ""
+		a.announceConnected(n)
+		a.restoreConnectionBuffers(n)
+		// Reconnect must resend the acknowledged read boundary even when the
+		// user is scrolled back and no transcript frame is painted yet.
+		for _, b := range n.state.Buffers {
+			a.syncRead(n, b)
+		}
+		a.emit("connect", map[string]any{"network": n.profile.Name})
+		if n.irc != nil && (n.profile.Bouncer == "" || n.profile.NetworkID != "") {
+			channels := append([]string(nil), n.profile.Channels...)
+			for _, b := range n.state.Buffers {
+				if strings.HasPrefix(b.Name, "#") {
+					found := false
+					for _, c := range channels {
+						if n.state.Roster.Same(c, b.Name) {
+							found = true
+						}
+					}
+					if !found {
+						channels = append(channels, b.Name)
+					}
+				}
+			}
+			client := n.irc
+			for _, channel := range channels {
+				if n.closed.Has(n.state.Roster, channel) {
+					continue
+				}
+				go client.JoinKey(channel, n.joinKey(channel))
+			}
+		}
+	}
+	if m.Command == "JOIN" && len(m.Params) > 0 && n.state.Roster.Same(m.Nick(), n.state.Nick) {
+		a.requestHistory(n, m.Params[0], false)
+	}
+}
+
+func (a *app) reconcilePending(n *network, m irc.Message) bool {
+	target := m.Params[0]
+	if n.state.Roster.Same(target, n.state.Nick) {
+		target = m.Nick()
+	}
+	action := strings.HasPrefix(m.Params[1], "\x01ACTION ")
+	text := m.Params[1]
+	if action {
+		text = strings.TrimSuffix(strings.TrimPrefix(text, "\x01ACTION "), "\x01")
+	}
+	key := n.state.Roster.Fold(target)
+	queue := n.pending[key]
+	for i, p := range queue {
+		if !echoMatches(p.text, text) || p.action != action {
+			continue
+		}
+		n.pending[key] = append(queue[:i], queue[i+1:]...)
+		at := m.Time(time.Now())
+		if at.IsZero() {
+			at = time.Now()
+		}
+		line := "<" + m.Nick() + "> " + text
+		if action {
+			line = "* " + m.Nick() + " " + text
+		}
+		id := m.Tags["msgid"]
+		if id == "" && m.HasServerTime() {
+			id = at.UTC().Format(time.RFC3339Nano) + ":" + m.Prefix + ":" + strings.Join(m.Params, "|")
+		}
+		n.state.Buffer(target).Replace(p.lineID, core.Entry{ID: id, Text: line, At: at, Live: true})
+		return true
+	}
+	return false
+}
+
+func echoMatches(sent, echo string) bool { return irc.EchoMatches(sent, echo) }
+
+func (a *app) queuePending(n *network, target, text string, action bool) string {
+	if n.pending == nil {
+		n.pending = map[string][]pendingEcho{}
+	}
+	n.pendingSeq++
+	id := fmt.Sprintf("pending:%d", n.pendingSeq)
+	n.pending[n.state.Roster.Fold(target)] = append(n.pending[n.state.Roster.Fold(target)], pendingEcho{target: target, text: text, action: action, created: time.Now(), lineID: id})
+	created := n.pending[n.state.Roster.Fold(target)][len(n.pending[n.state.Roster.Fold(target)])-1].created
+	gen := n.generation
+	time.AfterFunc(10*time.Second, func() {
+		a.post(func() {
+			if n.generation == gen {
+				a.expirePending(n, target, text, action, created)
+			}
+		})
+	})
+	return id
+}
+
+func (a *app) expirePending(n *network, target, text string, action bool, created time.Time) {
+	key := n.state.Roster.Fold(target)
+	queue := n.pending[key]
+	for i, p := range queue {
+		if p.text != text || p.action != action || !p.created.Equal(created) {
+			continue
+		}
+		n.pending[key] = append(queue[:i], queue[i+1:]...)
+		b := n.state.Buffer(target)
+		for j := range b.Entries {
+			if b.Entries[j].ID == p.lineID {
+				e := b.Entries[j]
+				e.Text += " [timed out]"
+				b.Replace(p.lineID, e)
+				return
+			}
+		}
+		return
+	}
+}
+
+func (a *app) failPending(n *network, target, text string, action bool) {
+	key := n.state.Roster.Fold(target)
+	queue := n.pending[key]
+	for i, p := range queue {
+		if p.text != text || p.action != action {
+			continue
+		}
+		n.pending[key] = append(queue[:i], queue[i+1:]...)
+		b := n.state.Buffer(target)
+		for j := range b.Entries {
+			if b.Entries[j].ID == p.lineID {
+				e := b.Entries[j]
+				e.Text += " [failed]"
+				b.Replace(p.lineID, e)
+				return
+			}
+		}
+		return
+	}
+}
+func (a *app) older() {
+	if a.selected.n == nil {
+		return
+	}
+	v := a.view(a.selected)
+	v.Row, v.Column = a.chat.GetScrollOffset()
+	v.Hold = true
+	a.requestHistory(a.selected.n, a.selected.name, true)
+}
+func (a *app) requestHistory(n *network, target string, before bool) {
+	if n.closed.Has(n.state.Roster, target) {
+		return
+	}
+	if n.relay == nil && n.irc != nil && !n.irc.HasHistory() && !before {
+		return
+	}
+	if n.historyPending == nil {
+		n.historyPending = map[string]bool{}
+	}
+	key := n.state.Roster.Fold(target)
+	if n.historyPending[key] {
+		a.message("History request already pending")
+		return
+	}
+	b := n.state.Buffer(target)
+	if len(b.Entries) >= 1000 {
+		a.message("History limit reached (1000 lines)")
+		return
+	}
+	gen := n.generation
+	n.historyPending[key] = true
+	finish := func(err error) {
+		a.post(func() {
+			if gen != n.generation {
+				return
+			}
+			if err != nil {
+				delete(n.historyPending, key)
+				a.message(err.Error())
+			}
+		})
+	}
+	time.AfterFunc(15*time.Second, func() {
+		a.post(func() {
+			if gen == n.generation {
+				delete(n.historyPending, key)
+			}
+		})
+	})
+	if n.relay != nil {
+		client := n.relay
+		id, ok := n.remote[target]
+		if !ok {
+			delete(n.historyPending, key)
+			a.message("Select a relay buffer")
+			return
+		}
+		count := min(1000, len(b.Entries)+100)
+		go func() {
+			response, err := client.Fetch(id, count)
+			a.post(func() {
+				if gen != n.generation {
+					return
+				}
+				delete(n.historyPending, key)
+				if err != nil {
+					a.message(err.Error())
+					return
+				}
+				anchor := ""
+				if len(b.Entries) > 0 {
+					anchor = entryKey(b.Entries[0])
+				}
+				a.relayEvent(n, response)
+				if a.selected.n == n && a.selected.name == target {
+					v := a.view(a.selected)
+					if v.Hold {
+						v.Row += a.historyShift(b, anchor)
+						a.rendered = selection{}
+					}
+				}
+				a.render()
+			})
+		}()
+		return
+	}
+	if n.irc == nil {
+		delete(n.historyPending, key)
+		a.message("Not connected")
+		return
+	}
+	client := n.irc
+	mode, reference := "LATEST", "*"
+	if before && len(b.Entries) > 0 {
+		mode = "BEFORE"
+		e := b.Entries[0]
+		var err error
+		reference, err = client.HistoryReference(e.ID, e.At)
+		if err != nil {
+			delete(n.historyPending, key)
+			a.message(err.Error())
+			return
+		}
+	}
+	go func() { finish(client.History(target, mode, reference, 100)) }()
+}
+func (a *app) historyBatch(n *network, batch *irc.HistoryBatch) {
+	if batch.Target != "" {
+		delete(n.historyPending, n.state.Roster.Fold(batch.Target))
+	}
+	// Playback batches can span channels and private chats. Route and check
+	// each conversation independently before creating any local buffer.
+	grouped := map[string][]irc.Message{}
+	for _, m := range batch.Messages {
+		if (m.Command != "PRIVMSG" && m.Command != "NOTICE") || len(m.Params) < 2 {
+			continue
+		}
+		target := m.Params[0]
+		if n.state.Roster.Same(target, n.state.Nick) {
+			target = m.Nick()
+		}
+		if batch.Target != "" {
+			target = batch.Target
+			m.Params = append([]string(nil), m.Params...)
+			m.Params[0] = target
+		}
+		if target == "" || n.closed.Has(n.state.Roster, target) {
+			continue
+		}
+		grouped[target] = append(grouped[target], m)
+	}
+	for target, messages := range grouped {
+		delete(n.historyPending, n.state.Roster.Fold(target))
+		b := n.state.Buffer(target)
+		anchor := ""
+		if len(b.Entries) > 0 {
+			anchor = entryKey(b.Entries[0])
+		}
+		for _, m := range messages {
+			n.state.Message(m, true)
+		}
+		if a.selected.n == n && n.state.Roster.Same(a.selected.name, target) {
+			v := a.view(a.selected)
+			if v.Hold {
+				v.Row += a.historyShift(b, anchor)
+				a.rendered = selection{}
+			}
+		}
+	}
+}
+
+func relayEntry(line relay.Line, live bool, nick string) core.Entry {
+	return relayEntryWithHighlights(line, live, nick, nil)
+}
+
+func relayEntryWithHighlights(line relay.Line, live bool, nick string, words []string) core.Entry {
+	at, err := time.Parse(time.RFC3339Nano, line.Date)
+	if err != nil {
+		at = time.Now()
+	}
+	// With colors=ansi the relay colors the prefix (\x1b[95m...) and may add a
+	// nick mode character (@, +), so compare and classify the plain nick.
+	prefix := strings.TrimSpace(appearance.Plain(line.Prefix))
+	own := strings.EqualFold(strings.TrimLeft(prefix, "~&@%+"), nick)
+	for _, tag := range line.Tags {
+		if tag == "self_msg" {
+			own = true
+		}
+	}
+	if core.DebugOn() {
+		core.Debugf("relayEntry id=%s author=%q comparedWith=%q own=%t tags=%v highlight=%t live=%t", line.ID, line.Prefix, nick, own, line.Tags, line.Highlight, live)
+	}
+	text := line.Prefix + " " + line.Message
+	if prefix != "*" && prefix != "--" && prefix != "-->" && prefix != "<--" {
+		for _, tag := range line.Tags {
+			if who, ok := strings.CutPrefix(tag, "nick_"); ok && who != "" {
+				text = "<" + who + "> " + line.Message
+				break
+			}
+		}
+	}
+	kind := core.KindFromTags(line.Tags)
+	// The relay flags mentions itself (highlight, notify_highlight); fall back to
+	// our own word match for chat lines in case it did not.
+	highlight := line.Highlight
+	chat := false
+	for _, tag := range line.Tags {
+		switch tag {
+		case "notify_highlight":
+			highlight = true
+		case "irc_privmsg", "irc_action", "irc_notice":
+			chat = true
+		}
+	}
+	if chat && !own && nick != "" && core.Mention(appearance.Plain(line.Message), nick) {
+		highlight = true
+	}
+	if chat && !own {
+		for _, word := range words {
+			if core.ContainsWord(line.Message, strings.TrimSpace(word)) {
+				highlight = true
+				break
+			}
+		}
+	}
+	highlight = highlight && !own && kind == core.EventNone
+	return core.Entry{ID: "relay:" + line.ID.String(), Text: text, At: at, Unread: live && !own && kind == core.EventNone, Highlight: highlight, Kind: kind, Live: live}
+}
+
+func (a *app) historyShift(b *core.Buffer, anchor string) int {
+	if anchor == "" {
+		return 0
+	}
+	_, _, width, _ := a.chat.GetInnerRect()
+	if width < 1 {
+		width = 80
+	}
+	a.nickCtx = a.selected
+	a.prepareRows(b.Entries, a.chat)
+	rows := 0
+	for _, e := range b.Entries {
+		if entryKey(e) == anchor {
+			return rows
+		}
+		rows += max(1, len(tview.WordWrap(a.entryText(e), width)))
+	}
+	return 0
+}
+
+// rememberJoinKeys notes the keys a /join used, matched to its channels by
+// position, so a reconnect can rejoin them. They live in memory only.
+func (a *app) rememberJoinKeys(n *network, channels, keys string) {
+	if n.joinKeys == nil {
+		n.joinKeys = map[string]string{}
+	}
+	ks := strings.Split(keys, ",")
+	for i, ch := range strings.Split(channels, ",") {
+		if i < len(ks) && ks[i] != "" {
+			n.joinKeys[n.state.Roster.Fold(ch)] = ks[i]
+		}
+	}
+}
+
+// joinKey is the key remembered for channel, or "".
+func (n *network) joinKey(channel string) string {
+	return n.joinKeys[n.state.Roster.Fold(channel)]
+}

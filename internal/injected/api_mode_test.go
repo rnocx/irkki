@@ -1,0 +1,378 @@
+package injected
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/rnocx/irkki/internal/core"
+	"github.com/rnocx/irkki/internal/relay"
+)
+
+func TestAPICleanStreamEOFReachesFrontend(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	c := &Client{
+		ctx: ctx, cancel: cancel, apiOnly: true,
+		done: make(chan struct{}), events: make(chan relay.Event, 16),
+		servers: map[string]json.RawMessage{},
+	}
+	c.api = &apiClient{base: "http://test.invalid", httpClient: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("")), Header: make(http.Header)}, nil
+	})}}
+	events := make(chan relay.Event)
+	go c.Run(events)
+	found := false
+	for event := range events {
+		found = found || errors.Is(event.Err, io.EOF)
+	}
+	if !found {
+		t.Fatal("clean EOF closed the event channel without delivering a disconnect")
+	}
+}
+
+func TestAPIHistoryRejectsClosedBuffer(t *testing.T) {
+	var requests []string
+	c := closeClient(t, &requests)
+	b := c.open("net", "bob")
+	c.api.httpClient.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) {
+		if err := c.Input(b.wire.ID, "/close"); err != nil {
+			t.Fatal(err)
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"messages":[]}`)), Header: make(http.Header)}, nil
+	})
+	if response, err := c.apiHistory(b.wire.ID, 100); err == nil || response.Type != "" {
+		t.Fatalf("closed buffer history returned %#v, %v", response, err)
+	}
+}
+
+func TestAPITransientDialFailureIsNotAuthenticationFailure(t *testing.T) {
+	_, err := ConnectAPI(context.Background(), relay.Config{
+		URL: "example.invalid:443", Password: "fake-token",
+		DialContext: func(context.Context, string, string) (net.Conn, error) {
+			return nil, errors.New("temporary dial failure")
+		},
+	})
+	if err == nil || core.AuthFailed(err) {
+		t.Fatalf("temporary outage classified as authentication failure: %v", err)
+	}
+}
+
+func TestAPIAuthenticationStatusClassification(t *testing.T) {
+	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusInternalServerError, http.StatusServiceUnavailable} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(status)
+				io.WriteString(w, `{"error":"request failed"}`)
+			}))
+			defer server.Close()
+			_, err := ConnectAPI(context.Background(), relay.Config{
+				URL: strings.TrimPrefix(server.URL, "http://"), Password: "fake-token", AllowPlain: true,
+			})
+			wantAuth := status == http.StatusUnauthorized || status == http.StatusForbidden
+			if err == nil || core.AuthFailed(err) != wantAuth {
+				t.Fatalf("HTTP %d returned %v, want authentication=%t", status, err, wantAuth)
+			}
+		})
+	}
+}
+
+func TestAPIHistoryPagesWithOpaqueCursorAndSorts(t *testing.T) {
+	c := statusClient()
+	b := c.open("net", "#go")
+	calls := 0
+	c.api = &apiClient{base: "https://example.invalid", httpClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		calls++
+		body := `{"messages":[{"nick":"bob","text":"new","timestamp":2000}],"nextBefore":"2000_7+/="}`
+		if calls == 2 {
+			if got := r.URL.Query().Get("before"); got != "2000_7+/=" {
+				t.Errorf("cursor = %q", got)
+			}
+			body = `{"messages":[{"nick":"bob","text":"old","timestamp":1000}],"nextBefore":null}`
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
+	})}}
+	if _, err := c.apiHistory(b.wire.ID, 100); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Fetch(b.wire.ID, 200); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Fetch(b.wire.ID, 300); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Fetch(b.wire.ID, 0); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 2 {
+		t.Fatalf("exhausted history or metadata refresh made extra requests: %d", calls)
+	}
+	if len(b.wire.Lines) != 2 || b.wire.Lines[0].Message != "old" || b.wire.Lines[1].Message != "new" {
+		t.Fatalf("history = %#v", b.wire.Lines)
+	}
+}
+
+func TestAPIDocumentedModePayloadAndPrivileges(t *testing.T) {
+	c := statusClient()
+	b := c.open("net", "#go")
+	b.wire.Root.Nicks = []relay.Nick{{Name: "bob", Prefix: "+"}}
+	c.handle("irc:event:mode", json.RawMessage(`{"serverId":"net","target":"#go","nick":"op","modes":"+o","params":["bob"]}`))
+	if len(b.wire.Lines) != 1 || b.wire.Lines[0].Message != "op sets mode +o bob" {
+		t.Fatalf("mode line = %#v", b.wire.Lines)
+	}
+	if b.wire.Root.Nicks[0].Prefix != "@" {
+		t.Fatal("op status not applied")
+	}
+	c.handle("irc:event:mode", json.RawMessage(`{"serverId":"net","target":"#go","nick":"op","modes":"-o","params":["bob"]}`))
+	if b.wire.Root.Nicks[0].Prefix != "+" {
+		t.Fatal("removing op lost existing voice")
+	}
+}
+
+func TestAPIRawAndMessageByteLimits(t *testing.T) {
+	for _, tt := range []struct {
+		name, text string
+		wantError  bool
+	}{
+		{"510 raw bytes", "/raw " + strings.Repeat("x", 510), false},
+		{"511 raw bytes", "/raw " + strings.Repeat("x", 511), true},
+		{"400 message bytes", strings.Repeat("é", 200), false},
+		{"402 message bytes", strings.Repeat("é", 201), true},
+		{"action payload limit", "/me " + strings.Repeat("x", 400), false},
+		{"notice payload limit", "/notice bob " + strings.Repeat("x", 401), true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var requests []string
+			c := closeClient(t, &requests)
+			b := c.open("net", "#go")
+			err := c.Input(b.wire.ID, tt.text)
+			if (err != nil) != tt.wantError {
+				t.Fatalf("Input error = %v", err)
+			}
+			if tt.wantError && len(requests) > 0 {
+				t.Fatal("invalid input sent to API")
+			}
+		})
+	}
+}
+
+func TestAPIReadOnlyTokenDoesNotSend(t *testing.T) {
+	var requests []string
+	c := closeClient(t, &requests)
+	c.api.scopes = map[string]bool{"read": true}
+	b := c.open("net", "#go")
+	b.latest = 2000
+	if c.TypingAvailable() {
+		t.Fatal("read-only token advertised typing")
+	}
+	if err := c.apiReadAt(b.wire.ID, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Typing(b.wire.ID, "active"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Input(b.wire.ID, "hello"); err == nil {
+		t.Fatal("send accepted without scope")
+	}
+	if len(requests) > 0 {
+		t.Fatalf("read-only token sent requests: %v", requests)
+	}
+}
+
+func TestAPIStreamOpensBeforeHistoryAndMergesBufferedEvents(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	streamOpen := make(chan struct{})
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v1/events", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		io.WriteString(w, "event: ready\ndata: {}\n\n")
+		io.WriteString(w, "event: message\ndata: {\"serverId\":\"net\",\"channel\":\"#go\",\"nick\":\"bob\",\"message\":\"new\",\"timestamp\":2000}\n\n")
+		// SSE permits a missing space and multiline data fields.
+		io.WriteString(w, "event:topic\ndata:{\"serverId\":\"net\",\"channel\":\"#go\",\ndata: \"topic\":\"Live topic\"}\n\n")
+		w.(http.Flusher).Flush()
+		close(streamOpen)
+		<-r.Context().Done()
+	})
+	mux.HandleFunc("/api/v1/networks/net/", func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-streamOpen:
+		default:
+			t.Error("hydration started before event stream")
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/read-state"):
+			io.WriteString(w, `{"readState":[]}`)
+		case strings.HasSuffix(r.URL.Path, "/channels"):
+			io.WriteString(w, `{"channels":[{"name":"#go","topic":"Snapshot topic"}]}`)
+		case strings.HasSuffix(r.URL.Path, "/members"):
+			io.WriteString(w, `{"members":[{"nick":"bob","prefix":"+","modes":["v"]}]}`)
+		case strings.HasSuffix(r.URL.Path, "/buffers"):
+			io.WriteString(w, `{"queries":[]}`)
+		case strings.HasSuffix(r.URL.Path, "/messages"):
+			if r.URL.Query().Get("target") == "@status" {
+				io.WriteString(w, `{"messages":[{"nick":"server","type":"motd","text":"Stored MOTD","timestamp":1000}],"nextBefore":null}`)
+			} else {
+				io.WriteString(w, `{"messages":[{"nick":"bob","text":"old","timestamp":1000},{"nick":"bob","text":"new","timestamp":2000}],"nextBefore":null}`)
+			}
+		default:
+			t.Errorf("unexpected request %s", r.URL)
+			w.WriteHeader(404)
+		}
+	})
+	server := httptest.NewServer(mux)
+	defer server.Close()
+	c := statusClient()
+	c.ctx = ctx
+	c.cancel = cancel
+	c.done = make(chan struct{})
+	c.api = &apiClient{base: server.URL, httpClient: server.Client()}
+	events := make(chan relay.Event)
+	finished := make(chan struct{})
+	go func() { c.Run(events); close(finished) }()
+	foundTopic, foundStatus := false, false
+	for !foundTopic || !foundStatus {
+		select {
+		case e, ok := <-events:
+			if !ok {
+				t.Fatal("stream ended before hydration")
+			}
+			if e.Err != nil {
+				t.Fatal(e.Err)
+			}
+			if e.Response.Type != "buffer" {
+				continue
+			}
+			var b relay.Buffer
+			if err := json.Unmarshal(e.Response.Body, &b); err != nil {
+				t.Fatal(err)
+			}
+			if b.Local["channel"] == "@status" && len(b.Lines) == 1 && b.Lines[0].Message == "Stored MOTD" {
+				foundStatus = true
+			}
+			if b.Local["channel"] == "#go" && b.Title == "Live topic" {
+				foundTopic = true
+				if len(b.Lines) != 2 || b.Lines[0].Message != "old" || b.Lines[1].Message != "new" {
+					t.Fatalf("merged lines: %#v", b.Lines)
+				}
+			}
+		case <-ctx.Done():
+			t.Fatal("initial synchronization did not finish")
+		}
+	}
+	cancel()
+	select {
+	case <-finished:
+	case <-time.After(time.Second):
+		t.Fatal("session did not stop on cancellation")
+	}
+}
+
+func TestAPIRevokedStreamIsAuthenticationFailure(t *testing.T) {
+	c := statusClient()
+	c.done = make(chan struct{})
+	c.api = &apiClient{base: "https://example.invalid", httpClient: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 401, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"code":"invalid_token"}`))}, nil
+	})}}
+	c.runAPI()
+	select {
+	case e := <-c.events:
+		if !core.AuthFailed(e.Err) {
+			t.Fatalf("stream failure = %v", e.Err)
+		}
+	default:
+		t.Fatal("missing authentication failure")
+	}
+}
+
+func TestAPIReadTopicDoesNotClearItAndLiteralSlashIsPreserved(t *testing.T) {
+	var bodies []map[string]any
+	c := statusClient()
+	b := c.open("net", "#go")
+	c.api = &apiClient{base: "https://example.invalid", httpClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		bodies = append(bodies, body)
+		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"ok":true}`))}, nil
+	})}}
+	for _, text := range []string{"/topic", "//hello"} {
+		if err := c.Input(b.wire.ID, text); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(bodies) != 2 || bodies[0]["line"] != "TOPIC #go" || bodies[1]["text"] != "/hello" {
+		t.Fatalf("requests = %#v", bodies)
+	}
+}
+
+func TestAPITypingCoalescesRepeatedStates(t *testing.T) {
+	var requests []string
+	c := closeClient(t, &requests)
+	b := c.open("net", "#go")
+	for _, state := range []string{"active", "active", "done", "done"} {
+		if err := c.Typing(b.wire.ID, state); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(requests) != 2 {
+		t.Fatalf("typing used %d requests; want one active and one done", len(requests))
+	}
+}
+
+func TestAPIReadMarkerFailureDoesNotAcknowledgeLocally(t *testing.T) {
+	c := statusClient()
+	b := c.open("net", "#go")
+	b.latest = 2000
+	c.api = &apiClient{base: "https://example.invalid", httpClient: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 503, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"error":"unavailable"}`))}, nil
+	})}}
+	if err := c.Read(b.wire.ID); err == nil {
+		t.Fatal("failed write returned success")
+	}
+	if c.lastseen["net:#go"] != 0 {
+		t.Fatal("failed write moved the shared read marker locally")
+	}
+}
+
+func TestAPIUnknownNetworkIsDiscoveredBeforeDeliveringMessage(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	c := statusClient()
+	c.ctx = ctx
+	c.api = &apiClient{base: "https://example.invalid", httpClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path != "/api/v1/networks/new" {
+			t.Errorf("unexpected discovery path %s", r.URL.Path)
+		}
+		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"id":"new","name":"Other app","nickname":"alice"}`))}, nil
+	})}}
+	c.mu.Lock()
+	c.handle("irc:event:message", json.RawMessage(`{"serverId":"new","nick":"bob","channel":"#go","message":"hello","timestamp":1000}`))
+	c.mu.Unlock()
+	for {
+		select {
+		case e := <-c.events:
+			if e.Response.Type == "line" {
+				var line relay.Line
+				if err := json.Unmarshal(e.Response.Body, &line); err != nil {
+					t.Fatal(err)
+				}
+				if line.Message != "hello" {
+					t.Fatalf("message = %q", line.Message)
+				}
+				return
+			}
+		case <-ctx.Done():
+			t.Fatal("new network's first message was lost")
+		}
+	}
+}

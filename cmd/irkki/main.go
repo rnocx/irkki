@@ -1,0 +1,55 @@
+package main
+
+import (
+	"flag"
+	"fmt"
+	"os"
+
+	"github.com/rnocx/irkki/internal/core"
+	"github.com/rnocx/irkki/internal/tui"
+	"github.com/rnocx/irkki/internal/tunnel"
+	v "github.com/rnocx/irkki/internal/version"
+	"golang.org/x/term"
+)
+
+// version is set at release time with -ldflags "-X main.version=...". The
+// internal/version package also takes -X for its own Version and BuildDate.
+var version = "dev"
+
+func main() {
+	if version != "dev" && v.Version == "dev" {
+		v.Version = version
+	}
+	if tunnel.Askpass() {
+		return
+	}
+	fs := flag.NewFlagSet("irkki", flag.ExitOnError)
+	useTUI := fs.Bool("tui", false, "start the terminal interface (default in a terminal)")
+	useGUI := fs.Bool("gui", false, "start the desktop interface")
+	showVersion := fs.Bool("version", false, "print the version and exit")
+	fs.BoolVar(showVersion, "v", false, "print the version and exit")
+	fs.Parse(os.Args[1:])
+	if *showVersion {
+		fmt.Println(v.Get())
+		return
+	}
+	if *useTUI && *useGUI {
+		fmt.Fprintln(os.Stderr, "irkki: --tui and --gui are mutually exclusive")
+		os.Exit(2)
+	}
+	run := tui.Run
+	env := launchEnvironment{
+		desktopBuilt: desktopAvailable,
+		terminal:     term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd())),
+		fromDesktop:  launchedFromDesktop(),
+	}
+	if shouldUseGUI(*useTUI, *useGUI, env) {
+		run = runGUI
+	}
+	err := run()
+	core.CloseHistory()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}

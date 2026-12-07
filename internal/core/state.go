@@ -1,0 +1,340 @@
+package core
+
+import (
+	"fmt"
+	"github.com/rnocx/irkki/internal/irc"
+	"sort"
+	"strings"
+	"time"
+)
+
+// Buffer retains bounded plain transcript lines independently of either frontend.
+type Buffer struct {
+	Entries    []Entry
+	ReadAt     time.Time
+	Highlights int
+	Name       string
+	Lines      []string
+	Unread     int
+	Topic      string
+	// Backend-reported unread/mention counts that no loaded entry accounts for
+	// (a hotlist can cover lines older than the retained history).
+	extraUnread, extraHighlights int
+	owner                        *State
+}
+type State struct {
+	Nick           string
+	Roster         *irc.Roster
+	Buffers        []*Buffer
+	HighlightWords []string
+	// OnAlert, when set, is called for each new unread mention or private
+	// message as it is added to a buffer.
+	OnAlert func(buffer string, e Entry)
+	// OnLine, when set, sees every chat line that State.Message files, live or
+	// replayed. It feeds the on-disk log.
+	OnLine func(buffer, msgID string, at time.Time, author, text string, highlight, action bool)
+}
+
+func NewState(nick string) *State {
+	s := &State{Nick: nick, Roster: irc.NewRoster()}
+	s.Buffer("Server")
+	return s
+}
+func (s *State) Buffer(name string) *Buffer {
+	for _, b := range s.Buffers {
+		if s.Roster.Same(b.Name, name) {
+			return b
+		}
+	}
+	b := &Buffer{Name: name, owner: s}
+	s.Buffers = append(s.Buffers, b)
+	return b
+}
+
+type Entry struct {
+	ID, Text          string
+	At                time.Time
+	Unread, Highlight bool
+	Kind              EventKind
+	// Live marks a line that just arrived (not replayed history). Its server
+	// timestamp may trail a read marker set from a skewed clock or a local echo,
+	// which must not turn a brand-new message into an already-read one.
+	Live bool
+}
+
+func (b *Buffer) Append(line string) { b.Add(Entry{Text: line, At: time.Now(), Unread: true}) }
+func (b *Buffer) Add(e Entry) bool {
+	if e.At.IsZero() {
+		e.At = time.Now()
+	}
+	for _, old := range b.Entries {
+		if e.ID != "" && old.ID == e.ID {
+			return false
+		}
+	}
+	wanted := e.Unread
+	if !e.At.After(b.ReadAt) && !e.Live {
+		e.Unread = false
+	}
+	if DebugOn() {
+		Debugf("add %s id=%s at=%s readAt=%s live=%t unread:%t->%t hl=%t kind=%d len=%d", b.Name, e.ID, debugTime(e.At), debugTime(b.ReadAt), e.Live, wanted, e.Unread, e.Highlight, e.Kind, len(e.Text))
+	}
+	inOrder := len(b.Entries) == 0 || !e.At.Before(b.Entries[len(b.Entries)-1].At)
+	b.Entries = append(b.Entries, e)
+	if !inOrder {
+		b.rebuild()
+		b.alert(e)
+		return true
+	}
+	b.Lines = append(b.Lines, e.Text)
+	if e.Unread {
+		b.Unread++
+		if e.Highlight {
+			b.Highlights++
+		}
+	}
+	if len(b.Entries) > 1000 {
+		old := b.Entries[0]
+		if old.Unread {
+			b.Unread--
+			if old.Highlight {
+				b.Highlights--
+			}
+		}
+		b.Entries = b.Entries[1:]
+		b.Lines = b.Lines[1:]
+	}
+	b.alert(e)
+	return true
+}
+
+func (b *Buffer) alert(e Entry) {
+	if b.owner != nil && b.owner.OnAlert != nil && e.Unread && e.Highlight {
+		b.owner.OnAlert(b.Name, e)
+	}
+}
+
+// Replace swaps a live optimistic entry for its authoritative backend entry.
+// It keeps the entry in transcript order and rebuilds unread counters.
+func (b *Buffer) Replace(id string, e Entry) bool {
+	for i := range b.Entries {
+		if b.Entries[i].ID != id {
+			continue
+		}
+		if e.At.IsZero() {
+			e.At = time.Now()
+		}
+		b.Entries[i] = e
+		b.rebuild()
+		return true
+	}
+	return false
+}
+func (b *Buffer) rebuild() {
+	sort.SliceStable(b.Entries, func(i, j int) bool { return b.Entries[i].At.Before(b.Entries[j].At) })
+	if len(b.Entries) > 1000 {
+		b.Entries = b.Entries[len(b.Entries)-1000:]
+	}
+	b.Lines = b.Lines[:0]
+	for _, e := range b.Entries {
+		b.Lines = append(b.Lines, e.Text)
+	}
+	b.recount()
+}
+
+func (b *Buffer) recount() {
+	b.Unread = 0
+	b.Highlights = 0
+	for _, e := range b.Entries {
+		if e.Unread {
+			b.Unread++
+			if e.Highlight {
+				b.Highlights++
+			}
+		}
+	}
+	b.Unread += b.extraUnread
+	b.Highlights += b.extraHighlights
+}
+
+// SetCounts applies a backend hotlist: the buffer then reports exactly these
+// totals, and later lines add to them instead of replacing them.
+func (b *Buffer) SetCounts(unread, highlights int) {
+	if DebugOn() {
+		defer func() {
+			Debugf("setCounts %s want=%d/%d by %s now: %s", b.Name, unread, highlights, DebugCaller(2), b.Describe())
+		}()
+	}
+	b.extraUnread, b.extraHighlights = 0, 0
+	b.recount()
+	// The backend says fewer are unread than we hold: the oldest are read.
+	for i := 0; i < len(b.Entries) && b.Unread > unread; i++ {
+		if b.Entries[i].Unread {
+			b.Entries[i].Unread = false
+			b.Unread--
+			if b.Entries[i].Highlight {
+				b.Highlights--
+			}
+		}
+	}
+	b.extraUnread = max(0, unread-b.Unread)
+	b.extraHighlights = max(0, highlights-b.Highlights)
+	b.Unread += b.extraUnread
+	b.Highlights += b.extraHighlights
+}
+func (b *Buffer) MarkRead(at time.Time) {
+	if DebugOn() {
+		Debugf("markRead %s at=%s by %s before: %s", b.Name, debugTime(at), DebugCaller(1), b.Describe())
+	}
+	if at.After(b.ReadAt) {
+		b.ReadAt = at
+	}
+	if len(b.Entries) == 0 || !at.Before(b.Entries[len(b.Entries)-1].At) {
+		b.extraUnread, b.extraHighlights = 0, 0
+	}
+	for i := range b.Entries {
+		if !b.Entries[i].At.After(b.ReadAt) {
+			b.Entries[i].Unread = false
+		}
+	}
+	b.recount()
+}
+func (s *State) Message(m irc.Message, history bool) {
+	if len(m.Params) < 2 {
+		return
+	}
+	target := m.Params[0]
+	if s.Roster.Same(target, s.Nick) {
+		target = m.Nick()
+	}
+	// Notices from the server itself (no user@host), such as "*** Looking up your
+	// hostname", belong in Server. Without this they open a buffer named "*" or
+	// after the server.
+	if m.Command == "NOTICE" && !strings.Contains(m.Prefix, "!") {
+		target = "Server"
+	}
+	at := m.Time(time.Now())
+	if at.IsZero() {
+		at = time.Now()
+	}
+	id := m.Tags["msgid"]
+	if id == "" && m.HasServerTime() {
+		id = fmt.Sprintf("%s:%s:%s", at.UTC().Format(time.RFC3339Nano), m.Prefix, strings.Join(m.Params, "|"))
+	}
+	if strings.HasPrefix(m.Params[1], "\x01") && !strings.HasPrefix(m.Params[1], "\x01ACTION ") {
+		kind := "request"
+		if m.Command == "NOTICE" {
+			kind = "reply"
+		}
+		s.Buffer("Server").Add(Entry{Text: m.Nick() + " CTCP " + kind + ": " + strings.Trim(m.Params[1], "\x01"), At: at})
+		return
+	}
+	text := "<" + m.Nick() + "> " + m.Params[1]
+	body, action := m.Params[1], strings.HasPrefix(m.Params[1], "\x01ACTION ")
+	if action {
+		body = strings.TrimSuffix(strings.TrimPrefix(m.Params[1], "\x01ACTION "), "\x01")
+		text = "* " + m.Nick() + " " + body
+	}
+	own := s.Roster.Same(m.Nick(), s.Nick)
+	highlight := !own && (s.Roster.Same(target, m.Nick()) || IsHighlight(s.Roster, s.Nick, m.Nick(), m.Params[1], s.HighlightWords))
+	if s.OnLine != nil && target != "Server" {
+		s.OnLine(target, m.Tags["msgid"], at, m.Nick(), body, highlight, action)
+	}
+	s.Buffer(target).Add(Entry{ID: id, Text: text, At: at, Unread: !history && !own, Highlight: highlight})
+}
+func HighestPrefix(prefix string) string {
+	for _, mode := range "~&@%+" {
+		if strings.ContainsRune(prefix, mode) {
+			return string(mode)
+		}
+	}
+	if prefix != "" {
+		return prefix[:1]
+	}
+	return ""
+}
+func (s *State) Apply(m irc.Message) {
+	if m.Command == "001" && len(m.Params) > 0 {
+		s.Nick = m.Params[0]
+	}
+	// A QUIT removes the user from the roster, so note where they were first.
+	var quitIn []string
+	if m.Command == "QUIT" {
+		for _, b := range s.Buffers {
+			for _, mem := range s.Roster.Members(b.Name) {
+				if s.Roster.Same(mem.Nick, m.Nick()) {
+					quitIn = append(quitIn, b.Name)
+					break
+				}
+			}
+		}
+	}
+	s.Roster.Apply(m, s.Nick)
+	if m.Command == "QUIT" {
+		for _, name := range quitIn {
+			s.Buffer(name).Add(Entry{Text: "* " + m.Nick() + " quit", At: time.Now(), Unread: true, Kind: EventQuit})
+		}
+		return
+	}
+	if target, topic, ok := TopicChange(m); ok {
+		s.Buffer(target).Topic = topic
+	}
+	if m.Command == "730" || m.Command == "731" {
+		if len(m.Params) > 1 {
+			for _, mask := range strings.Split(m.Params[1], ",") {
+				nick, _, _ := strings.Cut(mask, "!")
+				for _, b := range s.Buffers {
+					if s.Roster.Same(b.Name, nick) {
+						state := "offline"
+						if m.Command == "730" {
+							state = "online"
+						}
+						b.Add(Entry{Text: nick + " is " + state})
+					}
+				}
+			}
+		}
+		return
+	}
+	if m.Command == "NICK" && s.Roster.Same(m.Nick(), s.Nick) && len(m.Params) > 0 {
+		s.Nick = m.Params[0]
+	}
+	if m.Command == "JOIN" && s.Roster.Same(m.Nick(), s.Nick) && len(m.Params) > 0 {
+		s.Buffer(m.Params[0])
+	}
+	if (m.Command == "PRIVMSG" || m.Command == "NOTICE") && len(m.Params) > 1 {
+		s.Message(m, false)
+		return
+	}
+	if target, text, ok := StandardReply(m); ok {
+		// A failure in a channel is worth seeing there. A note can wait.
+		s.Buffer(target).Add(Entry{Text: text, At: time.Now(), Unread: target != "Server" && m.Command != "NOTE"})
+		return
+	}
+	if m.Command == "PING" || m.Command == "PONG" || m.Command == "CAP" || m.Command == "AUTHENTICATE" {
+		return
+	}
+	if m.Command == "JOIN" || m.Command == "PART" || m.Command == "MODE" || m.Command == "TOPIC" {
+		if m.Command == "MODE" {
+			if target, text, ok := ModeText(m); ok {
+				s.Buffer(target).Add(Entry{Text: "* " + text, At: time.Now(), Unread: true, Kind: EventMode})
+				return
+			}
+		}
+		if (m.Command == "JOIN" || m.Command == "PART") && len(m.Params) > 0 {
+			kind, verb := EventJoin, "joined"
+			if m.Command == "PART" {
+				kind, verb = EventPart, "left"
+			}
+			for _, ch := range strings.Split(m.Params[0], ",") {
+				s.Buffer(ch).Add(Entry{Text: "* " + m.Nick() + " " + verb + " " + ch, At: time.Now(), Unread: true, Kind: kind})
+			}
+			return
+		}
+		if len(m.Params) > 0 {
+			s.Buffer(m.Params[0]).Append("* " + m.Nick() + " " + m.Command + " " + strings.Join(m.Params, " "))
+		}
+		return
+	}
+	s.Buffer("Server").Append(m.Command + " " + strings.Join(m.Params, " "))
+}

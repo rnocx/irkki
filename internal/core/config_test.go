@@ -1,0 +1,138 @@
+package core
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/gofrs/flock"
+)
+
+func TestConfigTOMLRoundTripOmitsSecrets(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	want := Config{
+		Version:           1,
+		BindHost:          "192.0.2.10",
+		HighlightKeywords: []string{"release", "incident"},
+		Profiles:          []Profile{{ID: "libera", Name: "Libera", Backend: "irc", Address: "irc.example:6697", SSHSecret: "secret", RelayTOTP: "totp"}},
+		Theme:             ThemeSettings{Name: "Irkki", SplitRatio: 50},
+	}
+	if err := saveConfigAt(path, want); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "secret") || strings.Contains(string(raw), "totp") {
+		t.Fatalf("configuration leaked a secret: %s", raw)
+	}
+	got, err := loadConfigAt(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.BindHost != want.BindHost || len(got.Profiles) != 1 || got.Profiles[0].Name != "Libera" || got.Theme.SplitRatio != 50 {
+		t.Fatalf("configuration round trip = %+v", got)
+	}
+}
+
+func TestAppearanceUpdateSharesRepositoryLock(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("AppData", dir)
+	path, err := ConfigPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := Repository{path}
+	base, err := repo.Merge(nil, []Profile{{ID: "one", Name: "One"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	editing, release := make(chan struct{}), make(chan struct{})
+	done := make(chan error, 3)
+	go func() {
+		done <- UpdateConfig(func(cfg *Config) error {
+			cfg.Theme.Name = "Irkki"
+			close(editing)
+			<-release
+			return nil
+		})
+	}()
+	select {
+	case <-editing:
+	case err := <-done:
+		t.Fatalf("appearance update exited: %v", err)
+	case <-time.After(3 * time.Second):
+		t.Fatal("appearance update did not start")
+	}
+	probe := flock.New(path + ".lock")
+	locked, err := probe.TryLock()
+	if locked {
+		_ = probe.Unlock()
+	}
+	current := CloneProfiles(base)
+	current[0].Address = "irc.example:6697"
+	go func() { _, err := repo.Merge(base, current); done <- err }()
+	readAt := time.Now().UTC().Truncate(time.Second)
+	go func() {
+		done <- repo.SaveBufferSettings("one", "", BufferSettings{Read: map[string]time.Time{"#go": readAt}})
+	}()
+	close(release)
+	for range 3 {
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err != nil || locked {
+		t.Fatalf("appearance did not hold repository lock: acquired=%t, err=%v", locked, err)
+	}
+	cfg, err := LoadConfig()
+	if err != nil || cfg.Theme.Name != "Irkki" || len(cfg.Profiles) != 1 ||
+		cfg.Profiles[0].Address != current[0].Address || !cfg.Profiles[0].ReadMarkers["#go"].Equal(readAt) {
+		t.Fatalf("concurrent settings lost: %+v, %v", cfg, err)
+	}
+}
+
+func TestBufferStateLivesInStateFileNotConfig(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	cfg := Config{Version: 1, Profiles: []Profile{{ID: "libera", Name: "Libera", Nick: "me",
+		BufferOrder: []string{"#go"}, ClosedBuffers: map[string]bool{"#old": true}, MutedBuffers: map[string]bool{"#loud": true},
+		ReadMarkers: map[string]time.Time{"#go": time.Unix(1000, 0).UTC()}}, {ID: "plain", Name: "Plain"}}}
+	if err := saveConfigAt(path, cfg); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(path)
+	for _, key := range []string{"buffer_order", "closed_buffers", "muted_buffers", "read_markers", "hidden_buffers", "network_settings"} {
+		if strings.Contains(string(raw), key) {
+			t.Fatalf("config.toml still holds %s:\n%s", key, raw)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(filepath.Dir(path), "state.toml")); err != nil {
+		t.Fatal(err)
+	}
+	got, err := loadConfigAt(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := got.Profiles[0]
+	if len(p.BufferOrder) != 1 || !p.ClosedBuffers["#old"] || !p.MutedBuffers["#loud"] || !p.ReadMarkers["#go"].Equal(time.Unix(1000, 0)) {
+		t.Fatalf("state not restored: %+v", p)
+	}
+	// An older file that still carries the state keeps it, and moves it on save.
+	old := "version = 1\n[[profiles]]\nid = \"x\"\nname = \"X\"\nbuffer_order = [\"#a\"]\n"
+	path2 := filepath.Join(t.TempDir(), "config.toml")
+	os.WriteFile(path2, []byte(old), 0o600)
+	cfg2, _ := loadConfigAt(path2)
+	if len(cfg2.Profiles[0].BufferOrder) != 1 {
+		t.Fatal("old file lost its state")
+	}
+	saveConfigAt(path2, cfg2)
+	raw2, _ := os.ReadFile(path2)
+	if strings.Contains(string(raw2), "buffer_order") {
+		t.Fatal("state stayed in config.toml after saving")
+	}
+}

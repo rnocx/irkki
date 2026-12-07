@@ -1,0 +1,185 @@
+package core
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+
+	"github.com/BurntSushi/toml"
+)
+
+// Config is Irkki's shared, human-editable configuration. Secrets are kept in
+// the OS keyring, or in an encrypted file, and are deliberately not represented here.
+type Config struct {
+	Version           int              `toml:"version,omitempty"`
+	BindHost          string           `toml:"bind_host,omitempty"`
+	CredentialStore   string           `toml:"credential_store,omitempty"` // auto, keychain or file
+	HighlightKeywords []string         `toml:"highlight_keywords,omitempty"`
+	IgnoreRules       []string         `toml:"ignore_rules,omitempty"` // terminal client
+	Profiles          []Profile        `toml:"profiles"`
+	Theme             ThemeSettings    `toml:"theme"`
+	Sharing           *SharingSettings `toml:"sharing,omitempty"`
+	History           *HistorySettings `toml:"history,omitempty"`
+}
+
+// SharingSettings holds the default hosts for file uploads and encrypted
+// pastes. A blank value means the built-in default, and the per-upload dialogs
+// can still override any of them for a single send.
+type SharingSettings struct {
+	UploadService    string `toml:"upload_service,omitempty"`    // Jirafeau or Litterbox
+	JirafeauServer   string `toml:"jirafeau_server,omitempty"`   // base URL of a Jirafeau install
+	LitterboxServer  string `toml:"litterbox_server,omitempty"`  // base URL, or the full API URL, of a Litterbox install
+	PrivateBinServer string `toml:"privatebin_server,omitempty"` // base URL of a PrivateBin install
+}
+
+type ThemeSettings struct {
+	Name            string        `toml:"name,omitempty"`
+	ThemeBackground bool          `toml:"theme_background"`
+	ColorNicks      bool          `toml:"color_nicks"`
+	ColorChat       bool          `toml:"color_chat"`
+	HideBuffers     bool          `toml:"hide_buffers"`
+	HideNicks       bool          `toml:"hide_nicks"`
+	HideEvents      bool          `toml:"hide_events"`
+	HideMentions    bool          `toml:"hide_mentions"`
+	HideScripts     bool          `toml:"hide_scripts"`
+	ShowNumbers     bool          `toml:"show_numbers"`
+	ShowTyping      bool          `toml:"show_typing"`
+	SendTyping      bool          `toml:"send_typing"`
+	Notify          string        `toml:"notify,omitempty"`      // off, desktop, terminal or bell
+	NickPrefix      string        `toml:"nick_prefix,omitempty"` // text before a nick in chat, such as "<" (config file only)
+	NickSuffix      string        `toml:"nick_suffix,omitempty"` // text after a nick in chat, such as ">" (config file only)
+	ShowModes       bool          `toml:"show_modes,omitempty"`  // put the nick's highest status symbol before it, such as ~ or @
+	SplitHorizontal bool          `toml:"split_horizontal"`
+	SplitRatio      int           `toml:"split_ratio"`
+	SplitActivePane bool          `toml:"split_active_pane"`
+	ClassicLayout   bool          `toml:"classic_layout"`
+	Widths          [2]int        `toml:"widths,omitempty"`
+	CustomThemes    []CustomTheme `toml:"custom_themes,omitempty"`
+}
+
+type CustomTheme struct {
+	Name string `toml:"name"`
+	Text string `toml:"text"`
+}
+
+func ConfigPath() (string, error) {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "irkki", "config.toml"), nil
+}
+
+func LegacyProfilesPath() (string, error) {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "irkki", "connections.json"), nil
+}
+
+func LoadConfig() (Config, error) {
+	path, err := ConfigPath()
+	if err != nil {
+		return Config{}, err
+	}
+	data, err := os.ReadFile(path)
+	if err == nil {
+		var cfg Config
+		_, err = toml.Decode(string(data), &cfg)
+		mergeState(&cfg, path)
+		return cfg, err
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return Config{}, err
+	}
+	legacy, err := LegacyProfilesPath()
+	if err != nil {
+		return Config{}, err
+	}
+	profiles, err := loadJSONProfiles(legacy)
+	if err != nil {
+		return Config{}, err
+	}
+	return Config{Version: 1, Profiles: profiles}, nil
+}
+
+func SaveConfig(cfg Config) error {
+	path, err := ConfigPath()
+	if err != nil {
+		return err
+	}
+	unlock, err := lockSettings(path)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	return saveConfigAt(path, cfg)
+}
+
+func UpdateConfig(update func(*Config) error) error {
+	path, err := ConfigPath()
+	if err != nil {
+		return err
+	}
+	unlock, err := lockSettings(path)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	cfg, err := LoadConfig()
+	if err != nil && !MissingProfiles(err) {
+		return err
+	}
+	if cfg.Version == 0 {
+		cfg.Version = 1
+	}
+	if err := update(&cfg); err != nil {
+		return err
+	}
+	return saveConfigAt(path, cfg)
+}
+
+func loadConfigAt(path string) (Config, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return Config{}, err
+	}
+	var cfg Config
+	_, err = toml.Decode(string(data), &cfg)
+	mergeState(&cfg, path)
+	return cfg, err
+}
+
+func saveConfigAt(path string, cfg Config) error {
+	if cfg.Version == 0 {
+		cfg.Version = 1
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return err
+	}
+	cfg, state := splitState(cfg)
+	if err := saveStateAt(path, state); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(filepath.Dir(path), ".config-*")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	defer os.Remove(tmp)
+	if err = f.Chmod(0600); err == nil {
+		err = toml.NewEncoder(f).Encode(cfg)
+	}
+	if err == nil {
+		err = f.Sync()
+	}
+	closeErr := f.Close()
+	if err != nil {
+		return err
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	return os.Rename(tmp, path)
+}
