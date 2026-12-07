@@ -52,6 +52,17 @@ type formatWord struct {
 	bg      *canvas.Rectangle
 	link    *url.URL
 	newline bool
+	// Text, style and font size are fixed once a word is built, so keep its
+	// size. Asking Fyne again costs a font-metrics lookup.
+	size     fyne.Size
+	measured bool
+}
+
+func (w *formatWord) measure() fyne.Size {
+	if !w.measured {
+		w.size, w.measured = w.MinSize(), true
+	}
+	return w.size
 }
 
 func (w *formatWord) CreateRenderer() fyne.WidgetRenderer {
@@ -68,8 +79,15 @@ type formattedText struct {
 	words      []*formatWord
 	width      float32
 	singleLine bool
+	// Wrapped height for one width. Layout and MinSize ask for it several
+	// times per pass, and only a new width changes it.
+	sizedWidth, sizedHeight float32
 }
-type formatRenderer struct{ owner *formattedText }
+type formatRenderer struct {
+	owner *formattedText
+	// Width the words were last placed at. Same width, skip the move pass.
+	placedWidth float32
+}
 
 func newFormattedText(text string) *formattedText {
 	f := &formattedText{width: 400}
@@ -139,6 +157,9 @@ func splitFormatWords(s string) []string {
 func (f *formattedText) CreateRenderer() fyne.WidgetRenderer { return &formatRenderer{owner: f} }
 func (r *formatRenderer) pack(width float32, move bool) float32 {
 	width = max(24, width)
+	if !move && r.owner.sizedWidth == width {
+		return r.owner.sizedHeight
+	}
 	x, y, h := float32(0), float32(0), activeFontSize+5
 	stopped := false
 	for _, word := range r.owner.words {
@@ -151,7 +172,7 @@ func (r *formatRenderer) pack(width float32, move bool) float32 {
 			}
 			continue
 		}
-		size := word.MinSize()
+		size := word.measure()
 		if r.owner.singleLine && (stopped || x+size.Width > width) {
 			stopped = true
 			if move {
@@ -170,12 +191,17 @@ func (r *formatRenderer) pack(width float32, move bool) float32 {
 		}
 		x += size.Width
 	}
+	r.owner.sizedWidth, r.owner.sizedHeight = width, y+h
 	return y + h
 }
 func (r *formatRenderer) Layout(size fyne.Size) {
 	old := r.pack(r.owner.width, false)
 	r.owner.width = max(24, size.Width)
+	if r.placedWidth == r.owner.width {
+		return
+	}
 	height := r.pack(r.owner.width, true)
+	r.placedWidth = r.owner.width
 	if old != height {
 		r.owner.Refresh()
 	}
