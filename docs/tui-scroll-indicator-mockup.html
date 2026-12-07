@@ -1,0 +1,107 @@
+<div id="irkki-tui-scroll-mockup" aria-label="Irkki TUI scroll indicator mockup">
+  <style>
+    #irkki-tui-scroll-mockup {
+      --terminal-bg: light-dark(#f2f3f5, #11151b);
+      --terminal-panel: light-dark(#ffffff, #1a2029);
+      --terminal-border: light-dark(#b9c0ca, #46515f);
+      --terminal-fg: light-dark(#20252d, #d9e0e8);
+      --terminal-muted: light-dark(#7d8794, #778392);
+      --terminal-accent: light-dark(#087f70, #70dac0);
+      --terminal-alert: light-dark(#a52a35, #ff7180);
+      color: var(--terminal-fg);
+      font: 14px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      display: grid;
+      gap: 12px;
+    }
+    #irkki-tui-scroll-mockup .screen {
+      background: var(--terminal-bg);
+      border: 1px solid var(--terminal-border);
+      padding: 12px;
+      min-width: 0;
+    }
+    #irkki-tui-scroll-mockup .screen-title {
+      color: var(--terminal-accent);
+      margin-bottom: 8px;
+    }
+    #irkki-tui-scroll-mockup .chat {
+      background: var(--terminal-panel);
+      border: 1px solid var(--terminal-border);
+      min-height: 180px;
+      padding: 8px 10px;
+      position: relative;
+      overflow: hidden;
+    }
+    #irkki-tui-scroll-mockup .buffer-title {
+      color: var(--terminal-fg);
+      border-bottom: 1px solid var(--terminal-border);
+      padding-bottom: 5px;
+      margin-bottom: 7px;
+    }
+    #irkki-tui-scroll-mockup .line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #irkki-tui-scroll-mockup .nick { color: var(--terminal-accent); }
+    #irkki-tui-scroll-mockup .dim { color: var(--terminal-muted); }
+    #irkki-tui-scroll-mockup .badge {
+      position: absolute;
+      right: 10px;
+      bottom: 8px;
+      background: var(--terminal-bg);
+      border: 1px solid currentColor;
+      padding: 2px 7px;
+      font-weight: 600;
+    }
+    #irkki-tui-scroll-mockup .away { color: var(--terminal-muted); }
+    #irkki-tui-scroll-mockup .unread { color: var(--terminal-fg); }
+    #irkki-tui-scroll-mockup .highlight { color: var(--terminal-alert); }
+    #irkki-tui-scroll-mockup .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      color: var(--terminal-muted);
+      font-size: 12px;
+    }
+    #irkki-tui-scroll-mockup .legend span { white-space: nowrap; }
+    #irkki-tui-scroll-mockup .legend b { font-size: 15px; }
+    @media (min-width: 760px) {
+      #irkki-tui-scroll-mockup { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      #irkki-tui-scroll-mockup .legend { grid-column: 1 / -1; }
+    }
+  </style>
+  <section class="screen" aria-label="Scrolled up with no unread messages">
+    <div class="screen-title">No new messages</div>
+    <div class="chat">
+      <div class="buffer-title"> Irkki / #general </div>
+      <div class="line"><span class="dim">10:41</span> <span class="nick">alice</span>: deployment is ready</div>
+      <div class="line"><span class="dim">10:42</span> <span class="nick">mira</span>: reviewing the logs now</div>
+      <div class="line"><span class="dim">10:43</span> <span class="nick">jon</span>: looks good here</div>
+      <div class="line dim">⋮</div>
+      <div class="badge away">↓</div>
+    </div>
+  </section>
+  <section class="screen" aria-label="Scrolled up with unread messages">
+    <div class="screen-title">Unread messages</div>
+    <div class="chat">
+      <div class="buffer-title"> Irkki / #general </div>
+      <div class="line"><span class="dim">10:41</span> <span class="nick">alice</span>: deployment is ready</div>
+      <div class="line"><span class="dim">10:42</span> <span class="nick">mira</span>: reviewing the logs now</div>
+      <div class="line"><span class="dim">10:43</span> <span class="nick">jon</span>: looks good here</div>
+      <div class="line dim">⋮</div>
+      <div class="badge unread">↓ 3</div>
+    </div>
+  </section>
+  <section class="screen" aria-label="Scrolled up with unread highlights">
+    <div class="screen-title">Unread highlight</div>
+    <div class="chat">
+      <div class="buffer-title"> Irkki / #general </div>
+      <div class="line"><span class="dim">10:41</span> <span class="nick">alice</span>: deployment is ready</div>
+      <div class="line"><span class="dim">10:42</span> <span class="nick">mira</span>: reviewing the logs now</div>
+      <div class="line"><span class="dim">10:43</span> <span class="nick">jon</span>: Irkki, can you check this?</div>
+      <div class="line dim">⋮</div>
+      <div class="badge highlight">↓ 3!</div>
+    </div>
+  </section>
+  <div class="legend" aria-label="Indicator legend">
+    <span><b class="away">↓</b> away from bottom</span>
+    <span><b class="unread">↓ 3</b> unread messages</span>
+    <span><b class="highlight">↓ 3!</b> unread highlight</span>
+  </div>
+</div>

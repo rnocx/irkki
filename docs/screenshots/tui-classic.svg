@@ -1,0 +1,193 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="956" height="658" viewBox="0 0 956 658" font-family="Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="13">
+<rect width="100%" height="100%" rx="10" fill="#111111"/>
+<circle cx="22" cy="16" r="6" fill="#ff5f56"/><circle cx="42" cy="16" r="6" fill="#ffbd2e"/><circle cx="62" cy="16" r="6" fill="#27c93f"/>
+<text x="10.0" y="34.0" fill="#8d99ae" xml:space="preserve" textLength="15.6" lengthAdjust="spacing">1 </text>
+<rect x="25.6" y="21.0" width="109.2" height="17" fill="#2c4c4d"/>
+<text x="25.6" y="34.0" fill="#f69ab7" font-weight="bold" xml:space="preserve" textLength="109.2" lengthAdjust="spacing">Mentions (2) !</text>
+<text x="189.4" y="34.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<rect x="197.2" y="21.0" width="585.0" height="17" fill="#2c4c4d"/>
+<text x="197.2" y="34.0" fill="#e5eaf3" xml:space="preserve" textLength="585.0" lengthAdjust="spacing"> libera / #go: Irkki: a terminal IRC client | https://example.invalid | b </text>
+<text x="782.2" y="34.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<rect x="790.0" y="21.0" width="7.8" height="17" fill="#000000"/>
+<text x="790.0" y="34.0" fill="#f69ab7" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">~</text>
+<rect x="797.8" y="21.0" width="54.6" height="17" fill="#000000"/>
+<text x="797.8" y="34.0" fill="#ffc27e" xml:space="preserve" textLength="54.6" lengthAdjust="spacing">founder</text>
+<rect x="852.4" y="21.0" width="93.6" height="17" fill="#000000"/>
+<text x="10.0" y="51.0" fill="#8d99ae" xml:space="preserve" textLength="15.6" lengthAdjust="spacing">2 </text>
+<text x="25.6" y="51.0" fill="#70dac0" font-weight="bold" xml:space="preserve" textLength="46.8" lengthAdjust="spacing">libera</text>
+<text x="189.4" y="51.0" fill="#8d99ae" xml:space="preserve" textLength="70.2" lengthAdjust="spacing">│23:58:01</text>
+<text x="322.0" y="51.0" fill="#e0a7ff" xml:space="preserve" textLength="39.0" lengthAdjust="spacing">ronny</text>
+<text x="368.8" y="51.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<text x="376.6" y="51.0" fill="#e5eaf3" xml:space="preserve" textLength="202.8" lengthAdjust="spacing"> late night build is green</text>
+<text x="782.2" y="51.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<rect x="790.0" y="38.0" width="46.8" height="17" fill="#000000"/>
+<text x="790.0" y="51.0" fill="#91b8ff" xml:space="preserve" textLength="46.8" lengthAdjust="spacing">&amp;admin</text>
+<rect x="836.8" y="38.0" width="109.2" height="17" fill="#000000"/>
+<text x="10.0" y="68.0" fill="#8d99ae" xml:space="preserve" textLength="15.6" lengthAdjust="spacing">3 </text>
+<text x="25.6" y="68.0" fill="#e5eaf3" xml:space="preserve" textLength="23.4" lengthAdjust="spacing">#go</text>
+<text x="189.4" y="68.0" fill="#8d99ae" xml:space="preserve" textLength="390.0" lengthAdjust="spacing">│──── Day changed to Sunday, 15 November 2026 ────</text>
+<text x="782.2" y="68.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<rect x="790.0" y="55.0" width="7.8" height="17" fill="#000000"/>
+<text x="790.0" y="68.0" fill="#b0d888" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">@</text>
+<rect x="797.8" y="55.0" width="39.0" height="17" fill="#000000"/>
+<text x="797.8" y="68.0" fill="#e0a7ff" xml:space="preserve" textLength="39.0" lengthAdjust="spacing">ronny</text>
+<rect x="836.8" y="55.0" width="109.2" height="17" fill="#000000"/>
+<text x="10.0" y="85.0" fill="#8d99ae" xml:space="preserve" textLength="15.6" lengthAdjust="spacing">4 </text>
+<text x="25.6" y="85.0" fill="#e5eaf3" xml:space="preserve" textLength="78.0" lengthAdjust="spacing">#linux (1)</text>
+<text x="189.4" y="85.0" fill="#8d99ae" xml:space="preserve" textLength="70.2" lengthAdjust="spacing">│09:01:12</text>
+<text x="337.6" y="85.0" fill="#b0d888" xml:space="preserve" textLength="23.4" lengthAdjust="spacing">--&gt;</text>
+<text x="368.8" y="85.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<text x="384.4" y="85.0" fill="#b0d888" xml:space="preserve" textLength="156.0" lengthAdjust="spacing">admin has joined #go</text>
+<text x="782.2" y="85.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<rect x="790.0" y="72.0" width="7.8" height="17" fill="#000000"/>
+<text x="790.0" y="85.0" fill="#70dac0" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">%</text>
+<rect x="797.8" y="72.0" width="46.8" height="17" fill="#000000"/>
+<text x="797.8" y="85.0" fill="#86d4f2" xml:space="preserve" textLength="46.8" lengthAdjust="spacing">halfop</text>
+<rect x="844.6" y="72.0" width="101.4" height="17" fill="#000000"/>
+<text x="10.0" y="102.0" fill="#8d99ae" xml:space="preserve" textLength="15.6" lengthAdjust="spacing">5 </text>
+<text x="25.6" y="102.0" fill="#f69ab7" font-weight="bold" xml:space="preserve" textLength="85.8" lengthAdjust="spacing">alice (1) !</text>
+<text x="189.4" y="102.0" fill="#8d99ae" xml:space="preserve" textLength="70.2" lengthAdjust="spacing">│09:02:40</text>
+<text x="306.4" y="102.0" fill="#ffc27e" xml:space="preserve" textLength="54.6" lengthAdjust="spacing">founder</text>
+<text x="368.8" y="102.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<text x="376.6" y="102.0" fill="#e5eaf3" xml:space="preserve" textLength="132.6" lengthAdjust="spacing"> morning everyone</text>
+<text x="782.2" y="102.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<rect x="790.0" y="89.0" width="7.8" height="17" fill="#000000"/>
+<text x="790.0" y="102.0" fill="#ffc27e" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">+</text>
+<rect x="797.8" y="89.0" width="46.8" height="17" fill="#000000"/>
+<text x="797.8" y="102.0" fill="#e0a7ff" xml:space="preserve" textLength="46.8" lengthAdjust="spacing">voiced</text>
+<rect x="844.6" y="89.0" width="101.4" height="17" fill="#000000"/>
+<text x="10.0" y="119.0" fill="#8d99ae" xml:space="preserve" textLength="15.6" lengthAdjust="spacing">6 </text>
+<text x="25.6" y="119.0" fill="#70dac0" font-weight="bold" xml:space="preserve" textLength="31.2" lengthAdjust="spacing">oftc</text>
+<text x="189.4" y="119.0" fill="#8d99ae" xml:space="preserve" textLength="70.2" lengthAdjust="spacing">│09:03:05</text>
+<text x="267.4" y="119.0" fill="#f69ab7" xml:space="preserve" textLength="46.8" lengthAdjust="spacing">日本語ニック</text>
+<text x="322.0" y="119.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<text x="329.8" y="119.0" fill="#e5eaf3" xml:space="preserve" textLength="93.6" lengthAdjust="spacing"> こんにちは、元気ですか</text>
+<text x="649.6" y="119.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<rect x="657.4" y="106.0" width="7.8" height="17" fill="#000000"/>
+<rect x="665.2" y="106.0" width="15.6" height="17" fill="#000000"/>
+<text x="665.2" y="119.0" fill="#e0a7ff" xml:space="preserve" textLength="15.6" lengthAdjust="spacing">me</text>
+<rect x="680.8" y="106.0" width="132.6" height="17" fill="#000000"/>
+<text x="10.0" y="136.0" fill="#8d99ae" xml:space="preserve" textLength="15.6" lengthAdjust="spacing">7 </text>
+<text x="25.6" y="136.0" fill="#e5eaf3" xml:space="preserve" textLength="85.8" lengthAdjust="spacing">#debian (1)</text>
+<text x="189.4" y="136.0" fill="#8d99ae" xml:space="preserve" textLength="70.2" lengthAdjust="spacing">│09:04:30</text>
+<text x="322.0" y="136.0" fill="#e0a7ff" xml:space="preserve" textLength="39.0" lengthAdjust="spacing">ronny</text>
+<text x="368.8" y="136.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<text x="376.6" y="136.0" fill="#e5eaf3" xml:space="preserve" textLength="405.6" lengthAdjust="spacing"> this is a deliberately long message so that it has </text>
+<text x="782.2" y="136.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<rect x="790.0" y="123.0" width="7.8" height="17" fill="#000000"/>
+<rect x="797.8" y="123.0" width="39.0" height="17" fill="#000000"/>
+<text x="797.8" y="136.0" fill="#ffc27e" xml:space="preserve" textLength="39.0" lengthAdjust="spacing">plain</text>
+<rect x="836.8" y="123.0" width="109.2" height="17" fill="#000000"/>
+<text x="189.4" y="153.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<text x="197.2" y="153.0" fill="#e5eaf3" xml:space="preserve" textLength="585.0" lengthAdjust="spacing">                        to wrap across more than one row of the chat view, </text>
+<text x="782.2" y="153.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<rect x="790.0" y="140.0" width="7.8" height="17" fill="#000000"/>
+<rect x="797.8" y="140.0" width="46.8" height="17" fill="#000000"/>
+<text x="797.8" y="153.0" fill="#f69ab7" xml:space="preserve" textLength="46.8" lengthAdjust="spacing">日本語ニック</text>
+<rect x="844.6" y="140.0" width="54.6" height="17" fill="#000000"/>
+<text x="189.4" y="170.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<text x="197.2" y="170.0" fill="#e5eaf3" xml:space="preserve" textLength="577.2" lengthAdjust="spacing">                        which is exactly what a hanging indent must handle</text>
+<text x="782.2" y="170.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<rect x="790.0" y="157.0" width="156.0" height="17" fill="#000000"/>
+<text x="189.4" y="187.0" fill="#8d99ae" xml:space="preserve" textLength="70.2" lengthAdjust="spacing">│09:05:00</text>
+<text x="353.2" y="187.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">*</text>
+<text x="368.8" y="187.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<text x="376.6" y="187.0" fill="#e5eaf3" xml:space="preserve" textLength="148.2" lengthAdjust="spacing"> voiced waves hello</text>
+<text x="782.2" y="187.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<rect x="790.0" y="174.0" width="156.0" height="17" fill="#000000"/>
+<text x="189.4" y="204.0" fill="#8d99ae" xml:space="preserve" textLength="70.2" lengthAdjust="spacing">│09:06:10</text>
+<text x="337.6" y="204.0" fill="#8d99ae" xml:space="preserve" textLength="23.4" lengthAdjust="spacing">&lt;--</text>
+<text x="368.8" y="204.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<text x="384.4" y="204.0" fill="#8d99ae" xml:space="preserve" textLength="109.2" lengthAdjust="spacing">plain has quit</text>
+<text x="782.2" y="204.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<rect x="790.0" y="191.0" width="156.0" height="17" fill="#000000"/>
+<text x="189.4" y="221.0" fill="#8d99ae" xml:space="preserve" textLength="70.2" lengthAdjust="spacing">│09:07:00</text>
+<text x="345.4" y="221.0" fill="#e0a7ff" xml:space="preserve" textLength="15.6" lengthAdjust="spacing">me</text>
+<text x="368.8" y="221.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<text x="376.6" y="221.0" fill="#e5eaf3" xml:space="preserve" textLength="85.8" lengthAdjust="spacing"> thanks all</text>
+<text x="782.2" y="221.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<rect x="790.0" y="208.0" width="156.0" height="17" fill="#000000"/>
+<text x="189.4" y="238.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<text x="197.2" y="238.0" fill="#e5eaf3" xml:space="preserve" textLength="187.2" lengthAdjust="spacing">──────── unread ────────</text>
+<text x="782.2" y="238.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<rect x="790.0" y="225.0" width="156.0" height="17" fill="#000000"/>
+<text x="189.4" y="255.0" fill="#8d99ae" xml:space="preserve" textLength="70.2" lengthAdjust="spacing">│09:08:00</text>
+<text x="314.2" y="255.0" fill="#f69ab7" font-weight="bold" xml:space="preserve" textLength="46.8" lengthAdjust="spacing">halfop</text>
+<text x="368.8" y="255.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<text x="376.6" y="255.0" fill="#e5eaf3" xml:space="preserve" textLength="202.8" lengthAdjust="spacing"> me: did you push the fix?</text>
+<text x="782.2" y="255.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<rect x="790.0" y="242.0" width="156.0" height="17" fill="#000000"/>
+<text x="189.4" y="272.0" fill="#8d99ae" xml:space="preserve" textLength="70.2" lengthAdjust="spacing">│09:09:00</text>
+<text x="314.2" y="272.0" fill="#e0a7ff" xml:space="preserve" textLength="46.8" lengthAdjust="spacing">voiced</text>
+<text x="368.8" y="272.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<text x="376.6" y="272.0" fill="#e5eaf3" xml:space="preserve" textLength="101.4" lengthAdjust="spacing"> also, lunch?</text>
+<text x="782.2" y="272.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<rect x="790.0" y="259.0" width="156.0" height="17" fill="#000000"/>
+<text x="189.4" y="289.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<text x="782.2" y="289.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<rect x="790.0" y="276.0" width="156.0" height="17" fill="#000000"/>
+<text x="189.4" y="306.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<text x="782.2" y="306.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<rect x="790.0" y="293.0" width="156.0" height="17" fill="#000000"/>
+<text x="189.4" y="323.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<text x="782.2" y="323.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<rect x="790.0" y="310.0" width="156.0" height="17" fill="#000000"/>
+<text x="189.4" y="340.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<text x="782.2" y="340.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<rect x="790.0" y="327.0" width="156.0" height="17" fill="#000000"/>
+<text x="189.4" y="357.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<text x="782.2" y="357.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<rect x="790.0" y="344.0" width="156.0" height="17" fill="#000000"/>
+<text x="189.4" y="374.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<text x="782.2" y="374.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<rect x="790.0" y="361.0" width="156.0" height="17" fill="#000000"/>
+<text x="189.4" y="391.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<text x="782.2" y="391.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<rect x="790.0" y="378.0" width="156.0" height="17" fill="#000000"/>
+<text x="189.4" y="408.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<text x="782.2" y="408.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<rect x="790.0" y="395.0" width="156.0" height="17" fill="#000000"/>
+<text x="189.4" y="425.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<text x="782.2" y="425.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<rect x="790.0" y="412.0" width="156.0" height="17" fill="#000000"/>
+<text x="189.4" y="442.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<text x="782.2" y="442.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<rect x="790.0" y="429.0" width="156.0" height="17" fill="#000000"/>
+<text x="189.4" y="459.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<text x="782.2" y="459.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<rect x="790.0" y="446.0" width="156.0" height="17" fill="#000000"/>
+<text x="189.4" y="476.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<text x="782.2" y="476.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<rect x="790.0" y="463.0" width="156.0" height="17" fill="#000000"/>
+<text x="189.4" y="493.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<text x="782.2" y="493.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<rect x="790.0" y="480.0" width="156.0" height="17" fill="#000000"/>
+<text x="189.4" y="510.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<text x="782.2" y="510.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<rect x="790.0" y="497.0" width="156.0" height="17" fill="#000000"/>
+<text x="189.4" y="527.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<text x="782.2" y="527.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<rect x="790.0" y="514.0" width="156.0" height="17" fill="#000000"/>
+<text x="189.4" y="544.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<text x="782.2" y="544.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<rect x="790.0" y="531.0" width="156.0" height="17" fill="#000000"/>
+<text x="189.4" y="561.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<text x="782.2" y="561.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<rect x="790.0" y="548.0" width="156.0" height="17" fill="#000000"/>
+<text x="189.4" y="578.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<text x="782.2" y="578.0" fill="#8d99ae" xml:space="preserve" textLength="7.8" lengthAdjust="spacing">│</text>
+<rect x="790.0" y="565.0" width="156.0" height="17" fill="#000000"/>
+<rect x="10.0" y="582.0" width="273.0" height="17" fill="#2c4c4d"/>
+<text x="10.0" y="595.0" fill="#e5eaf3" xml:space="preserve" textLength="273.0" lengthAdjust="spacing"> [09:10] [me] [3:libera/#go] [Act: </text>
+<rect x="283.0" y="582.0" width="15.6" height="17" fill="#2c4c4d"/>
+<text x="283.0" y="595.0" fill="#f69ab7" font-weight="bold" xml:space="preserve" textLength="15.6" lengthAdjust="spacing">1!</text>
+<rect x="298.6" y="582.0" width="23.4" height="17" fill="#2c4c4d"/>
+<text x="298.6" y="595.0" fill="#e5eaf3" xml:space="preserve" textLength="23.4" lengthAdjust="spacing">,4,</text>
+<rect x="322.0" y="582.0" width="15.6" height="17" fill="#2c4c4d"/>
+<text x="322.0" y="595.0" fill="#f69ab7" font-weight="bold" xml:space="preserve" textLength="15.6" lengthAdjust="spacing">5!</text>
+<rect x="337.6" y="582.0" width="608.4" height="17" fill="#2c4c4d"/>
+<text x="337.6" y="595.0" fill="#e5eaf3" xml:space="preserve" textLength="608.4" lengthAdjust="spacing">,7]                                                                           </text>
+<text x="10.0" y="612.0" fill="#70dac0" xml:space="preserve" textLength="39.0" lengthAdjust="spacing">[me] </text>
+<text x="899.2" y="612.0" fill="#70dac0" xml:space="preserve" textLength="31.2" lengthAdjust="spacing">File</text>
+<text x="10.0" y="629.0" fill="#70dac0" xml:space="preserve" textLength="546.0" lengthAdjust="spacing">Irkki terminal | Ctrl+N connect · Ctrl+P switch · F2 settings · /help</text>
+</svg>

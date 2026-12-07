@@ -1,0 +1,131 @@
+# Development
+
+## Build and test
+
+Irkki requires Go 1.26 or newer and selects Go 1.26.11 through `go.mod` for patched release builds. Verify the toolchain used by the shell with:
+
+```sh
+go version
+```
+
+If Linux reports an older version, update the active Go installation or adjust `PATH` before running the commands below. Go versions older than 1.21 may report `invalid go version` for the module directive instead of the clearer minimum-version error.
+
+```sh
+go build -o irkki ./cmd/irkki
+go vet ./...
+go test -race ./...
+```
+
+That build includes the desktop client when cgo is on. For the terminal client alone, which is pure Go and cross-compiles, set `CGO_ENABLED=0`:
+
+```sh
+CGO_ENABLED=0 go build -o irkki ./cmd/irkki
+```
+
+Tests run against local fixtures and never reach a public IRC server. The terminal client needs no C toolchain. The desktop interface (`irkki --gui`, built into `cmd/irkki` when cgo is on) uses [Fyne](https://docs.fyne.io/started/), which wants a C compiler and graphics libraries: Xcode tools on macOS, MSYS2/MinGW on Windows, `gcc libgl1-mesa-dev xorg-dev` on Debian and Ubuntu. For headless builds, add `-tags ci`:
+
+```sh
+go test -race -tags ci ./...
+go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 -tags ci ./...
+go build -tags ci -o irkki ./cmd/irkki
+```
+
+GitHub Actions runs both on macOS, Linux and Windows. A separate release workflow runs when you push a version tag (see [Releasing](#releasing)).
+
+The official scripts have their own GitHub Actions workflow in `rnocx/irkki-scripts`. It checks that the script catalog matches the published Lua files.
+
+The table in [commands.md](commands.md) is generated from the command registry. After you change the registry, run `UPDATE_README=1 go test ./internal/command` and commit the result.
+
+## Version information
+
+`/version` (and `irkki --version`) reports the release, the commit and when the binary was compiled. A release build sets the first and last:
+
+```sh
+go build -ldflags "-X github.com/rnocx/irkki/internal/version.Version=0.3.0 \
+  -X github.com/rnocx/irkki/internal/version.BuildDate=$(date -u +%Y-%m-%dT%H:%M:%SZ)" ./cmd/irkki
+```
+
+Without them a binary says it was built from source and shows the commit and its date, because Go records no compile time. `go run` is detected and reported as such. `/version -o` sends the line to the current conversation.
+
+## Releasing
+
+On GitHub, pushing the tag in step 1 starts the release workflow, which builds and publishes everything. Skip steps 2 and 3 in that case, and read [Releases with the desktop client](#releases-with-the-desktop-client) for what it produces. Steps 2 and 3 are the manual route. They give you terminal-only archives and work on any host.
+
+1. Tag the commit: `git tag -s v0.3.0`, and push the tag.
+2. Build from a clean checkout of that tag:
+
+   ```sh
+   scripts/release.sh 0.3.0
+   ```
+
+   This writes `irkki_0.3.0_<os>_<arch>.tar.gz` (`.zip` on Windows) and `SHA256SUMS-0.3.0` into `dist/`. It refuses to run if the tree is dirty or the tag isn't on the current commit (`ALLOW_DIRTY=1` overrides that for a trial build). Set `SOURCE_DATE_EPOCH` for a repeatable build time.
+3. Publish the files in `dist/` as a release for the tag. The script never uploads, so the host can change.
+
+   GitHub, with [`gh`](https://cli.github.com/):
+
+   ```sh
+   gh release create v0.3.0 --title v0.3.0 --notes-file notes.md \
+     dist/irkki_0.3.0_*.tar.gz dist/irkki_0.3.0_*.zip dist/SHA256SUMS-0.3.0
+   ```
+
+### Releases with the desktop client
+
+`scripts/release.sh` can't build the desktop client, because Fyne needs cgo and cgo doesn't cross-compile. On GitHub, `.github/workflows/release.yml` covers that. Pushing a tag like `v0.3.0` runs it, and it attaches these files to a new release:
+
+- the terminal-only `irkki_<version>_<os>_<arch>` archives from `scripts/release.sh`, which have no C library dependencies at run time
+- `irkki-desktop_<version>_<os>_<arch>` archives with `--gui` included, built natively on macOS (arm64 and amd64), Linux (amd64 and arm64) and Windows (amd64)
+- `Irkki.app` inside each macOS desktop archive, with a launcher that starts the GUI
+- one `SHA256SUMS-<version>` file for all of them
+
+The terminal-only archives stay because a desktop build on Linux links against libGL and X11, so it won't start on a server that lacks them, even for the terminal interface.
+
+Published releases are available at [github.com/rnocx/irkki/releases](https://github.com/rnocx/irkki/releases).
+
+## Icon and installers
+
+The icon is `packaging/irkki.svg`. After editing it, `go run packaging/mkicons.go` regenerates `packaging/icons/*.png`, `packaging/irkki.ico`, `packaging/irkki.icns` and `cmd/irkki/icon.png`, which the GUI embeds and sets as its window icon. Commit the generated files.
+
+`scripts/install.sh` (Linux, macOS) and `scripts/install.ps1` (Windows) build `irkki` with the desktop client from a checkout, or take a finished binary with `--binary` / `-Binary`, and put it in place with the icon. `scripts/release.sh` builds with `CGO_ENABLED=0` so it can cross-compile, which leaves the Fyne client out. Terminal-only release binaries print an error for `--gui`. Desktop-enabled builds choose the GUI when launched without a terminal, while app bundles explicitly launch with `--gui`.
+
+## Layout
+
+| Path | Purpose |
+| --- | --- |
+| `cmd/irkki` | Entry point: terminal UI in terminals, desktop UI for desktop launches; explicit `--tui` / `--gui` overrides |
+| `internal/version` | Release, commit and build time for `/version` |
+| `internal/tui` | Terminal widgets, dialogs and commands |
+| `internal/core` | Profiles, credentials, transport, unread and buffer state shared by both frontends |
+| `internal/irc` | IRC engine: TLS, parser, roster, bounded and validated writes |
+| `internal/relay` | WeeChat API WebSocket client |
+| `internal/injected` | Injected backend |
+| `internal/tunnel` | OpenSSH forwarding |
+| `internal/share` | HTTPS uploads, paste splitting, PrivateBin |
+| `internal/credentials` | OS keychain access |
+| `internal/appearance` | Themes and fonts |
+| `internal/script` | Lua scripting engine, shared by both frontends |
+| `internal/scripthost` | The frontend-independent part of the scripting wiring: events, verdicts, `/script` parsing, approval text |
+| `internal/ui` | Desktop frontend |
+
+The module path is `github.com/rnocx/irkki`.
+
+## Screenshots
+
+The README and [feature showcase](index.html) use Irkki's visual fixtures with sample conversations. To regenerate the source captures, run:
+
+```sh
+preview_dir=$(mktemp -d)
+IRKKI_RENDER_DIR="$preview_dir" IRKKI_PREVIEW_DIR="$preview_dir" \
+  go test -tags ci ./internal/tui ./internal/ui -run 'Test(RenderDump|DesktopPreview)$' -count=1
+```
+
+The desktop images come directly from the Fyne canvas. The terminal PNGs are browser captures of `render-off-120x36.html` and `render-off-split-v.html`, with each terminal cell sized to one or two monospace columns. The browser viewport is 1038 × 630 CSS pixels with a device scale factor of 2. The earlier terminal SVGs came from a tmux session against a scripted local IRC server.
+
+## Feature showcase
+
+Serve the static feature showcase from the repository root:
+
+```sh
+python3 -m http.server --bind 127.0.0.1 --directory docs 8000
+```
+
+Open `http://127.0.0.1:8000/`. The showcase uses HTML and CSS and needs no build step.

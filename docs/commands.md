@@ -1,0 +1,71 @@
+# Command reference
+
+Every slash command, and which frontend has it. In Irkki's terminal client,
+`/help` shows the same list grouped by topic, and `/help command` describes one.
+
+| Command | Action | Available in |
+| --- | --- | --- |
+| `/join #channel [key]` | join a channel, with its key if it has one | Both |
+| `/part [#channel] [reason]` | leave a channel | Both |
+| `/query nick` | open a private conversation | Both |
+| `/msg nick message` | send a private message | Both |
+| `/me action` | send an action to this conversation | Both |
+| `/sysinfo [show]` | send your OS, CPU, RAM and uptime to this conversation (show: only display it to you) | Terminal |
+| `/vault [lock\|unlock\|passwd]` | lock or unlock the encrypted password file, or change its master password | Terminal |
+| `/version [-o]` | show the Irkki release, commit and build time (-o: send it to this conversation) | Both |
+| `/nick nickname` | change your nickname | Both |
+| `/whois nickname` | look up a nickname (results in Server) | Both |
+| `/userinfo nickname` | show learned account/presence details | Both |
+| `/nickmenu` | open nickname actions | Terminal |
+| `/topic [text]` | view or set the channel topic (/topic - clears it) | Both |
+| `/clear` | clear this buffer's local transcript | Desktop |
+| `/help [command]` | list commands, or describe one | Both |
+| `/mentions` | open your mentions | Both |
+| `/next` | jump to the next unread buffer | Terminal |
+| `/share [path]` | review a file upload | Desktop |
+| `/paste [text or file path]` | review text before sending it: as lines, one draft line, an upload or an encrypted PrivateBin paste | Both |
+| `/upload [path]` | upload a file after review (default files.nixsec.se) | Terminal |
+| `/cancel` | stop pending sends and uploads | Terminal |
+| `/list [search]` | browse channels | Desktop |
+| `/buffer` | manage visible, hidden and ordered buffers | Desktop |
+| `/hide` | hide this buffer | Desktop |
+| `/close` | close this buffer (on Server, the network) | Both |
+| `/go [number\|name]` | jump to a buffer by number or name, or back to the last one | Terminal |
+| `/numbers [on\|off]` | show or hide buffer numbers in the buffer list | Terminal |
+| `/move N` | move this buffer to position N | Both |
+| `/ignore [nick or mask]` | ignore a nickname or mask | Both |
+| `/unignore [nick or mask]` | stop ignoring a nickname or mask | Both |
+| `/events [on\|off]` | show or hide join/part/quit lines, or toggle with no argument | Both |
+| `/mentionwin [on\|off]` | show or hide the Mentions window (not shown when a highmon buffer exists) | Terminal |
+| `/script [list\|available\|upgrade\|install\|update\|load\|unload\|reload\|enable\|disable\|autoload\|unautoload\|revoke] [name]` | open the Scripts list, or manage a Lua script (enable = autoload and load; revoke forgets approved permissions, available refreshes the online list, install, update and upgrade fetch official scripts) | Both |
+| `/debug [on\|off\|state]` | trace unread/mention handling to a local file for troubleshooting | Terminal |
+| `/search [from:nick] [in:#channel] [net:network] words` | search the saved chat history across your networks | Both |
+| `/typing [show\|send] [on\|off]` | show who is typing, and choose whether others see when you are (sending is off by default) | Both |
+| `/notify [off\|desktop\|terminal\|bell\|test]` | alert on mentions and private messages: a desktop notification, a terminal notification (works over SSH) or the bell | Terminal |
+| `/mute [on\|off]` | keep this buffer quiet: no alerts or unread count, mentions still show | Both |
+| `/hideevents [on\|off]` | hide join/part/quit lines in this buffer only | Both |
+| `/quiet` | toggle quiet channel events | Desktop |
+| `/cap [offered]` | list negotiated IRCv3 capabilities (offered: what the server advertised) | Both |
+| `/history` | load older messages | Both |
+| `/networks` | manage Injected/soju networks or refresh bouncer networks | Both |
+| `/split [horizontal\|vertical] [buffer]` | show another buffer in a resizable split | Terminal |
+| `/focus [mentions]` | focus the other split buffer or global Mentions | Terminal |
+| `/unsplit` | close the secondary buffer pane | Terminal |
+| `/connect` | shortcut for /settings connections (Ctrl+N) | Terminal |
+| `/disconnect` | disconnect this network | Terminal |
+| `/reconnect` | reconnect this network | Terminal |
+| `/settings [appearance\|chat\|layout\|notifications\|keys\|connections\|sharing\|history\|classic]` | open settings, or jump straight to a section | Both |
+| `/save` | save profiles, layout, theme, and other configuration | Both |
+| `/theme` | shortcut for /settings appearance | Terminal |
+| `/keybinds` | shortcut for /settings keys | Both |
+| `/width [buffers\|nicks N]` | resize a sidebar (10-60 columns), or open layout settings with no arguments | Terminal |
+| `/op nickname` | give channel operator status | Both |
+| `/deop nickname` | remove channel operator status | Both |
+| `/voice nickname` | give voice | Both |
+| `/devoice nickname` | remove voice | Both |
+| `/kick nickname [reason]` | remove a channel member | Both |
+| `/ban mask` | add a channel ban | Both |
+| `/unban mask` | remove a channel ban | Both |
+| `/ctcp nickname VERSION\|PING\|TIME` | query a client | Both |
+| `/quit` | quit Irkki | Terminal |
+| `//text` | Send text beginning with `/` | Both |

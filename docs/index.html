@@ -1,0 +1,513 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Irkki is an IRC client for the terminal and desktop, with one shared tree for every network and support for soju, ZNC, and WeeChat Relay.">
+  <meta name="theme-color" content="#080d10">
+  <title>Irkki, IRC for the terminal and desktop</title>
+  <link rel="icon" type="image/png" href="screenshots/irkki-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;600;700&family=JetBrains+Mono:wght@400;700&display=swap">
+  <link rel="stylesheet" href="showcase.css">
+</head>
+<body>
+  <header class="wrap masthead">
+    <a class="brand" href="./"><img src="screenshots/irkki-icon.png" width="30" height="30" alt="">Irkki</a>
+    <nav aria-label="Main">
+      <a href="#features">Features</a>
+      <a href="#install">Install</a>
+      <a href="https://github.com/rnocx/irkki">Source</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="wrap hero" aria-labelledby="title">
+      <h1 id="title">All your IRC networks in one window.</h1>
+      <p>Irkki keeps channels, private messages, and mentions together. Use it in the terminal, or on the desktop.</p>
+      <div class="actions">
+        <a class="btn" href="https://github.com/rnocx/irkki/releases">Download Irkki</a>
+        <a href="https://github.com/rnocx/irkki/blob/main/docs/getting-started.md">Read the getting started guide</a>
+      </div>
+    </section>
+
+    <section class="wrap stage" aria-label="Interactive Irkki demo">
+      <div class="toolbar">
+        <div class="seg" role="tablist" aria-label="Client">
+          <button role="tab" id="tab-tui" aria-selected="true" aria-controls="tui">Terminal</button>
+          <button role="tab" id="tab-gui" aria-selected="false" aria-controls="gui" tabindex="-1">Desktop</button>
+        </div>
+        <div class="options" id="opt-tui">
+          Layout
+          <div class="seg" role="group" aria-label="Terminal layout">
+            <button data-layout="modern" aria-pressed="true">Modern</button>
+            <button data-layout="classic" aria-pressed="false">Classic</button>
+            <button data-layout="split" aria-pressed="false">Split</button>
+          </div>
+        </div>
+        <div class="options" id="opt-gui" hidden>
+          Theme
+          <div class="seg" role="group" aria-label="Desktop theme">
+            <button data-theme="dark" aria-pressed="true">Dark</button>
+            <button data-theme="light" aria-pressed="false">Light</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="frame">
+        <div class="titlebar" aria-hidden="true"><i></i><i></i><i></i><span id="frame-title">irkki</span></div>
+
+        <div class="view" id="view-tui">
+          <div id="tui" data-layout="modern" role="tabpanel" aria-labelledby="tab-tui">
+            <div class="pane t-side"><span class="legend">Networks</span><ul class="tree" id="t-tree"></ul></div>
+            <div class="t-main" id="t-main"></div>
+            <div class="pane t-users"><span class="legend">Users</span><div class="nl" id="t-users"></div></div>
+            <div class="t-stat" id="t-stat"></div>
+            <form class="t-form" id="t-form" autocomplete="off">
+              <label for="t-input" id="t-prompt">[me] &gt;</label>
+              <input id="t-input" spellcheck="false" autocapitalize="off">
+            </form>
+          </div>
+          <div class="switcher" id="switcher" hidden>
+            <div class="box">
+              <input id="sw-input" placeholder="Jump to a buffer" aria-label="Jump to a buffer" spellcheck="false" autocomplete="off">
+              <ul id="sw-list" role="listbox"></ul>
+            </div>
+          </div>
+        </div>
+
+        <div class="view" id="view-gui" hidden>
+          <div id="gui" data-theme="dark" role="tabpanel" aria-labelledby="tab-gui">
+            <nav class="g-side" id="g-side" aria-label="Buffers"></nav>
+            <div class="g-main">
+              <div class="g-head" id="g-head"></div>
+              <div class="log" id="g-log"></div>
+              <form class="g-compose" id="g-form" autocomplete="off">
+                <input id="g-input" aria-label="Message" spellcheck="false">
+                <button type="submit" aria-label="Send">&#10148;</button>
+              </form>
+            </div>
+            <div class="g-users" id="g-users"></div>
+          </div>
+        </div>
+      </div>
+      <p class="hint" id="hint">Click a channel, type <kbd>/help</kbd>, or press <kbd>Ctrl</kbd>+<kbd>P</kbd> inside the window to jump between buffers.</p>
+    </section>
+
+    <section class="block" id="features" aria-labelledby="features-title">
+      <div class="wrap">
+        <h2 id="features-title">Built around the way you use IRC</h2>
+        <dl class="features">
+          <div>
+            <dt>One tree for every network</dt>
+            <dd>Unread counts and mentions from every network sit in the same list. Press <kbd>Ctrl</kbd>+<kbd>P</kbd> to find a buffer by name.</dd>
+          </div>
+          <div>
+            <dt>Direct or through a bouncer</dt>
+            <dd>Connect over TLS, discover networks on soju or ZNC, or use WeeChat Relay. SASL, server-time, chat history, and read markers are supported.</dd>
+          </div>
+          <div>
+            <dt>A layout that fits</dt>
+            <dd>Split the chat pane, switch to the classic WeeChat and irssi layout, use your terminal palette, or import a Ghostty theme.</dd>
+          </div>
+          <div>
+            <dt>Review before you share</dt>
+            <dd>Preview long pastes, send an encrypted PrivateBin link instead, and confirm file uploads before they start.</dd>
+          </div>
+          <div>
+            <dt>Credentials stay protected</dt>
+            <dd>Store passwords in the OS keychain or an encrypted file, and add an SSH tunnel when a network needs one.</dd>
+          </div>
+          <div>
+            <dt>Script it in Lua</dt>
+            <dd>React to chat events and add your own slash commands. <a href="https://github.com/rnocx/irkki/blob/main/docs/writing-scripts.md">Read the scripting guide</a>.</dd>
+          </div>
+        </dl>
+      </div>
+    </section>
+
+    <section class="block" id="install" aria-labelledby="install-title">
+      <div class="wrap">
+        <h2 id="install-title">Up and running in a minute</h2>
+        <div class="install">
+          <div class="cmd"><code>go install github.com/rnocx/irkki/cmd/irkki@latest</code><button type="button" data-copy="go install github.com/rnocx/irkki/cmd/irkki@latest">Copy</button></div>
+          <p>Or <a href="https://github.com/rnocx/irkki/releases">download a prebuilt binary</a> for macOS, Linux, or Windows. Then run <kbd>irkki</kbd> for the terminal, or <kbd>irkki --gui</kbd> for the desktop client if your build includes it. Press <kbd>Ctrl</kbd>+<kbd>N</kbd> and enter a server such as <code>irc.libera.chat:6697</code>.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="wrap footer">
+    <span>Irkki, MIT licensed</span>
+    <a href="https://github.com/rnocx/irkki">View the source</a>
+  </footer>
+
+<script>
+(() => {
+  const $ = (s, r = document) => r.querySelector(s);
+  const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const pad = n => String(n).padStart(2, '0');
+  const clock = d => `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  const hash = s => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+  const nc = n => `var(--n${hash(n) % 8})`;
+  const rand = a => a[Math.floor(Math.random() * a.length)];
+
+  let me = 'me';
+  let active = 'libera/#irkki';
+  let layout = 'modern';
+  let client = 'tui';
+
+  const RANKS = ['Owners', 'Admins', 'Operators', 'Voiced', 'Users'];
+  const SIGIL = ['~', '&', '@', '+', ''];
+  const POOL = {
+    '#irkki': [['mira', 0], ['emma', 2], ['jonas', 2], ['kai', 3], ['noah', 4], ['lina', 4], ['ari', 4]],
+    '#go': [['founder', 0], ['admin', 1], ['halfop', 3], ['voiced', 3], ['gopher', 4]],
+    '#linux': [['tux', 2], ['penguin', 4], ['kernelkid', 4]],
+    '#debian': [['dpkg', 2], ['apt', 4], ['sid', 4]],
+    'alice': [['alice', 4]]
+  };
+
+  const t0 = (h, m, s) => { const d = new Date(); d.setHours(h, m, s, 0); return d; };
+  const M = (h, m, s, nick, text, kind = 'msg') => ({ d: t0(h, m, s), nick, text, kind });
+
+  const bufs = {};
+  const order = [];
+  const nets = [{ id: 'libera', name: 'libera', kids: [] }, { id: 'oftc', name: 'oftc', kids: [] }];
+  function addBuf(net, name, topic, msgs) {
+    const id = `${net}/${name}`;
+    if (bufs[id]) return bufs[id];
+    bufs[id] = { id, net, name, topic, msgs: msgs || [], unread: 0, mention: 0, div: null, pm: name[0] !== '#', users: (POOL[name] || [['you', 4]]).map(u => [...u]) };
+    nets.find(n => n.id === net).kids.push(id);
+    order.push(id);
+    return bufs[id];
+  }
+  addBuf('libera', '#irkki', 'A calmer place to build something good.', [
+    M(9, 40, 2, 'mira', 'the desktop app is starting to feel like its own thing'),
+    M(9, 40, 31, 'emma', 'keep the chat dense though. it is still IRC'),
+    M(9, 41, 12, 'jonas', 'small controls, more conversation'),
+    M(9, 41, 50, 'kai', 'can I still collapse each network separately?'),
+    M(9, 42, 5, 'mira', 'yes, and resize both side panels'),
+    M(9, 42, 40, 'noah', 'tab completion cycles through matching nicks now'),
+    M(9, 43, 18, 'lina', 'and Shift+Tab goes backwards')
+  ]);
+  addBuf('libera', '#go', 'Irkki: a terminal IRC client | be kind', [
+    M(9, 1, 12, 'admin', 'has joined #go', 'join'),
+    M(9, 2, 40, 'founder', 'morning everyone'),
+    M(9, 4, 30, 'halfop', 'build is green on the 1.26 toolchain')
+  ]);
+  addBuf('libera', '#linux', 'Kernel talk, no distro wars', [M(8, 50, 10, 'tux', 'rc3 is out')]);
+  addBuf('libera', 'alice', '', [M(8, 12, 3, 'alice', 'did you push the fix?')]);
+  addBuf('oftc', '#debian', 'Stable is stable', [M(8, 31, 0, 'dpkg', 'freeze is next month')]);
+  bufs['libera/alice'].unread = 1;
+  bufs['libera/#linux'].unread = 1;
+  bufs['oftc/#debian'].unread = 1;
+  const mentions = { id: 'mentions', name: 'Mentions', msgs: [], unread: 0, mention: 0, div: null };
+
+  const mentionRe = () => new RegExp(`\\b${me.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
+  function push(b, m) {
+    b.msgs.push(m);
+    if (b.msgs.length > 200) b.msgs.shift();
+    const incoming = m.nick !== me && (m.kind === 'msg' || m.kind === 'act');
+    const hit = incoming && mentionRe().test(m.text);
+    if (hit) { m.hl = true; mentions.msgs.push({ ...m, src: b.id }); }
+    if (b.id !== active && incoming) { b.unread++; if (hit || b.pm) b.mention++; if (hit) mentions.mention++; }
+    if (b.id === active && incoming && hit) mentions.msgs[mentions.msgs.length - 1].seen = true;
+  }
+  function sys(b, text, kind = 'sys') { push(b, { d: new Date(), nick: '*', text, kind }); }
+
+  /* ---------- rendering ---------- */
+  function lineTui(m, showSrc) {
+    const ts = `<span class="ts">[${clock(m.d)}]</span> `;
+    const src = showSrc ? `<span class="ts">${esc(m.src)}</span> ` : '';
+    const n = esc(m.nick);
+    if (m.kind === 'join') return `<div class="ln join">${ts}<span class="a">--&gt; ${n} ${esc(m.text)}</span></div>`;
+    if (m.kind === 'part') return `<div class="ln part">${ts}&lt;-- ${n} ${esc(m.text)}</div>`;
+    if (m.kind === 'sys') return `<div class="ln sys">${ts}-- ${esc(m.text)}</div>`;
+    if (m.kind === 'act') return `<div class="ln${m.hl ? ' hl' : ''}">${ts}* <span style="color:${nc(m.nick)}">${n}</span> ${esc(m.text)}</div>`;
+    return `<div class="ln${m.hl ? ' hl' : ''}">${ts}${src}<span style="color:${nc(m.nick)}">&lt;${n}&gt;</span> ${esc(m.text)}</div>`;
+  }
+  function lineGui(m, showSrc) {
+    const ts = clock(m.d).slice(0, 5);
+    const n = esc(m.nick);
+    const hl = m.hl ? ' hl' : '';
+    if (m.kind === 'join' || m.kind === 'part' || m.kind === 'sys') return `<div class="g-row ${m.kind}"><span class="ts">${ts}</span><span class="nk"></span><span class="tx">${m.kind === 'sys' ? '' : n + ' '}${esc(m.text)}</span></div>`;
+    if (m.kind === 'act') return `<div class="g-row act${hl}"><span class="ts">${ts}</span><span class="nk" style="color:${nc(m.nick)}">*</span><span class="tx"><b style="color:${nc(m.nick)}">${n}</b> ${esc(m.text)}</span></div>`;
+    return `<div class="g-row${hl}"><span class="ts">${ts}</span><span class="nk" style="color:${nc(m.nick)}" title="${showSrc ? esc(m.src) : ''}">${n}</span><span class="tx">${esc(m.text)}</span></div>`;
+  }
+  function logHtml(b, gui) {
+    const out = [];
+    const isM = b.id === 'mentions';
+    const cut = b.div;
+    b.msgs.forEach((m, i) => {
+      if (cut !== null && i === cut) out.push(gui ? `<div class="g-div">New messages</div>` : `<div class="divider new"><b>unread</b></div>`);
+      out.push(gui ? lineGui(m, isM) : lineTui(m, isM));
+    });
+    return out.join('') || (gui ? '<div class="g-row sys"><span></span><span></span><span class="tx">Nothing here yet. Mentions of your nick show up in this buffer.</span></div>' : '<div class="ln sys">-- nothing here yet</div>');
+  }
+  const get = id => id === 'mentions' ? mentions : bufs[id];
+  const badge = b => b.mention ? 'mention' : b.unread ? 'unread' : '';
+  const title = b => b.id === 'mentions' ? 'Mentions' : b.pm ? b.name : `${b.net} / ${b.name}`;
+
+  function stick(el) { el.scrollTop = el.scrollHeight; }
+
+  // Numbers follow the jump list: Mentions, then each network and its buffers.
+  function jumpList() {
+    const out = ['mentions'];
+    nets.forEach(n => { out.push('net:' + n.id); n.kids.forEach(id => out.push(id)); });
+    return out;
+  }
+  function renderTui() {
+    const classic = layout === 'classic';
+    const jl = jumpList();
+    const num = id => classic ? `<span class="no">${jl.indexOf(id) + 1}</span>` : '';
+    const mentionsRow = `<li><button class="net ${mentions.mention ? 'has' : ''}${active === 'mentions' ? ' on' : ''}" data-id="mentions">${num('mentions')}Mentions${mentions.mention ? ` (${mentions.mention}) !` : ''}</button></li>`;
+    const tree = [mentionsRow];
+    nets.forEach(n => {
+      const tot = n.kids.reduce((a, id) => a + bufs[id].unread, 0);
+      const men = n.kids.some(id => bufs[id].mention);
+      tree.push(`<li><div class="net${men ? ' has' : ''}">${num('net:' + n.id)}${classic ? '' : '▾ '}${n.name}${tot ? ` (${tot})` : ''}${men ? ' !' : ''}</div></li>`);
+      n.kids.forEach(id => {
+        const b = bufs[id];
+        tree.push(`<li><button class="kid ${badge(b)}${id === active ? ' on' : ''}" data-id="${esc(id)}">${num(id)}${esc(b.name)}${b.unread ? ` (${b.unread})` : ''}</button></li>`);
+      });
+    });
+    $('#t-tree').innerHTML = tree.join('');
+
+    const main = $('#t-main');
+    const ids = layout === 'split' ? [active, splitPeer()] : [active];
+    const prev = [...main.querySelectorAll('.log')].map(l => l.scrollTop);
+    main.innerHTML = ids.map((id, i) => {
+      const b = get(id);
+      const head = esc(`${title(b)}${b.topic ? ': ' + b.topic : ''}`);
+      return `<div class="pane"><div class="t-topic">${head}</div><div class="log" data-pane="${i}">${logHtml(b, false)}</div></div>`;
+    }).join('');
+    main.querySelectorAll('.log').forEach(stick);
+
+    const b = get(active);
+    const users = b.users || [];
+    $('#t-users').innerHTML = b.id === 'mentions' || !users.length ? '' : classic
+      ? [...users].sort((x, y) => x[1] - y[1] || x[0].localeCompare(y[0])).map(u => `<div style="color:${nc(u[0])}">${SIGIL[u[1]]}${esc(u[0])}</div>`).join('')
+      : usersHtml(b, users);
+    const clockNow = clock(new Date()).slice(0, 5);
+    const where = `${jl.indexOf(active) + 1}:${b.id === 'mentions' ? 'Mentions' : b.pm ? b.net + '/' + b.name : b.net + '/' + b.name}`;
+    const act = jl.map((id, i) => ({ id, i: i + 1 })).filter(x => x.id !== active && x.id.indexOf('net:') !== 0 && get(x.id) && get(x.id).unread)
+      .map(x => get(x.id).mention ? `<span class="al">${x.i}!</span>` : x.i);
+    $('#t-stat').innerHTML = classic
+      ? `[${clockNow}] [${esc(me)}] [${esc(where)}]${act.length ? ` [Act: ${act.join(',')}]` : ''}`
+      : `Irkki terminal | Ctrl+N connect · Ctrl+P switch · F2 settings · /help`;
+    $('#t-prompt').textContent = classic ? `[${me}]` : `[${me}] >`;
+  }
+  function splitPeer() {
+    const others = order.filter(id => id !== active);
+    return active === 'libera/#go' || !bufs['libera/#go'] ? others[0] : 'libera/#go';
+  }
+  function usersHtml(b, users) {
+    const groups = RANKS.map((r, i) => ({ r, i, us: users.filter(u => u[1] === i).map(u => u[0]).sort() })).filter(g => g.us.length);
+    return groups.map(g => `<div class="rank r${g.i}">${g.r.toUpperCase()} (${g.us.length})</div>${g.us.map(u => `<div class="${g.i === 4 ? 'u' : ''}" style="color:${nc(u)}">${SIGIL[g.i]}${g.i === 4 ? '' : ' '}${esc(u)}</div>`).join('')}`).join('');
+  }
+
+  function renderGui() {
+    const side = [`<div class="g-h">Networks</div><button class="g-buf ${mentions.mention ? 'mention' : ''}${active === 'mentions' ? ' on' : ''}" data-id="mentions"><span>Mentions</span>${mentions.mention ? `<span class="badge">${mentions.mention}</span>` : ''}</button>`];
+    side.unshift(`<div class="g-logo"><img src="screenshots/irkki-icon.png" alt="">Irkki</div>`);
+    nets.forEach(n => {
+      side.push(`<div class="g-net">${n.name[0].toUpperCase() + n.name.slice(1)}</div>`);
+      n.kids.forEach(id => {
+        const b = bufs[id];
+        side.push(`<button class="g-buf ${badge(b)}${id === active ? ' on' : ''}" data-id="${esc(id)}"><span>${esc(b.name)}</span>${b.unread ? `<span class="badge">${b.unread}</span>` : ''}</button>`);
+      });
+    });
+    side.push(`<div class="g-me">${esc(me)} · connected</div>`);
+    $('#g-side').innerHTML = side.join('');
+    const b = get(active);
+    $('#g-head').innerHTML = `<b>${esc(title(b))}</b><span>${esc(b.topic || '')}</span>`;
+    const lg = $('#g-log');
+    lg.innerHTML = logHtml(b, true);
+    stick(lg);
+    const users = b.users || [];
+    $('#g-users').innerHTML = b.id === 'mentions' || b.pm ? '' : `<div class="g-h">Members · ${users.length}</div>${usersHtml(b, users).replace(/ style="color:[^"]*"/g, m => m)}`;
+    $('#g-input').placeholder = `Message ${b.id === 'mentions' ? '' : b.name}`;
+  }
+
+  function render() { client === 'tui' ? renderTui() : renderGui(); }
+
+  function activate(id) {
+    if (!get(id) || id === active && !arguments[1]) return;
+    const prev = get(active);
+    if (prev) prev.div = null;
+    active = id;
+    const b = get(id);
+    b.div = b.unread ? Math.max(0, b.msgs.length - b.unread) : null;
+    if (id === 'mentions') b.div = null;
+    if (b.mention && id !== 'mentions') { mentions.mention = Math.max(0, mentions.mention - b.mention); }
+    b.unread = 0; b.mention = 0;
+    if (id === 'mentions') { mentions.mention = 0; }
+    render();
+  }
+
+  /* ---------- input ---------- */
+  const HELP = ['/join #channel  open a channel', '/me text  send an action', '/nick name  change your nick', '/part  leave this channel', '/clear  clear this buffer', 'Ctrl+P  jump to a buffer · Tab  complete a nick'];
+  const REPLIES = ['ha, fair point', 'same here', 'I would try it and see', 'nice, thanks for the heads up', 'that matches what I saw too', 'good call', 'agreed'];
+  function submit(text) {
+    text = text.trim();
+    if (!text) return;
+    const b = get(active);
+    if (b.id === 'mentions') { sys(bufs['libera/#irkki'], 'Mentions is read only. Switch to a channel to talk.'); sys(mentions, 'Mentions is read only. Switch to a channel to talk.'); return render(); }
+    if (text[0] === '/' && !text.startsWith('//')) {
+      const [cmd, ...rest] = text.slice(1).split(' ');
+      const arg = rest.join(' ').trim();
+      switch (cmd.toLowerCase()) {
+        case 'help': HELP.forEach(l => sys(b, l)); break;
+        case 'me': if (arg) push(b, { d: new Date(), nick: me, text: arg, kind: 'act' }); break;
+        case 'clear': b.msgs = []; b.div = null; break;
+        case 'nick':
+          if (/^[\w\-\[\]\\`^{}|]{1,16}$/.test(arg)) { sys(b, `You are now known as ${arg}`); me = arg; } else sys(b, 'Usage: /nick name');
+          break;
+        case 'join': {
+          const ch = arg.split(' ')[0];
+          if (!/^#[^\s,]{1,30}$/.test(ch)) { sys(b, 'Usage: /join #channel'); break; }
+          const nb = addBuf(b.net || 'libera', ch, 'A channel you just opened', []);
+          nb.users = [[me, 4]];
+          sys(nb, `Now talking in ${ch}`);
+          activate(nb.id, true);
+          return;
+        }
+        case 'part':
+          if (b.pm || b.id === 'mentions') { sys(b, 'You can only leave a channel'); break; }
+          { const n = nets.find(x => x.id === b.net); n.kids = n.kids.filter(k => k !== b.id); order.splice(order.indexOf(b.id), 1); delete bufs[b.id]; active = null; activate(order[0], true); return; }
+        default: sys(b, `Unknown command /${cmd}. Type /help for the list.`);
+      }
+      return render();
+    }
+    push(b, { d: new Date(), nick: me, text, kind: 'msg' });
+    render();
+    const others = b.pm ? [[b.name, 4]] : b.users.filter(u => u[0] !== me);
+    if (others.length) setTimeout(() => {
+      if (!bufs[b.id]) return;
+      const u = rand(others)[0];
+      const t = rand(REPLIES);
+      push(b, { d: new Date(), nick: u, text: Math.random() < .4 && !b.pm ? `${me}: ${t}` : t, kind: 'msg' });
+      render();
+    }, 900 + Math.random() * 900);
+  }
+
+  function complete(input) {
+    const v = input.value, m = v.match(/(\S*)$/);
+    const pre = m[1].toLowerCase();
+    if (!pre) return;
+    const b = get(active);
+    const names = (b.users || []).map(u => u[0]).filter(n => n.toLowerCase().startsWith(pre) && n !== me);
+    if (!names.length) return;
+    const start = v.length - m[1].length;
+    input.value = v.slice(0, start) + names[0] + (start === 0 ? ': ' : ' ');
+  }
+
+  for (const [form, input] of [['#t-form', '#t-input'], ['#g-form', '#g-input']]) {
+    const f = $(form), i = $(input);
+    f.addEventListener('submit', e => { e.preventDefault(); submit(i.value); i.value = ''; });
+    i.addEventListener('keydown', e => {
+      if (e.key === 'Tab' && !e.shiftKey) { e.preventDefault(); complete(i); }
+    });
+  }
+  document.addEventListener('click', e => {
+    const bt = e.target.closest('[data-id]');
+    if (bt && bt.closest('#tui, #gui')) activate(bt.dataset.id);
+  });
+
+  /* ---------- quick switcher ---------- */
+  const sw = $('#switcher'), swIn = $('#sw-input'), swList = $('#sw-list');
+  let swSel = 0, swItems = [];
+  function fuzzy(q, s) {
+    q = q.toLowerCase(); s = s.toLowerCase();
+    let i = 0;
+    for (const c of s) if (c === q[i]) i++;
+    return i === q.length;
+  }
+  function swRender() {
+    const all = [{ id: 'mentions', label: 'Mentions', net: '' }, ...order.map(id => ({ id, label: bufs[id].name, net: bufs[id].net }))];
+    swItems = all.filter(x => fuzzy(swIn.value.replace(/\s/g, ''), x.label + x.net));
+    swSel = Math.min(swSel, Math.max(0, swItems.length - 1));
+    swList.innerHTML = swItems.map((x, i) => `<li role="option" data-i="${i}" aria-selected="${i === swSel}">${esc(x.label)}<small>${esc(x.net)}</small></li>`).join('') || '<li>No matches</li>';
+  }
+  function swOpen() { if (client !== 'tui') return; sw.hidden = false; swIn.value = ''; swSel = 0; swRender(); swIn.focus(); }
+  function swClose() { sw.hidden = true; $('#t-input').focus(); }
+  swIn.addEventListener('input', () => { swSel = 0; swRender(); });
+  swIn.addEventListener('keydown', e => {
+    if (e.key === 'ArrowDown') { swSel = Math.min(swItems.length - 1, swSel + 1); swRender(); e.preventDefault(); }
+    else if (e.key === 'ArrowUp') { swSel = Math.max(0, swSel - 1); swRender(); e.preventDefault(); }
+    else if (e.key === 'Enter') { e.preventDefault(); const x = swItems[swSel]; swClose(); if (x) activate(x.id); }
+    else if (e.key === 'Escape') { e.preventDefault(); swClose(); }
+  });
+  swList.addEventListener('click', e => { const li = e.target.closest('li[data-i]'); if (li) { const x = swItems[+li.dataset.i]; swClose(); activate(x.id); } });
+  $('#view-tui').addEventListener('keydown', e => {
+    if (e.ctrlKey && e.key.toLowerCase() === 'p') { e.preventDefault(); swOpen(); }
+  });
+
+  /* ---------- toolbar ---------- */
+  const tabs = { tui: $('#tab-tui'), gui: $('#tab-gui') };
+  function setClient(c) {
+    client = c;
+    for (const k in tabs) { tabs[k].setAttribute('aria-selected', k === c); tabs[k].tabIndex = k === c ? 0 : -1; }
+    $('#view-tui').hidden = c !== 'tui';
+    $('#view-gui').hidden = c !== 'gui';
+    $('#opt-tui').hidden = c !== 'tui';
+    $('#opt-gui').hidden = c !== 'gui';
+    $('#frame-title').textContent = c === 'tui' ? 'irkki' : 'Irkki';
+    $('#hint').innerHTML = c === 'tui'
+      ? 'Click a channel, type <kbd>/help</kbd>, or press <kbd>Ctrl</kbd>+<kbd>P</kbd> inside the window to jump between buffers.'
+      : 'Click a channel, write a message, or press <kbd>Tab</kbd> to complete a nick. The same conversations run in both clients.';
+    render();
+  }
+  for (const k in tabs) tabs[k].addEventListener('click', () => setClient(k));
+  $('.seg[role=tablist]').addEventListener('keydown', e => {
+    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { setClient(client === 'tui' ? 'gui' : 'tui'); tabs[client].focus(); }
+  });
+  function group(sel, attr, apply) {
+    document.querySelectorAll(`${sel} button`).forEach(bt => bt.addEventListener('click', () => {
+      document.querySelectorAll(`${sel} button`).forEach(o => o.setAttribute('aria-pressed', o === bt));
+      apply(bt.dataset[attr]);
+    }));
+  }
+  group('#opt-tui', 'layout', v => { layout = v; $('#tui').dataset.layout = v; render(); });
+  group('#opt-gui', 'theme', v => { $('#gui').dataset.theme = v; });
+
+  /* ---------- simulated activity ---------- */
+  const CHATTER = {
+    '#irkki': ['the split view is lovely on a wide screen', 'reading history on reconnect works now', 'switching networks is one keypress'],
+    '#go': ['anyone tried the new iterator helpers?', 'tests pass on arm64 too', 'ship it'],
+    '#linux': ['six point something is out', 'my laptop suspends again, nice'],
+    '#debian': ['point release this weekend', 'mirror sync finished'],
+    'alice': ['are you around?', 'ping me when you get a minute']
+  };
+  function tick() {
+    if (document.hidden) return;
+    const ids = order.filter(id => CHATTER[bufs[id].name]);
+    if (!ids.length) return;
+    const b = bufs[rand(ids)];
+    const text = rand(CHATTER[b.name]);
+    const pool = b.pm ? [[b.name]] : b.users.filter(u => u[0] !== me);
+    if (!pool.length) return;
+    const nick = rand(pool)[0];
+    push(b, { d: new Date(), nick, text: !b.pm && Math.random() < .2 ? `${me}: ${text}` : text, kind: 'msg' });
+    render();
+  }
+  let timer = null;
+  function loop() { timer = setTimeout(() => { tick(); loop(); }, 5000 + Math.random() * 4000); }
+  const frame = $('.stage');
+  new IntersectionObserver(([e]) => { clearTimeout(timer); if (e.isIntersecting) loop(); }).observe(frame);
+
+  /* ---------- copy ---------- */
+  document.querySelectorAll('[data-copy]').forEach(bt => bt.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(bt.dataset.copy); bt.textContent = 'Copied'; } catch { bt.textContent = 'Press Ctrl+C'; }
+    setTimeout(() => (bt.textContent = 'Copy'), 1600);
+  }));
+
+  // initial state: land in #irkki with a mention waiting in #go
+  push(bufs['libera/#go'], M(9, 8, 0, 'halfop', 'me: did you push the fix?'));
+  bufs['libera/#go'].d = null;
+  activate('libera/#irkki', true);
+  render();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,420 @@
+package tui
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"github.com/rnocx/irkki/internal/appearance"
+	"github.com/rnocx/irkki/internal/core"
+	"github.com/gdamore/tcell/v2"
+	"github.com/rivo/tview"
+	"hash/fnv"
+	"image/color"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+type visualSettings struct {
+	ThemeBackground        bool // Opt in: terminal background is the default, including older settings.
+	Theme                  string
+	Custom                 []appearance.CustomTheme
+	ColorNicks, ColorChat  bool
+	Widths                 [2]int // buffer and nick list columns; zero means default
+	HideBuffers, HideNicks bool
+	HideEvents             bool // hide join/part/quit lines
+	HideMentions           bool // hide the virtual Mentions window
+	HideScripts            bool // hide the virtual Scripts buffer from the buffer list
+	ShowNumbers            bool // number the rows of the buffer list
+	ShowTyping, SendTyping bool // show who is typing; tell others when we are (off by default)
+	SplitHorizontal        bool // stack split panes top-to-bottom instead of side-by-side
+	SplitRatio             int  // primary pane share, from 20 to 80
+	SplitActivePane        bool // optionally make the active split pane larger
+	ClassicLayout          bool // WeeChat/irssi-style borderless layout
+	HighlightKeywords      []string
+	Notify                 string // off (default), desktop, terminal or bell
+	NickPrefix, NickSuffix string // text around a nick in chat (config file only)
+	ShowModes              bool   // put a nick's highest status symbol before it
+	IgnoreRules            []string
+}
+
+func visualPath() (string, error) {
+	dir, e := os.UserConfigDir()
+	return filepath.Join(dir, "irkki", "terminal-appearance.json"), e
+}
+func (a *app) loadVisual() {
+	a.visual = visualSettings{Theme: "Irkki", ColorNicks: true, ColorChat: true, ShowTyping: true}
+	if cfg, e := core.LoadConfig(); e == nil {
+		a.visual.IgnoreRules = append([]string(nil), cfg.IgnoreRules...)
+	}
+	if cfg, e := core.LoadConfig(); e == nil && cfg.Theme.Name != "" {
+		t := cfg.Theme
+		a.visual.Theme = t.Name
+		a.visual.ThemeBackground = t.ThemeBackground
+		a.visual.ColorNicks = t.ColorNicks
+		a.visual.ColorChat = t.ColorChat
+		a.visual.HideBuffers = t.HideBuffers
+		a.visual.HideNicks = t.HideNicks
+		a.visual.HideEvents = t.HideEvents
+		a.visual.HideMentions = t.HideMentions
+		a.visual.HideScripts = t.HideScripts
+		a.visual.ShowNumbers = t.ShowNumbers
+		a.visual.ShowTyping = t.ShowTyping
+		a.visual.SendTyping = t.SendTyping
+		a.visual.Notify = t.Notify
+		a.visual.NickPrefix, a.visual.NickSuffix, a.visual.ShowModes = t.NickPrefix, t.NickSuffix, t.ShowModes
+		a.visual.SplitHorizontal = t.SplitHorizontal
+		a.visual.SplitRatio = t.SplitRatio
+		a.visual.SplitActivePane = t.SplitActivePane
+		a.visual.ClassicLayout = t.ClassicLayout
+		a.visual.Widths = t.Widths
+		a.visual.HighlightKeywords = append([]string(nil), cfg.HighlightKeywords...)
+		for _, custom := range t.CustomThemes {
+			a.visual.Custom = append(a.visual.Custom, appearance.CustomTheme{Name: custom.Name, Text: custom.Text})
+		}
+	} else if p, e := visualPath(); e == nil {
+		if data, e := os.ReadFile(p); e == nil {
+			json.Unmarshal(data, &a.visual)
+		}
+	}
+	if cfg, e := core.LoadConfig(); e == nil && cfg.HighlightKeywords != nil {
+		a.visual.HighlightKeywords = append([]string(nil), cfg.HighlightKeywords...)
+	}
+	for i := range a.widths {
+		if validWidth(a.visual.Widths[i]) {
+			a.widths[i] = a.visual.Widths[i]
+		}
+	}
+	if a.visual.SplitRatio >= 20 && a.visual.SplitRatio <= 80 {
+		a.splitRatio = a.visual.SplitRatio
+	}
+	a.splitHorizontal = a.visual.SplitHorizontal
+	a.showBuffers, a.showNicks = !a.visual.HideBuffers, !a.visual.HideNicks
+	a.relayout()
+	a.applyVisual()
+}
+func tc(c color.Color) tcell.Color {
+	r, g, b, _ := c.RGBA()
+	return tcell.NewRGBColor(int32(r>>8), int32(g>>8), int32(b>>8))
+}
+func (a *app) applyVisual() {
+	a.chatCache = nil
+	p, ok := appearance.TerminalCatalog(a.visual.Custom)[a.visual.Theme]
+	if !ok {
+		p = appearance.DefaultPalette
+	}
+	a.palette = p
+	if a.visual.Theme == appearance.TerminalTheme && !appearance.TerminalDetected() && a.persist {
+		a.message("This terminal didn't report its colors, so the Terminal theme is using stock ones.")
+	}
+	a.themePrimitive(a.pages)
+	boxes := []*tview.Box{a.tree.Box, a.chat.Box, a.nicks.Box, a.status.Box, a.connectionBanner.Box, a.input.Box}
+	if a.splitChat != nil {
+		boxes = append(boxes, a.splitChat.Box)
+	}
+	for _, box := range boxes {
+		box.SetBackgroundColor(a.backgroundColor()).SetBorderColor(a.accentColor()).SetTitleColor(tc(p.Foreground))
+	}
+	a.chat.SetTextColor(tc(p.Foreground))
+	a.nicks.SetTextColor(tc(p.Foreground))
+	a.status.SetTextColor(a.accentColor())
+	a.connectionBanner.SetTextColor(tc(appearance.Readable(p.ANSI[1], p)))
+	a.input.SetLabelStyle(a.normalStyle().Foreground(a.accentColor())).SetTextStyle(a.normalStyle())
+	a.tree.SetGraphicsColor(a.accentColor())
+	a.render()
+}
+func (a *app) saveVisual() {
+	if !a.persist {
+		return
+	}
+	e := core.UpdateConfig(func(cfg *core.Config) error {
+		cfg.HighlightKeywords = append([]string(nil), a.visual.HighlightKeywords...)
+		cfg.IgnoreRules = append([]string(nil), a.visual.IgnoreRules...)
+		cfg.Theme = core.ThemeSettings{
+			Name: a.visual.Theme, ThemeBackground: a.visual.ThemeBackground,
+			ColorNicks: a.visual.ColorNicks, ColorChat: a.visual.ColorChat,
+			HideBuffers: a.visual.HideBuffers, HideNicks: a.visual.HideNicks,
+			HideEvents: a.visual.HideEvents, HideMentions: a.visual.HideMentions, HideScripts: a.visual.HideScripts,
+			ShowNumbers: a.visual.ShowNumbers, ShowTyping: a.visual.ShowTyping,
+			SendTyping: a.visual.SendTyping, Notify: a.visual.Notify, NickPrefix: a.visual.NickPrefix, NickSuffix: a.visual.NickSuffix, ShowModes: a.visual.ShowModes, SplitHorizontal: a.visual.SplitHorizontal,
+			SplitRatio: a.visual.SplitRatio, SplitActivePane: a.visual.SplitActivePane, ClassicLayout: a.visual.ClassicLayout,
+			Widths: a.visual.Widths,
+		}
+		for _, custom := range a.visual.Custom {
+			cfg.Theme.CustomThemes = append(cfg.Theme.CustomThemes, core.CustomTheme{Name: custom.Name, Text: custom.Text})
+		}
+		return nil
+	})
+	if e != nil {
+		a.message(e.Error())
+	}
+}
+func (a *app) appearanceDialog() {
+	form := tview.NewForm()
+	catalog := appearance.TerminalCatalog(a.visual.Custom)
+	names := appearance.Names(catalog)
+	index := 0
+	for i, name := range names {
+		if name == a.visual.Theme {
+			index = i
+		}
+	}
+	theme := tview.NewDropDown().SetLabel("Theme ").SetOptions(names, nil).SetCurrentOption(index)
+	path := tview.NewInputField().SetLabel("Import Ghostty theme path ")
+	nicks := tview.NewCheckbox().SetLabel("Color nicklist nicknames ").SetChecked(a.visual.ColorNicks)
+	background := tview.NewCheckbox().SetLabel("Use terminal background ").SetChecked(!a.visual.ThemeBackground)
+	chat := tview.NewCheckbox().SetLabel("Color chat nicknames ").SetChecked(a.visual.ColorChat)
+	events := tview.NewCheckbox().SetLabel("Show join/part/quit lines ").SetChecked(!a.visual.HideEvents)
+	mentions := tview.NewCheckbox().SetLabel("Show Mentions window ").SetChecked(!a.visual.HideMentions)
+	scripts := tview.NewCheckbox().SetLabel("Show Scripts buffer ").SetChecked(!a.visual.HideScripts)
+	modes := tview.NewCheckbox().SetLabel("Show status symbol before nicks (~ @ % +) ").SetChecked(a.visual.ShowModes)
+	classic := tview.NewCheckbox().SetLabel("Classic WeeChat/irssi look ").SetChecked(a.visual.ClassicLayout)
+	for _, item := range []tview.FormItem{theme, classic, nicks, chat, modes, events, mentions, scripts, background, path} {
+		form.AddFormItem(item)
+	}
+	form.AddButton("Apply", func() {
+		_, a.visual.Theme = theme.GetCurrentOption()
+		a.visual.ColorNicks = nicks.IsChecked()
+		a.visual.ColorChat = chat.IsChecked()
+		a.visual.ShowModes = modes.IsChecked()
+		a.visual.HideEvents = !events.IsChecked()
+		a.setHideMentions(!mentions.IsChecked())
+		a.setHideScripts(!scripts.IsChecked())
+		a.visual.ThemeBackground = !background.IsChecked()
+		a.dismiss()
+		a.setClassic(classic.IsChecked())
+		a.applyVisual()
+		a.saveVisual()
+	}).AddButton("Import", func() {
+		if err := a.importTheme(path.GetText()); err != nil {
+			a.message(err.Error())
+			return
+		}
+		a.dismiss()
+	}).AddButton("Keys", func() { a.dismiss(); a.keybindingDialog() }).AddButton("Cancel", a.dismiss)
+	a.modal("Appearance (font and opacity belong to your terminal)", form)
+}
+func (a *app) nickColor(nick string) tcell.Color {
+	h := fnv.New32a()
+	h.Write([]byte(strings.ToLower(nick)))
+	slots := []int{2, 3, 4, 5, 6, 9, 13}
+	return tc(appearance.Readable(a.palette.ANSI[slots[int(h.Sum32())%len(slots)]], a.palette))
+}
+func (a *app) formatted(text string) string {
+	var out strings.Builder
+	for _, span := range appearance.Parse(text) {
+		s := span.Style
+		// tview's generic attribute reset does not clear tcell's separate
+		// underline style. Explicit off flags prevent formatting leaking to later
+		// spans, nicknames, and lines; lowercase flags then enable intended styles.
+		flags := "BUILDSR"
+		if s.Bold {
+			flags += "b"
+		}
+		if s.Italic {
+			flags += "i"
+		}
+		if s.Underline {
+			flags += "u"
+		}
+		if s.Strike {
+			flags += "s"
+		}
+		if s.Reverse {
+			flags += "r"
+		}
+		fg := tc(appearance.Color(s.FG, a.palette.Foreground, a.palette))
+		bg := a.backgroundColor()
+		if s.BG != "" && s.BG != "i99" {
+			bg = tc(appearance.Color(s.BG, a.palette.Background, a.palette))
+		}
+		fmt.Fprintf(&out, "[%s:%s:%s]%s[-:-:BUILDSR]", fg.String(), bg.String(), flags, terminalLinks(clean(span.Text)))
+	}
+	return out.String()
+}
+
+// nickFull is how a speaker's name reads: nick_prefix and nick_suffix from the
+// config file around it, and with show_modes their highest status symbol first.
+// With neither prefix nor suffix set, brackets give the usual <nick>.
+func (a *app) nickFull(nick string, brackets bool) string {
+	mode := ""
+	if a.visual.ShowModes && a.nickCtx.n != nil && a.nickCtx.n.state != nil {
+		if p := a.nickCtx.n.state.Roster.Prefix(a.nickCtx.name, nick); p != "" {
+			mode = core.HighestPrefix(p)
+		}
+	}
+	prefix, suffix := a.visual.NickPrefix, a.visual.NickSuffix
+	if prefix == "" && suffix == "" && brackets {
+		prefix, suffix = "<", ">"
+	}
+	return prefix + mode + nick + suffix
+}
+
+func (a *app) chatText(text string) string {
+	if strings.HasPrefix(text, "<") {
+		if end := strings.Index(text, "> "); end > 1 {
+			nick := text[1:end]
+			shown := a.nickFull(nick, true)
+			if a.visual.ColorChat {
+				return "[" + a.nickColor(nick).String() + "::BUILDSR]" + tview.Escape(clean(shown)) + "[-:-:BUILDSR] " + a.formatted(text[end+2:])
+			}
+			text = shown + " " + text[end+2:]
+		}
+	}
+	return a.formatted(text)
+}
+
+func (a *app) normalStyle() tcell.Style {
+	return tcell.StyleDefault.Foreground(tc(a.palette.Foreground)).Background(a.backgroundColor())
+}
+func (a *app) selectedStyle() tcell.Style {
+	return tcell.StyleDefault.Foreground(tc(a.palette.Foreground)).Background(tc(a.palette.Selection))
+}
+
+// alertStyle marks rows that hold a mention: bold, in the theme's red.
+func (a *app) alertStyle(selected bool) tcell.Style {
+	style := a.normalStyle()
+	if selected {
+		style = a.selectedStyle()
+	}
+	return style.Foreground(tc(appearance.Readable(a.palette.ANSI[1], a.palette))).Bold(true)
+}
+
+// flagNode colours a tree row when it (or something below it) was mentioned.
+func (a *app) flagNode(node *tview.TreeNode, highlights int) *tview.TreeNode {
+	if highlights > 0 {
+		node.SetTextStyle(a.alertStyle(false)).SetSelectedTextStyle(a.alertStyle(true))
+	}
+	return node
+}
+func (a *app) styleNode(node *tview.TreeNode) *tview.TreeNode {
+	return node.SetTextStyle(a.normalStyle()).SetSelectedTextStyle(a.selectedStyle())
+}
+func (a *app) rankColor(slot int) tcell.Color {
+	if slot < 0 {
+		return tc(appearance.Readable(a.palette.ANSI[8], a.palette))
+	}
+	if appearance.Contrast(a.palette.Background, color.NRGBA{255, 255, 255, 255}) > appearance.Contrast(a.palette.Background, color.NRGBA{0, 0, 0, 255}) {
+		slot += 8
+	}
+	return tc(appearance.Readable(a.palette.ANSI[slot], a.palette))
+}
+func (a *app) themePrimitive(p tview.Primitive) {
+	if p == nil {
+		return
+	}
+	normal, selected := a.normalStyle(), a.selectedStyle()
+	bg, fg, accent := a.backgroundColor(), tc(a.palette.Foreground), a.accentColor()
+	box := func(b *tview.Box) { b.SetBackgroundColor(bg).SetBorderColor(accent).SetTitleColor(fg) }
+	input := func(i *tview.InputField) {
+		box(i.Box)
+		i.SetLabelStyle(normal.Foreground(accent)).SetFieldStyle(normal).SetPlaceholderStyle(normal.Foreground(tc(appearance.Readable(a.palette.ANSI[8], a.palette)))).SetAutocompleteStyles(bg, normal, selected)
+	}
+	switch w := p.(type) {
+	case *tview.Box:
+		// Bare boxes are used as spacers and would otherwise stay tview's black.
+		box(w)
+	case *tview.Pages:
+		box(w.Box)
+		for _, name := range w.GetPageNames(false) {
+			a.themePrimitive(w.GetPage(name))
+		}
+	case *tview.Flex:
+		box(w.Box)
+		for i := 0; i < w.GetItemCount(); i++ {
+			a.themePrimitive(w.GetItem(i))
+		}
+	case *tview.Form:
+		box(w.Box)
+		w.SetLabelColor(accent).SetFieldStyle(selected).SetButtonStyle(selected).SetButtonActivatedStyle(normal.Foreground(tc(a.palette.Background)).Background(accent)).SetButtonDisabledStyle(normal.Foreground(tc(a.palette.ANSI[8])))
+		for i := 0; i < w.GetFormItemCount(); i++ {
+			a.themePrimitive(w.GetFormItem(i))
+		}
+	case *tview.Button:
+		box(w.Box)
+		w.SetStyle(normal.Foreground(accent)).SetActivatedStyle(selected).SetDisabledStyle(normal.Foreground(tc(a.palette.ANSI[8])))
+	case *composer:
+		box(w.Box)
+		w.SetLabelStyle(normal.Foreground(accent)).SetTextStyle(normal).SetSelectedStyle(selected)
+	case *tview.InputField:
+		input(w)
+	case *tview.DropDown:
+		box(w.Box)
+		w.SetLabelStyle(normal.Foreground(accent)).SetFieldStyle(selected).SetFocusedStyle(normal.Foreground(tc(a.palette.Background)).Background(accent)).SetListStyles(normal.Background(tc(a.palette.Background)), selected.Foreground(tc(appearance.Readable(a.palette.Foreground, a.palette)))).SetPrefixStyle(selected).SetDisabledStyle(normal.Foreground(tc(a.palette.ANSI[8])))
+	case *tview.Checkbox:
+		box(w.Box)
+		w.SetLabelStyle(normal.Foreground(accent)).SetUncheckedStyle(selected).SetCheckedStyle(selected.Foreground(accent)).SetActivatedStyle(normal.Foreground(tc(a.palette.Background)).Background(accent))
+	case *tview.TextArea:
+		box(w.Box)
+		w.SetTextStyle(normal).SetSelectedStyle(selected).SetLabelStyle(normal.Foreground(accent)).SetPlaceholderStyle(normal.Foreground(tc(a.palette.ANSI[8])))
+	case *tview.TextView:
+		box(w.Box)
+		w.SetTextStyle(normal)
+	case *tview.List:
+		// A list's default styles carry tview's own black background, which shows
+		// as a dark band behind every row on any other theme.
+		box(w.Box)
+		w.SetMainTextStyle(normal).SetSecondaryTextStyle(normal.Foreground(accent)).SetShortcutStyle(normal.Foreground(accent)).SetSelectedStyle(selected)
+	case *tview.TreeView:
+		box(w.Box)
+		w.SetGraphicsColor(accent)
+		if root := w.GetRoot(); root != nil {
+			root.Walk(func(node, parent *tview.TreeNode) bool { a.styleNode(node); return true })
+		}
+	}
+}
+
+func (a *app) accentColor() tcell.Color { return tc(appearance.Readable(a.palette.Accent, a.palette)) }
+
+func (a *app) backgroundColor() tcell.Color {
+	// The terminal theme leaves the background to the terminal, which keeps
+	// transparency and background images working.
+	if a.visual.ThemeBackground && a.visual.Theme != appearance.TerminalTheme {
+		return tc(a.palette.Background)
+	}
+	return tcell.ColorDefault
+}
+
+// setHideMentions shows or hides the Mentions window, moving off it first if
+// it is the one on screen.
+func (a *app) setHideMentions(hide bool) {
+	a.visual.HideMentions = hide
+	if hide && isMentions(a.selected) && len(a.networks) > 0 {
+		a.selected = selection{a.networks[0], "Server"}
+	}
+}
+
+// setHideScripts shows or hides the Scripts buffer, leaving it first if open.
+func (a *app) setHideScripts(hide bool) {
+	a.visual.HideScripts = hide
+	if hide && isScripts(a.selected) {
+		a.leaveScripts()
+	}
+}
+
+// importTheme reads a Ghostty theme file, adds it to the custom themes and
+// makes it the current one.
+func (a *app) importTheme(path string) error {
+	f, e := os.Open(path)
+	if e != nil {
+		return e
+	}
+	data, e := io.ReadAll(io.LimitReader(f, (64<<10)+1))
+	f.Close()
+	if e != nil || len(data) > 64<<10 {
+		return errors.New("Theme must be at most 64 KiB")
+	}
+	name := filepath.Base(path)
+	if _, e := appearance.ParseTheme(name, string(data)); e != nil {
+		return e
+	}
+	if len(a.visual.Custom) >= 20 {
+		return errors.New("Custom theme limit reached (20)")
+	}
+	a.visual.Custom = append(a.visual.Custom, appearance.CustomTheme{Name: name, Text: string(data)})
+	a.visual.Theme = name
+	a.applyVisual()
+	a.saveVisual()
+	return nil
+}

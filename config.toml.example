@@ -1,0 +1,92 @@
+# Irkki configuration
+#
+# Copy this file to the platform config directory as config.toml:
+# macOS:   ~/Library/Application Support/irkki/config.toml
+# Linux:   ~/.config/irkki/config.toml
+# Windows: %AppData%\irkki\config.toml
+#
+# Irkki also writes this file when you change settings or run /save.
+# Passwords, API tokens, TOTP codes, and SSH secrets are kept in the OS
+# keychain, or in the encrypted credentials.enc next to this file, and must not
+# be added here.
+
+version = 1
+
+# Where saved passwords live: "auto" uses the OS keychain when it works and the
+# encrypted file credentials.enc when it does not; "keychain" or "file" force one.
+# credential_store = "auto"
+
+# Optional local address used when a profile does not set bind_address.
+# This can be an IP address or an interface name. An empty value lets the OS
+# choose the local address.
+bind_host = ""
+
+# Extra words that count as highlights, in addition to your nickname.
+highlight_keywords = []
+
+[theme]
+name = "Irkki"
+theme_background = false
+# WeeChat/irssi-style layout in the terminal UI.
+classic_layout = false
+color_nicks = true
+color_chat = true
+hide_buffers = false
+hide_nicks = false
+hide_events = false
+hide_mentions = false
+hide_scripts = false
+show_numbers = false
+show_typing = true
+send_typing = false
+split_horizontal = false
+split_ratio = 50
+split_active_pane = false
+widths = [23, 20]
+custom_themes = []
+
+# Default hosts for file uploads and encrypted pastes. Leave a value out, or
+# blank, to use the built-in one. Every host must use https://. The upload and
+# paste dialogs can still pick another host for a single send.
+[sharing]
+# Jirafeau or Litterbox.
+# upload_service = "Jirafeau"
+# Base URL of your Jirafeau install. The default is https://files.nixsec.se.
+# jirafeau_server = "https://files.example.org"
+# Base URL of a Litterbox install. Blank uses https://litterbox.catbox.moe.
+# litterbox_server = ""
+# Base URL of your PrivateBin install. The default is https://privatebin.net.
+# privatebin_server = "https://paste.example.org"
+
+# Profiles are empty by default. Add one [[profiles]] block per connection.
+# The connection editor creates these blocks for you.
+#
+# [[profiles]]
+# id = "libera"
+# name = "Libera"
+# backend = "irc"
+# address = "irc.libera.chat:6697"
+# nick = "irkki"
+# reconnect = true
+# channels = ["#irkki"]
+# bind_address = ""
+#
+# password = "..."   # plain text, see "Passwords" in docs/configuration.md. Prefer the
+#                    # OS keychain or the encrypted vault (tick "Remember password").
+#
+# For a bouncer, use its backend and account settings. Bouncer network
+# children are created by Irkki and should not be added manually.
+#
+# [[profiles]]
+# id = "soju"
+# name = "soju"
+# backend = "irc"
+# bouncer = "soju"
+# address = "bouncer.example:6697"
+# nick = "irkki"
+# sasl_user = "irkki"
+# reconnect = true
+
+# Chat history is saved to history.db for /search. Set this to false to stop.
+# [history]
+# enabled = true

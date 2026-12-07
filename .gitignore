@@ -1,0 +1,7 @@
+/irkki
+/irkki.exe
+/irkki-tui
+/irkki-tui.exe
+*.app/
+.DS_Store
+/dist/

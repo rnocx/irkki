@@ -1,0 +1,198 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="952" height="522" viewBox="0 0 952 522" font-family="Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="14">
+<rect width="100%" height="100%" rx="10" fill="#1a1b26"/>
+<circle cx="22" cy="20" r="6" fill="#ff5f56"/><circle cx="42" cy="20" r="6" fill="#ffbd2e"/><circle cx="62" cy="20" r="6" fill="#27c93f"/>
+<text x="476" y="25" fill="#565f89" text-anchor="middle" font-size="12">irkki-tui</text>
+<text x="14.0" y="53" fill="#70dac0" xml:space="preserve" textLength="50.4" lengthAdjust="spacing">┌─────</text>
+<text x="64.4" y="53" fill="#e5eaf3" xml:space="preserve" textLength="84.0" lengthAdjust="spacing"> Networks </text>
+<text x="148.4" y="53" fill="#70dac0" xml:space="preserve" textLength="67.2" lengthAdjust="spacing">──────┐┌</text>
+<text x="215.6" y="53" fill="#e5eaf3" xml:space="preserve" textLength="546.0" lengthAdjust="spacing">) / #irkki — Irkki — a terminal IRC client · https://github.co…</text>
+<text x="761.6" y="53" fill="#70dac0" xml:space="preserve" textLength="67.2" lengthAdjust="spacing">┐┌──────</text>
+<text x="828.8" y="53" fill="#e5eaf3" xml:space="preserve" textLength="58.8" lengthAdjust="spacing"> Users </text>
+<text x="887.6" y="53" fill="#70dac0" xml:space="preserve" textLength="50.4" lengthAdjust="spacing">─────┐</text>
+<rect x="778.4" y="58" width="151.7" height="18" fill="#15161e"/>
+<text x="14.0" y="71" fill="#70dac0" xml:space="preserve" textLength="8.4" lengthAdjust="spacing">│</text>
+<text x="22.4" y="71" fill="#e5eaf3" xml:space="preserve" textLength="176.4" lengthAdjust="spacing">▾ Libera (demo) · con</text>
+<text x="198.8" y="71" fill="#70dac0" xml:space="preserve" textLength="16.8" lengthAdjust="spacing">││</text>
+<text x="215.6" y="71" fill="#e5eaf3" xml:space="preserve" textLength="201.6" lengthAdjust="spacing">──────── unread ────────</text>
+<text x="761.6" y="71" fill="#70dac0" xml:space="preserve" textLength="16.8" lengthAdjust="spacing">││</text>
+<text x="778.4" y="71" fill="#b0d888" xml:space="preserve" textLength="109.2" lengthAdjust="spacing">OPERATORS (1)</text>
+<text x="929.6" y="71" fill="#70dac0" xml:space="preserve" textLength="8.4" lengthAdjust="spacing">│</text>
+<rect x="778.4" y="76" width="151.7" height="18" fill="#15161e"/>
+<text x="14.0" y="89" fill="#70dac0" xml:space="preserve" textLength="33.6" lengthAdjust="spacing">│├──</text>
+<text x="47.6" y="89" fill="#e5eaf3" xml:space="preserve" textLength="117.6" lengthAdjust="spacing">Mentions (2) !</text>
+<text x="198.8" y="89" fill="#70dac0" xml:space="preserve" textLength="16.8" lengthAdjust="spacing">││</text>
+<text x="232.4" y="89" fill="#8d99ae" xml:space="preserve" textLength="84.0" lengthAdjust="spacing">[16:12:08]</text>
+<text x="324.8" y="89" fill="#b0d888" xml:space="preserve" textLength="184.8" lengthAdjust="spacing">-&gt; mira joined #irkki</text>
+<text x="761.6" y="89" fill="#70dac0" xml:space="preserve" textLength="16.8" lengthAdjust="spacing">││</text>
+<text x="778.4" y="89" fill="#b0d888" xml:space="preserve" textLength="16.8" lengthAdjust="spacing">@ </text>
+<text x="795.2" y="89" fill="#f69ab7" xml:space="preserve" textLength="25.2" lengthAdjust="spacing">kai</text>
+<text x="929.6" y="89" fill="#70dac0" xml:space="preserve" textLength="8.4" lengthAdjust="spacing">│</text>
+<rect x="47.6" y="94" width="59.3" height="18" fill="#2c4c4d"/>
+<rect x="778.4" y="94" width="151.7" height="18" fill="#15161e"/>
+<text x="14.0" y="107" fill="#70dac0" xml:space="preserve" textLength="33.6" lengthAdjust="spacing">│├──</text>
+<text x="47.6" y="107" fill="#e5eaf3" xml:space="preserve" textLength="58.8" lengthAdjust="spacing">#irkki</text>
+<text x="198.8" y="107" fill="#70dac0" xml:space="preserve" textLength="16.8" lengthAdjust="spacing">││</text>
+<text x="232.4" y="107" fill="#8d99ae" xml:space="preserve" textLength="84.0" lengthAdjust="spacing">[16:12:08]</text>
+<text x="324.8" y="107" fill="#f69ab7" xml:space="preserve" textLength="42.0" lengthAdjust="spacing">&lt;kai&gt;</text>
+<text x="366.8" y="107" fill="#e5eaf3" xml:space="preserve" textLength="302.4" lengthAdjust="spacing"> morning all, tagged v0.3 last night</text>
+<text x="761.6" y="107" fill="#70dac0" xml:space="preserve" textLength="16.8" lengthAdjust="spacing">││</text>
+<text x="778.4" y="107" fill="#ffc27e" xml:space="preserve" textLength="84.0" lengthAdjust="spacing">VOICED (2)</text>
+<text x="929.6" y="107" fill="#70dac0" xml:space="preserve" textLength="8.4" lengthAdjust="spacing">│</text>
+<rect x="778.4" y="112" width="151.7" height="18" fill="#15161e"/>
+<text x="14.0" y="125" fill="#70dac0" xml:space="preserve" textLength="33.6" lengthAdjust="spacing">│├──</text>
+<text x="47.6" y="125" fill="#e5eaf3" xml:space="preserve" textLength="58.8" lengthAdjust="spacing">#go (5)</text>
+<text x="198.8" y="125" fill="#70dac0" xml:space="preserve" textLength="16.8" lengthAdjust="spacing">││</text>
+<text x="232.4" y="125" fill="#8d99ae" xml:space="preserve" textLength="84.0" lengthAdjust="spacing">[16:12:08]</text>
+<text x="324.8" y="125" fill="#f69ab7" xml:space="preserve" textLength="50.4" lengthAdjust="spacing">&lt;juno&gt;</text>
+<text x="375.2" y="125" fill="#e5eaf3" xml:space="preserve" textLength="285.6" lengthAdjust="spacing"> nice! the new sidebar feels great</text>
+<text x="761.6" y="125" fill="#70dac0" xml:space="preserve" textLength="16.8" lengthAdjust="spacing">││</text>
+<text x="778.4" y="125" fill="#ffc27e" xml:space="preserve" textLength="16.8" lengthAdjust="spacing">+ </text>
+<text x="795.2" y="125" fill="#e0a7ff" xml:space="preserve" textLength="25.2" lengthAdjust="spacing">ada</text>
+<text x="929.6" y="125" fill="#70dac0" xml:space="preserve" textLength="8.4" lengthAdjust="spacing">│</text>
+<rect x="778.4" y="130" width="151.7" height="18" fill="#15161e"/>
+<text x="14.0" y="143" fill="#70dac0" xml:space="preserve" textLength="33.6" lengthAdjust="spacing">│└──</text>
+<text x="47.6" y="143" fill="#e5eaf3" xml:space="preserve" textLength="84.0" lengthAdjust="spacing">#linux (4)</text>
+<text x="198.8" y="143" fill="#70dac0" xml:space="preserve" textLength="16.8" lengthAdjust="spacing">││</text>
+<text x="232.4" y="143" fill="#8d99ae" xml:space="preserve" textLength="84.0" lengthAdjust="spacing">[16:12:08]</text>
+<text x="324.8" y="143" fill="#ffc27e" xml:space="preserve" textLength="50.4" lengthAdjust="spacing">&lt;wren&gt;</text>
+<text x="375.2" y="143" fill="#e5eaf3" xml:space="preserve" textLength="352.8" lengthAdjust="spacing"> does /settings keys let me rebind Ctrl+P?</text>
+<text x="761.6" y="143" fill="#70dac0" xml:space="preserve" textLength="16.8" lengthAdjust="spacing">││</text>
+<text x="778.4" y="143" fill="#ffc27e" xml:space="preserve" textLength="16.8" lengthAdjust="spacing">+ </text>
+<text x="795.2" y="143" fill="#f69ab7" xml:space="preserve" textLength="33.6" lengthAdjust="spacing">juno</text>
+<text x="929.6" y="143" fill="#70dac0" xml:space="preserve" textLength="8.4" lengthAdjust="spacing">│</text>
+<rect x="778.4" y="148" width="151.7" height="18" fill="#15161e"/>
+<text x="14.0" y="161" fill="#70dac0" xml:space="preserve" textLength="8.4" lengthAdjust="spacing">│</text>
+<text x="198.8" y="161" fill="#70dac0" xml:space="preserve" textLength="235.2" lengthAdjust="spacing">│╔══════════════════════════</text>
+<text x="434.0" y="161" fill="#e5eaf3" xml:space="preserve" textLength="84.0" lengthAdjust="spacing"> Settings </text>
+<text x="518.0" y="161" fill="#70dac0" xml:space="preserve" textLength="226.8" lengthAdjust="spacing">══════════════════════════╗</text>
+<text x="761.6" y="161" fill="#70dac0" xml:space="preserve" textLength="16.8" lengthAdjust="spacing">││</text>
+<text x="778.4" y="161" fill="#8d99ae" xml:space="preserve" textLength="75.6" lengthAdjust="spacing">USERS (4)</text>
+<text x="929.6" y="161" fill="#70dac0" xml:space="preserve" textLength="8.4" lengthAdjust="spacing">│</text>
+<rect x="215.6" y="166" width="25.7" height="18" fill="#15161e"/>
+<rect x="249.2" y="166" width="84.5" height="18" fill="#2c4c4d"/>
+<rect x="778.4" y="166" width="151.7" height="18" fill="#15161e"/>
+<text x="14.0" y="179" fill="#70dac0" xml:space="preserve" textLength="8.4" lengthAdjust="spacing">│</text>
+<text x="198.8" y="179" fill="#70dac0" xml:space="preserve" textLength="16.8" lengthAdjust="spacing">│║</text>
+<text x="215.6" y="179" fill="#e0af68" xml:space="preserve" textLength="25.2" lengthAdjust="spacing">(1)</text>
+<text x="249.2" y="179" fill="#e5eaf3" xml:space="preserve" textLength="84.0" lengthAdjust="spacing">Appearance</text>
+<text x="736.4" y="179" fill="#70dac0" xml:space="preserve" textLength="8.4" lengthAdjust="spacing">║</text>
+<text x="761.6" y="179" fill="#70dac0" xml:space="preserve" textLength="16.8" lengthAdjust="spacing">││</text>
+<text x="795.2" y="179" fill="#91b8ff" xml:space="preserve" textLength="33.6" lengthAdjust="spacing">lena</text>
+<text x="929.6" y="179" fill="#70dac0" xml:space="preserve" textLength="8.4" lengthAdjust="spacing">│</text>
+<rect x="249.2" y="184" width="109.7" height="18" fill="#15161e"/>
+<rect x="778.4" y="184" width="151.7" height="18" fill="#15161e"/>
+<text x="14.0" y="197" fill="#70dac0" xml:space="preserve" textLength="8.4" lengthAdjust="spacing">│</text>
+<text x="198.8" y="197" fill="#70dac0" xml:space="preserve" textLength="16.8" lengthAdjust="spacing">│║</text>
+<text x="249.2" y="197" fill="#70dac0" xml:space="preserve" textLength="109.2" lengthAdjust="spacing">theme: Irkki</text>
+<text x="736.4" y="197" fill="#70dac0" xml:space="preserve" textLength="8.4" lengthAdjust="spacing">║</text>
+<text x="761.6" y="197" fill="#70dac0" xml:space="preserve" textLength="16.8" lengthAdjust="spacing">││</text>
+<text x="795.2" y="197" fill="#e0a7ff" xml:space="preserve" textLength="33.6" lengthAdjust="spacing">mira</text>
+<text x="929.6" y="197" fill="#70dac0" xml:space="preserve" textLength="8.4" lengthAdjust="spacing">│</text>
+<rect x="215.6" y="202" width="25.7" height="18" fill="#15161e"/>
+<rect x="249.2" y="202" width="151.7" height="18" fill="#15161e"/>
+<rect x="778.4" y="202" width="151.7" height="18" fill="#15161e"/>
+<text x="14.0" y="215" fill="#70dac0" xml:space="preserve" textLength="8.4" lengthAdjust="spacing">│</text>
+<text x="198.8" y="215" fill="#70dac0" xml:space="preserve" textLength="16.8" lengthAdjust="spacing">│║</text>
+<text x="215.6" y="215" fill="#e0af68" xml:space="preserve" textLength="25.2" lengthAdjust="spacing">(2)</text>
+<text x="249.2" y="215" fill="#e5eaf3" xml:space="preserve" textLength="151.2" lengthAdjust="spacing">Keyboard shortcuts</text>
+<text x="736.4" y="215" fill="#70dac0" xml:space="preserve" textLength="8.4" lengthAdjust="spacing">║</text>
+<text x="761.6" y="215" fill="#70dac0" xml:space="preserve" textLength="16.8" lengthAdjust="spacing">││</text>
+<text x="795.2" y="215" fill="#86d4f2" xml:space="preserve" textLength="33.6" lengthAdjust="spacing">tobi</text>
+<text x="929.6" y="215" fill="#70dac0" xml:space="preserve" textLength="8.4" lengthAdjust="spacing">│</text>
+<rect x="249.2" y="220" width="143.3" height="18" fill="#15161e"/>
+<rect x="778.4" y="220" width="151.7" height="18" fill="#15161e"/>
+<text x="14.0" y="233" fill="#70dac0" xml:space="preserve" textLength="8.4" lengthAdjust="spacing">│</text>
+<text x="198.8" y="233" fill="#70dac0" xml:space="preserve" textLength="16.8" lengthAdjust="spacing">│║</text>
+<text x="249.2" y="233" fill="#70dac0" xml:space="preserve" textLength="142.8" lengthAdjust="spacing">edit key bindings</text>
+<text x="736.4" y="233" fill="#70dac0" xml:space="preserve" textLength="8.4" lengthAdjust="spacing">║</text>
+<text x="761.6" y="233" fill="#70dac0" xml:space="preserve" textLength="16.8" lengthAdjust="spacing">││</text>
+<text x="795.2" y="233" fill="#ffc27e" xml:space="preserve" textLength="33.6" lengthAdjust="spacing">wren</text>
+<text x="929.6" y="233" fill="#70dac0" xml:space="preserve" textLength="8.4" lengthAdjust="spacing">│</text>
+<rect x="215.6" y="238" width="25.7" height="18" fill="#15161e"/>
+<rect x="249.2" y="238" width="92.9" height="18" fill="#15161e"/>
+<rect x="778.4" y="238" width="151.7" height="18" fill="#15161e"/>
+<text x="14.0" y="251" fill="#70dac0" xml:space="preserve" textLength="8.4" lengthAdjust="spacing">│</text>
+<text x="198.8" y="251" fill="#70dac0" xml:space="preserve" textLength="16.8" lengthAdjust="spacing">│║</text>
+<text x="215.6" y="251" fill="#e0af68" xml:space="preserve" textLength="25.2" lengthAdjust="spacing">(3)</text>
+<text x="249.2" y="251" fill="#e5eaf3" xml:space="preserve" textLength="92.4" lengthAdjust="spacing">Connections</text>
+<text x="736.4" y="251" fill="#70dac0" xml:space="preserve" textLength="8.4" lengthAdjust="spacing">║</text>
+<text x="761.6" y="251" fill="#70dac0" xml:space="preserve" textLength="16.8" lengthAdjust="spacing">││</text>
+<text x="929.6" y="251" fill="#70dac0" xml:space="preserve" textLength="8.4" lengthAdjust="spacing">│</text>
+<rect x="249.2" y="256" width="126.5" height="18" fill="#15161e"/>
+<rect x="778.4" y="256" width="151.7" height="18" fill="#15161e"/>
+<text x="14.0" y="269" fill="#70dac0" xml:space="preserve" textLength="8.4" lengthAdjust="spacing">│</text>
+<text x="198.8" y="269" fill="#70dac0" xml:space="preserve" textLength="16.8" lengthAdjust="spacing">│║</text>
+<text x="249.2" y="269" fill="#70dac0" xml:space="preserve" textLength="126.0" lengthAdjust="spacing">1 open · Ctrl+N</text>
+<text x="736.4" y="269" fill="#70dac0" xml:space="preserve" textLength="8.4" lengthAdjust="spacing">║</text>
+<text x="761.6" y="269" fill="#70dac0" xml:space="preserve" textLength="16.8" lengthAdjust="spacing">││</text>
+<text x="929.6" y="269" fill="#70dac0" xml:space="preserve" textLength="8.4" lengthAdjust="spacing">│</text>
+<rect x="215.6" y="274" width="25.7" height="18" fill="#15161e"/>
+<rect x="249.2" y="274" width="50.9" height="18" fill="#15161e"/>
+<rect x="778.4" y="274" width="151.7" height="18" fill="#15161e"/>
+<text x="14.0" y="287" fill="#70dac0" xml:space="preserve" textLength="8.4" lengthAdjust="spacing">│</text>
+<text x="198.8" y="287" fill="#70dac0" xml:space="preserve" textLength="16.8" lengthAdjust="spacing">│║</text>
+<text x="215.6" y="287" fill="#e0af68" xml:space="preserve" textLength="25.2" lengthAdjust="spacing">(4)</text>
+<text x="249.2" y="287" fill="#e5eaf3" xml:space="preserve" textLength="50.4" lengthAdjust="spacing">Layout</text>
+<text x="736.4" y="287" fill="#70dac0" xml:space="preserve" textLength="8.4" lengthAdjust="spacing">║</text>
+<text x="761.6" y="287" fill="#70dac0" xml:space="preserve" textLength="16.8" lengthAdjust="spacing">││</text>
+<text x="929.6" y="287" fill="#70dac0" xml:space="preserve" textLength="8.4" lengthAdjust="spacing">│</text>
+<rect x="249.2" y="292" width="244.1" height="18" fill="#15161e"/>
+<rect x="778.4" y="292" width="151.7" height="18" fill="#15161e"/>
+<text x="14.0" y="305" fill="#70dac0" xml:space="preserve" textLength="8.4" lengthAdjust="spacing">│</text>
+<text x="198.8" y="305" fill="#70dac0" xml:space="preserve" textLength="16.8" lengthAdjust="spacing">│║</text>
+<text x="249.2" y="305" fill="#70dac0" xml:space="preserve" textLength="243.6" lengthAdjust="spacing">buffers 23 · nicks 20 columns</text>
+<text x="736.4" y="305" fill="#70dac0" xml:space="preserve" textLength="8.4" lengthAdjust="spacing">║</text>
+<text x="761.6" y="305" fill="#70dac0" xml:space="preserve" textLength="16.8" lengthAdjust="spacing">││</text>
+<text x="929.6" y="305" fill="#70dac0" xml:space="preserve" textLength="8.4" lengthAdjust="spacing">│</text>
+<rect x="215.6" y="310" width="25.7" height="18" fill="#15161e"/>
+<rect x="249.2" y="310" width="34.1" height="18" fill="#15161e"/>
+<rect x="778.4" y="310" width="151.7" height="18" fill="#15161e"/>
+<text x="14.0" y="323" fill="#70dac0" xml:space="preserve" textLength="8.4" lengthAdjust="spacing">│</text>
+<text x="198.8" y="323" fill="#70dac0" xml:space="preserve" textLength="16.8" lengthAdjust="spacing">│║</text>
+<text x="215.6" y="323" fill="#e0af68" xml:space="preserve" textLength="25.2" lengthAdjust="spacing">(h)</text>
+<text x="249.2" y="323" fill="#e5eaf3" xml:space="preserve" textLength="33.6" lengthAdjust="spacing">Help</text>
+<text x="736.4" y="323" fill="#70dac0" xml:space="preserve" textLength="8.4" lengthAdjust="spacing">║</text>
+<text x="761.6" y="323" fill="#70dac0" xml:space="preserve" textLength="16.8" lengthAdjust="spacing">││</text>
+<text x="929.6" y="323" fill="#70dac0" xml:space="preserve" textLength="8.4" lengthAdjust="spacing">│</text>
+<rect x="249.2" y="328" width="252.5" height="18" fill="#15161e"/>
+<rect x="778.4" y="328" width="151.7" height="18" fill="#15161e"/>
+<text x="14.0" y="341" fill="#70dac0" xml:space="preserve" textLength="8.4" lengthAdjust="spacing">│</text>
+<text x="198.8" y="341" fill="#70dac0" xml:space="preserve" textLength="16.8" lengthAdjust="spacing">│║</text>
+<text x="249.2" y="341" fill="#70dac0" xml:space="preserve" textLength="252.0" lengthAdjust="spacing">commands and shortcuts · /help</text>
+<text x="736.4" y="341" fill="#70dac0" xml:space="preserve" textLength="8.4" lengthAdjust="spacing">║</text>
+<text x="761.6" y="341" fill="#70dac0" xml:space="preserve" textLength="16.8" lengthAdjust="spacing">││</text>
+<text x="929.6" y="341" fill="#70dac0" xml:space="preserve" textLength="8.4" lengthAdjust="spacing">│</text>
+<rect x="249.2" y="346" width="42.5" height="18" fill="#15161e"/>
+<rect x="778.4" y="346" width="151.7" height="18" fill="#15161e"/>
+<text x="14.0" y="359" fill="#70dac0" xml:space="preserve" textLength="8.4" lengthAdjust="spacing">│</text>
+<text x="198.8" y="359" fill="#70dac0" xml:space="preserve" textLength="16.8" lengthAdjust="spacing">│║</text>
+<text x="249.2" y="359" fill="#e5eaf3" xml:space="preserve" textLength="42.0" lengthAdjust="spacing">Close</text>
+<text x="736.4" y="359" fill="#70dac0" xml:space="preserve" textLength="8.4" lengthAdjust="spacing">║</text>
+<text x="761.6" y="359" fill="#70dac0" xml:space="preserve" textLength="16.8" lengthAdjust="spacing">││</text>
+<text x="929.6" y="359" fill="#70dac0" xml:space="preserve" textLength="8.4" lengthAdjust="spacing">│</text>
+<rect x="249.2" y="364" width="25.7" height="18" fill="#15161e"/>
+<rect x="778.4" y="364" width="151.7" height="18" fill="#15161e"/>
+<text x="14.0" y="377" fill="#70dac0" xml:space="preserve" textLength="8.4" lengthAdjust="spacing">│</text>
+<text x="198.8" y="377" fill="#70dac0" xml:space="preserve" textLength="16.8" lengthAdjust="spacing">│║</text>
+<text x="249.2" y="377" fill="#70dac0" xml:space="preserve" textLength="25.2" lengthAdjust="spacing">Esc</text>
+<text x="736.4" y="377" fill="#70dac0" xml:space="preserve" textLength="8.4" lengthAdjust="spacing">║</text>
+<text x="761.6" y="377" fill="#70dac0" xml:space="preserve" textLength="16.8" lengthAdjust="spacing">││</text>
+<text x="929.6" y="377" fill="#70dac0" xml:space="preserve" textLength="8.4" lengthAdjust="spacing">│</text>
+<rect x="778.4" y="382" width="151.7" height="18" fill="#15161e"/>
+<text x="14.0" y="395" fill="#70dac0" xml:space="preserve" textLength="8.4" lengthAdjust="spacing">│</text>
+<text x="198.8" y="395" fill="#70dac0" xml:space="preserve" textLength="546.0" lengthAdjust="spacing">│╚══════════════════════════════════════════════════════════════╝</text>
+<text x="761.6" y="395" fill="#70dac0" xml:space="preserve" textLength="16.8" lengthAdjust="spacing">││</text>
+<text x="929.6" y="395" fill="#70dac0" xml:space="preserve" textLength="8.4" lengthAdjust="spacing">│</text>
+<rect x="778.4" y="400" width="151.7" height="18" fill="#15161e"/>
+<text x="14.0" y="413" fill="#70dac0" xml:space="preserve" textLength="8.4" lengthAdjust="spacing">│</text>
+<text x="198.8" y="413" fill="#70dac0" xml:space="preserve" textLength="16.8" lengthAdjust="spacing">││</text>
+<text x="761.6" y="413" fill="#70dac0" xml:space="preserve" textLength="16.8" lengthAdjust="spacing">││</text>
+<text x="929.6" y="413" fill="#70dac0" xml:space="preserve" textLength="8.4" lengthAdjust="spacing">│</text>
+<text x="14.0" y="431" fill="#70dac0" xml:space="preserve" textLength="924.0" lengthAdjust="spacing">└─────────────────────┘└─────────────────────────────────────────────────────────────────┘└──────────────────┘</text>
+<text x="14.0" y="449" fill="#70dac0" xml:space="preserve" textLength="218.4" lengthAdjust="spacing">Connected to Libera (demo)</text>
+<text x="14.0" y="467" fill="#70dac0" xml:space="preserve" textLength="856.8" lengthAdjust="spacing">┌────────────────────────────────────────────────────────────────────────────────────────────────────┐</text>
+<text x="14.0" y="485" fill="#70dac0" xml:space="preserve" textLength="84.0" lengthAdjust="spacing">│[mira] &gt; </text>
+<text x="862.4" y="485" fill="#70dac0" xml:space="preserve" textLength="8.4" lengthAdjust="spacing">│</text>
+<text x="887.6" y="485" fill="#70dac0" xml:space="preserve" textLength="33.6" lengthAdjust="spacing">File</text>
+<text x="14.0" y="503" fill="#70dac0" xml:space="preserve" textLength="856.8" lengthAdjust="spacing">└────────────────────────────────────────────────────────────────────────────────────────────────────┘</text>
+</svg>

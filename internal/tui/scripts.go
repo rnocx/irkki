@@ -1,0 +1,482 @@
+package tui
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/rnocx/irkki/internal/core"
+	"github.com/rnocx/irkki/internal/irc"
+	"github.com/rnocx/irkki/internal/relay"
+	"github.com/rnocx/irkki/internal/script"
+	"github.com/rnocx/irkki/internal/scripthost"
+	"github.com/rivo/tview"
+)
+
+// scriptsDir is <config dir>/irkki/scripts, next to config.toml.
+func scriptsDir() (string, error) {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "irkki", "scripts"), nil
+}
+
+// startScripts creates the script manager and loads every enabled script. It
+// runs before any network connects.
+func (a *app) startScripts() {
+	dir, err := scriptsDir()
+	if err != nil {
+		return
+	}
+	a.startScriptsIn(dir)
+}
+
+func (a *app) startScriptsIn(dir string) {
+	a.scripts = script.NewManager(dir, a.scriptReport)
+	a.scripts.Host = scriptHost{a}
+	a.scriptIn = make(chan func(), 64)
+	a.scriptOut = make(chan func(), 256)
+	a.scriptUI = make(chan func(), 256)
+	go a.scriptWorker(a.scriptIn)
+	go a.scriptWorker(a.scriptOut)
+	go a.scriptUIWorker()
+	a.refreshScriptContext()
+	a.scriptBusy = true
+	a.scriptIn <- func() {
+		a.scripts.LoadEnabled()
+		a.scriptResult(func() { a.scriptBusy = false; a.render() })
+	}
+}
+
+// scriptPost hands fn to the UI without waiting for it. a.post blocks until the
+// UI loop has run fn, and a script holds its own lock while it reports or
+// prints, so calling a.post from a script (or before the UI loop starts) can
+// freeze Irkki. This queue is drained by a goroutine that holds no script lock;
+// when it is full the line is dropped.
+func (a *app) scriptPost(fn func()) {
+	select {
+	case a.scriptUI <- fn:
+	default:
+	}
+}
+
+// Control results cannot be dropped: they release the busy state. Manager
+// locks have been released before this waits for space in the UI queue.
+func (a *app) scriptResult(fn func()) {
+	select {
+	case a.scriptUI <- fn:
+	case <-a.ctx.Done():
+	}
+}
+
+// scriptWorker runs queued script work one item at a time, in order.
+func (a *app) scriptWorker(q chan func()) {
+	for {
+		select {
+		case <-a.ctx.Done():
+			return
+		case fn := <-q:
+			fn()
+		}
+	}
+}
+
+func (a *app) scriptUIWorker() {
+	for {
+		select {
+		case <-a.ctx.Done():
+			return
+		case fn := <-a.scriptUI:
+			a.post(fn)
+		}
+	}
+}
+
+// refreshScriptContext publishes a read-only snapshot for script goroutines.
+// It runs on the UI goroutine; scripts never read UI state directly.
+func (a *app) refreshScriptContext() {
+	if a.scripts == nil {
+		return
+	}
+	c := &script.Context{Ignores: append([]string(nil), a.visual.IgnoreRules...)}
+	if a.selected.n != nil && !isVirtual(a.selected) {
+		c.Selected = script.BufferRef{Network: a.selected.n.profile.Name, Name: a.selected.name}
+	}
+	for _, n := range a.networks {
+		nc := script.NetContext{ID: n.profile.ID, Name: n.profile.Name, Nick: n.state.Nick,
+			Words: append([]string(nil), n.state.HighlightWords...)}
+		for _, b := range n.state.Buffers {
+			nc.Buffers = append(nc.Buffers, b.Name)
+			for _, flag := range []string{core.FlagMute, core.FlagHideEvents} {
+				if n.profile.BufferFlag(n.state.Roster, b.Name, flag) {
+					if nc.Flags == nil {
+						nc.Flags = map[string]map[string]bool{}
+					}
+					if nc.Flags[b.Name] == nil {
+						nc.Flags[b.Name] = map[string]bool{}
+					}
+					nc.Flags[b.Name][flag] = true
+				}
+			}
+		}
+		c.Networks = append(c.Networks, nc)
+	}
+	a.scriptCtx.Store(c)
+}
+
+// emit queues a notification event for scripts. Safe with no scripts loaded.
+func (a *app) emit(event string, fields map[string]any) {
+	if a.scripts != nil {
+		a.scripts.Emit(event, fields)
+	}
+}
+
+func (a *app) emitMembership(n *network, m irc.Message) {
+	if a.scripts == nil {
+		return
+	}
+	if event, fields, ok := scripthost.MembershipFields(n.profile.Name, m); ok {
+		a.emit(event, fields)
+	}
+}
+
+const replayWindow = scripthost.ReplayWindow
+
+// filterIRC offers a live chat line to the message handlers. It runs on the
+// reader goroutine and reports whether the line must be dropped.
+func (a *app) filterIRC(netID string, m irc.Message) (irc.Message, bool) {
+	if a.scripts == nil {
+		return m, false
+	}
+	return scripthost.FilterIRC(a.scripts, a.scriptCtx.Load().Net(netID), m)
+}
+
+// filterRelay offers a live chat line from a WeeChat relay or Injected session to
+// the message handlers. It runs on the reader goroutine, so buffer names come
+// from ids, a copy of the network's buffer table that is safe to read there.
+func (a *app) filterRelay(netID string, ids *sync.Map, r relay.Response) (relay.Response, bool) {
+	if a.scripts == nil || ids == nil {
+		return r, false
+	}
+	return scripthost.FilterRelay(a.scripts, func(id relay.ID) (*script.NetContext, string, bool) {
+		nc := a.scriptCtx.Load().Net(netID)
+		name, ok := ids.Load(id)
+		if !ok || nc == nil {
+			return nil, "", false
+		}
+		return nc, name.(string), true
+	}, r)
+}
+
+// scriptInput offers a typed chat line to the input handlers. It reports
+// whether it took the line; the line is dispatched later, from the UI goroutine,
+// once the handlers have answered. Slash commands are never offered.
+func (a *app) scriptInput(text string) bool {
+	if a.selected.n == nil || isVirtual(a.selected) || !scripthost.WantsInput(a.scripts, text) {
+		return false
+	}
+	if _, ok := pastedImagePath(text); ok {
+		return false
+	}
+	sel := a.selected
+	generation := sel.n.generation
+	ev := script.InputEvent{Network: sel.n.profile.Name, Buffer: sel.name, Text: text}
+	job := func() {
+		v := a.scripts.Input(ev)
+		a.post(func() {
+			out, ok := inputResult(v)
+			if !ok {
+				return
+			}
+			if sel.n.generation != generation || !a.selectionExists(sel) {
+				if a.selected == sel && a.input.GetText() == "" {
+					a.input.SetText(text)
+				} else if draft := a.view(sel); draft.Draft == "" {
+					draft.Draft = text
+				}
+				a.message("Message not sent: the connection or buffer changed while scripts were working")
+				return
+			}
+			if a.selected != sel {
+				if !a.selectionExists(sel) {
+					return
+				}
+				a.selectBuffer(sel)
+			}
+			a.dispatch(out)
+		})
+	}
+	select {
+	case a.scriptIn <- job:
+	default:
+		a.message("Scripts are busy; message not sent")
+		a.input.SetText(text)
+	}
+	return true
+}
+
+func inputResult(v script.Verdict) (string, bool) { return scripthost.InputResult(v) }
+
+// scriptHost is the frontend side of the scripting API. Nothing here may wait
+// on the UI goroutine: scripts call it while holding their own lock.
+type scriptHost struct{ a *app }
+
+func (h scriptHost) Context() *script.Context { return h.a.scriptCtx.Load() }
+
+func (h scriptHost) Notify(text string) {
+	h.a.scriptPost(func() { h.a.message(clean(text)) })
+}
+
+// Switch shows an existing buffer.
+func (h scriptHost) Switch(network, name string) {
+	a := h.a
+	a.scriptPost(func() {
+		if sel, ok := a.scriptTarget(network, name); ok {
+			a.selectBuffer(sel)
+		}
+	})
+}
+
+// SetFlag changes a per-buffer setting.
+func (h scriptHost) SetFlag(network, name, flag string, on bool) {
+	a := h.a
+	a.scriptPost(func() {
+		if sel, ok := a.scriptTarget(network, name); ok && sel.name != "Server" {
+			a.setBufferFlag(sel.n, sel.name, flag, on)
+			a.refreshScriptContext()
+		}
+	})
+}
+
+// Ignore edits the ignore list.
+func (h scriptHost) Ignore(mask string, remove bool) {
+	a := h.a
+	a.scriptPost(func() {
+		if msg := a.editIgnore(mask, remove); msg != "" {
+			a.message(msg)
+		}
+		a.refreshScriptContext()
+	})
+}
+
+func (h scriptHost) Print(text string) {
+	a := h.a
+	a.scriptPost(func() {
+		if a.selected.n == nil || isVirtual(a.selected) {
+			a.message(text)
+			return
+		}
+		a.selected.n.state.Buffer(a.selected.name).Add(core.Entry{Text: clean(text), At: time.Now()})
+		a.render()
+	})
+}
+
+func (h scriptHost) Send(network, name, text string, action bool) {
+	a := h.a
+	job := func() {
+		var send func(string) error
+		var err error
+		done := make(chan struct{})
+		a.post(func() {
+			defer close(done)
+			sel, found := a.scriptTarget(network, name)
+			if !found {
+				err = fmt.Errorf("no such buffer: %s %s", network, name)
+				return
+			}
+			send, err = a.chatSender(sel, action)
+		})
+		select {
+		case <-done:
+		case <-a.ctx.Done():
+			return
+		}
+		if err == nil {
+			err = send(text)
+		}
+		if err != nil {
+			a.scriptReport("", err.Error())
+		}
+	}
+	select {
+	case a.scriptOut <- job:
+	default:
+		a.scriptReport("", "too many queued sends, dropped one")
+	}
+}
+
+// scriptTarget finds an existing buffer by network name and buffer name.
+func (a *app) scriptTarget(network, name string) (selection, bool) {
+	for _, n := range a.networks {
+		if !strings.EqualFold(n.profile.Name, network) {
+			continue
+		}
+		for _, b := range n.state.Buffers {
+			if n.state.Roster.Same(b.Name, name) {
+				return selection{n, b.Name}, true
+			}
+		}
+	}
+	return selection{}, false
+}
+
+// scriptReport may be called from any goroutine, so it hops to the UI first.
+func (a *app) scriptReport(name, msg string) {
+	label := "[script]"
+	if name != "" {
+		label = "[script " + name + "]"
+	}
+	line := label + " " + strings.TrimSpace(msg)
+	a.scriptPost(func() {
+		a.message(line)
+		if a.selected.n != nil && a.selected.n.state != nil {
+			a.selected.n.state.Buffer("Server").Append(line)
+		} else if len(a.networks) > 0 {
+			a.networks[0].state.Buffer("Server").Append(line)
+		}
+		a.render()
+	})
+}
+
+// scriptCommand handles /script. It reports whether text was a /script line.
+func (a *app) scriptCommand(text string) bool {
+	cmd, ok := scripthost.ParseCommand(text)
+	if !ok {
+		return false
+	}
+	if a.scripts == nil {
+		a.message("Scripting is unavailable: no config folder")
+		return true
+	}
+	if cmd.Open {
+		a.openScripts()
+		if cmd.Verb == "" {
+			if a.scriptBusy || !a.scripts.OnlineStale() {
+				return true
+			}
+			cmd.Verb = "available"
+		}
+	}
+	if cmd.Bad {
+		a.message(scripthost.Usage)
+		return true
+	}
+	verb, name := cmd.Verb, cmd.Name
+	if a.scriptBusy {
+		a.message("Scripts are busy; try again shortly")
+		return true
+	}
+	a.scriptRowsCache = a.scriptRows()
+	a.scriptBusy = true
+	select {
+	case a.scriptIn <- func() {
+		note, err := scripthost.Run(a.scripts, verb, name)
+		a.scriptResult(func() {
+			a.scriptBusy = false
+			a.finishScriptCommand(verb, name, text, note, err)
+		})
+	}:
+		a.message("/script " + verb + ": working")
+	default:
+		a.scriptBusy = false
+		a.message("Scripts are busy; operation not queued")
+	}
+	return true
+}
+
+func (a *app) finishScriptCommand(verb, name, text, note string, err error) bool {
+	a.refreshScriptContext()
+	if isScripts(a.selected) {
+		a.render()
+	}
+	var need *script.ApprovalError
+	if errors.As(err, &need) {
+		if name != "" {
+			a.scriptApproval(need.Header, func() { a.scriptCommand(text) })
+		} else {
+			a.message(fmt.Sprintf("/script %s: %v; run /script load %s to review it", verb, err, need.Header.Name))
+		}
+		return true
+	}
+	if err != nil {
+		a.message(fmt.Sprintf("/script %s: %v", verb, err))
+		return true
+	}
+	if note != "" {
+		a.message(scripthost.Clean(note))
+	} else if name == "" {
+		a.message("/script " + verb + ": done")
+	} else {
+		a.message("/script " + verb + " " + name + ": done")
+	}
+	return true
+}
+
+// scriptRunCommand runs a command a script registered. Script commands can't
+// share a name with a built-in, so this never shadows one. The handler runs on
+// the input worker, in order with pending input filters.
+func (a *app) scriptRunCommand(text string) bool {
+	if a.scripts == nil || !strings.HasPrefix(text, "/") || strings.HasPrefix(text, "//") {
+		return false
+	}
+	name, rest, _ := strings.Cut(text, " ")
+	name = strings.ToLower(name)
+	if _, ok := a.scripts.Command(name); !ok {
+		return false
+	}
+	ctx := script.CommandContext{}
+	if a.selected.n != nil && !isVirtual(a.selected) {
+		ctx = script.CommandContext{Network: a.selected.n.profile.Name, Buffer: a.selected.name}
+	}
+	args := strings.TrimSpace(rest)
+	job := func() {
+		if err := a.scripts.RunCommand(name, args, ctx); err != nil {
+			a.post(func() { a.message(name + ": " + err.Error()) })
+		}
+	}
+	select {
+	case a.scriptIn <- job:
+	default:
+		a.message("Scripts are busy; " + name + " not run")
+	}
+	return true
+}
+
+// scriptHelp is the "Scripts" section of /help.
+func (a *app) scriptHelp() string { return scripthost.Help(a.scripts) }
+
+// scriptCommandDetail answers /help /name for a script command.
+func (a *app) scriptCommandDetail(name string) (string, bool) {
+	return scripthost.CommandDetail(a.scripts, name)
+}
+
+func (a *app) scriptCommandNames() []string { return scripthost.CommandNames(a.scripts) }
+
+// scriptApprovalText is what the approval prompt shows.
+func scriptApprovalText(h script.Header) string { return scripthost.ApprovalText(h) }
+
+// scriptApproval asks the user whether a script may have what its header asks
+// for. Cancel comes first so Enter alone never grants anything. Nothing is saved
+// unless Allow is chosen, and what is saved is exactly the header shown here.
+func (a *app) scriptApproval(h script.Header, retry func()) {
+	text := scriptApprovalText(h)
+	form := tview.NewForm().AddTextView("", text, 62, strings.Count(text, "\n")+2, false, true)
+	form.AddButton("Cancel", func() { a.dismiss(); a.message("Script not approved") })
+	form.AddButton("Allow", func() { a.dismiss(); a.grantScript(h, retry) })
+	form.SetFocus(form.GetFormItemCount()) // the first button, Cancel
+	a.modal("Allow script?", form)
+}
+
+// grantScript saves the approval for h and then repeats what the user asked for.
+func (a *app) grantScript(h script.Header, retry func()) {
+	if err := a.scripts.Approve(h); err != nil {
+		a.message("Approval failed: " + err.Error())
+		return
+	}
+	retry()
+}

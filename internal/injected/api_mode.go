@@ -1,0 +1,625 @@
+package injected
+
+import (
+	"bufio"
+	"context"
+	"crypto/tls"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/rnocx/irkki/internal/irc"
+	"github.com/rnocx/irkki/internal/relay"
+)
+
+// ConnectAPI connects with an Injected API token. It deliberately does not
+// open the legacy Socket.IO session used by Connect.
+func ConnectAPI(ctx context.Context, cfg relay.Config) (*Client, error) {
+	if strings.TrimSpace(cfg.Password) == "" || strings.ContainsAny(cfg.Password, "\r\n\x00") {
+		return nil, &irc.AuthError{Reason: "Enter an Injected API token"}
+	}
+	address := cfg.URL
+	if strings.Contains(address, "://") {
+		return nil, errors.New("enter Injected host:port, normally injected-irc.com:443")
+	}
+	host, port, err := net.SplitHostPort(address)
+	portNumber, portErr := strconv.Atoi(port)
+	if err != nil || host == "" || portErr != nil || portNumber < 1 || portNumber > 65535 || strings.ContainsAny(address, "\r\n\x00%/?#") {
+		return nil, errors.New("enter Injected host:port")
+	}
+	if !cfg.AllowPlain && portNumber == 80 {
+		return nil, errors.New("Injected API tokens require TLS")
+	}
+	scheme := "https"
+	if cfg.AllowPlain {
+		scheme = "http"
+	}
+	tlsConfig := &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}
+	if cfg.TLS != nil {
+		tlsConfig = cfg.TLS.Clone()
+		tlsConfig.InsecureSkipVerify = false
+		tlsConfig.MinVersion = max(tlsConfig.MinVersion, tls.VersionTLS12)
+		if tlsConfig.ServerName == "" {
+			tlsConfig.ServerName = host
+		}
+	}
+	transport := &http.Transport{TLSClientConfig: tlsConfig, DialContext: cfg.DialContext}
+	httpClient := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	api := &apiClient{base: scheme + "://" + address, token: strings.TrimSpace(cfg.Password), httpClient: httpClient, paced: true}
+	var me struct {
+		Username string `json:"username"`
+		Token    struct {
+			Scopes []string `json:"scopes"`
+		} `json:"token"`
+	}
+	if err := api.request(ctx, http.MethodGet, "/api/v1/me", nil, &me); err != nil {
+		var status *apiError
+		if errors.As(err, &status) && (status.status == http.StatusUnauthorized || status.status == http.StatusForbidden) {
+			return nil, &irc.AuthError{Reason: "Injected API token was rejected; check that it is valid and has read access"}
+		}
+		return nil, err
+	}
+	if me.Token.Scopes != nil {
+		api.scopes = map[string]bool{}
+		for _, scope := range me.Token.Scopes {
+			api.scopes[scope] = true
+		}
+		if !api.scopes["read"] {
+			return nil, &irc.AuthError{Reason: "Injected API token needs read access"}
+		}
+	}
+
+	var response struct {
+		Networks []Network `json:"networks"`
+	}
+	if err := api.request(ctx, http.MethodGet, "/api/v1/networks", nil, &response); err != nil {
+		return nil, err
+	}
+	if len(response.Networks) > 32 {
+		return nil, errors.New("Injected returned too many networks (maximum 32)")
+	}
+	run, cancel := context.WithCancel(ctx)
+	api.ctx = run
+	c := &Client{
+		accountName: me.Username, api: api, apiOnly: true, ctx: run, cancel: cancel,
+		done: make(chan struct{}), events: make(chan relay.Event, 256),
+		pending: map[uint64]chan json.RawMessage{}, buffers: map[relay.ID]*buffer{},
+		keys: map[string]relay.ID{}, servers: map[string]json.RawMessage{}, nicks: map[string]string{},
+		lastseen: map[string]int64{}, pendingReads: map[relay.ID]int64{},
+	}
+	for _, network := range response.Networks {
+		data, _ := json.Marshal(network)
+		c.servers[network.ID] = data
+		c.nicks[network.ID] = network.Nickname
+		c.open(network.ID, "@status")
+	}
+	return c, nil
+}
+
+var apiEvents = []string{"message", "notice", "join", "part", "quit", "kick", "nick", "topic", "mode", "typing", "read-state", "connection-state", "channels-sync", "user-list", "channel-info", "error", "raw", "invite", "whois", "ctcp", "wallops", "snotice", "motd", "list", "ban-list", "invite-list", "except-list"}
+
+func (c *Client) runAPI() {
+	defer func() {
+		if c.done != nil {
+			select {
+			case <-c.done:
+			default:
+				close(c.done)
+			}
+		}
+	}()
+	events := strings.Join(apiEvents, ",")
+	req, err := http.NewRequestWithContext(c.ctx, http.MethodGet, c.api.base+"/api/v1/events?events="+url.QueryEscape(events), nil)
+	if err != nil {
+		c.emitError(err)
+		return
+	}
+	req.Header.Set("Authorization", "Bearer "+c.api.token)
+	req.Header.Set("Accept", "text/event-stream")
+	response, err := c.openEventStream(req)
+	if err != nil {
+		if c.ctx.Err() == nil {
+			c.emitError(errors.New("Injected live event stream disconnected"))
+		}
+		return
+	}
+	defer response.Body.Close()
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		if response.StatusCode == http.StatusUnauthorized {
+			c.emitError(&irc.AuthError{Reason: "Injected API token is expired or revoked"})
+		} else {
+			c.api.observeLimits(response)
+			c.emitError(fmt.Errorf("Injected event stream returned HTTP %d", response.StatusCode))
+		}
+		return
+	}
+	// The stream is open before any history request. Read it immediately while
+	// hydration runs, merging live and historical lines by their stable identity.
+	c.mu.Lock()
+	c.apiHydrating = true
+	c.mu.Unlock()
+	go c.hydrateAPI()
+	var name, data string
+	overflow := false
+	flush := func() {
+		if name == "" || data == "" {
+			name, data = "", ""
+			return
+		}
+		if slices.Contains(apiEvents, name) {
+			mapped := "irc:event:" + name
+			c.mu.Lock()
+			if c.apiHydrating {
+				if len(c.apiPending) >= 4096 {
+					c.mu.Unlock()
+					c.emitError(errors.New("Injected initial sync exceeded the event buffer; reconnect to resync"))
+					overflow = true
+					return
+				}
+				c.apiPending = append(c.apiPending, apiEvent{mapped, json.RawMessage(data)})
+			} else {
+				c.handle(mapped, json.RawMessage(data))
+			}
+			c.mu.Unlock()
+		}
+		name, data = "", ""
+	}
+	scanner := bufio.NewScanner(response.Body)
+	scanner.Buffer(make([]byte, 4096), 1024*1024)
+	for scanner.Scan() {
+		line := scanner.Text()
+		switch {
+		case strings.HasPrefix(line, "event:"):
+			name = strings.TrimPrefix(strings.TrimPrefix(line, "event:"), " ")
+		case strings.HasPrefix(line, "data:"):
+			if data != "" {
+				data += "\n"
+			}
+			data += strings.TrimPrefix(strings.TrimPrefix(line, "data:"), " ")
+		case line == "":
+			flush()
+			if overflow {
+				return
+			}
+		}
+	}
+	if c.ctx.Err() == nil {
+		err := scanner.Err()
+		if err == nil {
+			err = io.EOF
+		}
+		c.emitError(fmt.Errorf("Injected event stream failed: %w", err))
+	}
+}
+
+type apiEvent struct {
+	name string
+	data json.RawMessage
+}
+
+func (c *Client) hydrateAPI() {
+	c.mu.Lock()
+	servers := make([]string, 0, len(c.servers))
+	for server := range c.servers {
+		servers = append(servers, server)
+	}
+	c.mu.Unlock()
+	for _, server := range servers {
+		if c.ctx.Err() != nil {
+			return
+		}
+		c.hydrateNetwork(server)
+	}
+	c.mu.Lock()
+	c.apiHydrating = false
+	c.syncReady = true
+	for _, event := range c.apiPending {
+		c.handle(event.name, event.data)
+	}
+	c.apiPending = nil
+	c.mu.Unlock()
+}
+
+func (c *Client) hydrateNetwork(server string) {
+	c.apiReadState(server)
+	c.mu.Lock()
+	raw, exists := c.servers[server]
+	var network Network
+	_ = json.Unmarshal(raw, &network)
+	if exists {
+		c.handle("irc:event:connection-state", mustJSON(map[string]any{"serverId": server, "status": network.State.Status, "nickname": network.State.Nickname}))
+	}
+	c.mu.Unlock()
+	if !exists {
+		return
+	}
+	c.apiOpenAndFetch(server, "@status", "")
+	var channels struct {
+		Channels []struct {
+			Name  string `json:"name"`
+			Topic string `json:"topic"`
+		} `json:"channels"`
+	}
+	if err := c.api.request(c.ctx, http.MethodGet, "/api/v1/networks/"+url.PathEscape(server)+"/channels", nil, &channels); err == nil {
+		for _, channel := range channels.Channels {
+			c.apiOpenAndFetch(server, channel.Name, channel.Topic)
+			c.apiMembers(server, channel.Name)
+		}
+	}
+	var buffers struct {
+		Channels []string `json:"channels"`
+		Queries  []string `json:"queries"`
+	}
+	if err := c.api.request(c.ctx, http.MethodGet, "/api/v1/networks/"+url.PathEscape(server)+"/buffers", nil, &buffers); err == nil {
+		for _, target := range buffers.Queries {
+			c.apiOpenAndFetch(server, target, "")
+		}
+	}
+}
+
+func (c *Client) apiReadState(server string) {
+	var result struct {
+		ReadState []struct {
+			Target            string `json:"target"`
+			LastReadTimestamp int64  `json:"lastReadTimestamp"`
+		} `json:"readState"`
+	}
+	path := "/api/v1/networks/" + url.PathEscape(server) + "/read-state"
+	if err := c.api.request(c.ctx, http.MethodGet, path, nil, &result); err != nil {
+		// Read-state hydration should not prevent the network from opening;
+		// history and live messages remain usable if the endpoint is unavailable.
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, marker := range result.ReadState {
+		if marker.Target == "" {
+			continue
+		}
+		key := server + ":" + strings.ToLower(marker.Target)
+		c.lastseen[key] = max(c.lastseen[key], marker.LastReadTimestamp)
+	}
+}
+
+func (c *Client) apiReadAt(id relay.ID, at time.Time) error {
+	c.readMu.Lock()
+	defer c.readMu.Unlock()
+	c.mu.Lock()
+	b := c.buffers[id]
+	if b == nil {
+		c.mu.Unlock()
+		return nil
+	}
+	boundary := b.latest
+	if !at.IsZero() {
+		boundary = min(boundary, at.UnixMilli())
+	}
+	server, target := b.server, b.target
+	key := server + ":" + strings.ToLower(target)
+	if boundary <= c.lastseen[key] {
+		c.mu.Unlock()
+		return nil
+	}
+	if !c.APIScopeAllowed("send") {
+		c.lastseen[key] = boundary
+		c.hotlist()
+		c.mu.Unlock()
+		return nil
+	}
+	c.mu.Unlock()
+
+	body := map[string]any{"target": target, "lastReadTimestamp": boundary}
+	path := "/api/v1/networks/" + url.PathEscape(server) + "/read-state"
+	var result struct {
+		LastReadTimestamp int64 `json:"lastReadTimestamp"`
+	}
+	if err := c.api.request(c.ctx, http.MethodPut, path, body, &result); err != nil {
+		return err
+	}
+	c.mu.Lock()
+	if result.LastReadTimestamp > 0 {
+		c.lastseen[key] = max(c.lastseen[key], result.LastReadTimestamp)
+	}
+	c.hotlist()
+	c.mu.Unlock()
+	return nil
+}
+
+func (c *Client) apiOpenAndFetch(server, target, topic string) {
+	if strings.TrimSpace(target) == "" {
+		return
+	}
+	c.mu.Lock()
+	b := c.open(server, target)
+	if b != nil && topic != "" {
+		b.wire.Title = topic
+		c.queue(wireResponse("buffer", b.wire.ID, c.snapshot(b), "buffer_updated"))
+	}
+	c.mu.Unlock()
+	if b == nil {
+		return
+	}
+	if response, err := c.apiHistory(b.wire.ID, 100); err == nil {
+		c.queue(response)
+	}
+}
+
+func (c *Client) apiMembers(server, channel string) {
+	var result struct {
+		Members []struct {
+			Nick   string   `json:"nick"`
+			Prefix string   `json:"prefix"`
+			Modes  []string `json:"modes"`
+		} `json:"members"`
+	}
+	path := "/api/v1/networks/" + url.PathEscape(server) + "/members?channel=" + url.QueryEscape(channel)
+	if err := c.api.request(c.ctx, http.MethodGet, path, nil, &result); err != nil {
+		return
+	}
+	c.mu.Lock()
+	b := c.buffers[c.keys[server+"\x00"+fold(channel)]]
+	if b != nil {
+		b.memberModes = map[string]string{}
+		nicks := make([]relay.Nick, 0, len(result.Members))
+		for _, member := range result.Members {
+			b.memberModes[fold(member.Nick)] = strings.Join(member.Modes, "")
+			nicks = append(nicks, relay.Nick{Name: member.Nick, Prefix: member.Prefix, Visible: true})
+		}
+		b.wire.Root = relay.Group{ID: b.wire.ID, Nicks: nicks}
+		c.queue(wireResponse("buffer", b.wire.ID, c.snapshot(b), "nicklist_changed"))
+	}
+	c.mu.Unlock()
+}
+
+func mustJSON(value any) json.RawMessage {
+	data, _ := json.Marshal(value)
+	return data
+}
+
+type typingUpdate struct {
+	at    time.Time
+	state string
+}
+
+type historyPage struct {
+	buffer    *buffer
+	cursor    string
+	loaded    bool
+	exhausted bool
+}
+
+func (c *Client) apiHistory(id relay.ID, count int) (relay.Response, error) {
+	return c.apiHistoryPage(id, count, false)
+}
+
+func (c *Client) apiHistoryPage(id relay.ID, count int, older bool) (relay.Response, error) {
+	c.historyMu.Lock()
+	defer c.historyMu.Unlock()
+	c.mu.Lock()
+	b := c.buffers[id]
+	if b == nil {
+		c.mu.Unlock()
+		return relay.Response{}, errors.New("Injected buffer no longer exists")
+	}
+	server, target := b.server, b.target
+	c.mu.Unlock()
+	if c.historyPages == nil {
+		c.historyPages = map[relay.ID]*historyPage{}
+	}
+	page := c.historyPages[id]
+	if page == nil || page.buffer != b {
+		page = &historyPage{buffer: b}
+		c.historyPages[id] = page
+	}
+	if older && page.loaded && page.exhausted {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return wireResponse("buffer", id, c.snapshot(b), ""), nil
+	}
+	var result struct {
+		Messages   []map[string]json.RawMessage `json:"messages"`
+		NextBefore *string                      `json:"nextBefore"`
+	}
+	path := "/api/v1/networks/" + url.PathEscape(server) + "/messages?target=" + url.QueryEscape(target) + "&limit=" + strconv.Itoa(min(500, max(1, count)))
+	if older && page.loaded && page.cursor != "" {
+		path += "&before=" + url.QueryEscape(page.cursor)
+	}
+	if err := c.api.request(c.ctx, http.MethodGet, path, nil, &result); err != nil {
+		return relay.Response{}, err
+	}
+	if !page.loaded || older {
+		page.loaded = true
+		page.exhausted = result.NextBefore == nil
+		if result.NextBefore != nil {
+			page.cursor = *result.NextBefore
+		}
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.buffers[id] != b {
+		return relay.Response{}, errors.New("Injected buffer no longer exists")
+	}
+	for _, message := range result.Messages {
+		c.line(b, message, true)
+	}
+	slices.SortStableFunc(b.wire.Lines, func(a, b relay.Line) int {
+		at, _ := time.Parse(time.RFC3339Nano, a.Date)
+		bt, _ := time.Parse(time.RFC3339Nano, b.Date)
+		return at.Compare(bt)
+	})
+	c.hotlist()
+	return wireResponse("buffer", id, c.snapshot(b), ""), nil
+}
+
+func (c *Client) apiSend(path string, body any) error {
+	if strings.HasSuffix(path, "/messages") {
+		if fields, ok := body.(map[string]any); ok {
+			if text, ok := fields["text"].(string); ok && (text == "" || len(text) > 400) {
+				return errors.New("Injected messages may contain at most 400 UTF-8 bytes")
+			}
+		}
+	}
+	return c.api.request(c.ctx, http.MethodPost, path, body, nil)
+}
+
+func (c *Client) apiTyping(server, target, state string) error {
+	if !c.APIScopeAllowed("send") {
+		return nil
+	}
+	// Typing shares the 30/minute IRC limit. Drop frequent updates rather than
+	// queueing stale indicators ahead of chat messages.
+	c.typingMu.Lock()
+	defer c.typingMu.Unlock()
+	if c.typingSent == nil {
+		c.typingSent = map[string]typingUpdate{}
+	}
+	key := server + "\x00" + fold(target)
+	previous := c.typingSent[key]
+	if (state == "done" && previous.state != "active" && previous.state != "paused") || (state != "done" && time.Since(previous.at) < 10*time.Second) {
+		return nil
+	}
+	c.api.mu.Lock()
+	busy := time.Now().Before(c.api.nextSend) || time.Now().Before(c.api.cooldown)
+	c.api.mu.Unlock()
+	if busy {
+		return nil
+	}
+	if strings.ContainsAny(target, " \r\n\x00") {
+		return errors.New("Injected typing target is invalid")
+	}
+	if err := c.apiSend("/api/v1/networks/"+url.PathEscape(server)+"/raw", map[string]string{
+		"line": "@+typing=" + state + " TAGMSG " + target,
+	}); err != nil {
+		return err
+	}
+	c.typingSent[key] = typingUpdate{at: time.Now(), state: state}
+	return nil
+}
+
+func (c *Client) apiInput(id relay.ID, text string) error {
+	if text == "" || strings.ContainsAny(text, "\r\n\x00") {
+		return errors.New("send one Injected line at a time; line breaks and NUL are not allowed")
+	}
+	c.mu.Lock()
+	b := c.buffers[id]
+	if b == nil {
+		c.mu.Unlock()
+		return errors.New("Injected buffer no longer exists")
+	}
+	server, target, kind := b.server, b.target, b.wire.Local["type"]
+	c.mu.Unlock()
+	base := "/api/v1/networks/" + url.PathEscape(server)
+	literal := strings.HasPrefix(text, "//")
+	if literal {
+		text = text[1:]
+	}
+	if strings.HasPrefix(text, "/") && !literal {
+		command, args, _ := strings.Cut(strings.TrimSpace(text[1:]), " ")
+		first, rest, _ := strings.Cut(strings.TrimSpace(args), " ")
+		switch strings.ToLower(command) {
+		case "me":
+			return c.apiSend(base+"/messages", map[string]any{"target": target, "text": args, "type": "action"})
+		case "notice":
+			if first == "" || rest == "" {
+				return errors.New("use /notice nick message")
+			}
+			return c.apiSend(base+"/messages", map[string]any{"target": first, "text": rest, "type": "notice"})
+		case "whois":
+			if first == "" {
+				return errors.New("use /whois nick")
+			}
+			return c.apiSend(base+"/raw", map[string]any{"line": "WHOIS " + first})
+		case "msg", "query":
+			if first == "" || rest == "" {
+				return errors.New("use /msg nick message")
+			}
+			if err := c.apiSend(base+"/messages", map[string]any{"target": first, "text": rest}); err != nil {
+				return err
+			}
+			if strings.EqualFold(command, "query") {
+				c.mu.Lock()
+				opened := c.open(server, first)
+				c.mu.Unlock()
+				if opened != nil {
+					_, _ = c.apiHistory(opened.wire.ID, 100)
+				}
+			}
+			return nil
+		case "join":
+			if first == "" {
+				return errors.New("use /join #channel")
+			}
+			body := map[string]any{"channel": first}
+			if rest != "" {
+				body["key"] = rest
+			}
+			return c.apiSend(base+"/join", body)
+		case "part":
+			return c.apiSend(base+"/part", map[string]any{"channel": target, "reason": args})
+		case "close", "buffer":
+			if strings.EqualFold(command, "buffer") && strings.TrimSpace(args) != "close" {
+				return errors.New("unsupported Injected buffer command")
+			}
+			if kind == "server" || target == "@status" {
+				return errors.New("close the Irkki connection to detach from Injected")
+			}
+			// Nothing to part from a private chat, so it just leaves our list.
+			if kind == "private" {
+				c.mu.Lock()
+				if c.buffers[id] == b {
+					c.remove(b)
+				}
+				c.mu.Unlock()
+				return nil
+			}
+			return c.apiSend(base+"/part", map[string]any{"channel": target, "reason": ""})
+		case "list":
+			return c.apiSend(base+"/raw", map[string]any{"line": strings.TrimSpace("LIST " + args)})
+		case "topic":
+			if args == "" {
+				return c.apiSend(base+"/raw", map[string]any{"line": "TOPIC " + target})
+			}
+			return c.apiSend(base+"/topic", map[string]any{"channel": target, "topic": args})
+		case "nick":
+			return c.apiSend(base+"/nick", map[string]any{"nick": first})
+		case "away":
+			return c.apiSend(base+"/away", map[string]any{"message": args})
+		case "raw":
+			if len(args) > 510 {
+				return errors.New("Injected raw lines may contain at most 510 UTF-8 bytes")
+			}
+			return c.apiSend(base+"/raw", map[string]any{"line": args})
+		default:
+			return errors.New("unsupported Injected API command; use /join /part /query /msg /me /nick /topic /away /raw")
+		}
+	}
+	if kind == "server" || target == "@status" {
+		return errors.New("select a channel or private buffer")
+	}
+	return c.apiSend(base+"/messages", map[string]any{"target": target, "text": text})
+}
+
+func (c *Client) openEventStream(req *http.Request) (*http.Response, error) {
+	for {
+		if err := c.api.wait(c.ctx, false); err != nil {
+			return nil, err
+		}
+		response, err := c.api.httpClient.Do(req)
+		if err != nil {
+			return nil, err
+		}
+		c.api.observeLimits(response)
+		if response.StatusCode != http.StatusTooManyRequests {
+			return response, nil
+		}
+		response.Body.Close()
+	}
+}

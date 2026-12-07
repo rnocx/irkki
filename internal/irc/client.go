@@ -1,0 +1,387 @@
+// Package irc implements an IRC client independent of any GUI, with explicit
+// TLS/plain selection and an optional supplied transport.
+package irc
+
+import (
+	"bufio"
+	"context"
+	"crypto/tls"
+	"errors"
+	"fmt"
+	"net"
+	"strings"
+	"sync"
+	"time"
+)
+
+type Message struct {
+	Prefix, Command string
+	Params          []string
+	Tags            map[string]string
+}
+
+func Parse(line string) (Message, error) {
+	var m Message
+	if strings.HasPrefix(line, "@") {
+		raw, rest, found := strings.Cut(line[1:], " ")
+		if !found {
+			return m, errors.New("tags without command")
+		}
+		m.Tags = parseTags(raw)
+		line = rest
+	}
+	if strings.HasPrefix(line, ":") {
+		m.Prefix, line, _ = strings.Cut(line[1:], " ")
+	}
+	line = strings.TrimSpace(line)
+	if line == "" {
+		return m, errors.New("missing command")
+	}
+	m.Command, line, _ = strings.Cut(line, " ")
+	m.Command = strings.ToUpper(m.Command)
+	for line != "" {
+		line = strings.TrimLeft(line, " ")
+		if line == "" {
+			break
+		}
+		if line[0] == ':' {
+			m.Params = append(m.Params, line[1:])
+			break
+		}
+		var p string
+		p, line, _ = strings.Cut(line, " ")
+		m.Params = append(m.Params, p)
+	}
+	return m, nil
+}
+func (m Message) Nick() string { n, _, _ := strings.Cut(m.Prefix, "!"); return n }
+
+type Config struct {
+	Debugf                                                func(string, ...any)
+	Plain                                                 bool
+	DialContext                                           func(context.Context, string, string) (net.Conn, error)
+	TLSConfig                                             *tls.Config
+	Address, Nick, User, RealName, SASLUser, SASLPassword string
+	ServerPassword, Bouncer, BindNetwork                  string
+}
+type Event struct {
+	Message Message
+	History *HistoryBatch
+	Err     error
+	Status  string
+}
+type Client struct {
+	monitorSupported, monitorReady, whox bool
+	monitorLimit                         int
+	monitored                            map[string]string
+	monitorSent                          map[string]bool
+	conn                                 net.Conn
+	mu                                   sync.Mutex
+	auth                                 *authState
+	capMu                                sync.RWMutex
+	caps                                 *capState
+	nick                                 string
+	config                               Config
+	batches                              batchTracker
+	historyLimit                         int
+	heartbeatInterval, heartbeatTimeout  time.Duration
+	referenceTypes                       []string
+}
+
+func token(s string) bool { return s != "" && !strings.ContainsAny(s, " \r\n\x00:") }
+func Connect(ctx context.Context, cfg Config) (*Client, error) {
+	if !token(cfg.Nick) || !token(cfg.User) || strings.ContainsAny(cfg.RealName, "\r\n\x00") {
+		return nil, errors.New("invalid identity")
+	}
+	if strings.ContainsAny(cfg.ServerPassword, "\r\n\x00") || (cfg.BindNetwork != "" && !token(cfg.BindNetwork)) {
+		return nil, errors.New("invalid bouncer credentials or network")
+	}
+	if err := validateAuth(cfg); err != nil {
+		return nil, err
+	}
+	host, _, err := net.SplitHostPort(cfg.Address)
+	if err != nil {
+		return nil, fmt.Errorf("address must be host:port: %w", err)
+	}
+	tlsConfig := &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}
+	if cfg.TLSConfig != nil {
+		tlsConfig = cfg.TLSConfig.Clone()
+		tlsConfig.InsecureSkipVerify = false
+		if tlsConfig.ServerName == "" {
+			tlsConfig.ServerName = host
+		}
+		tlsConfig.MinVersion = max(tls.VersionTLS12, tlsConfig.MinVersion)
+	}
+	dial := cfg.DialContext
+	if dial == nil {
+		dial = (&net.Dialer{Timeout: 15 * time.Second}).DialContext
+	}
+	raw, err := dial(ctx, "tcp", cfg.Address)
+	if err != nil {
+		return nil, err
+	}
+	var conn net.Conn = raw
+	if !cfg.Plain {
+		secure := tls.Client(raw, tlsConfig)
+		handshake, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+		err = secure.HandshakeContext(handshake)
+		if err != nil {
+			raw.Close()
+			return nil, err
+		}
+		conn = secure
+	}
+	c := &Client{conn: conn}
+	if err = c.register(cfg); err != nil {
+		conn.Close()
+		return nil, err
+	}
+	return c, nil
+}
+func (c *Client) register(cfg Config) error {
+	c.nick = cfg.Nick
+	c.config = cfg
+	c.config.SASLPassword = ""
+	c.config.ServerPassword = ""
+	c.caps = newCapState()
+	if cfg.SASLUser != "" {
+		c.auth = &authState{user: cfg.SASLUser, password: cfg.SASLPassword}
+	}
+	if cfg.ServerPassword != "" {
+		if err := c.write("PASS :" + cfg.ServerPassword); err != nil {
+			return err
+		}
+	}
+	if err := c.write("CAP LS 302"); err != nil {
+		return err
+	}
+	_ = c.conn.SetReadDeadline(time.Now().Add(45 * time.Second))
+	if err := c.write("NICK " + cfg.Nick); err != nil {
+		return err
+	}
+	return c.write("USER " + cfg.User + " 0 * :" + cfg.RealName)
+}
+func (c *Client) write(line string) error {
+	if strings.ContainsAny(line, "\r\n\x00") || len(line) > 510 {
+		return errors.New("invalid or oversized IRC line (maximum 510 bytes)")
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.conn.SetWriteDeadline(time.Now().Add(10 * time.Second)); err != nil {
+		return err
+	}
+	_, err := fmt.Fprintf(c.conn, "%s\r\n", line)
+	return err
+}
+func (c *Client) Join(channel string) error { return c.JoinKey(channel, "") }
+
+// JoinKey joins channel with a key (+k). Several channels and keys may be given
+// as comma-separated lists, in the same order, as JOIN itself takes them.
+func (c *Client) JoinKey(channel, key string) error {
+	if !token(channel) || !strings.ContainsAny(channel[:1], "#&") {
+		return errors.New("invalid channel")
+	}
+	if key == "" {
+		return c.write("JOIN " + channel)
+	}
+	if strings.ContainsAny(key, " \r\n\x00") {
+		return errors.New("invalid channel key")
+	}
+	return c.write("JOIN " + channel + " " + key)
+}
+func (c *Client) Privmsg(target, text string) error {
+	_, err := c.SendChat(target, text, false)
+	return err
+}
+
+// SendChat snapshots echo support at the actual serialized write. Holding the
+// capability read lock prevents a concurrent CAP DEL from changing the send's
+// echo policy between selection and writing.
+func (c *Client) SendChat(target, text string, action bool) (bool, error) {
+	parts, err := c.ChatParts(target, text, action)
+	if err != nil {
+		return false, err
+	}
+	c.capMu.RLock()
+	defer c.capMu.RUnlock()
+	echo := c.caps != nil && c.caps.enabled["echo-message"]
+	for _, part := range parts {
+		if action {
+			part = "\x01ACTION " + part + "\x01"
+		}
+		if err := c.write("PRIVMSG " + target + " :" + part); err != nil {
+			return echo, err
+		}
+	}
+	return echo, nil
+}
+func (c *Client) Close() error { return c.conn.Close() }
+
+// Run owns reads. The caller must consume events; cancellation closes the socket
+// and also releases a producer blocked on event delivery. Events closes on return.
+func (c *Client) Run(ctx context.Context, events chan<- Event) {
+	defer close(events)
+	defer c.Close()
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		select {
+		case <-ctx.Done():
+			c.Close()
+		case <-done:
+		}
+	}()
+	emit := func(e Event) bool {
+		select {
+		case events <- e:
+			return true
+		case <-ctx.Done():
+			return false
+		}
+	}
+	interval, timeout := c.heartbeatInterval, c.heartbeatTimeout
+	if interval <= 0 {
+		interval = 30 * time.Second
+	}
+	if timeout <= 0 {
+		timeout = 90 * time.Second
+	}
+	registered := make(chan struct{})
+	ready := false
+	pingToken := fmt.Sprintf("irkki-%d", time.Now().UnixNano())
+	go func() {
+		select {
+		case <-registered:
+		case <-done:
+			return
+		case <-ctx.Done():
+			return
+		}
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if err := c.write("PING :" + pingToken); err != nil {
+					c.Close()
+					return
+				}
+			}
+		}
+	}()
+	scanner := bufio.NewScanner(c.conn)
+	scanner.Buffer(make([]byte, 4096), 64*1024)
+	for scanner.Scan() {
+		m, err := Parse(scanner.Text())
+		if err != nil {
+			if c.config.Debugf != nil {
+				c.config.Debugf("ignored malformed IRC message: %v", err)
+			}
+			continue
+		}
+		if ready {
+			_ = c.conn.SetReadDeadline(time.Now().Add(timeout))
+		}
+		if m.Command == "ERROR" {
+			emit(Event{Err: fmt.Errorf("server closed the connection: %s", strings.Join(m.Params, " "))})
+			return
+		}
+		if m.Command == "PONG" && len(m.Params) > 0 && m.Params[len(m.Params)-1] == pingToken {
+			continue
+		}
+		if m.Command == "PING" && len(m.Params) > 0 {
+			if err = c.write("PONG :" + m.Params[len(m.Params)-1]); err != nil {
+				emit(Event{Err: err})
+				return
+			}
+			continue
+		}
+		if handled, err := c.capMessage(m); err != nil {
+			emit(Event{Err: err})
+			return
+		} else if handled {
+			continue
+		}
+		if handled, err := c.authMessage(m); err != nil {
+			emit(Event{Err: err})
+			return
+		} else if handled {
+			continue
+		}
+
+		if m.Command == "FAIL" && len(m.Params) > 2 && m.Params[0] == "BOUNCER" && m.Params[2] == "BIND" {
+			emit(Event{Err: &AuthError{Reason: "bouncer rejected network binding"}})
+			return
+		}
+		if m.Command == "464" && c.config.Bouncer == "znc" {
+			emit(Event{Err: &AuthError{Reason: "ZNC rejected the account username or password"}})
+			return
+		}
+		if m.Command == "005" {
+			c.supportMessage(m)
+			if err := c.flushMonitor(); err != nil {
+				emit(Event{Status: err.Error()})
+			}
+		}
+		if handled, history, err := c.batches.apply(m); err != nil {
+			emit(Event{Err: err})
+			return
+		} else if handled {
+			if history != nil && !emit(Event{History: history}) {
+				return
+			}
+			continue
+		}
+		if m.Command == "001" && len(m.Params) > 0 {
+			c.capMu.Lock()
+			c.nick = m.Params[0]
+			c.monitorReady = true
+			c.capMu.Unlock()
+			if err := c.flushMonitor(); err != nil {
+				emit(Event{Status: err.Error()})
+			}
+		}
+		if m.Command == "NICK" && len(m.Params) > 0 {
+			c.capMu.Lock()
+			if strings.EqualFold(m.Nick(), c.nick) {
+				c.nick = m.Params[0]
+			}
+			c.capMu.Unlock()
+		}
+		if m.Command == "JOIN" && strings.EqualFold(m.Nick(), c.nick) && len(m.Params) > 0 && token(m.Params[0]) && (c.HasCapability("away-notify") || c.hasWHOX()) {
+			c.capMu.RLock()
+			whox := c.whox
+			c.capMu.RUnlock()
+			query := "WHO " + m.Params[0]
+			if whox {
+				query += " %tcuhnfa,152"
+			}
+			if err := c.write(query); err != nil {
+				emit(Event{Err: err})
+				return
+			}
+		}
+		if m.Command == "001" {
+			_ = c.conn.SetReadDeadline(time.Now().Add(timeout))
+			if !ready {
+				ready = true
+				close(registered)
+			}
+		}
+		if !emit(Event{Message: m}) {
+			return
+		}
+	}
+	if ctx.Err() == nil {
+		err := scanner.Err()
+		if err == nil {
+			err = errors.New("server closed the connection")
+		}
+		emit(Event{Err: err})
+	}
+}
