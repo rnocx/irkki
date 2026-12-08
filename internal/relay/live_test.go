@@ -106,3 +106,75 @@ func TestLiveRelay(t *testing.T) {
 		})
 	}
 }
+
+// TestLiveRelayOTR drives WeeChat's own OTR plugin through the relay. Set
+// IRKKI_RELAY_OTR_LIVE to host:port=yes or host:port=no, comma separated: yes
+// for a development-branch WeeChat with a private buffer "irc.t.bob" (and the
+// plugin built), no for one without the plugin.
+func TestLiveRelayOTR(t *testing.T) {
+	list := os.Getenv("IRKKI_RELAY_OTR_LIVE")
+	if list == "" {
+		t.Skip("IRKKI_RELAY_OTR_LIVE not set")
+	}
+	for _, item := range strings.Split(list, ",") {
+		addr, want, _ := strings.Cut(item, "=")
+		t.Run(item, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			c, err := Connect(ctx, Config{URL: "ws://" + addr + "/api", Password: "testpass", AllowPlain: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer c.Close()
+			have, version := c.NativeOTR()
+			t.Logf("WeeChat %s native OTR=%v", version, have)
+			if have != (want == "yes") {
+				t.Fatalf("NativeOTR = %v, want %s", have, want)
+			}
+			if err := OTRCommandError(c, "/otr status"); (err == nil) != have {
+				t.Fatalf("gate disagrees with NativeOTR: %v", err)
+			}
+			if !have {
+				return
+			}
+			events := make(chan Event, 256)
+			go c.Run(events)
+			var pm Buffer
+			for pm.ID == 0 {
+				select {
+				case e := <-events:
+					if e.Response.Type == "buffers" {
+						var buffers []Buffer
+						json.Unmarshal(e.Response.Body, &buffers)
+						for _, b := range buffers {
+							if b.Name == "irc.t.bob" {
+								pm = b
+							}
+						}
+					}
+				case <-time.After(10 * time.Second):
+					t.Fatal("no private buffer")
+				}
+			}
+			if err := c.Input(pm.ID, "/otr status"); err != nil {
+				t.Fatal(err)
+			}
+			for deadline := time.After(10 * time.Second); ; {
+				select {
+				case e := <-events:
+					if e.Response.Event != "buffer_line_added" || e.Response.BufferID != pm.ID {
+						continue
+					}
+					var line Line
+					json.Unmarshal(e.Response.Body, &line)
+					if strings.Contains(line.Prefix, "otr") {
+						t.Logf("plugin answered: %q", line.Message)
+						return
+					}
+				case <-deadline:
+					t.Fatal("WeeChat's OTR plugin did not answer /otr status")
+				}
+			}
+		})
+	}
+}

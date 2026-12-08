@@ -15,6 +15,7 @@ import (
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/widget"
+	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/irc"
 	"github.com/rnocx/irkki/internal/relay"
 	"github.com/rnocx/irkki/internal/script"
@@ -288,6 +289,9 @@ func (v *view) scriptCommandLine(text string) bool {
 	}
 	name, rest, _ := strings.Cut(text, " ")
 	name = strings.ToLower(name)
+	if core.WeeChatOwnsCommand(v.profile.Backend, name) {
+		return false
+	}
 	if _, ok := s.scripting.mgr.Command(name); !ok {
 		return false
 	}

@@ -429,6 +429,9 @@ func (a *app) scriptRunCommand(text string) bool {
 	}
 	name, rest, _ := strings.Cut(text, " ")
 	name = strings.ToLower(name)
+	if a.selected.n != nil && core.WeeChatOwnsCommand(a.selected.n.profile.Backend, name) {
+		return false
+	}
 	if _, ok := a.scripts.Command(name); !ok {
 		return false
 	}

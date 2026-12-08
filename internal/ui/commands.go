@@ -6,6 +6,7 @@ import (
 	"fyne.io/fyne/v2/dialog"
 	"github.com/rnocx/irkki/internal/command"
 	"github.com/rnocx/irkki/internal/core"
+	"github.com/rnocx/irkki/internal/relay"
 	"github.com/rnocx/irkki/internal/scripthost"
 	"github.com/rnocx/irkki/internal/share"
 	"github.com/rnocx/irkki/internal/version"
@@ -181,6 +182,10 @@ func (v *view) sendNow(text string) {
 			return
 		}
 		if client, ok := v.client.(*relayCommands); ok && !known && strings.HasPrefix(text, "/") && safeRelayText(text) {
+			if otrErr := relay.OTRCommandError(client.session, text); otrErr != nil {
+				dialog.ShowError(otrErr, v.w)
+				return
+			}
 			origin := v.target
 			v.perform(func(chatClient) error { return client.input(origin, text) }, func() { v.finishInput(origin, text) })
 			return
