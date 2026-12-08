@@ -61,7 +61,7 @@ func TestRelayLiveLineAndHotlistCounts(t *testing.T) {
 
 func TestInjectedMentionShowsOnCollapsedGroupAndNetwork(t *testing.T) {
 	a, n := workflowFixture(t)
-	n.profile.Backend = "injected"
+	n.profile.Backend = "injected-api"
 	n.ids = map[relay.ID]string{}
 	n.remote = map[string]relay.ID{}
 	n.groups = map[string]relay.Group{}

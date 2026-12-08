@@ -33,7 +33,7 @@ func (*networkSession) DisconnectNetwork(context.Context, string) error     { re
 func (*networkSession) ReconnectNetwork(context.Context, string) error      { return nil }
 
 func TestNetworksCommandOpensTheInjectedNetworkManager(t *testing.T) {
-	for _, backend := range []string{"injected", "injected-api"} {
+	for _, backend := range []string{"injected-api"} {
 		t.Run(backend, func(t *testing.T) {
 			_, v, _, _ := scriptFixture(t, nil)
 			v.profile.Backend = backend

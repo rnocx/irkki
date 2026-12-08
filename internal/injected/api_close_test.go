@@ -16,7 +16,6 @@ func closeClient(t *testing.T, requests *[]string) *Client {
 		ctx: context.Background(), events: make(chan relay.Event, 16), buffers: map[relay.ID]*buffer{}, keys: map[string]relay.ID{},
 		servers: map[string]json.RawMessage{"net": json.RawMessage(`{"name":"Libera"}`)},
 		nicks:   map[string]string{"net": "alice"}, lastseen: map[string]int64{},
-		apiOnly: true,
 	}
 	c.api = &apiClient{base: "https://injected.example", token: "token", httpClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		*requests = append(*requests, r.Method+" "+r.URL.Path)

@@ -14,7 +14,7 @@ import (
 func TestInjectedGroupsKeepSameNamedChannelsSeparate(t *testing.T) {
 	a, n := workflowFixture(t)
 	a.visual.ThemeBackground = true
-	n.profile.Backend = "injected"
+	n.profile.Backend = "injected-api"
 	n.profile.AccountName = "alice"
 	n.ids = map[relay.ID]string{}
 	n.remote = map[string]relay.ID{}
@@ -86,7 +86,7 @@ func TestInjectedMIRCColorsAndBackendIndependentTimestamps(t *testing.T) {
 	screen.Init()
 	defer screen.Fini()
 	screen.SetSize(120, 30)
-	for _, backend := range []string{"", "weechat", "injected"} {
+	for _, backend := range []string{"", "weechat", "injected-api"} {
 		n.profile.Backend = backend
 		at, _ := time.Parse(time.RFC3339Nano, "2026-11-10T10:12:13.123Z")
 		line := relay.Line{ID: 1, Date: at.Format(time.RFC3339Nano), Prefix: "bob", Tags: []string{"nick_bob"}, Message: "\x0304RED\x03 normal \x0303,02GREENBG\x0f plain", Displayed: true}

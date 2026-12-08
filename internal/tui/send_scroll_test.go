@@ -53,7 +53,7 @@ func TestInjectedSendResumesTailInTerminal(t *testing.T) {
 		})
 	}
 	a.ui.QueueUpdateDraw(func() {
-		n.profile.Backend = "injected"
+		n.profile.Backend = "injected-api"
 		n.generation = 3
 		n.status = "connected"
 		n.relay = session

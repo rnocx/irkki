@@ -10,7 +10,7 @@ import (
 
 func TestDesktopSavedCredentialHint(t *testing.T) {
 	v := featureView(t)
-	profiles := []connectionProfile{{ID: "saved", Name: "Saved Injected", Backend: "injected", Address: "injected-irc.com:443", Nick: "irkki", RememberPassword: true}}
+	profiles := []connectionProfile{{ID: "saved", Name: "Saved Injected", Backend: "injected-api", Address: "injected-irc.com:443", Nick: "irkki", RememberPassword: true}}
 	data, _ := json.Marshal(profiles)
 	v.app.Preferences().SetString("connections", string(data))
 	v.showConnections(false)
@@ -38,7 +38,7 @@ func TestDesktopSavedCredentialHint(t *testing.T) {
 	}
 	choice := find("Saved").(*widget.Select)
 	choice.SetSelected("Saved Injected")
-	password := find("Session token").(*widget.Entry)
+	password := find("API token").(*widget.Entry)
 	if password.Text != "" || !strings.Contains(password.PlaceHolder, "Saved in "+v.credentialStoreName()) {
 		t.Fatal("saved credential not indicated", password.PlaceHolder)
 	}

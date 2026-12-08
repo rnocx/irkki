@@ -152,8 +152,16 @@ func (c *Client) line(b *buffer, v map[string]json.RawMessage, history bool) (re
 			line.Tags = append(line.Tags, tag)
 		}
 	}
-	if history && at.UnixMilli() > c.lastseen[b.server+":"+strings.ToLower(b.target)] && !own {
-		line.Tags = append(line.Tags, "unread")
+	if history {
+		switch {
+		case !messageKind(kind):
+			// Kicks, nick changes, topics and MOTD lines are history, not mail.
+			line.Tags = append(line.Tags, "irkki_event")
+		case !own && !c.readPending[b.server]:
+			if marker := c.lastseen[b.server+":"+strings.ToLower(b.target)]; marker > 0 && at.UnixMilli() > marker {
+				line.Tags = append(line.Tags, "unread")
+			}
+		}
 	}
 	b.seen[key] = id
 	b.seenOrder = append(b.seenOrder, key)
@@ -177,6 +185,15 @@ func (c *Client) line(b *buffer, v map[string]json.RawMessage, history bool) (re
 
 // eventTag maps an Injected message type to the WeeChat-style tag that marks
 // join/part/quit/mode lines, so frontends colour and hide them.
+// messageKind reports whether a history entry is something a person wrote.
+func messageKind(kind string) bool {
+	switch strings.ToLower(kind) {
+	case "", "privmsg", "action", "notice":
+		return true
+	}
+	return false
+}
+
 func eventTag(kind string) string {
 	switch strings.ToLower(kind) {
 	case "join":
@@ -222,11 +239,17 @@ func (c *Client) hotlist() {
 	for _, b := range c.buffers {
 		unread, highlights := 0, 0
 		at := c.lastseen[b.server+":"+strings.ToLower(b.target)]
+		if at == 0 {
+			at = b.floor
+		}
 		for _, line := range b.wire.Lines {
+			if c.readPending[b.server] {
+				break // counts would be measured against markers we haven't read yet
+			}
 			t, _ := time.Parse(time.RFC3339Nano, line.Date)
 			own := false
 			for _, tag := range line.Tags {
-				if tag == "self_msg" || strings.HasPrefix(tag, "irc_") {
+				if tag == "self_msg" || tag == "irkki_event" || strings.HasPrefix(tag, "irc_") {
 					own = true // own lines and join/part/quit/mode never count as unread
 				}
 			}
@@ -242,20 +265,6 @@ func (c *Client) hotlist() {
 		items = append(items, map[string]any{"buffer_id": b.wire.ID, "count": []int{0, 0, unread, highlights}})
 	}
 	c.queue(wireResponse("hotlist", 0, items, ""))
-}
-func (c *Client) mergeRead(data json.RawMessage) {
-	var v map[string]json.RawMessage
-	if json.Unmarshal(data, &v) != nil {
-		return
-	}
-	var values map[string]int64
-	if json.Unmarshal(v["lastseen"], &values) != nil {
-		json.Unmarshal(v["value"], &values)
-	}
-	for key, value := range values {
-		c.lastseen[key] = max(c.lastseen[key], value)
-	}
-	c.hotlist()
 }
 func (c *Client) users(b *buffer, raw json.RawMessage) {
 	var users []struct {
@@ -290,15 +299,9 @@ func (c *Client) handle(name string, raw json.RawMessage) {
 	if json.Unmarshal(raw, &v) != nil {
 		return
 	}
-	if name == "sync:update" {
-		if str(v, "key") == "lastseen" {
-			c.mergeRead(raw)
-		}
-		return
-	}
 	server := str(v, "serverId")
 	if _, ok := c.servers[server]; !ok {
-		if c.apiOnly && c.api != nil {
+		if c.api != nil {
 			c.discoverNetwork(server, name, raw)
 		}
 		return
@@ -354,13 +357,7 @@ func (c *Client) handle(name string, raw json.RawMessage) {
 			c.queue(wireResponse("buffer", b.wire.ID, c.snapshot(b), "buffer_updated"))
 			id := b.wire.ID
 			go func() {
-				var r relay.Response
-				var e error
-				if c.apiOnly {
-					r, e = c.apiHistory(id, 100)
-				} else {
-					r, e = c.Fetch(id, 100)
-				}
+				r, e := c.apiHistory(id, 100)
 				if e == nil {
 					c.queue(r)
 				}
@@ -398,9 +395,6 @@ func (c *Client) handle(name string, raw json.RawMessage) {
 		if b != nil {
 			if line, added := c.line(b, v, false); added {
 				c.queue(wireResponse("line", b.wire.ID, line, "buffer_line_added"))
-				if !c.apiOnly {
-					c.hotlist()
-				}
 			}
 		}
 	case "irc:event:typing":
@@ -414,9 +408,7 @@ func (c *Client) handle(name string, raw json.RawMessage) {
 				}
 			}
 		}
-		if c.apiOnly {
-			c.statusFromRaw(server, v)
-		}
+		c.statusFromRaw(server, v)
 	case "irc:event:user-list":
 		b := c.open(server, target)
 		if b != nil {
@@ -455,24 +447,12 @@ func (c *Client) handle(name string, raw json.RawMessage) {
 			id := b.wire.ID
 			channel := b.target
 			go func() {
-				var r relay.Response
-				var e error
-				if c.apiOnly {
-					r, e = c.apiHistory(id, 100)
-				} else {
-					r, e = c.Fetch(id, 100)
-				}
+				r, e := c.apiHistory(id, 100)
 				if e == nil {
 					c.queue(r)
 				}
 			}()
-			go func() {
-				if c.apiOnly {
-					c.apiMembers(server, channel)
-					return
-				}
-				c.call("irc:send-raw", map[string]any{"serverId": server, "raw": "NAMES " + channel}, false)
-			}()
+			go c.apiMembers(server, channel)
 		}
 
 	case "irc:event:part", "irc:event:kick":
@@ -615,219 +595,25 @@ func (c *Client) handle(name string, raw json.RawMessage) {
 	}
 }
 func (c *Client) Fetch(id relay.ID, count int) (relay.Response, error) {
-	if c.apiOnly {
-		if count <= 1 {
-			c.mu.Lock()
-			defer c.mu.Unlock()
-			if b := c.buffers[id]; b != nil {
-				return wireResponse("buffer", id, c.snapshot(b), ""), nil
-			}
-			return relay.Response{}, errors.New("Injected buffer no longer exists")
+	if count <= 1 {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if b := c.buffers[id]; b != nil {
+			return wireResponse("buffer", id, c.snapshot(b), ""), nil
 		}
-		return c.apiHistoryPage(id, min(100, count), true)
-	}
-	c.mu.Lock()
-	b := c.buffers[id]
-	if b == nil {
-		c.mu.Unlock()
 		return relay.Response{}, errors.New("Injected buffer no longer exists")
 	}
-	server, target := b.server, b.target
-	c.mu.Unlock()
-	data, err := c.call("history:get", map[string]any{"serverId": server, "target": target, "limit": min(1000, max(1, count))}, false)
-	if err != nil {
-		return relay.Response{}, err
-	}
-	var result struct{ Messages []map[string]json.RawMessage }
-	if json.Unmarshal(data, &result) != nil {
-		return relay.Response{}, errors.New("invalid Injected history response")
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.buffers[id] != b {
-		return relay.Response{}, errors.New("buffer closed during history request")
-	}
-	for i, v := range result.Messages {
-		if i >= 1000 {
-			break
-		}
-		c.line(b, v, true)
-	}
-	if !c.apiOnly {
-		c.hotlist()
-	}
-	return wireResponse("buffer", id, c.snapshot(b), ""), nil
+	return c.apiHistoryPage(id, min(100, count), true)
 }
 func (c *Client) Read(id relay.ID) error { return c.ReadAt(id, time.Time{}) }
 
 // ReadAt records only messages actually displayed when the read was requested.
 // A delayed write must not read newer messages received after changing buffers.
 func (c *Client) ReadAt(id relay.ID, at time.Time) error {
-	if c.apiOnly {
-		return c.apiReadAt(id, at)
-	}
-	// sync:set writes the entire lastseen map. Serialize writes so an older
-	// request cannot finish last and overwrite a newer channel's read position.
-	c.readMu.Lock()
-	defer c.readMu.Unlock()
-	c.mu.Lock()
-	b := c.buffers[id]
-	if b == nil || b.target == "@status" {
-		c.mu.Unlock()
-		return nil
-	}
-	boundary := b.latest
-	if !at.IsZero() {
-		boundary = min(boundary, at.UnixMilli())
-	}
-	key := b.server + ":" + strings.ToLower(b.target)
-	core.Debugf("injected ReadAt %s at=%d latest=%d boundary=%d previous=%d", key, at.UnixMilli(), b.latest, boundary, c.lastseen[key])
-	c.lastseen[key] = max(c.lastseen[key], boundary)
-	if !c.syncReady {
-		if c.pendingReads == nil {
-			c.pendingReads = map[relay.ID]int64{}
-		}
-		c.pendingReads[id] = max(c.pendingReads[id], boundary)
-		c.mu.Unlock()
-		return nil
-	}
-	values := map[string]int64{}
-	for key, value := range c.lastseen {
-		values[key] = value
-	}
-	c.mu.Unlock()
-	_, err := c.call("sync:set", map[string]any{"key": "lastseen", "value": values}, false)
-	if err == nil {
-		c.mu.Lock()
-		c.hotlist()
-		c.mu.Unlock()
-	}
-	return err
+	return c.apiReadAt(id, at)
 }
 func (c *Client) Input(id relay.ID, text string) error {
-	if c.apiOnly {
-		return c.apiInput(id, text)
-	}
-	if text == "" || len(text) > 65536 || strings.ContainsAny(text, "\r\n\x00") {
-		return errors.New("send one Injected line at a time (maximum 64 KiB)")
-	}
-	c.mu.Lock()
-	b := c.buffers[id]
-	if b == nil {
-		c.mu.Unlock()
-		return errors.New("Injected buffer no longer exists")
-	}
-	server, target, own, kind := b.server, b.target, c.nicks[b.server], b.wire.Local["type"]
-	c.mu.Unlock()
-	name := "irc:send-message"
-	payload := map[string]any{"serverId": server, "target": target, "message": text}
-	chat := true
-	action := false
-	if strings.HasPrefix(text, "//") {
-		text = text[1:]
-		payload["message"] = text
-	} else if strings.HasPrefix(text, "/") {
-		command, args, _ := strings.Cut(text[1:], " ")
-		first, rest, _ := strings.Cut(strings.TrimSpace(args), " ")
-		chat = false
-		switch strings.ToLower(command) {
-		case "me":
-			name = "irc:send-action"
-			text = args
-			payload["message"] = args
-			chat = true
-			action = true
-		case "msg", "query":
-			if first == "" {
-				return errors.New("enter a nickname")
-			}
-			c.mu.Lock()
-			opened := c.open(server, first)
-			c.mu.Unlock()
-			if opened == nil {
-				return errors.New("Injected buffer limit reached")
-			}
-			if command == "query" || rest == "" {
-				r, e := c.Fetch(opened.wire.ID, 100)
-				if e == nil {
-					c.queue(r)
-				}
-				return e
-			}
-			target = first
-			text = rest
-			payload["target"] = target
-			payload["message"] = text
-			chat = true
-			b = opened
-		case "join":
-			if first == "" {
-				return errors.New("use /join #channel")
-			}
-			name = "irc:join-channel"
-			payload = map[string]any{"serverId": server, "channel": first, "key": rest}
-		case "part", "close":
-			if target == "@status" {
-				return errors.New("close the Irkki connection to detach from Injected")
-			}
-			if kind == "private" {
-				c.mu.Lock()
-				c.remove(b)
-				c.mu.Unlock()
-				return nil
-			}
-			name = "irc:part-channel"
-			payload = map[string]any{"serverId": server, "channel": target, "reason": args}
-		case "buffer":
-			if args != "close" {
-				return errors.New("unsupported Injected buffer command")
-			}
-			return c.Input(id, "/close")
-		case "nick":
-			name = "irc:change-nick"
-			payload = map[string]any{"serverId": server, "newNick": first}
-		case "topic":
-			name = "irc:set-topic"
-			payload = map[string]any{"serverId": server, "channel": target, "topic": args}
-		case "whois":
-			name = "irc:whois"
-			payload = map[string]any{"serverId": server, "nick": first}
-		case "away":
-			name = "irc:set-away"
-			payload = map[string]any{"serverId": server, "message": args}
-		case "connect", "upstream-connect":
-			name = "irc:connect"
-			c.mu.Lock()
-			config := c.servers[server]
-			c.mu.Unlock()
-			var result any
-			json.Unmarshal(config, &result)
-			_, err := c.call(name, result, false)
-			return err
-		default:
-			return errors.New("unsupported Injected command; use /join /part /query /msg /me /nick /topic /whois /away /connect")
-		}
-	}
-	if chat && target == "@status" {
-		return errors.New("select a channel or private buffer")
-	}
-	_, err := c.call(name, payload, false)
-	if err != nil {
-		return err
-	}
-	if chat {
-		c.mu.Lock()
-		if c.buffers[b.wire.ID] == b {
-			data, _ := json.Marshal(map[string]any{"nick": own, "message": text, "timestamp": time.Now().UnixMilli(), "isAction": action, "irkkiLocalEcho": true})
-			var value map[string]json.RawMessage
-			json.Unmarshal(data, &value)
-			if line, added := c.line(b, value, false); added {
-				c.queue(wireResponse("line", b.wire.ID, line, "buffer_line_added"))
-			}
-		}
-		c.mu.Unlock()
-	}
-	return nil
+	return c.apiInput(id, text)
 }
 func (c *Client) Request(path string, body any) (relay.Response, error) {
 	if strings.HasPrefix(path, "GET /api/buffers/") {
@@ -879,10 +665,7 @@ func (c *Client) Typing(id relay.ID, state string) error {
 	if kind == "server" || strings.HasPrefix(target, "@") {
 		return nil
 	}
-	if c.apiOnly {
-		return c.apiTyping(server, target, state)
-	}
-	return c.send(event("irc:send-typing", map[string]any{"serverId": server, "target": target, "state": state}, 0, false))
+	return c.apiTyping(server, target, state)
 }
 
 // quietNumerics are replies we skip in the status buffer: names lists, WHO,

@@ -36,6 +36,31 @@ The official scripts have their own GitHub Actions workflow in `rnocx/irkki-scri
 
 The table in [commands.md](commands.md) is generated from the command registry. After you change the registry, run `UPDATE_README=1 go test ./internal/command` and commit the result.
 
+## Optional OTRv3 build
+
+The Lua OTR controller needs the `libotr` build tag and CGO. Install `pkg-config`,
+libotr 4.1.1 development files and libgcrypt development files first. On macOS:
+
+```sh
+brew install pkg-config libotr libgcrypt
+CGO_ENABLED=1 go build -tags libotr -o irkki ./cmd/irkki
+```
+
+On Debian/Ubuntu the library packages are `libotr5-dev libgcrypt20-dev pkg-config`.
+The normal Fyne build dependencies above still apply to desktop builds. A
+terminal-only build with OTR can use `-tags 'ci libotr'` and CGO enabled.
+
+```sh
+CGO_ENABLED=1 go test -race -tags 'ci libotr' ./internal/otr ./internal/irc ./internal/script ./internal/scripthost ./internal/tui ./internal/ui
+```
+
+The library is linked into the application; there is no helper process. Its
+shared libraries must be installed on the target machine. Default builds and
+cross-compiled release archives remain free of this dependency and report that
+OTR is unavailable when asked to start it. Enabling this feature in distributed
+archives requires native builds and appropriate library packaging; the existing
+release script does not produce OTR-enabled archives. See [OTRv3](otr.md).
+
 ## Version information
 
 `/version` (and `irkki --version`) reports the release, the commit and when the binary was compiled. A release build sets the first and last:

@@ -11,11 +11,7 @@ import (
 func Connect(ctx context.Context, kind string, cfg relay.Config) (relay.Session, error) {
 	switch kind {
 	case "injected":
-		c, err := injected.Connect(ctx, cfg)
-		if err != nil {
-			return nil, err
-		}
-		return c, nil
+		return nil, fmt.Errorf("the Injected session backend is gone; edit this connection and use an API token")
 	case "injected-api":
 		c, err := injected.ConnectAPI(ctx, cfg)
 		if err != nil {

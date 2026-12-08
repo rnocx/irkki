@@ -82,8 +82,12 @@ func (a *apiClient) wait(ctx context.Context, send bool) error {
 	for {
 		a.mu.Lock()
 		deadline := a.cooldown
+		// While the window has plenty left, reads go out back to back. The
+		// last few requests are spaced out so a sudden burst can't strand the
+		// user's own messages behind a 429.
+		burst := a.paced && a.haveWindow && time.Now().Before(a.windowEnds) && a.remaining > apiBurstReserve
 		if a.paced {
-			if a.nextRequest.After(deadline) {
+			if a.nextRequest.After(deadline) && !burst {
 				deadline = a.nextRequest
 			}
 			if send && a.nextSend.After(deadline) {
@@ -93,7 +97,12 @@ func (a *apiClient) wait(ctx context.Context, send bool) error {
 		delay := time.Until(deadline)
 		if delay <= 0 {
 			if a.paced {
-				a.nextRequest = time.Now().Add(500 * time.Millisecond)
+				if !burst {
+					a.nextRequest = time.Now().Add(500 * time.Millisecond)
+				}
+				if a.haveWindow && a.remaining > 0 {
+					a.remaining--
+				}
 				if send {
 					a.nextSend = time.Now().Add(2 * time.Second)
 				}
@@ -118,7 +127,11 @@ func retryDelay(h http.Header) time.Duration {
 	return time.Second
 }
 
+// apiBurstReserve is how many requests of each window stay paced.
+const apiBurstReserve = 20
+
 func (a *apiClient) observeLimits(r *http.Response) {
+	a.observeWindow(r)
 	delay := time.Duration(0)
 	if r.StatusCode == http.StatusTooManyRequests {
 		delay = retryDelay(r.Header)
@@ -135,6 +148,30 @@ func (a *apiClient) observeLimits(r *http.Response) {
 		}
 		a.mu.Unlock()
 	}
+}
+
+// observeWindow records the server's remaining budget. A response can arrive
+// after later requests have already spent some of it, so within one window the
+// lower number wins.
+func (a *apiClient) observeWindow(r *http.Response) {
+	left, err := strconv.Atoi(r.Header.Get("X-RateLimit-Remaining"))
+	if err != nil || left < 0 {
+		return
+	}
+	reset, err := strconv.ParseFloat(r.Header.Get("X-RateLimit-Reset"), 64)
+	if err != nil || reset <= 0 {
+		return
+	}
+	now := time.Now()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if !a.haveWindow || now.After(a.windowEnds) {
+		a.remaining = left
+	} else {
+		a.remaining = min(a.remaining, left)
+	}
+	a.windowEnds = now.Add(time.Duration(reset * float64(time.Second)))
+	a.haveWindow = true
 }
 
 // registerNetwork applies authoritative metadata without replacing buffer IDs.

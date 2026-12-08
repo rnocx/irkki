@@ -6,7 +6,7 @@ import (
 )
 
 func TestCredentialHintTracksStoredScope(t *testing.T) {
-	saved := Profile{ID: "saved", Backend: "injected", Address: "injected-irc.com:443", RememberPassword: true, RememberSSH: true, SSHHost: "user@jump", SSHAuth: "password"}
+	saved := Profile{ID: "saved", Backend: "injected-api", Address: "injected-irc.com:443", RememberPassword: true, RememberSSH: true, SSHHost: "user@jump", SSHAuth: "password"}
 	if hint := CredentialHint(saved, saved, false); !strings.Contains(hint, "Saved in Keychain") {
 		t.Fatal(hint)
 	}

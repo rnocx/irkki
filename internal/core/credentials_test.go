@@ -15,7 +15,7 @@ func (corruptVault) Get(string) (string, error) { return "different-value", nil 
 func (corruptVault) Set(string, string) error   { return nil }
 func (corruptVault) Delete(string) error        { return nil }
 func TestCredentialSaveMustReadBackCorrectly(t *testing.T) {
-	p := Profile{ID: "one", Backend: "injected", Address: "injected-irc.com:443", RememberPassword: true, AccountName: "alice"}
+	p := Profile{ID: "one", Backend: "injected-api", Address: "injected-irc.com:443", RememberPassword: true, AccountName: "alice"}
 	secret := "secret-canary"
 	err := PrepareCredentials(corruptVault{}, Profile{}, &p, &secret, false)
 	if err == nil || !strings.Contains(err.Error(), "verification") || strings.Contains(err.Error(), secret) {

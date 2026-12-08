@@ -12,7 +12,7 @@ func statusClient() *Client {
 	return &Client{
 		ctx: context.Background(), events: make(chan relay.Event, 64), buffers: map[relay.ID]*buffer{}, keys: map[string]relay.ID{},
 		servers: map[string]json.RawMessage{"net": json.RawMessage(`{"name":"Libera.Chat"}`)},
-		nicks:   map[string]string{"net": "alice"}, lastseen: map[string]int64{}, apiOnly: true,
+		nicks:   map[string]string{"net": "alice"}, lastseen: map[string]int64{},
 	}
 }
 
@@ -70,21 +70,5 @@ func TestAPIServerNoticeGoesToStatusNotAServerNamedConversation(t *testing.T) {
 	c.handle("irc:event:notice", json.RawMessage(`{"serverId":"net","nick":"NickServ","ident":"NickServ","hostname":"services.libera.chat","target":"alice","text":"hello"}`))
 	if _, ok := c.keys["net\x00"+fold("NickServ")]; !ok {
 		t.Error("a notice from a user lost its conversation")
-	}
-}
-
-func TestSessionModeIgnoresRawNumerics(t *testing.T) {
-	c := statusClient()
-	c.apiOnly = false
-	c.handle("irc:event:raw", json.RawMessage(`{"serverId":"net","command":"001","params":["alice","Welcome"],"line":"x"}`))
-	if got := statusLines(c); len(got) != 0 {
-		t.Errorf("session mode must keep its own behaviour: %q", got)
-	}
-}
-
-func TestAPIOnlyClientFailsSocketCallsInsteadOfCrashing(t *testing.T) {
-	c := &Client{apiOnly: true, pending: map[uint64]chan json.RawMessage{}}
-	if _, err := c.call("irc:send-raw", map[string]any{"serverId": "s", "raw": "NAMES #go"}, false); err == nil {
-		t.Fatal("a call with no websocket should return an error")
 	}
 }

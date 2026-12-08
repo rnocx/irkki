@@ -18,7 +18,7 @@ Press `Ctrl+N` (or type `/connect`) to open Connections.
 
 ![Connections dialog](screenshots/tui-connections.svg)
 
-Enter the server as `host:port` and pick a nickname. If the network wants an account, add the username and password too. **Enable TLS** starts ticked. **Connect** connects and saves the profile, and **Save** keeps it for later. Under **More…** you'll find SSH and TLS options, Injected session import, forgetting saved secrets and deleting the profile. Choose **Injected API** for API-key authentication; full integration requires `read`, `send`, and `manage` access.
+Enter the server as `host:port` and pick a nickname. If the network wants an account, add the username and password too. **Enable TLS** starts ticked. **Connect** connects and saves the profile, and **Save** keeps it for later. Under **More…** you'll find SSH and TLS options, forgetting saved secrets and deleting the profile. Choose **Injected** to sign in with an API token; it needs `read`, `send` and `manage` access for the full feature set.
 
 Profiles never connect on launch. Open Connections and choose one from **Saved** each time, or tick **Reconnect automatically** so dropped connections retry with a 1 to 32 second backoff.
 
