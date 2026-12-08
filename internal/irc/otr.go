@@ -19,12 +19,51 @@ func newOTRAccount(cfg Config) (*otr.Account, error) {
 	key := sha256.Sum256([]byte(cfg.OTRAccount + "\x00" + strings.ToLower(cfg.Address) + "\x00" + cfg.BindNetwork + "\x00" + strings.ToLower(cfg.User)))
 	return otr.New(filepath.Join(dir, "irkki", "otr", fmt.Sprintf("%x", key)), cfg.Nick), nil
 }
+
+// otrBudget is how much text fits in one PRIVMSG to target after the server
+// adds our hostmask. Until the real hostmask has been seen it assumes the
+// longest one a server allows, which only leaves room for about 160 bytes and
+// turns an OTRv4 handshake into dozens of lines.
 func (c *Client) otrBudget(target string) int {
 	c.capMu.RLock()
-	nick := c.nick
+	nick, own := c.nick, c.ownPrefix
 	c.capMu.RUnlock()
 	prefix := 1 + max(64, len(nick)) + 1 + max(32, len(c.config.User)) + 1 + 253 + 1
+	if own != "" {
+		// A little slack for a cloak or nick change the server hasn't told us about.
+		prefix = min(prefix, 1+len(own)+1+24)
+	}
 	return 510 - prefix - len("PRIVMSG "+target+" :")
+}
+
+// learnPrefix keeps our own hostmask from what the server tells us: the welcome
+// line, anything it relays with our nick as sender, a changed host, a nick change.
+func (c *Client) learnPrefix(m Message) {
+	c.capMu.Lock()
+	defer c.capMu.Unlock()
+	fromNick := func(prefix string) string { n, _, _ := strings.Cut(prefix, "!"); return n }
+	full := func(p string) bool {
+		return strings.Contains(p, "!") && strings.Contains(p, "@") && !strings.ContainsAny(p, " \r\n")
+	}
+	switch {
+	case m.Command == "001" && len(m.Params) > 1:
+		words := strings.Fields(m.Params[len(m.Params)-1])
+		if len(words) > 0 && full(words[len(words)-1]) && strings.EqualFold(fromNick(words[len(words)-1]), c.nick) {
+			c.ownPrefix = words[len(words)-1]
+		}
+	case m.Command == "NICK" && len(m.Params) > 0:
+		if old := fromNick(c.ownPrefix); c.ownPrefix != "" && strings.EqualFold(m.Nick(), old) {
+			c.ownPrefix = m.Params[0] + c.ownPrefix[len(old):]
+		}
+	case m.Command == "CHGHOST" && len(m.Params) > 1 && strings.EqualFold(m.Nick(), c.nick):
+		c.ownPrefix = c.nick + "!" + m.Params[0] + "@" + m.Params[1]
+	case m.Command == "396" && len(m.Params) > 1 && c.ownPrefix != "":
+		if user, _, ok := strings.Cut(strings.TrimPrefix(c.ownPrefix[strings.Index(c.ownPrefix, "!"):], "!"), "@"); ok {
+			c.ownPrefix = fromNick(c.ownPrefix) + "!" + user + "@" + m.Params[1]
+		}
+	case full(m.Prefix) && strings.EqualFold(fromNick(m.Prefix), c.nick):
+		c.ownPrefix = m.Prefix
+	}
 }
 func (c *Client) writeOTR(peer, text string) error {
 	if !otr.Peer(peer) || !strings.HasPrefix(text, "?OTR") || len(text) > c.otrBudget(peer) {

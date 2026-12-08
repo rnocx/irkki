@@ -92,6 +92,7 @@ type Client struct {
 	mu                                   sync.Mutex
 	auth                                 *authState
 	capMu                                sync.RWMutex
+	ownPrefix                            string // our nick!user@host as the server shows it, once seen
 	caps                                 *capState
 	nick                                 string
 	config                               Config
@@ -398,6 +399,7 @@ func (c *Client) Run(ctx context.Context, events chan<- Event) {
 			c.capMu.Unlock()
 		}
 		if m.Command == "JOIN" && strings.EqualFold(m.Nick(), c.nick) && len(m.Params) > 0 && token(m.Params[0]) && (c.HasCapability("away-notify") || c.hasWHOX()) {
+		c.learnPrefix(m)
 			c.capMu.RLock()
 			whox := c.whox
 			c.capMu.RUnlock()
