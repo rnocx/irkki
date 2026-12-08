@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/rnocx/irkki/internal/irc"
+	"github.com/rnocx/irkki/internal/otr"
 	"github.com/rnocx/irkki/internal/relay"
 )
 
@@ -101,6 +102,13 @@ func ConnectAPI(ctx context.Context, cfg relay.Config) (*Client, error) {
 		c.servers[network.ID] = data
 		c.nicks[network.ID] = network.Nickname
 		c.open(network.ID, "@status")
+	}
+	// Know who is protected before the first event arrives, so a message or a
+	// rename never has to wait on the worker to be handled correctly.
+	for _, network := range response.Networks {
+		if st, err := c.otrFor(network.ID, network.Nickname); err == nil {
+			st.load()
+		}
 	}
 	return c, nil
 }
@@ -670,9 +678,24 @@ func (c *Client) apiInput(id relay.ID, text string) error {
 		c.mu.Unlock()
 		return errors.New("Injected buffer no longer exists")
 	}
-	server, target, kind := b.server, b.target, b.wire.Local["type"]
+	server, target, kind, nick := b.server, b.target, b.wire.Local["type"], c.nicks[b.server]
 	c.mu.Unlock()
 	base := "/api/v1/networks/" + url.PathEscape(server)
+	// Everything said to one person goes through OTR first. It sends the text
+	// as ciphertext when they require encryption and runs plain otherwise.
+	say := func(peer, body string, action bool) error {
+		plain := func() error {
+			fields := map[string]any{"target": peer, "text": body}
+			if action {
+				fields["type"] = "action"
+			}
+			return c.apiSend(base+"/messages", fields)
+		}
+		if !otr.Peer(peer) || isChannelName(peer) {
+			return plain()
+		}
+		return c.sendPrivate(server, nick, peer, body, action, plain)
+	}
 	literal := strings.HasPrefix(text, "//")
 	if literal {
 		text = text[1:]
@@ -682,10 +705,13 @@ func (c *Client) apiInput(id relay.ID, text string) error {
 		first, rest, _ := strings.Cut(strings.TrimSpace(args), " ")
 		switch strings.ToLower(command) {
 		case "me":
-			return c.apiSend(base+"/messages", map[string]any{"target": target, "text": args, "type": "action"})
+			return say(target, args, true)
 		case "notice":
 			if first == "" || rest == "" {
 				return errors.New("use /notice nick message")
+			}
+			if err := c.refuseIfRequired(server, nick, first); err != nil {
+				return err
 			}
 			return c.apiSend(base+"/messages", map[string]any{"target": first, "text": rest, "type": "notice"})
 		case "whois":
@@ -697,7 +723,7 @@ func (c *Client) apiInput(id relay.ID, text string) error {
 			if first == "" || rest == "" {
 				return errors.New("use /msg nick message")
 			}
-			if err := c.apiSend(base+"/messages", map[string]any{"target": first, "text": rest}); err != nil {
+			if err := say(first, rest, false); err != nil {
 				return err
 			}
 			if strings.EqualFold(command, "query") {
@@ -752,6 +778,9 @@ func (c *Client) apiInput(id relay.ID, text string) error {
 			if len(args) > 510 {
 				return errors.New("Injected raw lines may contain at most 510 UTF-8 bytes")
 			}
+			if err := c.guardRaw(server, nick, args); err != nil {
+				return err
+			}
 			return c.apiSend(base+"/raw", map[string]any{"line": args})
 		default:
 			return errors.New("unsupported Injected API command; use /join /part /query /msg /me /nick /topic /away /raw")
@@ -760,7 +789,7 @@ func (c *Client) apiInput(id relay.ID, text string) error {
 	if kind == "server" || target == "@status" {
 		return errors.New("select a channel or private buffer")
 	}
-	return c.apiSend(base+"/messages", map[string]any{"target": target, "text": text})
+	return say(target, text, false)
 }
 
 func (c *Client) openEventStream(req *http.Request) (*http.Response, error) {

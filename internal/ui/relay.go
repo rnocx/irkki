@@ -637,3 +637,13 @@ func (v *view) rebindParked(target string) {
 		}
 	}
 }
+
+// backendKind is the backend of the connection this view belongs to. The
+// per-network views an Injected or WeeChat connection creates carry their own
+// profile, so ask the owner rather than the child.
+func (v *view) backendKind() string {
+	if v.relayOwner != nil {
+		return v.relayOwner.profile.Backend
+	}
+	return v.profile.Backend
+}

@@ -175,7 +175,7 @@ func (v *view) sendNow(text string) {
 	}
 	// WeeChat has its own /help; "/help irkki ..." is how to reach ours there.
 	parsed := text
-	if forward, local := core.WeeChatHelp(v.profile.Backend, text); forward {
+	if forward, local := core.WeeChatHelp(v.backendKind(), text); forward {
 		if client, ok := v.client.(*relayCommands); ok && safeRelayText(text) {
 			origin := v.target
 			v.perform(func(chatClient) error { return client.input(origin, text) }, func() { v.finishInput(origin, text) })

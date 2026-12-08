@@ -41,6 +41,11 @@ channel. Then, in the same query:
 /otr verify <the peer's complete fingerprint>
 ```
 
+Once you have compared them, `/otr trust` does the same without retyping:
+it verifies the fingerprint Irkki last showed for that person, and refuses if
+their key has changed since. Run it only after the comparison, because it
+takes your word for it.
+
 OTRv3 fingerprints have 40 hexadecimal digits; OTRv4 fingerprints have 112.
 Spaces between fingerprint groups are accepted. Trust is stored separately for
 each version and nickname; a verified v4 key does not trust a v3 key. Each person
@@ -56,6 +61,7 @@ Unencrypted incoming messages in a protected query are marked `[UNENCRYPTED]`.
 | `/otr` or `/otr status` | Show session state and, after negotiation, fingerprints |
 | `/otr start` | Require encryption immediately, persist that requirement, and negotiate the best available version |
 | `/otr verify <fingerprint>` | Trust the active key after comparing its full fingerprint out of band |
+| `/otr trust` | Trust the peer fingerprint last shown for this query, after you compared it out of band |
 | `/otr stop` | End the session; keep plaintext sends blocked |
 | `/otr off` | End the session and explicitly allow plaintext sends again |
 
@@ -110,11 +116,38 @@ Checked against WeeChat 5.0.0-dev built from source: two instances negotiated a
 session through a local IRC server, and a relay client read the decrypted
 messages and the plugin's replies.
 
+## Injected
+
+OTR works on Injected profiles too, with Irkki's own encryption, so the same
+build and the same `/otr` commands apply. Open a private conversation and run
+`/otr start`. Each network of your Injected account has its own keys and
+contacts, kept next to the direct IRC ones (see below).
+
+Every way of writing to a protected person goes through OTR: plain chat, `/me`,
+`/msg` and `/query`. `/notice` and raw `PRIVMSG` or `NOTICE` lines to that
+person are refused, since they would go out as plaintext. Typing notifications
+to them stop. Ciphertext echoes from the server are hidden and your own
+plaintext line stays. Stored history that holds ciphertext shows
+`[OTR history: ciphertext cannot be replayed]`, and a handshake older than a
+minute is never negotiated.
+
+Injected's event stream leaves OTR frames out of the `message` event, so Irkki
+reads them from the `raw` event, which carries every line the server received.
+If your Injected server stops sending them there, the handshake never completes
+and sending to that person stays blocked until `/otr off`. Chats encrypted with
+Injected's own `/secure` can't be read by any API client. Irkki shows them as
+"Injected encrypted chat" and you open them in an Injected app.
+
+Injected allows 30 messages a minute, and every OTR frame is one message, so
+the first negotiation can take a while. Irkki waits for a free slot and never
+drops a frame. Chat you send during that time queues behind the handshake.
+
 ## Storage and scope
 
 Private keys, instance tags, fingerprints, and `required.json` are under
 `<config dir>/irkki/otr/<account hash>/`, outside Lua's store. The hash includes
-the profile ID, server address, bound network, and configured IRC username.
+the profile ID, server address, bound network, and configured IRC username. For
+Injected it is the API address, the account and the network instead.
 V3 key and trust files keep their existing format. V4 adds `identity-v4`,
 `fingerprints-v4` and signed profile files without replacing the v3 identity.
 Account directories use mode 0700 and data files use mode 0600. Changes to the
@@ -123,9 +156,9 @@ file to turn encryption off; use `/otr off` before changing profiles if needed.
 Only one connection/process may actively use an OTR identity at a time.
 
 This implementation supports interactive OTRv4 and OTRv3 in direct IRC private
-queries, including IRC connections through network-scoped bouncers. Offline
-prekey-server initiation, channel/group encryption, SMP authentication, and
-encryption through the Injected API are not implemented. WeeChat Relay is handled by WeeChat itself, development branch only (see above). Ordinary
+queries, including IRC connections through network-scoped bouncers and
+Injected. Offline prekey-server initiation, channel/group encryption and SMP
+authentication are not implemented. WeeChat Relay is handled by WeeChat itself, development branch only (see above). Ordinary
 ASCII IRC nicknames up to 64 bytes are supported.
 RFC1459 nickname aliases are conservatively protected against plaintext, while
 protocol sessions and trust remain separate for distinct ASCII nicknames.

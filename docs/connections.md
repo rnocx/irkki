@@ -63,7 +63,7 @@ With TOTP on, Irkki asks for a fresh code on every connect and never stores it. 
 
 ## Injected
 
-Choose **Injected** and paste an API token from Injected's **Account settings → API tokens**. Irkki uses Injected's documented REST and SSE API, so it never sees your account password. Use the GUI's **manage Injected networks** action or `/networks` in the TUI to create, edit, delete, connect, disconnect and reconnect remote network configurations.
+Choose **Injected** and paste an API token from Injected's **Account settings → API tokens**. Irkki uses Injected's documented REST and SSE API, so it never sees your account password. Use the GUI's **manage Injected networks** action or `/networks` in the TUI to create, edit, delete, connect, disconnect and reconnect remote network configurations. OTR private conversations work here with Irkki's own `/otr` (see [OTR](otr.md#injected)).
 
 Profiles saved by older versions for the browser-session transport are switched to the API on load. The old session token is dropped, so the next connect asks for an API token. Everything else (name, networks, buffer order, read markers) carries over.
 

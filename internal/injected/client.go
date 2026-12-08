@@ -41,6 +41,9 @@ type Client struct {
 	sequence     relay.ID
 	lineSequence relay.ID
 	api          *apiClient
+	otrMu        sync.Mutex
+	otrs         map[string]*otrState
+	otrSeen      map[string]time.Time
 }
 type buffer struct {
 	memberModes    map[string]string

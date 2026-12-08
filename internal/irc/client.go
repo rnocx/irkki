@@ -73,6 +73,9 @@ type Event struct {
 	History *HistoryBatch
 	Err     error
 	Status  string
+	// StatusPeer is the person a status line is about, when it belongs in their
+	// conversation rather than the Server buffer. OTR notices use it.
+	StatusPeer string
 }
 type Client struct {
 	otrWireMu                            sync.Mutex
@@ -429,8 +432,8 @@ func (c *Client) Run(ctx context.Context, events chan<- Event) {
 		var notices []string
 		var drop bool
 		m, notices, drop = c.receiveOTR(m)
-		for _, notice := range notices {
-			if !emit(Event{Status: notice}) {
+		for _, notice := range otrNotices(m.Nick(), notices) {
+			if !emit(notice) {
 				return
 			}
 		}

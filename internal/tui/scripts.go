@@ -112,6 +112,14 @@ func (a *app) refreshScriptContext() {
 			Words: append([]string(nil), n.state.HighlightWords...)}
 		if n.irc != nil {
 			nc.OTR = n.irc
+		} else if s, ok := n.relay.(relay.OTRBuffers); ok {
+			ids := make(map[string]relay.ID, len(n.remote))
+			for name, id := range n.remote {
+				ids[name] = id
+			}
+			nc.OTR = relay.OTRByName{Session: s, Find: func(name string) (relay.ID, error) {
+				return relay.PickBuffer(name, ids)
+			}}
 		}
 		for _, b := range n.state.Buffers {
 			nc.Buffers = append(nc.Buffers, b.Name)

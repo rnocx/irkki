@@ -141,3 +141,57 @@ func TestWeeChatHelpIsSentToWeeChat(t *testing.T) {
 		t.Fatalf("/help irkki must stay local, sent %v", got)
 	}
 }
+
+type otrSession struct{ relay.Session }
+
+func (otrSession) OTRRequire(relay.ID) {}
+func (otrSession) OTRControl(id relay.ID, op, fp string) ([]string, error) {
+	return []string{fmt.Sprint(id) + ":" + op}, nil
+}
+
+// Only sessions that encrypt for themselves offer /otr to scripts; WeeChat
+// has its own plugin and gets nothing here.
+func TestRelayOTRIsOfferedOnlyWhereTheSessionHasIt(t *testing.T) {
+	if (&relayCommands{session: &inputRecorder{}, buffers: map[string]relay.Buffer{}}).otr() != nil {
+		t.Error("a session without OTR must not offer it")
+	}
+	c := &relayCommands{session: otrSession{}, buffers: map[string]relay.Buffer{"Libera / bob": {ID: 4}}}
+	session := c.otr()
+	if session == nil {
+		t.Fatal("an Injected-style session must offer OTR")
+	}
+	notices, err := session.OTRControl("bob", "status", "")
+	if err != nil || len(notices) != 1 || notices[0] != "4:status" {
+		t.Errorf("got %v, %v", notices, err)
+	}
+	if _, err := session.OTRControl("carol", "status", ""); err == nil {
+		t.Error("an unopened conversation must be refused")
+	}
+}
+
+func TestRelayOTRRefusesAnAmbiguousName(t *testing.T) {
+	c := &relayCommands{session: otrSession{}, buffers: map[string]relay.Buffer{"Libera / bob": {ID: 1}, "OFTC / bob": {ID: 2}}}
+	if _, err := c.otr().OTRControl("bob", "off", ""); err == nil {
+		t.Error("a nickname on two networks must not be guessed")
+	}
+	if _, err := c.otr().OTRControl("OFTC / bob", "off", ""); err != nil {
+		t.Errorf("the full buffer name must work: %v", err)
+	}
+}
+
+// An Injected connection's per-network view is labelled weechat internally.
+// /otr and /help must follow the connection's real backend.
+func TestInjectedChildViewUsesTheOwnersBackend(t *testing.T) {
+	a := test.NewApp()
+	s := newWorkspace(a)
+	s.w.Show()
+	t.Cleanup(func() { s.w.Close(); a.Quit() })
+	owner := s.networks[0].view
+	owner.profile = connectionProfile{ID: "root", Name: "Inj", Backend: "injected-api"}
+	child := makeView(owner.app, owner.w)
+	child.relayOwner = owner
+	child.profile = connectionProfile{ID: "root/relay/irc:net", ParentID: "root", Name: "Inj / net", Backend: "weechat"}
+	if got := child.backendKind(); got != "injected-api" {
+		t.Fatalf("child backend = %q", got)
+	}
+}

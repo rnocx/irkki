@@ -231,9 +231,10 @@ All read-only, all return plain tables and strings.
 `irkki.otr(buffer, operation, fingerprint)` queues a core OTR operation. It
 requires the `encryption` permission; `buffer` has the same form as `irkki.send`
 and must name an existing private query. Operations are `start`, `status`,
-`verify`, `stop`, and `off`. Only `verify` takes a fingerprint: the complete
-40 hexadecimal digits for v3 or 112 for v4, checked over a separate trusted
-channel. Results are printed in the query, with negotiation notices also
+`verify`, `trust`, `stop`, and `off`. Only `verify` takes a fingerprint: the
+complete 40 hexadecimal digits for v3 or 112 for v4, checked over a separate
+trusted channel. `trust` takes none and verifies the peer fingerprint Irkki last
+showed for that query. Results are printed in the query, with negotiation notices also
 appearing in Server.
 
 The official `otr.lua` script provides `/otr` commands. Encryption runs in the

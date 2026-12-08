@@ -15,6 +15,7 @@ import (
 
 	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/irc"
+	"github.com/rnocx/irkki/internal/otr"
 	"github.com/rnocx/irkki/internal/relay"
 )
 
@@ -101,6 +102,12 @@ func (c *Client) line(b *buffer, v map[string]json.RawMessage, history bool) (re
 	}
 	if len(text) > 65536 {
 		text = text[:65536]
+	}
+	if history && strings.HasPrefix(text, "?OTR") {
+		text = otrHistoryNote // stored ciphertext can't be decrypted or replayed
+	}
+	if strings.HasPrefix(text, "?IJE1") {
+		text = injectedEncryptedNote // Injected's own end-to-end chats, readable only in its apps
 	}
 	kind := str(v, "type")
 	var action bool
@@ -249,7 +256,7 @@ func (c *Client) hotlist() {
 			t, _ := time.Parse(time.RFC3339Nano, line.Date)
 			own := false
 			for _, tag := range line.Tags {
-				if tag == "self_msg" || tag == "irkki_event" || strings.HasPrefix(tag, "irc_") {
+				if tag == "self_msg" || tag == "irkki_event" || tag == otrTag || strings.HasPrefix(tag, "irc_") {
 					own = true // own lines and join/part/quit/mode never count as unread
 				}
 			}
@@ -294,6 +301,14 @@ func (c *Client) remove(b *buffer) {
 	delete(c.buffers, b.wire.ID)
 	c.queue(wireResponse("buffer", b.wire.ID, b.wire, "buffer_closed"))
 }
+
+// deliverMessage turns a live message event into a line. The caller holds c.mu.
+func (c *Client) deliverMessage(b *buffer, v map[string]json.RawMessage) {
+	if line, added := c.line(b, v, false); added {
+		c.queue(wireResponse("line", b.wire.ID, line, "buffer_line_added"))
+	}
+}
+
 func (c *Client) handle(name string, raw json.RawMessage) {
 	var v map[string]json.RawMessage
 	if json.Unmarshal(raw, &v) != nil {
@@ -313,6 +328,9 @@ func (c *Client) handle(name string, raw json.RawMessage) {
 	switch name {
 	case "irc:event:connection-state":
 		if nick := str(v, "nickname"); nick != "" {
+			if previous := c.nicks[server]; previous != "" && fold(previous) != fold(nick) {
+				c.otrNick(server, previous, nick)
+			}
 			c.nicks[server] = nick
 			for _, b := range c.buffers {
 				if b.server == server {
@@ -391,11 +409,11 @@ func (c *Client) handle(name string, raw json.RawMessage) {
 		if target == "" {
 			target = "@status"
 		}
-		b := c.open(server, target)
-		if b != nil {
-			if line, added := c.line(b, v, false); added {
-				c.queue(wireResponse("line", b.wire.ID, line, "buffer_line_added"))
-			}
+		if name == "irc:event:message" && c.otrIntercept(server, target, v) {
+			return
+		}
+		if b := c.open(server, target); b != nil {
+			c.deliverMessage(b, v)
 		}
 	case "irc:event:typing":
 		c.typingEvent(server, str(v, "target"), str(v, "nick"), str(v, "state"))
@@ -407,6 +425,11 @@ func (c *Client) handle(name string, raw json.RawMessage) {
 					c.typingEvent(server, target, nick, state)
 				}
 			}
+		}
+		// The message event leaves OTR frames out, so they only arrive here,
+		// as the raw line the server sent.
+		if strings.EqualFold(str(v, "command"), "PRIVMSG") && c.otrRaw(server, v) {
+			return
 		}
 		c.statusFromRaw(server, v)
 	case "irc:event:user-list":
@@ -503,6 +526,9 @@ func (c *Client) handle(name string, raw json.RawMessage) {
 			old = str(v, "oldNick")
 		}
 		newNick := str(v, "newNick")
+		if name == "irc:event:nick" {
+			c.otrNick(server, old, newNick)
+		}
 		if name == "irc:event:nick" && fold(old) == fold(c.nicks[server]) {
 			c.nicks[server] = newNick
 		}
@@ -660,10 +686,21 @@ func (c *Client) Typing(id relay.ID, state string) error {
 		c.mu.Unlock()
 		return errors.New("Injected buffer no longer exists")
 	}
-	server, target, kind := b.server, b.target, b.wire.Local["type"]
+	server, target, kind, nick := b.server, b.target, b.wire.Local["type"], c.nicks[b.server]
 	c.mu.Unlock()
 	if kind == "server" || strings.HasPrefix(target, "@") {
 		return nil
+	}
+	// Typing to a protected contact would tell the server when they're being
+	// written to. Until the policy has loaded nothing is known, so stay quiet.
+	if kind == "private" && otr.Peer(target) {
+		st, err := c.otrFor(server, nick)
+		if err != nil {
+			return nil
+		}
+		if required, known := st.cached(target); required || !known {
+			return nil
+		}
 	}
 	return c.apiTyping(server, target, state)
 }

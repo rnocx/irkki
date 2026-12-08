@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/rnocx/irkki/internal/relay"
 )
@@ -23,12 +24,17 @@ func TestLiveMessageRouting(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			c := &Client{ctx: context.Background(), done: make(chan struct{}), events: make(chan relay.Event, 32), buffers: map[relay.ID]*buffer{}, keys: map[string]relay.ID{}, servers: map[string]json.RawMessage{"net": json.RawMessage(`{"name":"Libera"}`), "other": json.RawMessage(`{"name":"OFTC"}`)}, nicks: map[string]string{"net": "alice", "other": "alice"}, lastseen: map[string]int64{}}
+			c.mu.Lock()
 			c.handle(test.event, json.RawMessage(test.payload))
+			c.mu.Unlock()
 			var lines []relay.Response
-			for len(c.events) > 0 {
-				e := <-c.events
-				if e.Response.Type == "line" {
-					lines = append(lines, e.Response)
+			// A first message from a person waits briefly while OTR reads its policy.
+			for until := time.Now().Add(2 * time.Second); len(lines) == 0 && time.Now().Before(until); time.Sleep(2 * time.Millisecond) {
+				for len(c.events) > 0 {
+					e := <-c.events
+					if e.Response.Type == "line" {
+						lines = append(lines, e.Response)
+					}
 				}
 			}
 			if len(lines) != 1 {
