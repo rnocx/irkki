@@ -18,6 +18,7 @@ import (
 	"fyne.io/fyne/v2/widget"
 	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/irc"
+	"github.com/rnocx/irkki/internal/otr"
 	"github.com/rnocx/irkki/internal/share"
 	"github.com/rnocx/irkki/internal/windowfx"
 )
@@ -559,7 +560,7 @@ func (v *view) handleEvent(e irc.Event) {
 			return
 		}
 		v.ensureBuffer(target, false)
-		line := chatLine{Author: m.Nick(), Text: text, Action: action, At: m.Time(time.Now()), ServerTime: m.HasServerTime(), Account: m.Tags["account"], MessageID: m.Tags["msgid"]}
+		line := chatLine{Author: m.Nick(), Text: text, Action: action, At: m.Time(time.Now()), ServerTime: m.HasServerTime(), Account: m.Tags["account"], MessageID: m.Tags["msgid"], Lock: otr.ParseLock(m.Tags[otr.LockTag])}
 		own := v.roster.Same(m.Nick(), v.nick)
 		if own && m.Command == "PRIVMSG" && v.reconcileIRCPending(target, line) {
 			return

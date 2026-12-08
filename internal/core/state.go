@@ -3,6 +3,7 @@ package core
 import (
 	"fmt"
 	"github.com/rnocx/irkki/internal/irc"
+	"github.com/rnocx/irkki/internal/otr"
 	"sort"
 	"strings"
 	"time"
@@ -56,6 +57,7 @@ type Entry struct {
 	At                time.Time
 	Unread, Highlight bool
 	Kind              EventKind
+	Lock              otr.Lock // the padlock shown beside the nick
 	// Live marks a line that just arrived (not replayed history). Its server
 	// timestamp may trail a read marker set from a skewed clock or a local echo,
 	// which must not turn a brand-new message into an already-read one.
@@ -240,7 +242,7 @@ func (s *State) Message(m irc.Message, history bool) {
 	if s.OnLine != nil && target != "Server" {
 		s.OnLine(target, m.Tags["msgid"], at, m.Nick(), body, highlight, action)
 	}
-	s.Buffer(target).Add(Entry{ID: id, Text: text, At: at, Unread: !history && !own, Highlight: highlight})
+	s.Buffer(target).Add(Entry{ID: id, Text: text, At: at, Unread: !history && !own, Highlight: highlight, Lock: otr.ParseLock(m.Tags[otr.LockTag])})
 }
 func HighestPrefix(prefix string) string {
 	for _, mode := range "~&@%+" {

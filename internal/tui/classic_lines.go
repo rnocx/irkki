@@ -145,7 +145,7 @@ func (a *app) classicEntry(e core.Entry) string {
 		if a.visual.ColorChat {
 			color = a.nickColor(p.Nick).String()
 		}
-		body = a.formatted(p.Body)
+		body = a.lockGlyph(e.Lock) + a.formatted(p.Body)
 	case lineEvent:
 		label = p.Marker
 		color = dim.String()

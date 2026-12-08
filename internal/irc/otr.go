@@ -148,19 +148,22 @@ func (c *Client) receiveOTR(m Message) (Message, []string, bool) {
 		if plain == "" {
 			return m, notices, true
 		}
-		label := "[OTR] "
-		for _, notice := range notices {
-			if strings.Contains(notice, "UNVERIFIED OTR fingerprint") {
-				label = "[OTR UNVERIFIED] "
-			}
+		// The lock is data on the message, not text in it.
+		lock := c.otr.Trust(m.Nick())
+		if lock == otr.LockNone {
+			lock = otr.LockUnverified // it decrypted, so never present it as plain
 		}
+		if m.Tags == nil {
+			m.Tags = map[string]string{}
+		}
+		m.Tags[otr.LockTag] = string(lock)
 		// Keep the CTCP ACTION framing for the existing IRC parser.
 		if strings.HasPrefix(plain, "\x01ACTION ") && strings.HasSuffix(plain, "\x01") {
-			m.Params[1] = "\x01ACTION " + label + strings.TrimSuffix(strings.TrimPrefix(plain, "\x01ACTION "), "\x01") + "\x01"
+			m.Params[1] = "\x01ACTION " + strings.TrimSuffix(strings.TrimPrefix(plain, "\x01ACTION "), "\x01") + "\x01"
 		} else if strings.ContainsRune(plain, '\x01') {
 			return m, []string{"OTR: unsupported encrypted CTCP was discarded"}, true
 		} else {
-			m.Params[1] = label + plain
+			m.Params[1] = plain
 		}
 		return m, notices, false
 	}
@@ -169,7 +172,10 @@ func (c *Client) receiveOTR(m Message) (Message, []string, bool) {
 		return m, []string{"OTR: " + err.Error()}, true
 	}
 	if required {
-		m.Params[1] = "[UNENCRYPTED] " + text
+		if m.Tags == nil {
+			m.Tags = map[string]string{}
+		}
+		m.Tags[otr.LockTag] = string(otr.LockPlain)
 	}
 	return m, nil, false
 }
@@ -190,4 +196,17 @@ func otrNotices(peer string, notices []string) []Event {
 		}
 	}
 	return out
+}
+
+// OTRLock is what to show next to a line we are about to send to peer. While
+// encryption is required a send only goes out encrypted and verified, so
+// that's what it shows; a send that is refused is marked failed instead.
+func (c *Client) OTRLock(peer string) otr.Lock {
+	if c.otr == nil {
+		return otr.LockNone
+	}
+	if required, err := c.otr.Required(peer); err == nil && required {
+		return otr.LockVerified
+	}
+	return otr.LockNone
 }

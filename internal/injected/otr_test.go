@@ -81,6 +81,13 @@ func lines(c *Client, b *buffer) []string {
 	return out
 }
 
+// lockOf is the padlock state of the i-th line.
+func lockOf(c *Client, b *buffer, i int) otr.Lock {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return otr.LockFromLineTags(b.wire.Lines[i].Tags)
+}
+
 func waitLines(t *testing.T, c *Client, b *buffer, n int) []string {
 	t.Helper()
 	for until := time.Now().Add(3 * time.Second); time.Now().Before(until); time.Sleep(5 * time.Millisecond) {
@@ -204,14 +211,14 @@ func TestOTRPlaintextFromProtectedPeerIsLabelled(t *testing.T) {
 	c.handle("irc:event:message", messageEvent("bob", "alice", "hello there", nil))
 	c.mu.Unlock()
 	got := waitLines(t, c, b, 1)
-	if got[0] != "[UNENCRYPTED] hello there" {
-		t.Fatalf("got %q", got[0])
+	if got[0] != "hello there" || lockOf(c, b, 0) != otr.LockPlain {
+		t.Fatalf("got %q with lock %q", got[0], lockOf(c, b, 0))
 	}
 	// Once known, the label no longer needs the worker.
 	c.mu.Lock()
 	c.handle("irc:event:message", messageEvent("bob", "alice", "again", nil))
 	c.mu.Unlock()
-	if got := lines(c, b); len(got) != 2 || got[1] != "[UNENCRYPTED] again" {
+	if got := lines(c, b); len(got) != 2 || got[1] != "again" || lockOf(c, b, 1) != otr.LockPlain {
 		t.Fatalf("got %v", got)
 	}
 }

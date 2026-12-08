@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/rnocx/irkki/internal/irc"
+	"github.com/rnocx/irkki/internal/otr"
 	"reflect"
 	"strings"
 	"testing"
@@ -207,5 +208,18 @@ func TestServerNoticesGoToServerBuffer(t *testing.T) {
 	s.Apply(m)
 	if len(s.Buffer("NickServ").Entries) != 1 {
 		t.Fatal("services notices keep their own query")
+	}
+}
+
+// A message carries its padlock to the transcript entry as data.
+func TestEntryTakesItsLockFromTheMessageTag(t *testing.T) {
+	s := NewState("me")
+	s.Apply(irc.Message{Prefix: "bob!b@h", Command: "PRIVMSG", Params: []string{"me", "secret"}, Tags: map[string]string{otr.LockTag: "verified"}})
+	s.Apply(irc.Message{Prefix: "carol!c@h", Command: "PRIVMSG", Params: []string{"me", "plain chat"}})
+	if got := s.Buffer("bob").Entries[0].Lock; got != otr.LockVerified {
+		t.Fatalf("bob's lock %q", got)
+	}
+	if got := s.Buffer("carol").Entries[0].Lock; got != otr.LockNone {
+		t.Fatalf("carol's lock %q", got)
 	}
 }

@@ -50,9 +50,23 @@ OTRv3 fingerprints have 40 hexadecimal digits; OTRv4 fingerprints have 112.
 Spaces between fingerprint groups are accepted. Trust is stored separately for
 each version and nickname; a verified v4 key does not trust a v3 key. Each person
 verifies the other independently. A mismatched fingerprint changes no trust. Outgoing
-chat is blocked until the active fingerprint is verified. Incoming encrypted
-messages are marked `[OTR UNVERIFIED]` until verified, then `[OTR]`.
-Unencrypted incoming messages in a protected query are marked `[UNENCRYPTED]`.
+chat is blocked until the active fingerprint is verified.
+
+A small padlock sits next to the nickname on every line of a protected query.
+It differs in shape as well as colour, so it reads without the colour:
+
+| Padlock | Meaning |
+|---|---|
+| Solid, green | Encrypted, and the peer's fingerprint is verified |
+| Outlined, amber | Encrypted, but the fingerprint hasn't been compared yet |
+| Open, red | Arrived unencrypted in a query that requires encryption |
+
+Your own lines carry one too once the message has gone out encrypted. The
+terminal UI draws the same states as `⚿` (verified), `⚿?` (not verified) and
+`!` (unencrypted), in the same colours. A conversation that doesn't use OTR has
+no padlock. Only Irkki's own OTR layer can add one: a lock in a message, a
+bouncer's tags or an Injected event from the network is ignored, and a WeeChat
+line can't show one at all.
 
 ## Commands
 
@@ -108,7 +122,7 @@ The encryption runs inside WeeChat, so what Irkki receives is already
 decrypted: messages, history and every other client attached to that WeeChat
 read normally. The plugin's notices arrive as lines from `=otr=`. Keys,
 fingerprints and trust live in WeeChat's config folder, not Irkki's, and
-Irkki's plaintext guard and `[OTR]` markers do not apply. Whether messages are
+Irkki's plaintext guard and padlocks do not apply. Whether messages are
 protected is whatever `/otr status` reports in WeeChat. Between WeeChat and
 Irkki the relay link carries plaintext, so use TLS for it.
 

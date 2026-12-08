@@ -39,14 +39,14 @@ func TestOTRGuardsAllPrivateSendPathsBeforeQueuedStart(t *testing.T) {
 		t.Fatalf("plaintext escaped: %q", b[:n])
 	}
 }
-func TestOTRReceiveLabelsPlaintextAndHidesCiphertextEchoes(t *testing.T) {
+func TestOTRReceiveFlagsPlaintextAndHidesCiphertextEchoes(t *testing.T) {
 	a := otr.New(filepath.Join(t.TempDir(), "account"), "me")
 	defer a.Close()
 	a.Require("alice")
 	c := &Client{nick: "me", otr: a}
 	plain := Message{Prefix: "alice!u@host", Command: "PRIVMSG", Params: []string{"me", "hello"}}
 	result, _, drop := c.receiveOTR(plain)
-	if drop || result.Params[1] != "[UNENCRYPTED] hello" {
+	if drop || result.Params[1] != "hello" || result.Tags[otr.LockTag] != string(otr.LockPlain) {
 		t.Fatalf("unlabeled plaintext: %+v %v", result, drop)
 	}
 	echo := Message{Prefix: "me!u@host", Command: "PRIVMSG", Params: []string{"alice", "?OTR:example."}}
@@ -103,5 +103,21 @@ func TestOTRFramesGrowOnceOurHostmaskIsKnown(t *testing.T) {
 	c.learnPrefix(Message{Prefix: "bob!b@h", Command: "PRIVMSG", Params: []string{"#x", "hi"}})
 	if c.ownPrefix != "newnick!~me@a.very.long.cloak.example.net" {
 		t.Fatalf("someone else's prefix replaced ours: %q", c.ownPrefix)
+	}
+}
+
+// Only our own OTR layer may say a line was encrypted. A tag from the network
+// is dropped before anything reads it.
+func TestLockTagFromTheNetworkIsDiscarded(t *testing.T) {
+	m, err := Parse("@irkki/otr=verified;time=2026-01-01T00:00:00.000Z :bob!b@h PRIVMSG me :hi")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Tags[otr.LockTag] != "verified" {
+		t.Fatalf("parse dropped the tag, so this test checks nothing: %v", m.Tags)
+	}
+	delete(m.Tags, otr.LockTag) // what the read loop does
+	if otr.ParseLock(m.Tags[otr.LockTag]) != otr.LockNone {
+		t.Fatal("a forged lock survived")
 	}
 }

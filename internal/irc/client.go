@@ -329,6 +329,7 @@ func (c *Client) Run(ctx context.Context, events chan<- Event) {
 			}
 			continue
 		}
+		delete(m.Tags, otr.LockTag) // only our own OTR layer may say a line was encrypted
 		if ready {
 			_ = c.conn.SetReadDeadline(time.Now().Add(timeout))
 		}
@@ -398,8 +399,8 @@ func (c *Client) Run(ctx context.Context, events chan<- Event) {
 			}
 			c.capMu.Unlock()
 		}
-		if m.Command == "JOIN" && strings.EqualFold(m.Nick(), c.nick) && len(m.Params) > 0 && token(m.Params[0]) && (c.HasCapability("away-notify") || c.hasWHOX()) {
 		c.learnPrefix(m)
+		if m.Command == "JOIN" && strings.EqualFold(m.Nick(), c.nick) && len(m.Params) > 0 && token(m.Params[0]) && (c.HasCapability("away-notify") || c.hasWHOX()) {
 			c.capMu.RLock()
 			whox := c.whox
 			c.capMu.RUnlock()

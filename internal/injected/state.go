@@ -147,6 +147,9 @@ func (c *Client) line(b *buffer, v map[string]json.RawMessage, history bool) (re
 	if own {
 		line.Tags = append(line.Tags, "self_msg")
 	}
+	if lock := otr.ParseLock(str(v, lockField)); lock != otr.LockNone {
+		line.Tags = append(line.Tags, otr.LockLineTag(lock))
+	}
 	if action {
 		line.Prefix = "*"
 		line.Message = who + " " + text
@@ -314,6 +317,7 @@ func (c *Client) handle(name string, raw json.RawMessage) {
 	if json.Unmarshal(raw, &v) != nil {
 		return
 	}
+	delete(v, lockField) // only our own OTR layer may say a line was encrypted
 	server := str(v, "serverId")
 	if _, ok := c.servers[server]; !ok {
 		if c.api != nil {

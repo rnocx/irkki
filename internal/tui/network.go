@@ -380,7 +380,9 @@ func (a *app) relayEvent(n *network, r relay.Response) {
 		var line relay.Line
 		if json.Unmarshal(r.Body, &line) == nil && line.Displayed {
 			if target, ok := n.ids[r.BufferID]; ok {
-				n.state.Buffer(target).Add(relayEntryWithHighlights(line, true, n.ownNick(target), a.visual.HighlightKeywords))
+				entry := relayEntryWithHighlights(line, true, n.ownNick(target), a.visual.HighlightKeywords)
+				entry.Lock = relayLock(n, line)
+				n.state.Buffer(target).Add(entry)
 			}
 		}
 	}
@@ -455,6 +457,7 @@ func (a *app) relayBuffer(n *network, b relay.Buffer) {
 		for _, line := range b.Lines {
 			if line.Displayed {
 				entry := relayEntryWithHighlights(line, false, n.ownNick(name), a.visual.HighlightKeywords)
+				entry.Lock = relayLock(n, line)
 				entry.Unread = b.LastRead >= 0 && line.ID > b.LastRead
 				for _, tag := range line.Tags {
 					if tag == "unread" {

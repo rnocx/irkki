@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/rnocx/irkki/internal/appearance"
 	"github.com/rnocx/irkki/internal/core"
+	"github.com/rnocx/irkki/internal/otr"
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
 	"hash/fnv"
@@ -251,15 +252,18 @@ func (a *app) nickFull(nick string, brackets bool) string {
 	return prefix + mode + nick + suffix
 }
 
-func (a *app) chatText(text string) string {
+func (a *app) chatText(text string) string { return a.chatTextLocked(text, otr.LockNone) }
+
+// chatTextLocked is chatText with the padlock for the line, if it has one.
+func (a *app) chatTextLocked(text string, lock otr.Lock) string {
 	if strings.HasPrefix(text, "<") {
 		if end := strings.Index(text, "> "); end > 1 {
 			nick := text[1:end]
 			shown := a.nickFull(nick, true)
 			if a.visual.ColorChat {
-				return "[" + a.nickColor(nick).String() + "::BUILDSR]" + tview.Escape(clean(shown)) + "[-:-:BUILDSR] " + a.formatted(text[end+2:])
+				return "[" + a.nickColor(nick).String() + "::BUILDSR]" + tview.Escape(clean(shown)) + "[-:-:BUILDSR] " + a.lockGlyph(lock) + a.formatted(text[end+2:])
 			}
-			text = shown + " " + text[end+2:]
+			text = shown + " " + a.lockGlyph(lock) + text[end+2:]
 		}
 	}
 	return a.formatted(text)

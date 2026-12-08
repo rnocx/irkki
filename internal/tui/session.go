@@ -5,6 +5,7 @@ import (
 	"github.com/rnocx/irkki/internal/appearance"
 	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/irc"
+	"github.com/rnocx/irkki/internal/otr"
 	"github.com/rnocx/irkki/internal/relay"
 	"github.com/rivo/tview"
 	"strings"
@@ -191,7 +192,7 @@ func (a *app) reconcilePending(n *network, m irc.Message) bool {
 		if id == "" && m.HasServerTime() {
 			id = at.UTC().Format(time.RFC3339Nano) + ":" + m.Prefix + ":" + strings.Join(m.Params, "|")
 		}
-		n.state.Buffer(target).Replace(p.lineID, core.Entry{ID: id, Text: line, At: at, Live: true})
+		n.state.Buffer(target).Replace(p.lineID, core.Entry{ID: id, Text: line, At: at, Live: true, Lock: otr.ParseLock(m.Tags[otr.LockTag])})
 		return true
 	}
 	return false
@@ -252,6 +253,7 @@ func (a *app) failPending(n *network, target, text string, action bool) {
 			if b.Entries[j].ID == p.lineID {
 				e := b.Entries[j]
 				e.Text += " [failed]"
+				e.Lock = otr.LockNone // it never went out encrypted
 				b.Replace(p.lineID, e)
 				return
 			}
