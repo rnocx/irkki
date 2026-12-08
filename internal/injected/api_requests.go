@@ -90,8 +90,10 @@ func (a *apiClient) wait(ctx context.Context, send bool) error {
 			if a.nextRequest.After(deadline) && !burst {
 				deadline = a.nextRequest
 			}
-			if send && a.nextSend.After(deadline) {
-				deadline = a.nextSend
+			// Sends drain like a bucket: a few go out together, then one per
+			// interval. Injected queues them for IRC the same way.
+			if allowed := a.nextSend.Add(-(apiSendBurst - 1) * apiSendInterval); send && allowed.After(deadline) {
+				deadline = allowed
 			}
 		}
 		delay := time.Until(deadline)
@@ -104,7 +106,7 @@ func (a *apiClient) wait(ctx context.Context, send bool) error {
 					a.remaining--
 				}
 				if send {
-					a.nextSend = time.Now().Add(2 * time.Second)
+					a.nextSend = later(a.nextSend, time.Now()).Add(apiSendInterval)
 				}
 			}
 			a.mu.Unlock()
@@ -301,4 +303,18 @@ func (c *Client) applyMemberModes(b *buffer, changes string, params []string) {
 	if changed {
 		c.queue(wireResponse("buffer", b.wire.ID, c.snapshot(b), "nicklist_changed"))
 	}
+}
+
+// apiSendInterval and apiSendBurst match how fast Injected hands messages to
+// IRC: about four at once, then one every 1.5 seconds.
+const (
+	apiSendInterval = 1500 * time.Millisecond
+	apiSendBurst    = 4
+)
+
+func later(a, b time.Time) time.Time {
+	if a.After(b) {
+		return a
+	}
+	return b
 }

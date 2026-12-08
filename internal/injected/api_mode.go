@@ -221,11 +221,11 @@ func (c *Client) hydrateAPI() {
 		servers = append(servers, server)
 	}
 	c.mu.Unlock()
-	for _, server := range servers {
-		if c.ctx.Err() != nil {
-			return
-		}
-		c.hydrateNetwork(server)
+	// Networks are independent, so a few load side by side. The pacer still
+	// holds the total to the server's budget.
+	forEachParallel(c.ctx, apiNetworkWorkers, servers, c.hydrateNetwork)
+	if c.ctx.Err() != nil {
+		return
 	}
 	c.mu.Lock()
 	c.apiHydrating = false
@@ -398,6 +398,9 @@ func (c *Client) apiBackfillUnread(id relay.ID) {
 // apiHydrationWorkers bounds concurrent startup requests. The pacer still
 // holds them to the server's budget; this only keeps the connection count low.
 const apiHydrationWorkers = 4
+
+// apiNetworkWorkers is how many networks hydrate at the same time.
+const apiNetworkWorkers = 3
 
 // forEachParallel runs fn over items with at most n in flight, starting them in
 // order so earlier items are favoured.
