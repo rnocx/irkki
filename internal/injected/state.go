@@ -422,6 +422,7 @@ func (c *Client) handle(name string, raw json.RawMessage) {
 	case "irc:event:typing":
 		c.typingEvent(server, str(v, "target"), str(v, "nick"), str(v, "state"))
 	case "irc:event:raw":
+		c.learnPrefix(server, v)
 		// A real IRCv3 +typing tag relayed as a raw TAGMSG.
 		if strings.EqualFold(str(v, "command"), "TAGMSG") {
 			if m, err := irc.Parse(str(v, "line")); err == nil {

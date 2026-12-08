@@ -29,9 +29,8 @@ Install the script from the matching irkki-scripts checkout or catalog:
 
 Approve the script's `encryption` permission. It allows starting and stopping
 sessions, marking fingerprints trusted, and explicitly allowing plaintext.
-Both people need clients with a common OTR version (v4 or v3). An unsolicited
-OTR request is shown as a notice until you open that private query and accept
-with `/otr start`.
+Both people need clients with a common OTR version (v4 or v3). An incoming
+OTR request is accepted automatically and noted in that conversation.
 
 When negotiation completes, `/otr status` shows your fingerprint and the
 peer's full fingerprint. Compare these with your contact over another trusted
@@ -76,14 +75,24 @@ line can't show one at all.
 | `/otr start` | Require encryption immediately, persist that requirement, and negotiate the best available version |
 | `/otr verify <fingerprint>` | Trust the active key after comparing its full fingerprint out of band |
 | `/otr trust` | Trust the peer fingerprint last shown for this query, after you compared it out of band |
-| `/otr stop` | End the session; keep plaintext sends blocked |
-| `/otr off` | End the session and explicitly allow plaintext sends again |
+| `/otr stop` | End the session and carry on in plaintext, with each line marked by the open red padlock |
+| `/otr off` | End the session and drop the protection, so plaintext lines carry no marker |
 
 Plain chat, `/msg`, `/me`, and script sends all pass through the same core
 guard. Private CTCP other than ACTION is blocked for protected contacts; typing
 notifications are suppressed. The native backend fragments protocol messages
 to fit IRC's line budget and paces frames to avoid flooding the server.
 Ciphertext echoes are hidden; local plaintext echoes remain.
+
+When someone else starts OTR with you, Irkki accepts on its own. You don't need
+to type `/otr start`. From that moment plaintext to them is blocked, and your own
+messages are held until you verify their fingerprint. A stray `?OTR Error` line
+or an unusable nickname is ignored and starts nothing.
+
+`/otr stop` is remembered only until Irkki restarts. After a restart a protected
+contact is blocked again until you run `/otr stop` or `/otr start`. If the other
+person starts OTR again, the session resumes and your lines are encrypted again.
+Notices and raw lines to a stopped contact stay blocked.
 
 After disconnecting, restart the session with `/otr start`. Identity keys and
 verified fingerprints persist, but session keys do not. Active v4 sessions

@@ -30,8 +30,7 @@ func (c *Client) otrBudget(target string) int {
 	c.capMu.RUnlock()
 	prefix := 1 + max(64, len(nick)) + 1 + max(32, len(c.config.User)) + 1 + 253 + 1
 	if own != "" {
-		// A little slack for a cloak or nick change the server hasn't told us about.
-		prefix = min(prefix, 1+len(own)+1+24)
+		prefix = min(prefix, otr.PrefixRoom(own))
 	}
 	return 510 - prefix - len("PRIVMSG "+target+" :")
 }
@@ -77,7 +76,16 @@ func (c *Client) writeOTR(peer, text string) error {
 		time.Sleep(wait)
 	}
 	c.otrWireAt = time.Now()
+	c.traceOTR("send", peer, text)
 	return c.write("PRIVMSG " + peer + " :" + text)
+}
+
+// traceOTR logs the shape of one protocol frame when tracing is on: which way,
+// with whom, how big and what kind. Never the frame itself.
+func (c *Client) traceOTR(dir, peer, text string) {
+	if c.config.Debugf != nil {
+		c.config.Debugf("otr %s peer=%s len=%d kind=%s", dir, peer, len(text), otr.FrameKind(text))
+	}
 }
 
 // OTRControl is exposed through Lua. It must run on a worker: key generation
@@ -141,7 +149,11 @@ func (c *Client) receiveOTR(m Message) (Message, []string, bool) {
 			m.Params[1] = "[OTR history: ciphertext cannot be replayed]"
 			return m, nil, false
 		}
+		c.traceOTR("recv", m.Nick(), text)
 		plain, notices, err := c.otr.Receive(m.Nick(), text, c.otrBudget(m.Nick()), c.writeOTR)
+		if c.config.Debugf != nil {
+			c.config.Debugf("otr handled peer=%s err=%v notices=%q decrypted=%t", m.Nick(), err, notices, plain != "")
+		}
 		if err != nil {
 			return m, []string{"OTR: " + err.Error()}, true
 		}
@@ -206,6 +218,9 @@ func (c *Client) OTRLock(peer string) otr.Lock {
 		return otr.LockNone
 	}
 	if required, err := c.otr.Required(peer); err == nil && required {
+		if c.otr.Stopped(peer) {
+			return otr.LockPlain // the user ended the session, so it goes unencrypted
+		}
 		return otr.LockVerified
 	}
 	return otr.LockNone
