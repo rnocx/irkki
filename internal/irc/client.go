@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/rnocx/irkki/internal/otr"
 )
 
 type Message struct {
@@ -63,6 +65,8 @@ type Config struct {
 	TLSConfig                                             *tls.Config
 	Address, Nick, User, RealName, SASLUser, SASLPassword string
 	ServerPassword, Bouncer, BindNetwork                  string
+	// OTRAccount is the stable profile ID. Empty disables OTR integration.
+	OTRAccount string
 }
 type Event struct {
 	Message Message
@@ -71,6 +75,9 @@ type Event struct {
 	Status  string
 }
 type Client struct {
+	otr                                  *otr.Account
+	closeOnce                            sync.Once
+	closeErr                             error
 	monitorSupported, monitorReady, whox bool
 	monitorLimit                         int
 	monitored                            map[string]string
@@ -133,6 +140,13 @@ func Connect(ctx context.Context, cfg Config) (*Client, error) {
 		conn = secure
 	}
 	c := &Client{conn: conn}
+	if cfg.OTRAccount != "" {
+		c.otr, err = newOTRAccount(cfg)
+		if err != nil {
+			conn.Close()
+			return nil, err
+		}
+	}
 	if err = c.register(cfg); err != nil {
 		conn.Close()
 		return nil, err
@@ -203,6 +217,13 @@ func (c *Client) SendChat(target, text string, action bool) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	if handled, echo, err := c.sendOTR(target, text, action, parts); handled {
+		return echo, err
+	}
+	return c.sendPlainChat(target, parts, action)
+}
+
+func (c *Client) sendPlainChat(target string, parts []string, action bool) (bool, error) {
 	c.capMu.RLock()
 	defer c.capMu.RUnlock()
 	echo := c.caps != nil && c.caps.enabled["echo-message"]
@@ -216,7 +237,15 @@ func (c *Client) SendChat(target, text string, action bool) (bool, error) {
 	}
 	return echo, nil
 }
-func (c *Client) Close() error { return c.conn.Close() }
+func (c *Client) Close() error {
+	c.closeOnce.Do(func() {
+		c.closeErr = c.conn.Close()
+		if c.otr != nil {
+			c.otr.Close()
+		}
+	})
+	return c.closeErr
+}
 
 // Run owns reads. The caller must consume events; cancellation closes the socket
 // and also releases a producer blocked on event delivery. Events closes on return.
@@ -258,7 +287,8 @@ func (c *Client) Run(ctx context.Context, events chan<- Event) {
 		case <-ctx.Done():
 			return
 		}
-		ticker := time.NewTicker(interval)
+		ticker := time.NewTicker(min(interval, time.Second))
+		lastPing := time.Now()
 		defer ticker.Stop()
 		for {
 			select {
@@ -266,7 +296,14 @@ func (c *Client) Run(ctx context.Context, events chan<- Event) {
 				return
 			case <-ctx.Done():
 				return
-			case <-ticker.C:
+			case now := <-ticker.C:
+				if c.otr != nil {
+					_ = c.otr.Poll(c.writeOTR)
+				}
+				if now.Sub(lastPing) < interval {
+					continue
+				}
+				lastPing = now
 				if err := c.write("PING :" + pingToken); err != nil {
 					c.Close()
 					return
@@ -372,6 +409,29 @@ func (c *Client) Run(ctx context.Context, events chan<- Event) {
 				ready = true
 				close(registered)
 			}
+		}
+		if m.Command == "NICK" && len(m.Params) > 0 && c.otr != nil {
+			if err = c.otr.Rename(m.Nick(), m.Params[0]); err != nil {
+				emit(Event{Err: err})
+				return
+			}
+		}
+		if len(m.Params) > 0 && (m.Command == "001" || m.Command == "NICK") && c.otr != nil {
+			c.capMu.RLock()
+			currentNick := c.nick
+			c.capMu.RUnlock()
+			c.otr.SetNick(currentNick)
+		}
+		var notices []string
+		var drop bool
+		m, notices, drop = c.receiveOTR(m)
+		for _, notice := range notices {
+			if !emit(Event{Status: notice}) {
+				return
+			}
+		}
+		if drop {
+			continue
 		}
 		if !emit(Event{Message: m}) {
 			return

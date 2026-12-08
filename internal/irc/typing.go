@@ -47,5 +47,14 @@ func (c *Client) Typing(target, state string) error {
 	if strings.EqualFold(target, "Server") || !c.TypingSupported() {
 		return nil
 	}
+	if c.otr != nil {
+		required, err := c.otr.Required(target)
+		if err != nil {
+			return err
+		}
+		if required {
+			return nil
+		}
+	}
 	return c.write("@+typing=" + state + " TAGMSG " + target)
 }

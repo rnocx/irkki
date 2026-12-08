@@ -469,3 +469,14 @@ DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
 THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+# Optional OTRv3 support
+
+Builds using `-tags libotr` and CGO link against the system
+[libotr](https://otr.im/downloads.html) and libgcrypt shared libraries.
+libotr's library sources are licensed under LGPL-2.1; its standalone toolkit
+has separate GPL terms and is not included or used here. libgcrypt's library
+is LGPL-2.1-or-later. No upstream source is copied into Irkki. The adapter in
+`internal/otr` is covered by Irkki's MIT license. If distributing these shared
+libraries with an application bundle, include their license notices and comply
+with their source/relinking requirements. Default builds do not link them.

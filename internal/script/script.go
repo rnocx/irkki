@@ -295,6 +295,7 @@ func (s *Script) api() *lua.LTable {
 	h.RawSetString("ignores", L.NewFunction(s.apiIgnores))
 	h.RawSetString("setting", L.NewFunction(s.apiSetting))
 	h.RawSetString("window", L.NewFunction(s.apiWindow))
+	h.RawSetString("otr", L.NewFunction(s.apiOTR))
 	h.RawSetString("store", s.storeTable(L))
 	return h
 }

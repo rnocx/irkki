@@ -98,5 +98,8 @@ func (c *Client) Tool(a ToolAction) error {
 	if err != nil {
 		return fmt.Errorf("invalid IRC action: %w", err)
 	}
+	if checked.Kind == "ctcp" {
+		return c.Privmsg(checked.Target, "\x01"+checked.Text+"\x01")
+	}
 	return c.write(checked.Wire())
 }

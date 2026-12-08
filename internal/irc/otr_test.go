@@ -1,0 +1,61 @@
+package irc
+
+import (
+	"net"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/rnocx/irkki/internal/otr"
+)
+
+func TestOTRGuardsAllPrivateSendPathsBeforeQueuedStart(t *testing.T) {
+	socket, server := net.Pipe()
+	defer server.Close()
+	c := &Client{conn: socket, nick: "me", otr: otr.New(filepath.Join(t.TempDir(), "account"), "me")}
+	defer c.Close()
+	c.OTRRequire("[alice]")
+	for _, send := range []func() error{
+		func() error { return c.Privmsg("{ALICE}", "secret") },
+		func() error { return c.Action("[alice]", "waves") },
+		func() error { return c.Tool(ToolAction{Kind: "ctcp", Target: "[alice]", Text: "VERSION"}) },
+		func() error { return c.Privmsg("[alice]@server", "secret") },
+	} {
+		done := make(chan error, 1)
+		go func() { done <- send() }()
+		select {
+		case err := <-done:
+			if err == nil {
+				t.Fatal("protected send accepted")
+			}
+		case <-time.After(time.Second):
+			t.Fatal("protected send attempted a network write")
+		}
+	}
+	server.SetReadDeadline(time.Now().Add(10 * time.Millisecond))
+	b := make([]byte, 1024)
+	if n, _ := server.Read(b); n != 0 {
+		t.Fatalf("plaintext escaped: %q", b[:n])
+	}
+}
+func TestOTRReceiveLabelsPlaintextAndHidesCiphertextEchoes(t *testing.T) {
+	a := otr.New(filepath.Join(t.TempDir(), "account"), "me")
+	defer a.Close()
+	a.Require("alice")
+	c := &Client{nick: "me", otr: a}
+	plain := Message{Prefix: "alice!u@host", Command: "PRIVMSG", Params: []string{"me", "hello"}}
+	result, _, drop := c.receiveOTR(plain)
+	if drop || result.Params[1] != "[UNENCRYPTED] hello" {
+		t.Fatalf("unlabeled plaintext: %+v %v", result, drop)
+	}
+	echo := Message{Prefix: "me!u@host", Command: "PRIVMSG", Params: []string{"alice", "?OTR:example."}}
+	if _, _, drop := c.receiveOTR(echo); !drop {
+		t.Fatal("ciphertext echo reached transcript")
+	}
+	old := Message{Prefix: "alice!u@host", Command: "PRIVMSG", Params: []string{"me", "?OTRv3?"}, Tags: map[string]string{"time": time.Now().Add(-time.Hour).Format(time.RFC3339Nano)}}
+	result, _, drop = c.receiveOTR(old)
+	if drop || !strings.Contains(result.Params[1], "OTR history") {
+		t.Fatal("backlog was offered for live negotiation")
+	}
+}

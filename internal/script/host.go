@@ -10,6 +10,8 @@ type BufferRef struct {
 
 // NetContext is a read-only snapshot of one network.
 type NetContext struct {
+	// OTR is a host-only handle; it is never converted into Lua data.
+	OTR     OTRSession
 	ID      string
 	Name    string
 	Nick    string
@@ -89,4 +91,28 @@ type Controller interface {
 	Ignore(mask string, remove bool)
 	// SetFlag turns a per-buffer setting ("mute" or "hide_events") on or off.
 	SetFlag(network, name, flag string, on bool)
+}
+
+// OTRSession is the core encryption handle published in read-only snapshots.
+// Require returns immediately. Control runs only on the host's output worker.
+type OTRSession interface {
+	OTRRequire(peer string)
+	OTRControl(peer, operation, fingerprint string) ([]string, error)
+}
+
+// OTRController queues encryption controls without blocking a Lua handler.
+type OTRController interface {
+	OTR(network, name, operation, fingerprint string)
+}
+
+// OTRTarget returns a snapshot handle. It can safely be used off the UI thread.
+func OTRTarget(c *Context, network string) OTRSession {
+	if c != nil {
+		for _, n := range c.Networks {
+			if strings.EqualFold(n.Name, network) {
+				return n.OTR
+			}
+		}
+	}
+	return nil
 }
