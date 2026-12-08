@@ -30,6 +30,14 @@ func (c *Client) writeOTR(peer, text string) error {
 	if !otr.Peer(peer) || !strings.HasPrefix(text, "?OTR") || len(text) > c.otrBudget(peer) {
 		return fmt.Errorf("invalid OTR frame")
 	}
+	// Handshakes can span dozens of frames. Pace them independently of Lua's
+	// send limit so IRC servers can drain their flood queues during negotiation.
+	c.otrWireMu.Lock()
+	defer c.otrWireMu.Unlock()
+	if wait := time.Until(c.otrWireAt.Add(c.otrWireEvery)); wait > 0 {
+		time.Sleep(wait)
+	}
+	c.otrWireAt = time.Now()
 	return c.write("PRIVMSG " + peer + " :" + text)
 }
 

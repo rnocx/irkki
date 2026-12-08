@@ -1,4 +1,4 @@
-//go:build libotr && cgo
+//go:build (libotr || libotrng) && cgo
 
 package irc
 
@@ -17,12 +17,14 @@ import (
 type otrWire struct {
 	sync.Mutex
 	lines []string
+	at    []time.Time
 }
 
 func (w *otrWire) Write(b []byte) (int, error) {
 	w.Lock()
 	defer w.Unlock()
 	w.lines = append(w.lines, string(b))
+	w.at = append(w.at, time.Now())
 	return len(b), nil
 }
 func (*otrWire) Read([]byte) (int, error)         { return 0, io.EOF }
@@ -119,5 +121,23 @@ func TestOTRClientEncryptsBeforeWireAndDecryptsBeforeScripts(t *testing.T) {
 	pump()
 	if len(received) != 2 || received[1] != "\x01ACTION [OTR] wire secret action\x01" {
 		t.Fatalf("wrong action: %q", received)
+	}
+}
+
+func TestOTRProtocolFramesArePaced(t *testing.T) {
+	w := &otrWire{}
+	c := &Client{conn: w, nick: "alice", otrWireEvery: 10 * time.Millisecond}
+	for i := 0; i < 3; i++ {
+		if err := c.writeOTR("bob", "?OTRv34?"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(w.at) != 3 {
+		t.Fatal("wrong frame count")
+	}
+	for i := 1; i < len(w.at); i++ {
+		if w.at[i].Sub(w.at[i-1]) < c.otrWireEvery {
+			t.Fatal("OTR frames bypassed flood pacing")
+		}
 	}
 }

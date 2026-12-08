@@ -35,8 +35,8 @@ func (s *Script) apiOTR(L *lua.LState) int {
 	case "verify":
 		arg = strings.ReplaceAll(arg, " ", "")
 		raw, err := hex.DecodeString(arg)
-		if err != nil || len(raw) != 20 {
-			L.ArgError(3, "enter the full 40-hex-digit fingerprint checked out of band")
+		if err != nil || (len(raw) != 20 && len(raw) != 56) {
+			L.ArgError(3, "enter the full 40- or 112-hex-digit fingerprint checked out of band")
 		}
 	default:
 		L.ArgError(2, "use start, stop, status, verify or off")

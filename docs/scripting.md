@@ -232,15 +232,16 @@ All read-only, all return plain tables and strings.
 requires the `encryption` permission; `buffer` has the same form as `irkki.send`
 and must name an existing private query. Operations are `start`, `status`,
 `verify`, `stop`, and `off`. Only `verify` takes a fingerprint: the complete
-40 hexadecimal digits checked over a separate trusted channel. Results are
-printed in the query, with negotiation notices also appearing in Server.
+40 hexadecimal digits for v3 or 112 for v4, checked over a separate trusted
+channel. Results are printed in the query, with negotiation notices also
+appearing in Server.
 
 The official `otr.lua` script provides `/otr` commands. Encryption runs in the
 IRC transport before network writes and before incoming Lua message handlers.
 Scripts never receive private keys. Unloading or disabling the script does not
 remove encryption requirements; only an explicit `off` does. Starting OTR
 blocks plaintext immediately while the operation is queued. See
-[OTRv3](otr.md) for builds, commands, storage, and limits.
+[OTR](otr.md) for builds, commands, storage, and limits.
 
 ### Storage and timers
 

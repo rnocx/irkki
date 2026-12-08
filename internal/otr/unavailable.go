@@ -1,4 +1,4 @@
-//go:build !libotr || !cgo
+//go:build (!libotr && !libotrng) || !cgo
 
 package otr
 

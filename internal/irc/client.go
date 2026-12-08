@@ -75,6 +75,9 @@ type Event struct {
 	Status  string
 }
 type Client struct {
+	otrWireMu                            sync.Mutex
+	otrWireAt                            time.Time
+	otrWireEvery                         time.Duration
 	otr                                  *otr.Account
 	closeOnce                            sync.Once
 	closeErr                             error
@@ -141,6 +144,7 @@ func Connect(ctx context.Context, cfg Config) (*Client, error) {
 	}
 	c := &Client{conn: conn}
 	if cfg.OTRAccount != "" {
+		c.otrWireEvery = 200 * time.Millisecond
 		c.otr, err = newOTRAccount(cfg)
 		if err != nil {
 			conn.Close()
