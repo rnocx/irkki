@@ -77,7 +77,7 @@ still apply for desktop builds. For a terminal-only build with OTR, use
 `-tags 'ci libotrng'` with CGO enabled.
 
 ```sh
-PKG_CONFIG_PATH="$HOME/.local/irkki-otr/lib/pkgconfig" CGO_ENABLED=1 go test -race -tags 'ci libotrng' ./internal/otr ./internal/irc ./internal/script ./internal/scripthost ./internal/tui ./internal/ui
+PKG_CONFIG_PATH="$HOME/.local/irkki-otr/lib/pkgconfig" CGO_ENABLED=1 go test -race -tags 'ci libotrng' ./internal/otr ./internal/irc ./internal/injected ./internal/script ./internal/scripthost ./internal/tui ./internal/ui
 ```
 
 ### OTRv3 alone

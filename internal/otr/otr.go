@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -36,6 +37,10 @@ type Account struct {
 	engine  driver
 	lock    *flock.Flock
 	closed  bool
+	// shown is the peer fingerprint last reported to the user, per contact. trust
+	// verifies exactly this one, so a key that changed since it was displayed
+	// still fails the engine's match check.
+	shown map[string]string
 }
 
 func New(dir string, nick ...string) *Account {
@@ -197,6 +202,41 @@ func (a *Account) Close() {
 	}
 }
 
+// Protected lists every contact that requires encryption, folded. A caller that
+// can't wait on the account lock can load this once and keep the answer.
+func (a *Account) Protected() (map[string]bool, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.closed {
+		return nil, errors.New("OTR connection is closed")
+	}
+	p, err := a.policy()
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]bool, len(p))
+	for peer, on := range p {
+		if on {
+			out[peer] = true
+		}
+	}
+	for peer := range a.pendingPeers() {
+		out[peer] = true
+	}
+	return out, nil
+}
+
+func (a *Account) pendingPeers() map[string]bool {
+	out := map[string]bool{}
+	a.pending.Range(func(k, _ any) bool {
+		if peer, ok := k.(string); ok {
+			out[peer] = true
+		}
+		return true
+	})
+	return out
+}
+
 // Required also fails closed when policy cannot be read.
 func (a *Account) Required(peer string) (bool, error) {
 	if _, ok := a.pending.Load(Fold(peer)); ok {
@@ -215,6 +255,20 @@ func (a *Account) Required(peer string) (bool, error) {
 }
 
 // dispatch writes only library-produced protocol frames, never user plaintext.
+var shownFingerprint = regexp.MustCompile(`peer fingerprint: ((?:[0-9A-F]{8} ?){5,14})`)
+
+// remember keeps the fingerprint a notice just showed for peer.
+func (a *Account) remember(peer string, notices []string) {
+	for _, n := range notices {
+		if m := shownFingerprint.FindStringSubmatch(n); m != nil {
+			if a.shown == nil {
+				a.shown = map[string]string{}
+			}
+			a.shown[Fold(peer)] = strings.ToUpper(strings.ReplaceAll(m[1], " ", ""))
+		}
+	}
+}
+
 func (a *Account) dispatch(op, peer, text string, budget int, write func(string, string) error) (string, []string, error) {
 	if a.engine == nil {
 		return "", nil, errors.New("OTR session is not established; use /otr start")
@@ -248,6 +302,7 @@ func (a *Account) dispatch(op, peer, text string, budget int, write func(string,
 			return "", nil, errors.New("invalid OTR result")
 		}
 	}
+	a.remember(peer, notices)
 	return plain, notices, nil
 }
 
@@ -260,11 +315,22 @@ func (a *Account) Control(op, peer, arg string, budget int, write func(string, s
 		return nil, errors.New("OTR supports private nickname buffers only")
 	}
 	switch op {
-	case "start", "stop", "off", "status", "verify":
+	case "start", "stop", "off", "status", "verify", "trust":
 	default:
 		return nil, errors.New("unknown OTR operation")
 	}
-	if op == "verify" {
+	if op == "trust" {
+		if arg != "" {
+			return nil, errors.New("trust takes no fingerprint; use verify <fingerprint> to type one")
+		}
+		if a.engine == nil {
+			return nil, errors.New("start OTR and complete negotiation before verifying")
+		}
+		if arg = a.shown[Fold(peer)]; arg == "" {
+			return nil, errors.New("no peer fingerprint has been shown yet; run /otr status, compare it with " + peer + " another way, then /otr trust")
+		}
+		op = "verify"
+	} else if op == "verify" {
 		v := strings.ReplaceAll(arg, " ", "")
 		b, err := hex.DecodeString(v)
 		if err != nil || (len(b) != 20 && len(b) != 56) {

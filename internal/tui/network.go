@@ -283,7 +283,16 @@ func (a *app) connectNetwork(p core.Profile, password, totp string, focus bool) 
 						a.historyBatch(n, event.History)
 					}
 					if event.Status != "" {
-						n.state.Buffer("Server").Append(event.Status)
+						target := "Server"
+						if event.StatusPeer != "" {
+							for _, b := range n.state.Buffers {
+								if n.state.Roster.Same(b.Name, event.StatusPeer) {
+									target = b.Name
+									break
+								}
+							}
+						}
+						n.state.Buffer(target).Append(event.Status)
 					}
 					a.render()
 				})

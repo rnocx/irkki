@@ -59,3 +59,23 @@ func TestOTRReceiveLabelsPlaintextAndHidesCiphertextEchoes(t *testing.T) {
 		t.Fatal("backlog was offered for live negotiation")
 	}
 }
+
+// An unverified session blocks sending, so the notice that says so has to name
+// the person and tell the user what to do, in their conversation.
+func TestOTRNoticesBelongToTheConversationAndSayHowToVerify(t *testing.T) {
+	events := otrNotices("bob", []string{"OTRv3 with bob: UNVERIFIED (sending blocked; verify out of band); peer fingerprint: AAAA BBBB"})
+	if len(events) != 2 {
+		t.Fatalf("got %d events: %+v", len(events), events)
+	}
+	for _, e := range events {
+		if e.StatusPeer != "bob" {
+			t.Errorf("event %q is not tied to bob", e.Status)
+		}
+	}
+	if !strings.Contains(events[1].Status, "/otr verify") {
+		t.Errorf("no instruction to verify: %q", events[1].Status)
+	}
+	if got := otrNotices("bob", []string{"OTR request from bob; open the query and use /otr start to accept"}); len(got) != 1 || strings.HasPrefix(got[0].Status, "[OTR] OTR request") {
+		t.Errorf("request notice mangled: %+v", got)
+	}
+}

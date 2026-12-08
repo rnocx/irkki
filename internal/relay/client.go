@@ -641,6 +641,9 @@ func OTRCommandError(session Session, text string) error {
 	if !strings.EqualFold(name, "/otr") {
 		return nil
 	}
+	if _, ok := session.(OTRBuffers); ok {
+		return errors.New("OTR on Injected is run by the otr script: install it with /script, then reload scripts")
+	}
 	have, version := false, ""
 	if s, ok := session.(OTRSupport); ok {
 		have, version = s.NativeOTR()

@@ -10,7 +10,7 @@ func (h scriptHost) OTR(network, name, operation, fingerprint string) {
 	s := h.s
 	session := script.OTRTarget(h.Context(), network)
 	if session == nil {
-		s.scriptReport("otr", "OTR is supported on connected direct IRC profiles only; on WeeChat use its own /otr (development branch only)")
+		s.scriptReport("otr", "OTR runs on connected direct IRC and Injected profiles; on WeeChat use its own /otr (development branch only)")
 		return
 	}
 	if operation == "start" {

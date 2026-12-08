@@ -135,7 +135,11 @@ func (s *workspace) refreshScriptContext() {
 			c.Ignores = append([]string(nil), v.ignoreRules...)
 		}
 		var encryption script.OTRSession
-		encryption, _ = v.client.(script.OTRSession)
+		if rc, ok := v.client.(*relayCommands); ok {
+			encryption = rc.otr()
+		} else {
+			encryption, _ = v.client.(script.OTRSession)
+		}
 		c.Networks = append(c.Networks, script.NetContext{OTR: encryption, ID: v.profile.ID, Name: v.profile.Name, Nick: v.nick,
 			Words:   append([]string(nil), v.highlightWords...),
 			Buffers: append([]string(nil), v.channels...), Flags: v.bufferFlagsForScripts()})
@@ -289,7 +293,7 @@ func (v *view) scriptCommandLine(text string) bool {
 	}
 	name, rest, _ := strings.Cut(text, " ")
 	name = strings.ToLower(name)
-	if core.WeeChatOwnsCommand(v.profile.Backend, name) {
+	if core.WeeChatOwnsCommand(v.backendKind(), name) {
 		return false
 	}
 	if _, ok := s.scripting.mgr.Command(name); !ok {

@@ -28,7 +28,7 @@ func (s *Script) apiOTR(L *lua.LState) int {
 	op := L.CheckString(2)
 	arg := L.OptString(3, "")
 	switch op {
-	case "start", "stop", "status", "off":
+	case "start", "stop", "status", "off", "trust":
 		if arg != "" {
 			L.ArgError(3, "this operation takes no fingerprint")
 		}
@@ -39,7 +39,7 @@ func (s *Script) apiOTR(L *lua.LState) int {
 			L.ArgError(3, "enter the full 40- or 112-hex-digit fingerprint checked out of band")
 		}
 	default:
-		L.ArgError(2, "use start, stop, status, verify or off")
+		L.ArgError(2, "use start, stop, status, verify, trust or off")
 	}
 	if !s.allowSend() {
 		L.RaiseError("OTR controls called too fast")

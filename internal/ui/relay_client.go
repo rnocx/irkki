@@ -9,6 +9,7 @@ import (
 
 	"github.com/rnocx/irkki/internal/irc"
 	"github.com/rnocx/irkki/internal/relay"
+	"github.com/rnocx/irkki/internal/script"
 )
 
 type relayCommands struct {
@@ -36,6 +37,24 @@ func (c *relayCommands) input(target, text string) error {
 		return errors.New("wait for the relay buffer to appear")
 	}
 	return c.session.Input(b.ID, text)
+}
+
+// otr gives scripts the encryption the session offers: Injected has it, WeeChat
+// has its own plugin instead, so there is nothing for Irkki to drive.
+func (c *relayCommands) otr() script.OTRSession {
+	s, ok := c.session.(relay.OTRBuffers)
+	if !ok {
+		return nil
+	}
+	return relay.OTRByName{Session: s, Find: func(name string) (relay.ID, error) {
+		c.mu.RLock()
+		ids := make(map[string]relay.ID, len(c.buffers))
+		for target, b := range c.buffers {
+			ids[target] = b.ID
+		}
+		c.mu.RUnlock()
+		return relay.PickBuffer(name, ids)
+	}}
 }
 func (c *relayCommands) Close() error {
 	if c.owns {

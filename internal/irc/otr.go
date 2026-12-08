@@ -134,3 +134,21 @@ func (c *Client) receiveOTR(m Message) (Message, []string, bool) {
 	}
 	return m, nil, false
 }
+
+// otrNotices turns what the OTR engine reports into status events for the
+// conversation with peer. A session that came up unverified needs the user to
+// act, so say how: sending stays blocked until the fingerprint is confirmed.
+func otrNotices(peer string, notices []string) []Event {
+	var out []Event
+	for _, notice := range notices {
+		if peer == "" || strings.HasPrefix(notice, "OTR request from") {
+			out = append(out, Event{Status: notice, StatusPeer: peer})
+		} else {
+			out = append(out, Event{Status: "[OTR] " + notice, StatusPeer: peer})
+		}
+		if strings.Contains(notice, "UNVERIFIED") && strings.Contains(notice, "peer fingerprint") {
+			out = append(out, Event{Status: "[OTR] The session is encrypted but " + peer + " is not verified, so your messages are held. Check their fingerprint with them another way, then run /otr verify <their fingerprint>.", StatusPeer: peer})
+		}
+	}
+	return out
+}

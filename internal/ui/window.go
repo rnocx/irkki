@@ -431,7 +431,16 @@ func (v *view) event(e irc.Event) {
 }
 func (v *view) handleEvent(e irc.Event) {
 	if e.Status != "" {
-		v.append("Server", e.Status)
+		target := "Server"
+		if e.StatusPeer != "" {
+			for _, ch := range v.channels {
+				if v.roster.Same(ch, e.StatusPeer) {
+					target = ch
+					break
+				}
+			}
+		}
+		v.append(target, e.Status)
 		return
 	}
 	if e.Err != nil {

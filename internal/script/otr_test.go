@@ -58,7 +58,7 @@ func TestOfficialOTRScriptCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct{ args, want string }{
-		{"", "status "}, {"start", "start "}, {"stop", "stop "}, {"off", "off "},
+		{"", "status "}, {"trust", "trust "}, {"start", "start "}, {"stop", "stop "}, {"off", "off "},
 		{"verify AAAAAAAA BBBBBBBB CCCCCCCC DDDDDDDD EEEEEEEE", "verify AAAAAAAABBBBBBBBCCCCCCCCDDDDDDDDEEEEEEEE"},
 		{"verify " + strings.Repeat("a", 112), "verify " + strings.Repeat("a", 112)},
 	} {
@@ -77,7 +77,7 @@ func TestOfficialOTRScriptCommands(t *testing.T) {
 			}
 		})
 	}
-	for _, args := range []string{"verify abcd", "start extra", "wrong"} {
+	for _, args := range []string{"verify abcd", "start extra", "trust extra", "wrong"} {
 		m, h := encryptionSetup(t, string(b))
 		approve(t, m, "otr")
 		loadAll(t, m, "otr")

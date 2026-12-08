@@ -98,3 +98,47 @@ func TestPeerValidation(t *testing.T) {
 		}
 	}
 }
+
+type scriptedDriver struct {
+	ran  []string
+	next []packet
+}
+
+func (d *scriptedDriver) run(op, peer, text string, budget int) ([]packet, error) {
+	d.ran = append(d.ran, op+" "+text)
+	out := d.next
+	d.next = nil
+	return out, nil
+}
+func (d *scriptedDriver) close() {}
+
+// trust verifies the fingerprint last shown for that peer, and only that one.
+func TestTrustVerifiesTheFingerprintLastShown(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "otr")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	a := New(dir, "me")
+	d := &scriptedDriver{}
+	a.engine = d
+	noWrite := func(string, string) error { return nil }
+	if _, err := a.Control("trust", "bob", "", 400, noWrite); err == nil || !strings.Contains(err.Error(), "no peer fingerprint") {
+		t.Fatalf("trusted before anything was shown: %v", err)
+	}
+	if _, err := a.Control("trust", "bob", "AAAA", 400, noWrite); err == nil {
+		t.Fatal("trust accepted a typed fingerprint")
+	}
+	d.next = []packet{{kind: 3, text: "OTRv3 with bob: UNVERIFIED (sending blocked; verify out of band); peer fingerprint: 0777365E 0C0EFB26 528009AD 78A31E2D A8783455"}}
+	if _, err := a.Control("status", "bob", "", 400, noWrite); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Control("trust", "Bob", "", 400, noWrite); err != nil {
+		t.Fatal(err)
+	}
+	if got := d.ran[len(d.ran)-1]; got != "verify 0777365E0C0EFB26528009AD78A31E2DA8783455" {
+		t.Fatalf("engine was asked %q", got)
+	}
+	if _, err := a.Control("trust", "carol", "", 400, noWrite); err == nil {
+		t.Fatal("bob's fingerprint was reused for carol")
+	}
+}
