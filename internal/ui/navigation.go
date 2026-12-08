@@ -120,8 +120,19 @@ func (v *view) openQuery(nick string) {
 		return
 	}
 	v.ensureBuffer(nick, false)
+	v.openRemoteQuery(nick)
 	v.jumpBuffer(nick)
 	v.w.Canvas().Focus(v.input)
+}
+
+// openRemoteQuery makes Injected open the conversation too. Until it does, the
+// session has no buffer for that person and OTR has nothing to attach to.
+func (v *view) openRemoteQuery(nick string) {
+	rc, ok := v.client.(*relayCommands)
+	if !ok || !v.ready || !core.IsInjectedBackend(v.backendKind()) || isChannel(nick) || strings.ContainsAny(nick, " \r\n\x00,:") {
+		return
+	}
+	go func() { _ = rc.input("Server", "/query "+nick) }()
 }
 func (v *view) ensureBuffer(s string, selectIt bool) {
 	v.monitorPrivate(s, true)

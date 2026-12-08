@@ -340,3 +340,33 @@ func TestInjectedEncryptedChatsAreNotShownAsCiphertext(t *testing.T) {
 		t.Fatalf("got %q", line.Message)
 	}
 }
+
+// /query with no message opens the conversation and sends nothing, so OTR has a
+// buffer to attach to before anyone has said a word.
+func TestEmptyQueryOpensTheConversationWithoutSending(t *testing.T) {
+	c, sent := otrClient(t)
+	c.mu.Lock()
+	status := c.open("net", "#chan")
+	c.mu.Unlock()
+	if err := c.Input(status.wire.ID, "/query bob"); err != nil {
+		t.Fatal(err)
+	}
+	c.mu.Lock()
+	_, opened := c.keys["net\x00"+fold("bob")]
+	c.mu.Unlock()
+	if !opened {
+		t.Fatal("no buffer for bob")
+	}
+	for _, line := range sent.all() {
+		// Fetching history is a GET with no body; a send carries one.
+		if strings.Contains(line, "/messages ") && !strings.HasSuffix(line, "/messages ") {
+			t.Fatalf("an empty /query sent something: %s", line)
+		}
+	}
+	if err := c.Input(status.wire.ID, "/query #other"); err == nil {
+		t.Fatal("a channel was opened as a private conversation")
+	}
+	if err := c.Input(status.wire.ID, "/msg bob"); err == nil {
+		t.Fatal("/msg without text was accepted")
+	}
+}
