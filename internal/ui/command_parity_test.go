@@ -195,3 +195,35 @@ func TestInjectedChildViewUsesTheOwnersBackend(t *testing.T) {
 		t.Fatalf("child backend = %q", got)
 	}
 }
+
+// Opening a private conversation from the window reaches the relay, so Injected
+// and WeeChat have a buffer for OTR. A direct connection has nothing to tell.
+func TestOpeningAQueryAsksTheRelayToOpenIt(t *testing.T) {
+	for backend, want := range map[string]bool{"injected-api": true, "weechat": true, "irc": false} {
+		a := test.NewApp()
+		s := newWorkspace(a)
+		s.w.Show()
+		v := s.networks[0].view
+		rec := &inputRecorder{}
+		v.profile = connectionProfile{ID: "n", Name: "n", Backend: backend}
+		v.nick = "me"
+		v.ready = true
+		v.client = &relayCommands{session: rec, buffers: map[string]relay.Buffer{"Server": {ID: 1}}}
+		v.openRemoteQuery("bob")
+		v.openRemoteQuery("#chan")
+		deadline := time.Now().Add(time.Second)
+		for want && len(rec.snapshot()) == 0 && time.Now().Before(deadline) {
+			time.Sleep(5 * time.Millisecond)
+		}
+		time.Sleep(50 * time.Millisecond)
+		got := rec.snapshot()
+		if want && (len(got) != 1 || got[0] != "1|/query bob") {
+			t.Errorf("%s sent %v, want /query bob once", backend, got)
+		}
+		if !want && len(got) != 0 {
+			t.Errorf("%s sent %v, want nothing", backend, got)
+		}
+		s.w.Close()
+		a.Quit()
+	}
+}

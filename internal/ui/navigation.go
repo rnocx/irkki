@@ -125,11 +125,12 @@ func (v *view) openQuery(nick string) {
 	v.w.Canvas().Focus(v.input)
 }
 
-// openRemoteQuery makes Injected open the conversation too. Until it does, the
-// session has no buffer for that person and OTR has nothing to attach to.
+// openRemoteQuery makes a relay open the conversation too, Injected and WeeChat
+// alike. Until it does, the session has no buffer for that person and OTR, which
+// both of them run on their side, has nothing to attach to.
 func (v *view) openRemoteQuery(nick string) {
 	rc, ok := v.client.(*relayCommands)
-	if !ok || !v.ready || !core.IsInjectedBackend(v.backendKind()) || isChannel(nick) || strings.ContainsAny(nick, " \r\n\x00,:") {
+	if !ok || !v.ready || !(core.IsInjectedBackend(v.backendKind()) || v.backendKind() == "weechat") || isChannel(nick) || strings.ContainsAny(nick, " \r\n\x00,:") {
 		return
 	}
 	go func() { _ = rc.input("Server", "/query "+nick) }()
