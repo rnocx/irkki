@@ -107,7 +107,7 @@ func (c *relayCommands) List() error                    { return c.input("Server
 func (c *relayCommands) HasCapability(name string) bool { return name == "echo-message" }
 
 // Typing notifications work where the session can carry them: Injected, and
-// WeeChat Relay when the server is API 0.8.0 or later.
+// WeeChat Relay when the server is API 0.7.0 or later (WeeChat 5.0).
 func (c *relayCommands) TypingSupported() bool {
 	if _, ok := c.session.(relay.Typer); !ok {
 		return false

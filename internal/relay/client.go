@@ -1,11 +1,15 @@
-// Package relay implements WeeChat API v2 JSON over WebSocket, independently of
-// the IRC engine and UI. Requests have bounded lifetimes and correlated replies.
+// Package relay implements the WeeChat relay "api" protocol (JSON over
+// WebSocket) for WeeChat 4.3 and later, independently of the IRC engine and UI.
+// Requests have bounded lifetimes and correlated replies.
+//
+// The protocol changed shape between releases: 4.3 has no request_id and nests
+// event names, 4.4 flattened them, and only 4.5 accepts several requests in one
+// frame. Run and Request hide those differences.
 package relay
 
 import (
 	"context"
 	"crypto/tls"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -73,6 +77,20 @@ type Buffer struct {
 	Root      Group             `json:"nicklist_root"`
 	LastRead  ID                `json:"last_read_line_id"`
 }
+
+// UnmarshalJSON marks a buffer without a read marker. WeeChat older than 4.10
+// omits last_read_line_id and later versions send -1; both mean "unknown", and
+// neither is a line ID (4.3 numbers its first line 0).
+func (b *Buffer) UnmarshalJSON(data []byte) error {
+	type plain Buffer
+	aux := plain{LastRead: -1}
+	if err := json.Unmarshal(data, &aux); err != nil {
+		return err
+	}
+	*b = Buffer(aux)
+	return nil
+}
+
 type Response struct {
 	Code      int             `json:"code"`
 	Message   string          `json:"message"`
@@ -83,6 +101,37 @@ type Response struct {
 	Type      string          `json:"body_type"`
 	Body      json.RawMessage `json:"body"`
 }
+
+// UnmarshalJSON accepts every relay generation. WeeChat 4.3 nests the event as
+// {"event":{"name":...,"buffer_id":...}}, later releases flatten it, and the
+// buffer list arrives as body_type "buffer" before 4.4 settled on "buffers".
+func (r *Response) UnmarshalJSON(data []byte) error {
+	type plain Response
+	var aux struct {
+		plain
+		Nested *struct {
+			Name     string `json:"name"`
+			BufferID ID     `json:"buffer_id"`
+		} `json:"event"`
+	}
+	if err := json.Unmarshal(data, &aux); err != nil {
+		return err
+	}
+	*r = Response(aux.plain)
+	if aux.Nested != nil {
+		if r.Event == "" {
+			r.Event = aux.Nested.Name
+		}
+		if r.BufferID == 0 {
+			r.BufferID = aux.Nested.BufferID
+		}
+	}
+	if r.Type == "buffer" && len(r.Body) > 0 && r.Body[0] == '[' {
+		r.Type = "buffers"
+	}
+	return nil
+}
+
 type Event struct {
 	Response Response
 	Err      error
@@ -112,7 +161,51 @@ type Client struct {
 	mu, writeMu sync.Mutex
 	next        uint64
 	pending     map[string]chan Response
-	typing      atomic.Bool // relay API 0.8.0 or later: typing notifications
+	// 4.3 does not echo request_id. Replies still carry the request line, so
+	// outstanding IDs are kept per request line and matched oldest first.
+	inflight map[string][]string
+	typing   atomic.Bool // relay API 0.7.0 or later: typing notifications
+}
+
+// track records a request about to be sent; untrack drops it. claim names an
+// unlabelled reply after the oldest outstanding request with the same line.
+func (c *Client) track(line, id string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.inflight == nil {
+		c.inflight = map[string][]string{}
+	}
+	c.inflight[line] = append(c.inflight[line], id)
+}
+func (c *Client) untrack(line, id string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	ids := c.inflight[line]
+	for i, have := range ids {
+		if have == id {
+			ids = append(ids[:i:i], ids[i+1:]...)
+			break
+		}
+	}
+	if len(ids) == 0 {
+		delete(c.inflight, line)
+	} else {
+		c.inflight[line] = ids
+	}
+}
+func (c *Client) claim(r *Response) {
+	if r.Request == "" {
+		return
+	}
+	c.mu.Lock()
+	ids := c.inflight[r.Request]
+	if r.RequestID == "" && len(ids) > 0 {
+		r.RequestID = ids[0]
+	}
+	c.mu.Unlock()
+	if r.RequestID != "" {
+		c.untrack(r.Request, r.RequestID)
+	}
 }
 
 func Connect(ctx context.Context, cfg Config) (*Client, error) {
@@ -134,7 +227,15 @@ func Connect(ctx context.Context, cfg Config) (*Client, error) {
 	if dial == nil {
 		dial = (&net.Dialer{Timeout: 15 * time.Second}).DialContext
 	}
-	if err := probe(ctx, cfg, u, dial); err != nil {
+	if err := checkTOTP(cfg.TOTP); err != nil {
+		return nil, err
+	}
+	auth, apiNumber, err := probe(ctx, cfg, u, dial)
+	if err != nil {
+		return nil, err
+	}
+	authorization, err := auth.header(cfg.Password, time.Now())
+	if err != nil {
 		return nil, err
 	}
 	raw, err := dial(ctx, "tcp", net.JoinHostPort(u.Hostname(), port))
@@ -170,7 +271,7 @@ func Connect(ctx context.Context, cfg Config) (*Client, error) {
 		raw.Close()
 		return nil, err
 	}
-	config.Header = http.Header{"Authorization": []string{"Basic " + base64.StdEncoding.EncodeToString([]byte("plain:"+cfg.Password))}}
+	config.Header = http.Header{"Authorization": []string{authorization}}
 	if cfg.TOTP != "" {
 		config.Header.Set("X-Weechat-Totp", cfg.TOTP)
 	}
@@ -194,7 +295,9 @@ func Connect(ctx context.Context, cfg Config) (*Client, error) {
 	raw.SetDeadline(time.Time{})
 	ws.MaxPayloadBytes = 16 << 20
 	run, cancel := context.WithCancel(ctx)
-	return &Client{ws: ws, ctx: run, cancel: cancel, pending: map[string]chan Response{}}, nil
+	c := &Client{ws: ws, ctx: run, cancel: cancel, pending: map[string]chan Response{}}
+	c.typing.Store(typingSupported(apiNumber))
+	return c, nil
 }
 func (c *Client) Close() error { c.cancel(); return c.ws.Close() }
 func (c *Client) send(value any) error {
@@ -214,7 +317,8 @@ func (c *Client) Request(path string, body any) (Response, error) {
 	ch := make(chan Response, 1)
 	c.pending[id] = ch
 	c.mu.Unlock()
-	defer func() { c.mu.Lock(); delete(c.pending, id); c.mu.Unlock() }()
+	c.track(path, id)
+	defer func() { c.mu.Lock(); delete(c.pending, id); c.mu.Unlock(); c.untrack(path, id) }()
 	if err := c.send(request{path, id, body}); err != nil {
 		return Response{}, err
 	}
@@ -243,8 +347,9 @@ func (c *Client) Input(id ID, text string) error {
 	return err
 }
 
-// TypingAvailable reports whether the relay speaks API 0.8.0 or later, which
-// added typing notifications. It is false until the version reply arrives.
+// TypingAvailable reports whether the relay supports typing notifications:
+// WeeChat 5.0 (relay API 0.7.0) added POST /api/typing and the typing sync
+// option. It is decided from the version before the connection opens.
 func (c *Client) TypingAvailable() bool { return c.typing.Load() }
 
 // Typing tells WeeChat that we are typing in a buffer: state is "active",
@@ -262,32 +367,37 @@ func (c *Client) Typing(id ID, state string) error {
 	if !c.TypingAvailable() {
 		return nil
 	}
-	_, err := c.Request("POST /api/typing", map[string]any{"buffer_id": id, "state": state})
+	response, err := c.Request("POST /api/typing", map[string]any{"buffer_id": id, "state": state})
+	if response.Code == 404 {
+		c.typing.Store(false) // this relay has no such endpoint after all
+	}
 	return err
 }
 
-// supportsTyping reports whether an "x.y.z" relay API version is at least 0.8.0.
-// A major version above zero is newer, so it counts.
-func supportsTyping(version string) bool {
+// typingNumber is relay_api_version_number for API 0.7.0, the first version
+// with typing. WeeChat encodes major.minor.patch as one byte each.
+const typingNumber = 0x0700
+
+func typingSupported(number int) bool { return number >= typingNumber }
+
+// apiNumber turns "0.7.0" into the 0x0700 style number older servers omit.
+func apiNumber(version string) int {
 	parts := strings.SplitN(version, ".", 3)
-	if len(parts) < 2 {
-		return false
+	n := 0
+	for i := 0; i < 3; i++ {
+		v := 0
+		if i < len(parts) {
+			v, _ = strconv.Atoi(parts[i])
+		}
+		n = n<<8 | v&0xff
 	}
-	major, err1 := strconv.Atoi(parts[0])
-	minor, err2 := strconv.Atoi(parts[1])
-	return err1 == nil && err2 == nil && (major > 0 || minor >= 8)
+	return n
 }
 
+// Read clears the buffer's hotlist entry. No relay version has a read
+// endpoint, so this goes through the input command every release accepts.
 func (c *Client) Read(id ID) error {
-	_, err := c.Request("POST /api/buffers/"+id.String()+"/read", nil)
-	if err != nil {
-		var auth *AuthError
-		if errors.As(err, &auth) || c.ctx.Err() != nil {
-			return err
-		}
-		return c.Input(id, "/buffer set hotlist -1")
-	}
-	return nil
+	return c.Input(id, "/buffer set hotlist -1")
 }
 func (c *Client) Fetch(id ID, count int) (Response, error) {
 	return c.Request(fmt.Sprintf("GET /api/buffers/%s?lines=-%d&nicks=true&colors=ansi", id.String(), min(1000, max(1, count))), nil)
@@ -305,10 +415,14 @@ func (c *Client) Run(events chan<- Event) {
 	}
 	stop := context.AfterFunc(c.ctx, func() { c.ws.Close() })
 	defer stop()
-	initial := []request{{Request: "GET /api/version", ID: "version"}, {Request: "GET /api/buffers?lines=-100&nicks=true&colors=ansi", ID: "snapshot"}, {Request: "POST /api/sync", ID: "sync", Body: map[string]any{"colors": "ansi", "input": false, "nicks": true, "typing": true}}, {Request: "GET /api/hotlist", ID: "hotlist"}}
-	if err := c.send(initial); err != nil {
-		emit(Event{Err: err})
-		return
+	// One request per frame: only 4.5 and later accept an array, and a single
+	// request is understood everywhere.
+	for _, r := range []request{{Request: "GET /api/version", ID: "version"}, {Request: "GET /api/buffers?lines=-100&nicks=true&colors=ansi", ID: "snapshot"}, {Request: "POST /api/sync", ID: "sync", Body: map[string]any{"colors": "ansi", "input": false, "nicks": true, "typing": true}}, {Request: "GET /api/hotlist", ID: "hotlist"}} {
+		c.track(r.Request, r.ID)
+		if err := c.send(r); err != nil {
+			emit(Event{Err: err})
+			return
+		}
 	}
 	go func() {
 		ticker := time.NewTicker(30 * time.Second)
@@ -322,6 +436,7 @@ func (c *Client) Run(events chan<- Event) {
 					c.ws.Close()
 					return
 				}
+				c.track("GET /api/hotlist", "hotlist")
 				_ = c.send(request{Request: "GET /api/hotlist", ID: "hotlist"})
 			}
 		}
@@ -334,6 +449,7 @@ func (c *Client) Run(events chan<- Event) {
 			}
 			return
 		}
+		c.claim(&response)
 		c.mu.Lock()
 		pending := c.pending[response.RequestID]
 		c.mu.Unlock()
@@ -357,9 +473,13 @@ func (c *Client) Run(events chan<- Event) {
 		if response.RequestID == "version" && response.Type == "version" {
 			var body struct {
 				Version string `json:"relay_api_version"`
+				Number  int    `json:"relay_api_version_number"`
 			}
 			if json.Unmarshal(response.Body, &body) == nil {
-				c.typing.Store(supportsTyping(body.Version))
+				if body.Number == 0 {
+					body.Number = apiNumber(body.Version)
+				}
+				c.typing.Store(typingSupported(body.Number))
 			}
 		}
 		if !emit(Event{Response: response}) {
@@ -368,7 +488,12 @@ func (c *Client) Run(events chan<- Event) {
 	}
 }
 
-func probe(ctx context.Context, cfg Config, u *url.URL, dial func(context.Context, string, string) (net.Conn, error)) error {
+// probe runs the unauthenticated handshake, then checks that the endpoint is a
+// WeeChat API relay. It returns how to authenticate and the relay API version
+// number, so callers know what the server supports before they connect.
+func probe(ctx context.Context, cfg Config, u *url.URL, dial func(context.Context, string, string) (net.Conn, error)) (authInfo, int, error) {
+	auth := plainAuth()
+	allowPlain := u.Scheme == "wss" || cfg.AllowPlain
 	endpoint := *u
 	if endpoint.Scheme == "wss" {
 		endpoint.Scheme = "https"
@@ -389,56 +514,72 @@ func probe(ctx context.Context, cfg Config, u *url.URL, dial func(context.Contex
 	// sending the password or opening the WebSocket.
 	handshake := endpoint
 	handshake.Path = strings.TrimSuffix(u.Path, "/") + "/handshake"
-	request, err := http.NewRequestWithContext(ctx, "POST", handshake.String(), strings.NewReader(`{"password_hash_algo":["plain"]}`))
+	offer, _ := json.Marshal(map[string]any{"password_hash_algo": offered(allowPlain)})
+	request, err := http.NewRequestWithContext(ctx, "POST", handshake.String(), strings.NewReader(string(offer)))
 	if err != nil {
-		return err
+		return auth, 0, err
 	}
 	request.Header.Set("Content-Type", "application/json")
 	reply, err := client.Do(request)
 	if err != nil {
-		return err
+		return auth, 0, err
 	}
 	data, err := io.ReadAll(io.LimitReader(reply.Body, 8193))
 	reply.Body.Close()
 	if err != nil {
-		return err
+		return auth, 0, err
 	}
 	if reply.StatusCode == http.StatusOK {
 		var settings struct {
-			TOTP      bool    `json:"totp"`
-			Algorithm *string `json:"password_hash_algo"`
+			TOTP       bool    `json:"totp"`
+			Algorithm  *string `json:"password_hash_algo"`
+			Iterations int     `json:"password_hash_iterations"`
 		}
 		if len(data) > 8192 || json.Unmarshal(data, &settings) != nil {
-			return errors.New("invalid relay handshake response")
+			return auth, 0, errors.New("invalid relay handshake response")
 		}
-		if settings.Algorithm == nil || *settings.Algorithm != "plain" {
-			return errors.New("relay requires a password hash algorithm Irkki does not yet support")
+		if settings.Algorithm == nil {
+			return auth, 0, errors.New("relay requires a password hash algorithm Irkki does not support")
+		}
+		auth = authInfo{algorithm: *settings.Algorithm, iterations: settings.Iterations}
+		if err := auth.validate(allowPlain); err != nil {
+			return auth, 0, err
+		}
+		// The relay checks the time baked into a hash against its own clock.
+		if served, err := http.ParseTime(reply.Header.Get("Date")); err == nil {
+			if skew := time.Until(served); skew > 2*time.Second || skew < -2*time.Second {
+				auth.offset = skew
+			}
 		}
 		if settings.TOTP && cfg.TOTP == "" {
-			return &AuthError{TOTP: true, Reason: "Relay requires a fresh TOTP code"}
+			return auth, 0, &AuthError{TOTP: true, Reason: "Relay requires a fresh TOTP code"}
 		}
 	} else if reply.StatusCode != http.StatusNotFound && reply.StatusCode != http.StatusMethodNotAllowed {
-		return fmt.Errorf("relay handshake endpoint returned HTTP %d", reply.StatusCode)
+		return auth, 0, fmt.Errorf("relay handshake endpoint returned HTTP %d", reply.StatusCode)
 	}
 	req, e := http.NewRequestWithContext(ctx, "GET", endpoint.String(), nil)
 	if e != nil {
-		return e
+		return auth, 0, e
 	}
-	req.SetBasicAuth("plain", cfg.Password)
+	authorization, e := auth.header(cfg.Password, time.Now())
+	if e != nil {
+		return auth, 0, e
+	}
+	req.Header.Set("Authorization", authorization)
 	if cfg.TOTP != "" {
 		req.Header.Set("X-Weechat-Totp", cfg.TOTP)
 	}
 	response, e := client.Do(req)
 	if e != nil {
-		return e
+		return auth, 0, e
 	}
 	defer response.Body.Close()
 	data, e = io.ReadAll(io.LimitReader(response.Body, 8193))
 	if e != nil {
-		return e
+		return auth, 0, e
 	}
 	if len(data) > 8192 {
-		return errors.New("relay version response exceeds limit")
+		return auth, 0, errors.New("relay version response exceeds limit")
 	}
 	if response.StatusCode == 401 || response.StatusCode == 403 {
 		var body struct{ Error string }
@@ -448,16 +589,20 @@ func probe(ctx context.Context, cfg Config, u *url.URL, dial func(context.Contex
 		if totp {
 			reason = "Relay requires a fresh TOTP code"
 		}
-		return &AuthError{TOTP: totp, Reason: reason}
+		return auth, 0, &AuthError{TOTP: totp, Reason: reason}
 	}
 	if response.StatusCode != 200 {
-		return fmt.Errorf("relay version endpoint returned HTTP %d", response.StatusCode)
+		return auth, 0, fmt.Errorf("relay version endpoint returned HTTP %d", response.StatusCode)
 	}
 	var version struct {
-		API string `json:"relay_api_version"`
+		API    string `json:"relay_api_version"`
+		Number int    `json:"relay_api_version_number"`
 	}
 	if json.Unmarshal(data, &version) != nil || version.API == "" {
-		return errors.New("endpoint is not a WeeChat API relay")
+		return auth, 0, errors.New("endpoint is not a WeeChat API relay")
 	}
-	return nil
+	if version.Number == 0 {
+		version.Number = apiNumber(version.API)
+	}
+	return auth, version.Number, nil
 }

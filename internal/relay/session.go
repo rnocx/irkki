@@ -30,7 +30,7 @@ type Typing struct {
 }
 
 // Typer is implemented by sessions that can tell the other people in a buffer
-// that we are typing (Injected and WeeChat Relay API 0.8.0+ do).
+// that we are typing (Injected and WeeChat 5.0 relay API 0.7.0+ do).
 type Typer interface {
 	Typing(ID, string) error
 }
