@@ -41,6 +41,19 @@ type Account struct {
 	// verifies exactly this one, so a key that changed since it was displayed
 	// still fails the engine's match check.
 	shown map[string]string
+	// stopped holds the contacts whose session the user ended with /otr stop.
+	// Chat to them goes out as plaintext and is shown with the open padlock,
+	// while notices and raw lines stay blocked. It is kept in memory only, so
+	// after a restart a required contact is blocked again until stopped anew.
+	stopped map[string]bool
+}
+
+// Stopped reports whether the user ended the session with peer and chose to
+// carry on in plaintext. Such a line is marked unencrypted, not hidden.
+func (a *Account) Stopped(peer string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.stopped[Fold(peer)]
 }
 
 func New(dir string, nick ...string) *Account {
@@ -306,8 +319,9 @@ func (a *Account) dispatch(op, peer, text string, budget int, write func(string,
 	return plain, notices, nil
 }
 
-// Control runs off the UI goroutine. stop retains protection; only off permits
-// plaintext again. start persists the requirement BEFORE key generation or AKE.
+// Control runs off the UI goroutine. stop ends the session but keeps the
+// contact protected: chat still goes out, as plaintext marked unencrypted.
+// off drops the protection and the marker. start persists the requirement BEFORE key generation or AKE.
 func (a *Account) Control(op, peer, arg string, budget int, write func(string, string) error) ([]string, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -345,6 +359,9 @@ func (a *Account) Control(op, peer, arg string, budget int, write func(string, s
 	if err != nil {
 		return nil, err
 	}
+	if op == "start" || op == "off" {
+		delete(a.stopped, Fold(peer))
+	}
 	if op == "start" {
 		p[Fold(peer)] = true
 		if err = a.save(p); err != nil {
@@ -372,7 +389,8 @@ func (a *Account) Control(op, peer, arg string, budget int, write func(string, s
 		return []string{"OTR disabled for " + peer}, nil
 	}
 	if op == "stop" && a.engine == nil {
-		return []string{"No active OTR session; encryption requirement unchanged"}, nil
+		a.markStopped(peer, p)
+		return []string{"No active OTR session. Messages to " + peer + " will be sent as plaintext and marked unencrypted"}, nil
 	}
 	if op == "verify" && a.engine == nil {
 		return nil, errors.New("start OTR and complete negotiation before verifying")
@@ -382,7 +400,8 @@ func (a *Account) Control(op, peer, arg string, budget int, write func(string, s
 	}
 	_, notices, err := a.dispatch(op, peer, arg, budget, write)
 	if err == nil && op == "stop" {
-		notices = append(notices, "OTR stopped; plaintext remains blocked. Use /otr start to resume, or /otr off to allow plaintext")
+		a.markStopped(peer, p)
+		notices = append(notices, "OTR stopped. Messages to "+peer+" will be sent as plaintext and marked unencrypted. Use /otr start to encrypt again, or /otr off to stop marking them")
 	}
 	return notices, err
 }
@@ -404,7 +423,7 @@ func (a *Account) Send(peer, text string, budget int, write func(string, string)
 	if _, pending := a.pending.Load(Fold(peer)); pending {
 		return true, errors.New("OTR start is pending; plaintext sends are blocked")
 	}
-	if !p[Fold(peer)] {
+	if !p[Fold(peer)] || a.stopped[Fold(peer)] {
 		return false, plain()
 	}
 	if !Peer(peer) || len(text) > 8000 || strings.ContainsAny(text, "\r\n\x00") {
@@ -427,10 +446,38 @@ func (a *Account) Receive(peer, text string, budget int, write func(string, stri
 	if err != nil {
 		return "", nil, err
 	}
-	if !p[Fold(peer)] {
-		return "", []string{"OTR request from " + peer + "; open the query and use /otr start to accept"}, nil
+	if strings.HasPrefix(text, "?OTR") && !strings.HasPrefix(text, "?OTR Error") {
+		delete(a.stopped, Fold(peer)) // they want encryption again
 	}
-	return a.dispatch("receive", peer, text, budget, write)
+	var accepted []string
+	if !p[Fold(peer)] {
+		// Someone is asking for an encrypted conversation. Say yes: waiting for
+		// a command only left the other side hanging. Protection starts here, so
+		// nothing goes to them in plaintext, and sending stays held until their
+		// fingerprint is verified like any other session.
+		if !Peer(peer) || !strings.HasPrefix(text, "?OTR") || strings.HasPrefix(text, "?OTR Error") {
+			return "", nil, nil
+		}
+		if err = a.acquire(); err != nil {
+			return "", nil, err
+		}
+		p[Fold(peer)] = true
+		if err = a.save(p); err != nil {
+			return "", nil, err
+		}
+		a.pending.Delete(Fold(peer))
+		accepted = []string{"OTR request from " + peer + " accepted; plaintext sends to them are now blocked"}
+	}
+	if a.engine == nil {
+		if err = a.acquire(); err != nil {
+			return "", nil, err
+		}
+		if err = a.init(); err != nil {
+			return "", nil, err
+		}
+	}
+	plain, notices, err := a.dispatch("receive", peer, text, budget, write)
+	return plain, append(accepted, notices...), err
 }
 
 // Poll performs libotr's mandatory stale-key cleanup even when chat is idle.
@@ -475,6 +522,18 @@ func (a *Account) Rename(old, next string) error {
 }
 
 // Require blocks plaintext immediately while the asynchronous start is queued.
+// markStopped notes that the user ended the session but kept the contact on the
+// protected list. A contact that isn't protected has nothing to mark.
+func (a *Account) markStopped(peer string, p map[string]bool) {
+	if !p[Fold(peer)] {
+		return
+	}
+	if a.stopped == nil {
+		a.stopped = map[string]bool{}
+	}
+	a.stopped[Fold(peer)] = true
+}
+
 func (a *Account) Require(peer string) { a.pending.Store(Fold(peer), true) }
 
 func (a *Account) SetNick(nick string) {
@@ -484,4 +543,41 @@ func (a *Account) SetNick(nick string) {
 	if a.engine != nil {
 		_, _ = a.engine.run("nick", "", a.nick, 120)
 	}
+}
+
+// FrameKind names a protocol frame for logs: a query, a fragment (with its
+// position), or a data or handshake message. The frame's content stays out.
+func FrameKind(text string) string {
+	switch {
+	case strings.HasPrefix(text, "?OTR Error"):
+		return "error"
+	case strings.HasPrefix(text, "?OTRv") || strings.HasPrefix(text, "?OTR?"):
+		return "query"
+	case strings.HasPrefix(text, "?OTR|"):
+		parts := strings.Split(text, ",")
+		if len(parts) >= 3 {
+			return "v4-fragment " + parts[1] + "/" + strings.TrimSuffix(strings.SplitN(parts[2], ",", 2)[0], ",")
+		}
+		return "v4-fragment"
+	case strings.HasPrefix(text, "?OTR,"):
+		parts := strings.Split(text, ",")
+		if len(parts) >= 3 {
+			return "v3-fragment " + parts[1] + "/" + parts[2]
+		}
+		return "v3-fragment"
+	case strings.HasPrefix(text, "?OTR:"):
+		return "message"
+	}
+	return "other"
+}
+
+// PrefixRoom is how many bytes a server may put in front of a PRIVMSG from us,
+// given the nick!user@host we last saw for ourselves. The host is assumed to
+// be at least 63 characters. The same account can show different hosts to
+// different parties (a cloak, a bouncer's address), and a frame cut short by
+// the server's 512-byte line limit breaks the handshake it belongs to.
+func PrefixRoom(own string) int {
+	nick, rest, _ := strings.Cut(own, "!")
+	user, host, _ := strings.Cut(rest, "@")
+	return 1 + len(nick) + 1 + len(user) + 1 + max(len(host), 63) + 1
 }

@@ -377,3 +377,43 @@ func TestEmptyQueryOpensTheConversationWithoutSending(t *testing.T) {
 		t.Fatal("/msg without text was accepted")
 	}
 }
+
+// Frames are sized from the hostmask the server shows for us, so an OTRv4
+// handshake isn't cut into dozens of 2-second API calls for a worst case that
+// doesn't exist. Until it's seen, the safe size stays.
+func TestFramesGrowOnceOurHostmaskIsSeen(t *testing.T) {
+	c := &Client{nicks: map[string]string{"n1": "me"}}
+	safe := c.budget("n1", "me", "bob")
+	if safe > 160 {
+		t.Fatalf("unknown hostmask should keep frames short, got %d", safe)
+	}
+	line := func(s string) map[string]json.RawMessage {
+		return map[string]json.RawMessage{"line": mustJSON(s)}
+	}
+	c.learnPrefix("n1", line(":bob!b@elsewhere JOIN #go")) // someone else's prefix
+	c.learnPrefix("n1", line(":me!~me@host.example PRIVMSG bob :hi"))
+	if got := c.budget("n1", "me", "bob"); got != 400 {
+		t.Fatalf("known hostmask should reach Injected's 400-byte limit, got %d", got)
+	}
+	if c.budget("n2", "me", "bob") > 160 {
+		t.Fatal("one network's hostmask leaked into another")
+	}
+}
+
+// The server's USERHOST answer is enough to learn our hostmask, including for
+// an operator whose nick comes back starred.
+func TestHostmaskIsLearnedFromAUserhostReply(t *testing.T) {
+	for _, reply := range []string{":srv 302 me :me=+~me@host.example", ":srv 302 me :me*=-~me@host.example"} {
+		c := &Client{nicks: map[string]string{"n1": "me"}}
+		c.learnPrefix("n1", map[string]json.RawMessage{"line": mustJSON(reply)})
+		if got := c.ownPrefix["n1"]; got != "me!~me@host.example" {
+			t.Errorf("%q learned %q", reply, got)
+		}
+	}
+	c := &Client{nicks: map[string]string{"n1": "me"}}
+	c.learnPrefix("n1", map[string]json.RawMessage{"line": mustJSON(":srv 302 me :bob=+b@elsewhere")})
+	c.learnPrefix("n1", map[string]json.RawMessage{"line": mustJSON(":srv 302 me :")})
+	if c.ownPrefix["n1"] != "" {
+		t.Fatalf("someone else's hostmask was taken as ours: %q", c.ownPrefix["n1"])
+	}
+}

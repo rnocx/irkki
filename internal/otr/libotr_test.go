@@ -182,3 +182,47 @@ func TestChangedFingerprintAndMalformedMessages(t *testing.T) {
 		t.Fatal("nick change lost protection")
 	}
 }
+
+// When someone asks for an encrypted conversation the other side accepts on its
+// own. Waiting for /otr start left the person who asked with a handshake that
+// never finished.
+func TestIncomingRequestIsAcceptedWithoutACommand(t *testing.T) {
+	da, db := filepath.Join(t.TempDir(), "alice"), filepath.Join(t.TempDir(), "bob")
+	p := &pair{t: t, a: New(da, "alice"), b: New(db, "bob"), received: map[string][]string{}}
+	defer func() { p.a.Close(); p.b.Close() }()
+	if on, _ := p.b.Required("alice"); on {
+		t.Fatal("bob required encryption before anyone asked")
+	}
+	p.control("alice", "start", "") // bob never runs /otr start
+	p.pump()
+	if on, err := p.b.Required("alice"); err != nil || !on {
+		t.Fatalf("bob did not take up the request: %v %v", on, err)
+	}
+	if afp, bfp := p.fingerprint("alice"), p.fingerprint("bob"); afp == "" || bfp == "" {
+		t.Fatal("handshake did not finish on both sides")
+	}
+	if err := p.send("bob", "hello"); err == nil {
+		t.Fatal("an unverified session let plaintext-or-ciphertext through unchecked")
+	}
+}
+
+// Only a real request starts protection. A stray error line, or an unusable
+// nickname, must not put someone on the required list.
+func TestStrayOTRTextDoesNotRequireEncryption(t *testing.T) {
+	p := &pair{t: t, a: New(filepath.Join(t.TempDir(), "alice"), "alice"), b: New(filepath.Join(t.TempDir(), "bob"), "bob"), received: map[string][]string{}}
+	defer func() { p.a.Close(); p.b.Close() }()
+	for _, frame := range []string{"?OTR Error: not for you", "hello"} {
+		if _, _, err := p.a.Receive("bob", frame, 120, p.writer("alice")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, _, err := p.a.Receive("bad nick!", "?OTRv3?", 120, p.writer("alice")); err != nil {
+		t.Fatal(err)
+	}
+	if on, _ := p.a.Required("bob"); on {
+		t.Fatal("stray text made the contact required")
+	}
+	if len(p.q) != 0 {
+		t.Fatalf("answered something that wasn't a request: %v", p.q)
+	}
+}

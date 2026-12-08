@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/irc"
 	"github.com/rnocx/irkki/internal/otr"
 	"github.com/rnocx/irkki/internal/relay"
@@ -179,9 +180,94 @@ func (st *otrState) check(peer string) (bool, error) {
 // otrBudget is the room one OTR frame has. IRC allows 510 bytes per line,
 // minus the prefix the server adds and the PRIVMSG framing, and Injected
 // accepts at most 400 bytes of message text.
-func otrBudget(nick, peer string) int {
+func otrBudget(nick, peer string) int { return frameBudget(nick, "", peer) }
+
+// frameBudget is otrBudget once our real hostmask is known. Until then it
+// assumes the longest one a server allows, which leaves about 140 bytes a frame
+// and turns an OTRv4 handshake into dozens of paced API calls.
+func frameBudget(nick, own, peer string) int {
 	prefix := 1 + max(64, len(nick)) + 1 + 32 + 1 + 253 + 1
+	if own != "" {
+		prefix = min(prefix, otr.PrefixRoom(own))
+	}
 	return min(otrFrameLimit, 510-prefix-len("PRIVMSG "+peer+" :"))
+}
+
+// budget is the frame size for one conversation on one network.
+func (c *Client) budget(server, nick, peer string) int {
+	c.otrMu.Lock()
+	own := c.ownPrefix[server]
+	c.otrMu.Unlock()
+	return frameBudget(nick, own, peer)
+}
+
+// learnPrefix keeps our own nick!user@host from any raw line the server sent
+// with us as the sender, such as our own join or nick change.
+func (c *Client) learnPrefix(server string, v map[string]json.RawMessage) {
+	m, err := irc.Parse(str(v, "line"))
+	if err != nil {
+		return
+	}
+	own := c.nicks[server]
+	prefix := m.Prefix
+	if m.Command == "302" && len(m.Params) > 1 {
+		// The answer to our USERHOST: "nick=+user@host", nick starred for an oper.
+		words := strings.Fields(m.Params[len(m.Params)-1])
+		if len(words) == 0 {
+			return
+		}
+		who, rest, ok := strings.Cut(words[0], "=")
+		if !ok || len(rest) < 2 {
+			return
+		}
+		prefix = strings.TrimSuffix(who, "*") + "!" + rest[1:]
+	}
+	if !strings.Contains(prefix, "!") || !strings.Contains(prefix, "@") || strings.ContainsAny(prefix, " \r\n") {
+		return
+	}
+	if own == "" || fold(prefix[:strings.Index(prefix, "!")]) != fold(own) {
+		return
+	}
+	c.otrMu.Lock()
+	defer c.otrMu.Unlock()
+	if c.ownPrefix == nil {
+		c.ownPrefix = map[string]string{}
+	}
+	c.ownPrefix[server] = prefix
+}
+
+// knowPrefix makes sure we know our own hostmask before a handshake sizes its
+// frames, asking the server once if nothing has shown it yet. It waits a couple
+// of seconds at most and then carries on with the safe size, because a slow
+// answer is better than a stuck handshake. It runs on the account's worker.
+func (c *Client) knowPrefix(server, nick string) {
+	c.otrMu.Lock()
+	known := c.ownPrefix[server] != ""
+	ask := !known && !c.prefixAsked[server]
+	if ask {
+		if c.prefixAsked == nil {
+			c.prefixAsked = map[string]bool{}
+		}
+		c.prefixAsked[server] = true
+	}
+	c.otrMu.Unlock()
+	if known || !ask {
+		return
+	}
+	if c.api != nil && nick != "" {
+		err := c.apiSend("/api/v1/networks/"+url.PathEscape(server)+"/raw", map[string]any{"line": "USERHOST " + nick})
+		core.Debugf("otr asked for our hostmask on %s: %v", server, err)
+	}
+	for until := time.Now().Add(2 * time.Second); time.Now().Before(until); time.Sleep(25 * time.Millisecond) {
+		c.otrMu.Lock()
+		got := c.ownPrefix[server] != ""
+		c.otrMu.Unlock()
+		if got {
+			core.Debugf("otr learned our hostmask on %s", server)
+			return
+		}
+	}
+	core.Debugf("otr: no hostmask learned on %s, keeping short frames", server)
 }
 
 // writeOTR sends one protocol frame. It waits for a rate-limit slot rather
@@ -191,13 +277,17 @@ func (c *Client) writeOTR(server string, st *otrState) func(peer, text string) e
 		st.mu.Lock()
 		nick := st.nick
 		st.mu.Unlock()
-		if !otr.Peer(peer) || !strings.HasPrefix(text, "?OTR") || len(text) > otrBudget(nick, peer) {
+		if !otr.Peer(peer) || !strings.HasPrefix(text, "?OTR") || len(text) > c.budget(server, nick, peer) {
 			return errors.New("invalid OTR frame")
 		}
 		// request() retries a rate-limited call once. A handshake can't lose a
 		// frame, so keep going until the server takes it or the client closes.
 		for attempt := 0; ; attempt++ {
+			core.Debugf("otr send peer=%s len=%d kind=%s attempt=%d", peer, len(text), otr.FrameKind(text), attempt)
 			err := c.apiSend("/api/v1/networks/"+url.PathEscape(server)+"/messages", map[string]any{"target": peer, "text": text})
+			if err != nil {
+				core.Debugf("otr send failed peer=%s: %v", peer, err)
+			}
 			var limited *apiError
 			if err == nil || !errors.As(err, &limited) || limited.status != http.StatusTooManyRequests || attempt >= 20 {
 				return err
@@ -218,7 +308,7 @@ func (c *Client) sendPrivate(server, nick, peer, text string, action bool, plain
 	if action {
 		payload = "\x01ACTION " + text + "\x01"
 	}
-	handled, err := st.acct.Send(peer, payload, otrBudget(nick, peer), c.writeOTR(server, st), plain)
+	handled, err := st.acct.Send(peer, payload, c.budget(server, nick, peer), c.writeOTR(server, st), plain)
 	if handled && err == nil {
 		c.mu.Lock()
 		c.echoPrivate(server, peer, nick, text, action)
@@ -383,7 +473,11 @@ func (c *Client) otrIncoming(server, target, sender, nick string, st *otrState, 
 	var err error
 	lock := otr.LockNone
 	if protocol {
-		plain, notices, err = st.acct.Receive(sender, text, otrBudget(nick, sender), c.writeOTR(server, st))
+		core.Debugf("otr recv peer=%s len=%d kind=%s", sender, len(text), otr.FrameKind(text))
+		c.knowPrefix(server, nick)
+		plain, notices, err = st.acct.Receive(sender, text, c.budget(server, nick, sender), c.writeOTR(server, st))
+		core.Debugf("otr handled peer=%s err=%v notices=%q decrypted=%t", sender, err, notices, plain != "")
+		st.refresh(sender) // a request we accepted just made this contact required
 		if err == nil && plain != "" {
 			if lock = st.acct.Trust(sender); lock == otr.LockNone {
 				lock = otr.LockUnverified // it decrypted, so never present it as plain
@@ -498,7 +592,8 @@ func (c *Client) OTRControl(id relay.ID, operation, fingerprint string) ([]strin
 	if err != nil {
 		return nil, err
 	}
-	notices, err := st.acct.Control(operation, peer, fingerprint, otrBudget(nick, peer), c.writeOTR(server, st))
+	c.knowPrefix(server, nick)
+	notices, err := st.acct.Control(operation, peer, fingerprint, c.budget(server, nick, peer), c.writeOTR(server, st))
 	st.refresh(peer)
 	return notices, err
 }
@@ -524,6 +619,7 @@ func (c *Client) otrRaw(server string, v map[string]json.RawMessage) bool {
 	nick := m.Nick()
 	own := c.nicks[server]
 	if nick == "" || own == "" || fold(m.Params[0]) != fold(own) {
+		core.Debugf("otr raw ignored: from=%q to=%q own=%q", nick, m.Params[0], own)
 		return true // not for a private conversation with us
 	}
 	event := map[string]json.RawMessage{

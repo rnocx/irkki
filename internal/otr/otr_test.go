@@ -35,6 +35,27 @@ func TestPendingAndPersistedProtection(t *testing.T) {
 	if yes, err := b.Required("[Alice]"); !yes || err != nil {
 		t.Fatal("stop removed requirement")
 	}
+	// After stop the chat still goes out, as plaintext the UI marks unencrypted.
+	plain = false
+	if handled, err := b.Send("[Alice]", "after stop", 120, noWrite, callback); err != nil || handled || !plain {
+		t.Fatalf("stop did not let plaintext through: handled=%v err=%v sent=%v", handled, err, plain)
+	}
+	if !b.Stopped("[Alice]") {
+		t.Fatal("stopped state not reported, so the line would not be marked")
+	}
+	// Notices and raw lines use Required, which stop leaves untouched.
+	if yes, _ := b.Required("[Alice]"); !yes {
+		t.Fatal("stop opened the side channels")
+	}
+	// Starting again goes back to encrypted-only.
+	_, _ = b.Control("start", "[Alice]", "", 120, func(string, string) error { return errors.New("offline") })
+	plain = false
+	if _, err := b.Send("[Alice]", "after restart", 120, noWrite, callback); err == nil || plain || b.Stopped("[Alice]") {
+		t.Fatal("start did not make plaintext blocked again")
+	}
+	if _, err := b.Control("stop", "[Alice]", "", 120, noWrite); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := b.Control("off", "[Alice]", "", 120, noWrite); err != nil {
 		t.Fatal(err)
 	}
