@@ -496,16 +496,18 @@ int irkki_otr_run(irkki_otr *o,const char *op,const char *peer,const char *text,
                 fail(o,"Oversized OTRv4 frame discarded");
                 return 1;
             }
+            int partial=0;
             if(!strncmp(text,"?OTR|",5)) {
                 unsigned int id=0,s=0,r=0,k=0,n=0;
                 if(sscanf(text,"?OTR|%x|%x|%x,%u,%u,",&id,&s,&r,&k,&n)!=5 || !k || k>n || n>512) {
                     fail(o,"Invalid OTRv4 fragmentation");
                     return 1;
                 }
+                partial=k<n; // the library answers false until the last piece is in
             }
             char *reply=NULL,*plain=NULL;
             otrng_bool ignore=otrng_false;
-            if(!otrng_client_receive(&reply,&plain,text,peer,o->client,&ignore))add(o,3,"","OTRv4 protocol message rejected");
+            if(!otrng_client_receive(&reply,&plain,text,peer,o->client,&ignore) && !partial)add(o,3,"","OTRv4 protocol message rejected");
             wire(o,peer,reply);
             otrng_free(reply);
             conv=otrng_client_get_conversation(0,peer,o->client);
