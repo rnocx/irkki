@@ -98,12 +98,12 @@ func fillInjected(t *testing.T, a *app, token string) *tview.Form {
 	}
 	for i := 0; i < backend.GetOptionCount(); i++ {
 		backend.SetCurrentOption(i)
-		if _, name := backend.GetCurrentOption(); name == "Injected API" {
+		if _, name := backend.GetCurrentOption(); name == "Injected" {
 			break
 		}
 	}
-	if _, name := backend.GetCurrentOption(); name != "Injected API" {
-		t.Error("Injected API backend missing")
+	if _, name := backend.GetCurrentOption(); name != "Injected" {
+		t.Error("Injected backend missing")
 		return nil
 	}
 	for _, item := range []struct{ label, value string }{
@@ -111,7 +111,7 @@ func fillInjected(t *testing.T, a *app, token string) *tview.Form {
 	} {
 		field, ok := f.GetFormItemByLabel(item.label).(*tview.InputField)
 		if !ok {
-			t.Errorf("Injected API field %q missing", item.label)
+			t.Errorf("Injected field %q missing", item.label)
 			return nil
 		}
 		field.SetText(item.value)
@@ -194,7 +194,7 @@ func TestKeychainFailureShowsErrorAndPreservesToken(t *testing.T) {
 func TestSavedCredentialHintInConnectionForm(t *testing.T) {
 	a := newApp()
 	defer a.cancel()
-	a.profiles = []core.Profile{{ID: "saved", Name: "Injected", Backend: "injected", Address: "injected-irc.com:443", Nick: "irkki", RememberPassword: true}}
+	a.profiles = []core.Profile{{ID: "saved", Name: "Injected", Backend: "injected-api", Address: "injected-irc.com:443", Nick: "irkki", RememberPassword: true}}
 	a.connectionDialog()
 	f := a.frontForm()
 	saved := f.GetFormItemByLabel("Saved").(*tview.DropDown)
@@ -219,7 +219,7 @@ func TestSavedCredentialHintInConnectionForm(t *testing.T) {
 		}
 		return text.String()
 	}
-	password := f.GetFormItemByLabel("Session token ").(*tview.InputField)
+	password := f.GetFormItemByLabel("API token ").(*tview.InputField)
 	savedHint := "Saved in " + a.storeName()
 	if password.GetText() != "" || !strings.Contains(rendered(), savedHint) {
 		t.Fatal("saved credential not indicated", rendered())

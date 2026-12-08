@@ -4,11 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"github.com/rnocx/irkki/internal/relay"
-	"golang.org/x/net/websocket"
-	"net/http/httptest"
-	"strings"
 	"testing"
-	"time"
 )
 
 // typingClient has one open channel buffer #go on network "net" and our nick "me".
@@ -87,33 +83,8 @@ func TestHandleTypingAndRawTagmsg(t *testing.T) {
 	}
 }
 
-func TestTypingSendsVolatileEvent(t *testing.T) {
-	got := make(chan string, 1)
-	srv := httptest.NewServer(websocket.Handler(func(ws *websocket.Conn) {
-		var raw string
-		if websocket.Message.Receive(ws, &raw) == nil {
-			got <- raw
-		}
-	}))
-	defer srv.Close()
-	ws, err := websocket.Dial("ws"+strings.TrimPrefix(srv.URL, "http"), "", srv.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer ws.Close()
+func TestTypingValidatesInput(t *testing.T) {
 	c, id := typingClient(t)
-	c.ws = ws
-	if err := c.Typing(id, "active"); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case raw := <-got:
-		if raw != `42["irc:send-typing",{"serverId":"net","state":"active","target":"#go"}]` {
-			t.Fatalf("frame %q", raw)
-		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("nothing sent")
-	}
 	if c.Typing(id, "bogus") == nil || c.Typing(99, "active") == nil {
 		t.Fatal("bad state or buffer accepted")
 	}

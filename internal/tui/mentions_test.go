@@ -35,7 +35,7 @@ func TestMentionsWindowRespectsToggleAndHighmon(t *testing.T) {
 
 func TestMentionsUseVisibleRelayNetworkName(t *testing.T) {
 	a, n := workflowFixture(t)
-	n.profile.Backend = "injected"
+	n.profile.Backend = "injected-api"
 	n.profile.Name = "Injected"
 	n.metadata = map[string]relay.Buffer{}
 	n.state.Buffer("injected.s1.#go").Add(core.Entry{Text: "hi irkki", Highlight: true})

@@ -370,7 +370,7 @@ func TestInfobarFollowTextSitsRightAfterTheTitle(t *testing.T) {
 
 func TestClassicNetworkRowsOfAGroupedBackendStandOutFromChannels(t *testing.T) {
 	a, n := workflowFixture(t)
-	n.profile.Backend = "injected"
+	n.profile.Backend = "injected-api"
 	n.profile.AccountName = "alice"
 	n.ids = map[relay.ID]string{}
 	n.remote = map[string]relay.ID{}

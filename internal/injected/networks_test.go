@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/rnocx/irkki/internal/relay"
 )
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
@@ -29,7 +31,7 @@ func TestNetworkManagerUsesInjectedServerAPI(t *testing.T) {
 			return &http.Response{StatusCode: 204, Body: io.NopCloser(strings.NewReader("")), Header: make(http.Header)}, nil
 		})},
 	}
-	c := &Client{api: client}
+	c := newAPITestClient(client)
 	networks, err := c.ListNetworks(context.Background())
 	if err != nil || len(networks) != 1 || networks[0].ID != "one" {
 		t.Fatalf("ListNetworks() = %#v, %v", networks, err)
@@ -48,13 +50,13 @@ func TestNetworkManagerUsesInjectedServerAPI(t *testing.T) {
 
 func TestNetworkManagerCreatesAndControlsNetworksThroughV1API(t *testing.T) {
 	var methods []string
-	c := &Client{api: &apiClient{
+	c := newAPITestClient(&apiClient{
 		base: "https://injected.example", token: "token-canary",
 		httpClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 			methods = append(methods, r.Method+" "+r.URL.Path)
 			return &http.Response{StatusCode: http.StatusNoContent, Body: io.NopCloser(strings.NewReader("")), Header: make(http.Header)}, nil
 		})},
-	}}
+	})
 	if err := c.SaveNetwork(context.Background(), Network{Host: "irc.example", Port: 6697, Nickname: "me"}); err != nil {
 		t.Fatal(err)
 	}
@@ -70,10 +72,10 @@ func TestNetworkManagerCreatesAndControlsNetworksThroughV1API(t *testing.T) {
 }
 
 func TestNetworkManagerValidatesNetworkBeforeSending(t *testing.T) {
-	c := &Client{api: &apiClient{httpClient: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+	c := newAPITestClient(&apiClient{httpClient: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
 		t.Fatal("request should not be sent")
 		return nil, nil
-	})}}}
+	})}})
 	if err := c.SaveNetwork(context.Background(), Network{ID: "bad/id", Host: "irc.example", Port: 6697, Nickname: "me"}); err == nil {
 		t.Fatal("invalid ID accepted")
 	}
@@ -85,8 +87,7 @@ func TestNetworkManagerValidatesNetworkBeforeSending(t *testing.T) {
 func TestAPITypingUsesRawIRCv3Tag(t *testing.T) {
 	var body map[string]string
 	c := &Client{
-		apiOnly: true,
-		ctx:     context.Background(),
+		ctx: context.Background(),
 		api: &apiClient{
 			base:  "https://injected.example",
 			token: "token-canary",
@@ -108,7 +109,7 @@ func TestAPITypingUsesRawIRCv3Tag(t *testing.T) {
 
 func TestNetworkEditPreservesRedactedFields(t *testing.T) {
 	var patch map[string]any
-	c := &Client{api: &apiClient{base: "https://example.invalid", httpClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+	c := newAPITestClient(&apiClient{base: "https://example.invalid", httpClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		if r.Method == http.MethodGet {
 			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"networks":[{"id":"net","name":"Before","host":"irc.example","port":6697,"ssl":true,"nickname":"me","saslUsername":"me","hasPassword":true,"hasSaslPassword":true,"performCommandCount":2,"autoJoinChannels":["#go"]}]}`)), Header: make(http.Header)}, nil
 		}
@@ -116,7 +117,7 @@ func TestNetworkEditPreservesRedactedFields(t *testing.T) {
 			t.Fatal(err)
 		}
 		return &http.Response{StatusCode: 204, Body: io.NopCloser(strings.NewReader("")), Header: make(http.Header)}, nil
-	})}}}
+	})}})
 	networks, err := c.ListNetworks(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -180,4 +181,9 @@ func TestNetworkCreateRegistersLiveEventsAndReportsConnectFailure(t *testing.T) 
 			}
 		})
 	}
+}
+
+// newAPITestClient builds a client the way ConnectAPI does, with its maps ready.
+func newAPITestClient(api *apiClient) *Client {
+	return &Client{api: api, ctx: context.Background(), done: make(chan struct{}), events: make(chan relay.Event, 64), buffers: map[relay.ID]*buffer{}, keys: map[string]relay.ID{}, servers: map[string]json.RawMessage{}, nicks: map[string]string{}, lastseen: map[string]int64{}}
 }

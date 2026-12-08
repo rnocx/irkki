@@ -12,7 +12,6 @@ import (
 	"github.com/rnocx/irkki/internal/backend"
 	"github.com/rnocx/irkki/internal/relay"
 	"github.com/rivo/tview"
-	"golang.org/x/net/websocket"
 )
 
 // A real Injected client talking to a fake server, with every event it emits
@@ -20,64 +19,54 @@ import (
 func TestInjectedLiveMentionReachesBufferList(t *testing.T) {
 	now := time.Now().UnixMilli()
 	mux := http.NewServeMux()
-	mux.HandleFunc("/api/servers", func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(`[{"id":"net","name":"Libera","nickname":"alice"}]`))
+	mux.HandleFunc("/api/v1/me", func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"id":"1","username":"alice","token":{"scopes":["read","send","manage"]}}`))
 	})
-	mux.HandleFunc("/api/me", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(`{"username":"alice"}`)) })
-	mux.Handle("/socket.io/", websocket.Handler(func(ws *websocket.Conn) {
-		defer ws.Close()
-		ws.SetDeadline(time.Now().Add(8 * time.Second))
-		websocket.Message.Send(ws, `0{"sid":"live","pingInterval":25000,"pingTimeout":20000}`)
-		var raw string
-		if websocket.Message.Receive(ws, &raw) != nil {
-			return
+	mux.HandleFunc("/api/v1/networks", func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"networks":[{"id":"net","name":"Libera","nickname":"alice","state":{"status":"connected","nickname":"alice"}}]}`))
+	})
+	mux.HandleFunc("/api/v1/events", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "event: ready\ndata: {}\n\n")
+		fmt.Fprint(w, "event: channels-sync\ndata: {\"serverId\":\"net\",\"channels\":[\"#dev\",\"#other\"],\"users\":{},\"topics\":{}}\n\n")
+		w.(http.Flusher).Flush()
+		time.Sleep(900 * time.Millisecond)
+		fmt.Fprintf(w, "event: message\ndata: {\"serverId\":\"net\",\"channel\":\"#dev\",\"nick\":\"bob\",\"message\":\"hey alice, look\",\"timestamp\":%d}\n\n", now)
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	})
+	mux.HandleFunc("/api/v1/networks/net/", func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/read-state"):
+			w.Write([]byte(`{"readState":[]}`))
+		case strings.HasSuffix(r.URL.Path, "/channels"):
+			w.Write([]byte(`{"channels":[{"name":"#dev"},{"name":"#other"}]}`))
+		case strings.HasSuffix(r.URL.Path, "/members"):
+			w.Write([]byte(`{"members":[]}`))
+		case strings.HasSuffix(r.URL.Path, "/buffers"):
+			w.Write([]byte(`{"channels":["#dev","#other"],"queries":[]}`))
+		default:
+			w.Write([]byte(`{"messages":[],"nextBefore":null}`))
 		}
-		websocket.Message.Send(ws, "40{}")
-		for websocket.Message.Receive(ws, &raw) == nil {
-			if !strings.HasPrefix(raw, "42") {
-				continue
-			}
-			var id int
-			var name string
-			fmt.Sscanf(raw, "42%d[%q", &id, &name)
-			switch {
-			case strings.Contains(raw, "sync:get"):
-				var n int
-				fmt.Sscanf(raw, "42%d", &n)
-				websocket.Message.Send(ws, fmt.Sprintf(`43%d[{"lastseen":{}}]`, n))
-				for _, frame := range []string{
-					`42["irc:event:connection-state",{"serverId":"net","status":"connected","nickname":"alice"}]`,
-					`42["irc:event:channels-sync",{"serverId":"net","channels":["#dev","#other"],"users":{},"topics":{}}]`,
-				} {
-					websocket.Message.Send(ws, frame)
-				}
-				time.Sleep(900 * time.Millisecond)
-				websocket.Message.Send(ws, fmt.Sprintf(`42["irc:event:message",{"serverId":"net","channel":"#dev","nick":"bob","message":"hey alice, look","timestamp":%d}]`, now))
-			case strings.Contains(raw, "history:get"):
-				var n int
-				fmt.Sscanf(raw, "42%d", &n)
-				websocket.Message.Send(ws, fmt.Sprintf(`43%d[{"messages":[]}]`, n))
-			}
-		}
-	}))
+	})
 	server := httptest.NewTLSServer(mux)
 	defer server.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	client, err := backend.Connect(ctx, "injected", relay.Config{URL: strings.TrimPrefix(server.URL, "https://"), Password: "tok", TLS: server.Client().Transport.(*http.Transport).TLSClientConfig.Clone()})
+	client, err := backend.Connect(ctx, "injected-api", relay.Config{URL: strings.TrimPrefix(server.URL, "https://"), Password: "tok", TLS: server.Client().Transport.(*http.Transport).TLSClientConfig.Clone()})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer client.Close()
 	a, n := workflowFixture(t)
-	n.profile.Backend = "injected"
+	n.profile.Backend = "injected-api"
 	n.ids = map[relay.ID]string{}
 	n.remote = map[string]relay.ID{}
 	n.groups = map[string]relay.Group{}
 	a.selected = selection{n, "Server"}
 	events := make(chan relay.Event, 128)
 	go client.Run(events)
-	deadline := time.After(4 * time.Second)
+	deadline := time.After(10 * time.Second)
 	var log []string
 	var settle <-chan time.Time
 	visited := false

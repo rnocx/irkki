@@ -86,30 +86,24 @@ func TestSharingResultNeverPostsAutomatically(t *testing.T) {
 	}
 }
 
-func TestInjectedConnectionFormOffersTokenImport(t *testing.T) {
+func TestInjectedConnectionFormAsksForAPIToken(t *testing.T) {
 	a, _ := workflowFixture(t)
 	a.connectionDialog()
 	f := a.frontForm()
 	backend := f.GetFormItemByLabel("Backend ").(*tview.DropDown)
 	backend.SetCurrentOption(3)
-	if f.GetFormItemByLabel("Session token ") == nil {
+	if f.GetFormItemByLabel("API token ") == nil {
 		t.Fatal("missing token field")
 	}
 	pressButton(f, "More…")
 	menu := a.frontForm()
 	actions := menu.GetFormItemByLabel("Action ").(*tview.DropDown)
-	found := false
 	for i := 0; i < actions.GetOptionCount(); i++ {
 		actions.SetCurrentOption(i)
-		_, label := actions.GetCurrentOption()
-		if label == "Import Injected session" {
-			found = true
+		if _, label := actions.GetCurrentOption(); strings.Contains(label, "session") {
+			t.Fatalf("session action %q still offered", label)
 		}
 	}
-	if !found {
-		t.Fatal("missing explicit import action")
-	}
-
 }
 
 func TestPasteReviewVisibleErrorsAndDraftPreservation(t *testing.T) {

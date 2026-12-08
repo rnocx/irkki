@@ -13,7 +13,7 @@ import (
 // buffer snapshot must therefore not turn already-read lines unread again.
 func TestInjectedSnapshotsDoNotResurrectReadLines(t *testing.T) {
 	v := featureView(t)
-	v.profile.Backend = "injected"
+	v.profile.Backend = "injected-api"
 	v.relayState = &relayState{bindings: map[relay.ID]relayBinding{}, groups: map[string]*view{}}
 	base := time.Now().Add(-time.Hour)
 	mk := func(i int, text string) relay.Line {
@@ -50,7 +50,7 @@ func TestServerGroupViewsCanSendReadMarkers(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	parent.connectionContext = ctx
-	parent.profile.Backend = "injected"
+	parent.profile.Backend = "injected-api"
 	parent.relayState = &relayState{bindings: map[relay.ID]relayBinding{}, groups: map[string]*view{}, refresh: map[relay.ID]bool{}}
 	_ = s
 	group := parent.relayGroup(relay.Buffer{ID: 7, Name: "injected.net.#dev", Local: map[string]string{"plugin": "irc", "server": "Libera", "channel": "#dev", "nick": "alex"}})

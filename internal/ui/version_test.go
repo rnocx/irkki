@@ -32,7 +32,7 @@ type versionTestApp struct {
 func (a *versionTestApp) Driver() fyne.Driver { return a.driver }
 
 func TestVersionCommandStaysLocalOnEveryBackend(t *testing.T) {
-	for _, backend := range []string{"", "weechat", "injected", "injected-api"} {
+	for _, backend := range []string{"", "weechat", "injected-api"} {
 		t.Run("backend="+backend, func(t *testing.T) {
 			_, v, _, chat := scriptFixture(t, nil)
 			v.profile.Backend = backend

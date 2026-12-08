@@ -83,9 +83,10 @@ SOFTWARE.
 
 # Injected protocol adaptation
 
-The experimental Go Injected adapter follows the protocol behavior of
-`rnocx/WeeChatRS` commit `e24c7a4ab2282bc77abe25c3529eba32705abbf4`
-(`src/relay/injected/`). It uses the MIT licensing option.
+The Go Injected client began as an adaptation of `rnocx/WeeChatRS` commit
+`e24c7a4ab2282bc77abe25c3529eba32705abbf4` (`src/relay/injected/`). It now
+talks to Injected's documented REST and SSE API, but its event handling still
+descends from that code. It uses the MIT licensing option.
 
 MIT License
 

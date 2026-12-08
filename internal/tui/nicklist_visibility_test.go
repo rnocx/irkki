@@ -16,7 +16,7 @@ func TestNicklistFollowsBufferTypeAndPreservesPreference(t *testing.T) {
 		}
 		return false
 	}
-	for _, backend := range []string{"", "weechat", "injected"} {
+	for _, backend := range []string{"", "weechat", "injected-api"} {
 		n.profile.Backend = backend
 		n.metadata = map[string]relay.Buffer{
 			"opaque.channel": {Local: map[string]string{"type": "channel"}},

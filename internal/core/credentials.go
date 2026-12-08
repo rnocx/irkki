@@ -145,7 +145,10 @@ func StageCredentials(store credentials.Store, old Profile, p *Profile, password
 	}
 	if connect {
 		if (p.Backend == "weechat" || IsInjectedBackend(p.Backend)) && *password == "" {
-			return nil, errors.New("enter the relay password or Injected API token")
+			if IsInjectedBackend(p.Backend) {
+				return nil, errors.New("enter an Injected API token (Account settings, API tokens)")
+			}
+			return nil, errors.New("enter the relay password")
 		}
 		if p.Backend != "weechat" && !IsInjectedBackend(p.Backend) && (p.SASLUser == "") != (*password == "") {
 			return nil, errors.New("enter both the account username and password")

@@ -16,15 +16,9 @@ func BackendCommandError(backend, text string) error {
 	name, _, _ := strings.Cut(text, " ")
 	name = strings.ToLower(name)
 	allowed := map[string]bool{"/join": true, "/part": true, "/query": true, "/msg": true, "/me": true, "/nick": true, "/topic": true, "/away": true}
-	if backend == "injected-api" {
-		allowed["/raw"] = true
-		allowed["/close"] = true
-		allowed["/buffer"] = true
-	} else {
-		for _, c := range []string{"/whois", "/close", "/buffer", "/connect", "/upstream-connect"} {
-			allowed[c] = true
-		}
-	}
+	allowed["/raw"] = true
+	allowed["/close"] = true
+	allowed["/buffer"] = true
 	if allowed[name] {
 		return nil
 	}

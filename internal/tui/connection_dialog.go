@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"github.com/rnocx/irkki/internal/core"
-	"github.com/rnocx/irkki/internal/injected"
 	"github.com/rivo/tview"
 	"net"
 	"net/url"
@@ -39,7 +38,7 @@ func (a *app) connectionDialog() {
 	user := tview.NewInputField().SetLabel("Account username ")
 	account := tview.NewInputField().SetLabel("Account name ")
 	password := tview.NewInputField().SetLabel("Password ").SetMaskCharacter('*')
-	backend := tview.NewDropDown().SetLabel("Backend ").SetOptions([]string{"IRC", "WeeChat API", "soju (all networks)", "Injected", "Injected API"}, nil).SetCurrentOption(0)
+	backend := tview.NewDropDown().SetLabel("Backend ").SetOptions([]string{"IRC", "WeeChat API", "soju (all networks)", "Injected"}, nil).SetCurrentOption(0)
 	tls := tview.NewCheckbox().SetLabel("Enable TLS ").SetChecked(true)
 	reconnect := tview.NewCheckbox().SetLabel("Reconnect automatically ").SetChecked(true)
 	remember := tview.NewCheckbox().SetLabel("Save password in " + a.storeName() + " ")
@@ -55,20 +54,16 @@ func (a *app) connectionDialog() {
 			}
 			form.AddFormItem(savedItem)
 			items := []tview.FormItem{name, address, nick, user, password, backend, tls, remember, reconnect}
-			if index == 3 || index == 4 {
+			if index == 3 {
 				items = []tview.FormItem{name, address, account, password, backend, tls, remember, reconnect}
 			}
 			for _, item := range items {
 				form.AddFormItem(item)
 			}
 		}
-		if index == 3 || index == 4 {
-			password.SetLabel("Session token ")
-			remember.SetLabel("Save session token in " + a.storeName() + " ")
-			if index == 4 {
-				password.SetLabel("API token ")
-				remember.SetLabel("Save API token in " + a.storeName() + " ")
-			}
+		if index == 3 {
+			password.SetLabel("API token ")
+			remember.SetLabel("Save API token in " + a.storeName() + " ")
 			if address.GetText() == "" {
 				address.SetText("injected-irc.com:443")
 			}
@@ -106,10 +101,8 @@ func (a *app) connectionDialog() {
 		index := 0
 		if p.Backend == "weechat" {
 			index = 1
-		} else if p.Backend == "injected" {
-			index = 3
 		} else if p.Backend == "injected-api" {
-			index = 4
+			index = 3
 		} else if p.Bouncer == "soju" {
 			index = 2
 		}
@@ -142,9 +135,6 @@ func (a *app) connectionDialog() {
 		case 2:
 			candidate.Bouncer = "soju"
 		case 3:
-			candidate.Backend = "injected"
-			candidate.SASLUser = ""
-		case 4:
 			candidate.Backend = "injected-api"
 			candidate.SASLUser = ""
 		}
@@ -178,11 +168,8 @@ func (a *app) connectionDialog() {
 			p.Bouncer = "soju"
 			p.NetworkID = ""
 		}
-		if kind == "Injected" || kind == "Injected API" {
-			p.Backend = "injected"
-			if kind == "Injected API" {
-				p.Backend = "injected-api"
-			}
+		if kind == "Injected" {
+			p.Backend = "injected-api"
 			p.AccountName = strings.TrimSpace(account.GetText())
 			p.Bouncer = ""
 			p.NetworkID = ""
@@ -310,24 +297,6 @@ func (a *app) connectionDialog() {
 		}()
 	}
 
-	form.AddButton("Import Injected session", func() {
-		_, kind := backend.GetCurrentOption()
-		if kind != "Injected" {
-			a.message("Choose the Injected backend first")
-			return
-		}
-		a.dismiss()
-		a.importInjected(func(session injected.ImportedSession) {
-			if session.Token != "" {
-				account.SetText(session.Username)
-				password.SetText(session.Token)
-				address.SetText("injected-irc.com:443")
-				tls.SetChecked(true)
-				a.message("Imported Injected session for " + session.Username)
-			}
-			a.modal("Connection", form)
-		})
-	})
 	form.AddButton("SSH / TLS", func() {
 		p.Address = address.GetText()
 		a.dismiss()

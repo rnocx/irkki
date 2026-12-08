@@ -4,11 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -20,7 +24,7 @@ func TestAPICleanStreamEOFReachesFrontend(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	c := &Client{
-		ctx: ctx, cancel: cancel, apiOnly: true,
+		ctx: ctx, cancel: cancel,
 		done: make(chan struct{}), events: make(chan relay.Event, 16),
 		servers: map[string]json.RawMessage{},
 	}
@@ -373,6 +377,271 @@ func TestAPIUnknownNetworkIsDiscoveredBeforeDeliveringMessage(t *testing.T) {
 			}
 		case <-ctx.Done():
 			t.Fatal("new network's first message was lost")
+		}
+	}
+}
+
+func TestAPIHydrationFitsTheBudgetAndFinishesQuickly(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	var mu sync.Mutex
+	used, peak, inflight := 0, 0, 0
+	var order []string
+	channels := make([]string, 30)
+	list := make([]string, 30)
+	for i := range channels {
+		channels[i] = fmt.Sprintf("#c%02d", i)
+		list[i] = fmt.Sprintf(`{"name":%q}`, channels[i])
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v1/events", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		io.WriteString(w, "event: ready\ndata: {}\n\n")
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	})
+	mux.HandleFunc("/api/v1/networks/net/", func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		used++
+		inflight++
+		peak = max(peak, inflight)
+		left := 120 - used
+		if r.URL.Path != "" && strings.HasSuffix(r.URL.Path, "/messages") {
+			order = append(order, r.URL.Query().Get("target"))
+		}
+		mu.Unlock()
+		defer func() { mu.Lock(); inflight--; mu.Unlock() }()
+		time.Sleep(20 * time.Millisecond)
+		w.Header().Set("X-RateLimit-Remaining", strconv.Itoa(left))
+		w.Header().Set("X-RateLimit-Reset", "60")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/read-state"):
+			io.WriteString(w, `{"readState":[]}`)
+		case strings.HasSuffix(r.URL.Path, "/channels"):
+			io.WriteString(w, `{"channels":[`+strings.Join(list, ",")+`]}`)
+		case strings.HasSuffix(r.URL.Path, "/members"):
+			io.WriteString(w, `{"members":[]}`)
+		case strings.HasSuffix(r.URL.Path, "/buffers"):
+			io.WriteString(w, `{"queries":["alice"]}`)
+		case r.URL.Query().Get("target") == "alice":
+			fmt.Fprintf(w, `{"messages":[{"nick":"alice","text":"hi","timestamp":%d}],"nextBefore":null}`, time.Now().UnixMilli())
+		default:
+			io.WriteString(w, `{"messages":[],"nextBefore":null}`)
+		}
+	})
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close) // runs after the deferred cancel, which ends the stream
+	c := statusClient()
+	c.ctx, c.cancel, c.done = ctx, cancel, make(chan struct{})
+	c.api = &apiClient{base: server.URL, httpClient: server.Client(), paced: true}
+	events := make(chan relay.Event, 1024)
+	go c.Run(events)
+	start := time.Now()
+	for {
+		mu.Lock()
+		doneHistory := len(order) >= 33
+		mu.Unlock()
+		if doneHistory {
+			break
+		}
+		if time.Since(start) > 6*time.Second {
+			t.Fatalf("history for %d of 33 requests after 6s", len(order))
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if used > 100 {
+		t.Fatalf("hydration spent %d of 120 requests", used)
+	}
+	if peak > apiHydrationWorkers+2 {
+		t.Fatalf("%d requests in flight", peak)
+	}
+	// Workers start together, so only the broad order holds: the status buffer
+	// loads before the later channels.
+	if slices.Index(order, "@status") > slices.Index(order, "#c10") {
+		t.Fatalf("status buffer loaded after channels: %v", order)
+	}
+}
+
+func TestAPIHydrationOpensOnlyLivePrivateConversations(t *testing.T) {
+	now := time.Now().UnixMilli()
+	old := now - int64(40*24*time.Hour/time.Millisecond)
+	stamps := map[string]int64{"recent": now - 1000, "stale": old, "unread": old, "readold": old, "empty": 0}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v1/networks/net/", func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/read-state"):
+			fmt.Fprintf(w, `{"readState":[{"target":"unread","lastReadTimestamp":%d},{"target":"readold","lastReadTimestamp":%d}]}`, old-1000, old)
+		case strings.HasSuffix(r.URL.Path, "/channels"):
+			io.WriteString(w, `{"channels":[{"name":"#go"}]}`)
+		case strings.HasSuffix(r.URL.Path, "/members"):
+			io.WriteString(w, `{"members":[]}`)
+		case strings.HasSuffix(r.URL.Path, "/buffers"):
+			io.WriteString(w, `{"queries":["recent","stale","unread","readold","empty"]}`)
+		default:
+			ts := stamps[r.URL.Query().Get("target")]
+			if ts == 0 {
+				io.WriteString(w, `{"messages":[],"nextBefore":null}`)
+				return
+			}
+			fmt.Fprintf(w, `{"messages":[{"nick":"bob","text":"hi","timestamp":%d}],"nextBefore":null}`, ts)
+		}
+	})
+	server := httptest.NewServer(mux)
+	defer server.Close()
+	c := statusClient()
+	c.api = &apiClient{base: server.URL, httpClient: server.Client()}
+	c.hydrateNetwork("net")
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	got := map[string]bool{}
+	for _, b := range c.buffers {
+		got[b.target] = true
+	}
+	for _, want := range []string{"@status", "#go", "recent", "unread"} {
+		if !got[want] {
+			t.Errorf("%s did not open", want)
+		}
+	}
+	for _, not := range []string{"stale", "readold", "empty"} {
+		if got[not] {
+			t.Errorf("stale conversation %s opened", not)
+		}
+	}
+}
+
+// hotlistCounts runs hydration against a canned history and returns the
+// unread and highlight counts the frontend would see for one channel.
+func hotlistCounts(t *testing.T, readState string, pages func(before string) string) (unread, highlights int) {
+	t.Helper()
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v1/networks/net/", func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/read-state"):
+			io.WriteString(w, readState)
+		case strings.HasSuffix(r.URL.Path, "/channels"):
+			io.WriteString(w, `{"channels":[{"name":"#go"}]}`)
+		case strings.HasSuffix(r.URL.Path, "/members"):
+			io.WriteString(w, `{"members":[]}`)
+		case strings.HasSuffix(r.URL.Path, "/buffers"):
+			io.WriteString(w, `{"queries":[]}`)
+		default:
+			io.WriteString(w, pages(r.URL.Query().Get("before")))
+		}
+	})
+	server := httptest.NewServer(mux)
+	defer server.Close()
+	c := statusClient()
+	c.api = &apiClient{base: server.URL, httpClient: server.Client()}
+	c.hydrateNetwork("net")
+	for len(c.events) > 0 {
+		e := <-c.events
+		if e.Response.Type != "hotlist" {
+			continue
+		}
+		var items []struct {
+			ID    relay.ID `json:"buffer_id"`
+			Count []int    `json:"count"`
+		}
+		if json.Unmarshal(e.Response.Body, &items) != nil {
+			continue
+		}
+		c.mu.Lock()
+		for _, it := range items {
+			if b := c.buffers[it.ID]; b != nil && b.target == "#go" {
+				unread, highlights = it.Count[2], it.Count[3]
+			}
+		}
+		c.mu.Unlock()
+	}
+	return
+}
+
+func historyJSON(first, n int, kind string, next string) string {
+	var parts []string
+	for i := 0; i < n; i++ {
+		parts = append(parts, fmt.Sprintf(`{"nick":"bob","type":%q,"text":"m%d","timestamp":%d}`, kind, first+i, 1_000_000+int64(first+i)))
+	}
+	return `{"messages":[` + strings.Join(parts, ",") + `],"nextBefore":` + next + `}`
+}
+
+func TestUnreadCountIgnoresEventsAndMissingMarkers(t *testing.T) {
+	// Marker at 1_000_050 over messages 0..99 leaves 49 unread. The 20 topic
+	// and kick lines after it are history, not unread mail.
+	pages := func(string) string {
+		var all []string
+		for i := 0; i < 100; i++ {
+			kind := "privmsg"
+			if i >= 80 {
+				kind = []string{"topic", "kick"}[i%2]
+			}
+			all = append(all, fmt.Sprintf(`{"nick":"bob","type":%q,"text":"m%d","timestamp":%d}`, kind, i, 1_000_000+int64(i)))
+		}
+		return `{"messages":[` + strings.Join(all, ",") + `],"nextBefore":null}`
+	}
+	unread, _ := hotlistCounts(t, `{"readState":[{"target":"#go","lastReadTimestamp":1000050}]}`, pages)
+	if unread != 29 {
+		t.Fatalf("unread = %d, want 29 (messages 51..79)", unread)
+	}
+	// Never read anywhere: nothing says these are unseen, so they don't count.
+	unread, _ = hotlistCounts(t, `{"readState":[]}`, pages)
+	if unread != 0 {
+		t.Fatalf("unmarked channel reported %d unread", unread)
+	}
+}
+
+func TestUnreadCountPagesPastTheFirstHundred(t *testing.T) {
+	// 250 messages sit after the marker. The first page holds 100, so the count
+	// has to follow the cursor back instead of stopping at 100.
+	pages := func(before string) string {
+		if before == "" {
+			return historyJSON(150, 100, "privmsg", `"c1"`)
+		}
+		return historyJSON(0, 150, "privmsg", "null")
+	}
+	unread, _ := hotlistCounts(t, `{"readState":[{"target":"#go","lastReadTimestamp":999999}]}`, pages)
+	if unread != 250 {
+		t.Fatalf("unread = %d, want 250", unread)
+	}
+}
+
+func TestUnreadCountWaitsForReadMarkers(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v1/networks/net/read-state", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(500)
+	})
+	mux.HandleFunc("/api/v1/networks/net/", func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/channels"):
+			io.WriteString(w, `{"channels":[{"name":"#go"}]}`)
+		case strings.HasSuffix(r.URL.Path, "/members"), strings.HasSuffix(r.URL.Path, "/buffers"):
+			io.WriteString(w, `{"members":[],"queries":[]}`)
+		default:
+			io.WriteString(w, historyJSON(0, 100, "privmsg", "null"))
+		}
+	})
+	server := httptest.NewServer(mux)
+	defer server.Close()
+	c := statusClient()
+	c.api = &apiClient{base: server.URL, httpClient: server.Client()}
+	c.hydrateNetwork("net")
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.hotlist()
+	for len(c.events) > 0 {
+		e := <-c.events
+		if e.Response.Type != "hotlist" {
+			continue
+		}
+		var items []struct {
+			Count []int `json:"count"`
+		}
+		json.Unmarshal(e.Response.Body, &items)
+		for _, it := range items {
+			if it.Count[2] != 0 {
+				t.Fatalf("counted %d unread without read markers", it.Count[2])
+			}
 		}
 	}
 }

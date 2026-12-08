@@ -42,7 +42,7 @@ func TestSavedReadPositionSchedulesSynchronization(t *testing.T) {
 
 func TestLateHotlistCannotRestoreReadBadge(t *testing.T) {
 	v := featureView(t)
-	v.profile.Backend = "injected"
+	v.profile.Backend = "injected-api"
 	v.relayState = &relayState{bindings: map[relay.ID]relayBinding{3: {view: v, target: "#go"}}}
 	v.addLine("#go", chatLine{Author: "mira", Text: "old message", ServerTime: true}, true)
 	v.selectBuffer("#go")
@@ -65,7 +65,7 @@ func TestLateHotlistCannotRestoreReadBadge(t *testing.T) {
 
 func TestHistoryArrivingInVisibleChannelIsRead(t *testing.T) {
 	v := featureView(t)
-	v.profile.Backend = "injected"
+	v.profile.Backend = "injected-api"
 	v.relayState = &relayState{bindings: map[relay.ID]relayBinding{}, groups: map[string]*view{}}
 	v.selectBuffer("#go")
 	v.relayBuffer(relay.Buffer{ID: 3, Name: "injected.net.#go", Local: map[string]string{"channel": "#go", "nick": "alex"}, Lines: []relay.Line{{ID: 1, Date: "2026-11-10T10:00:00Z", Prefix: "mira", Message: "loaded while reading", Displayed: true}}}, false)

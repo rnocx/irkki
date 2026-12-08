@@ -90,7 +90,7 @@ Press `Ctrl+N`, type a server such as `irc.libera.chat:6697` and a nickname, the
 
 ## Status
 
-Irkki is in early development. Run `irkki` for the terminal client or `irkki --gui` for the desktop one. The Injected backend is experimental.
+Irkki is in early development. Run `irkki` for the terminal client or `irkki --gui` for the desktop one.
 
 ## License
 

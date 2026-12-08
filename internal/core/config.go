@@ -88,6 +88,7 @@ func LoadConfig() (Config, error) {
 		var cfg Config
 		_, err = toml.Decode(string(data), &cfg)
 		mergeState(&cfg, path)
+		migrateSessionProfiles(cfg.Profiles)
 		return cfg, err
 	}
 	if !errors.Is(err, os.ErrNotExist) {
@@ -101,7 +102,24 @@ func LoadConfig() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	migrateSessionProfiles(profiles)
 	return Config{Version: 1, Profiles: profiles}, nil
+}
+
+// migrateSessionProfiles moves profiles saved for the removed Injected session
+// backend onto the API backend. A session token is not an API token, so the
+// saved token goes and the profile asks for a new one on the next connect.
+// Credentials are keyed by backend, so the old keychain entry can't be reached
+// from the migrated profile.
+func migrateSessionProfiles(profiles []Profile) {
+	for i := range profiles {
+		if profiles[i].Backend != "injected" {
+			continue
+		}
+		profiles[i].Backend = "injected-api"
+		profiles[i].Password = ""
+		profiles[i].RememberPassword = false
+	}
 }
 
 func SaveConfig(cfg Config) error {

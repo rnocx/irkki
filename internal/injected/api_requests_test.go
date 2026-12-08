@@ -76,3 +76,61 @@ func TestAPISessionCancellationStopsDialogRequests(t *testing.T) {
 		t.Fatal("closed session accepted request")
 	}
 }
+
+func TestAPIBurstsWhileBudgetRemainsThenPaces(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := &apiClient{paced: true}
+		h := http.Header{}
+		h.Set("X-RateLimit-Remaining", "30")
+		h.Set("X-RateLimit-Reset", "60")
+		a.observeWindow(&http.Response{Header: h})
+		start := time.Now()
+		for i := 0; i < 10; i++ {
+			if err := a.wait(t.Context(), false); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if time.Since(start) != 0 {
+			t.Fatalf("requests with budget left were delayed by %s", time.Since(start))
+		}
+		// Ten left is under the reserve, so spacing returns.
+		if err := a.wait(t.Context(), false); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.wait(t.Context(), false); err != nil {
+			t.Fatal(err)
+		}
+		if time.Since(start) != 500*time.Millisecond {
+			t.Fatalf("reserve not paced: %s", time.Since(start))
+		}
+		// A new window restores the burst.
+		time.Sleep(time.Minute)
+		h.Set("X-RateLimit-Remaining", "120")
+		a.observeWindow(&http.Response{Header: h})
+		at := time.Now()
+		for i := 0; i < 5; i++ {
+			if err := a.wait(t.Context(), false); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if time.Since(at) != 0 {
+			t.Fatal("new window still paced")
+		}
+	})
+}
+
+func TestAPIPacingWithoutRateLimitHeadersKeepsFixedSpacing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := &apiClient{paced: true}
+		a.observeWindow(&http.Response{Header: http.Header{}})
+		start := time.Now()
+		for i := 0; i < 4; i++ {
+			if err := a.wait(t.Context(), false); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if time.Since(start) != 1500*time.Millisecond {
+			t.Fatalf("elapsed %s", time.Since(start))
+		}
+	})
+}

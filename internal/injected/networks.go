@@ -139,9 +139,9 @@ func (c *Client) SaveNetwork(ctx context.Context, network Network) error {
 	if err := c.api.request(ctx, method, path, fields, &result); err != nil {
 		return err
 	}
-	if result.Network.ID != "" && c.apiOnly {
+	if result.Network.ID != "" {
 		c.registerNetwork(result.Network)
-	} else if network.ID != "" && c.apiOnly {
+	} else if network.ID != "" {
 		c.registerNetwork(network)
 	}
 	if result.OK != nil && !*result.OK {
@@ -160,17 +160,15 @@ func (c *Client) DeleteNetwork(ctx context.Context, id string) error {
 	if err := c.api.request(ctx, http.MethodDelete, "/api/v1/networks/"+url.PathEscape(id), nil, nil); err != nil {
 		return err
 	}
-	if c.apiOnly {
-		c.mu.Lock()
-		delete(c.servers, id)
-		delete(c.nicks, id)
-		for _, b := range c.buffers {
-			if b.server == id {
-				c.remove(b)
-			}
+	c.mu.Lock()
+	delete(c.servers, id)
+	delete(c.nicks, id)
+	for _, b := range c.buffers {
+		if b.server == id {
+			c.remove(b)
 		}
-		c.mu.Unlock()
 	}
+	c.mu.Unlock()
 	return nil
 }
 
@@ -205,6 +203,11 @@ type apiClient struct {
 	paced                           bool
 	mu                              sync.Mutex
 	nextRequest, nextSend, cooldown time.Time
+	// The server's own count of requests left in the current window, from the
+	// X-RateLimit headers. Without it the client falls back to fixed spacing.
+	remaining  int
+	windowEnds time.Time
+	haveWindow bool
 }
 
 // apiError keeps the HTTP status so callers can tell rejected credentials from

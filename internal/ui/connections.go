@@ -20,7 +20,6 @@ import (
 	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
-	"github.com/rnocx/irkki/internal/injected"
 	"github.com/rnocx/irkki/internal/irc"
 )
 
@@ -100,7 +99,7 @@ func (v *view) showConnections(preferNew bool) {
 	rememberSSH := widget.NewCheck("Save SSH secret in "+v.credentialStoreName(), nil)
 	reconnect := widget.NewCheck("Reconnect after connection loss", nil)
 	reconnect.SetChecked(true)
-	backend := widget.NewSelect([]string{"Direct IRC", "soju (all networks)", "ZNC (all networks)", "WeeChat Relay", "Injected", "Injected API"}, nil)
+	backend := widget.NewSelect([]string{"Direct IRC", "soju (all networks)", "ZNC (all networks)", "WeeChat Relay", "Injected"}, nil)
 	backend.SetSelected("Direct IRC")
 	sshEnabled := widget.NewCheck("Connect through SSH", nil)
 	enableTLS := widget.NewCheck("Enable TLS", nil)
@@ -150,11 +149,8 @@ func (v *view) showConnections(preferNew bool) {
 		if p.Backend == "weechat" {
 			backend.SetSelected("WeeChat Relay")
 		}
-		if p.Backend == "injected" {
-			backend.SetSelected("Injected")
-		}
 		if p.Backend == "injected-api" {
-			backend.SetSelected("Injected API")
+			backend.SetSelected("Injected")
 		}
 		name.SetText(p.Name)
 		address.SetText(p.Address)
@@ -254,18 +250,9 @@ func (v *view) showConnections(preferNew bool) {
 	info := widget.NewLabel("TLS is optional for all connection types. Use bouncer account credentials for soju/ZNC.\nSASL PLAIN is required for direct IRC/soju credentials.\nPasswords stay in memory unless saved-password storage is enabled.")
 	info.Wrapping = fyne.TextWrapWord
 	connectionForm := widget.NewForm(widget.NewFormItem("Saved", choice), widget.NewFormItem("", deleteSaved), widget.NewFormItem("Name", name), widget.NewFormItem("Connection type", backend), widget.NewFormItem("", enableTLS), widget.NewFormItem("Host:port / relay URL", address), widget.NewFormItem("Nickname", nick), widget.NewFormItem("Account username", user), widget.NewFormItem("Account password", password), widget.NewFormItem("", rememberPassword), widget.NewFormItem("Autojoin", channels), widget.NewFormItem("", reconnect), widget.NewFormItem("", info))
-	importSession := flatButton("[import Injected session]", func() {
-		v.importInjected(func(session injected.ImportedSession) {
-			account.SetText(session.Username)
-			password.SetText(session.Token)
-			address.SetText("injected-irc.com:443")
-			enableTLS.SetChecked(true)
-		})
-	})
 	manageNetworks := flatButton("[manage Injected networks]", func() { v.manageInjectedNetworks() })
 	manageSojuNetworks := flatButton("[manage soju networks]", func() { v.manageSojuNetworks() })
 	accountItem := widget.NewFormItem("Account name", account)
-	importItem := widget.NewFormItem("", importSession)
 	baseItems := append([]*widget.FormItem(nil), connectionForm.Items...)
 	lastBackend := ""
 	updateBackendFields := func(selected string) {
@@ -275,7 +262,7 @@ func (v *view) showConnections(preferNew bool) {
 		lastBackend = selected
 		connectionForm.Items = nil
 		for _, item := range baseItems {
-			if ((selected == "WeeChat Relay" || selected == "Injected" || selected == "Injected API") && item.Widget == user) || ((selected == "Injected" || selected == "Injected API") && (item.Widget == nick || item.Widget == channels)) {
+			if ((selected == "WeeChat Relay" || selected == "Injected") && item.Widget == user) || (selected == "Injected" && (item.Widget == nick || item.Widget == channels)) {
 				continue
 			}
 			if item.Widget == password {
@@ -283,31 +270,23 @@ func (v *view) showConnections(preferNew bool) {
 				if selected == "WeeChat Relay" {
 					item.Text = "Relay password"
 				} else if selected == "Injected" {
-					item.Text = "Session token"
-				} else if selected == "Injected API" {
 					item.Text = "API token"
 				}
 			}
 			connectionForm.Items = append(connectionForm.Items, item)
 		}
-		if (selected == "Injected" || selected == "Injected API") && (address.Text == "" || address.Text == "irc.libera.chat:6697") {
+		if selected == "Injected" && (address.Text == "" || address.Text == "irc.libera.chat:6697") {
 			address.SetText("injected-irc.com:443")
 		}
 		rememberPassword.Text = "Save password in " + v.credentialStoreName()
 		if selected == "Injected" {
-			rememberPassword.Text = "Save session token in " + v.credentialStoreName()
-		} else if selected == "Injected API" {
 			rememberPassword.Text = "Save API token in " + v.credentialStoreName()
 		}
 		rememberPassword.Refresh()
-		if selected == "Injected" || selected == "Injected API" {
-			connectionForm.Items = append(connectionForm.Items, accountItem, importItem)
+		if selected == "Injected" {
+			connectionForm.Items = append(connectionForm.Items, accountItem)
 			connectionForm.Items = append(connectionForm.Items, widget.NewFormItem("", manageNetworks))
-			if selected == "Injected API" {
-				info.SetText("Use an Injected API token with read, send, and manage access. Irkki uses Injected's documented REST and SSE API. Use injected-irc.com:443 with TLS.")
-			} else {
-				info.SetText("Injected session mode uses the existing browser or desktop session token. Use Injected API mode for documented REST and SSE integration.")
-			}
+			info.SetText("Use an Injected API token with read, send, and manage access. Create one in Injected's account settings. Use injected-irc.com:443 with TLS.")
 		} else if selected == "soju (all networks)" {
 			connectionForm.Items = append(connectionForm.Items, widget.NewFormItem("", manageSojuNetworks))
 			info.SetText("Connect to the soju account, then manage upstream networks here or with /networks. Changes are sent through soju's BOUNCER protocol.")
@@ -329,9 +308,6 @@ func (v *view) showConnections(preferNew bool) {
 		p.Backend, p.Bouncer = "", ""
 		switch backend.Selected {
 		case "Injected":
-			p.Backend = "injected"
-			p.SASLUser = ""
-		case "Injected API":
 			p.Backend = "injected-api"
 			p.SASLUser = ""
 		case "WeeChat Relay":
@@ -426,11 +402,8 @@ func (v *view) showConnections(preferNew bool) {
 		p.Password = selected.Password // only config.toml sets it
 		p.ReadMarkers = selected.ReadMarkers
 		p.NetworkSettings = selected.NetworkSettings
-		if backend.Selected == "Injected" || backend.Selected == "Injected API" {
-			p.Backend = "injected"
-			if backend.Selected == "Injected API" {
-				p.Backend = "injected-api"
-			}
+		if backend.Selected == "Injected" {
+			p.Backend = "injected-api"
 			p.AccountName = strings.TrimSpace(account.Text)
 			p.SASLUser = ""
 			p.Channels = nil
@@ -646,7 +619,7 @@ func (v *view) dialSession(ctx context.Context, sessionID int) {
 		status = "Reconnecting · " + v.profile.Name
 	}
 	v.setConnectionStatus(status)
-	cfg := irc.Config{Debugf: core.Debugf, Bouncer: v.profile.Bouncer, BindNetwork: v.profile.NetworkID, Address: v.profile.Address, Nick: v.nick, User: v.profile.Nick, RealName: "Irkki IRC", SASLUser: v.profile.SASLUser, SASLPassword: v.sessionPassword}
+	cfg := irc.Config{OTRAccount: v.profile.ID, Debugf: core.Debugf, Bouncer: v.profile.Bouncer, BindNetwork: v.profile.NetworkID, Address: v.profile.Address, Nick: v.nick, User: v.profile.Nick, RealName: "Irkki IRC", SASLUser: v.profile.SASLUser, SASLPassword: v.sessionPassword}
 	if v.profile.Bouncer == "znc" {
 		login := zncLogin(v.profile.SASLUser, v.profile.NetworkID)
 		cfg.ServerPassword = login + ":" + v.sessionPassword

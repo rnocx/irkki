@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/rnocx/irkki/internal/irc"
@@ -89,11 +90,11 @@ func ConnectAPI(ctx context.Context, cfg relay.Config) (*Client, error) {
 	run, cancel := context.WithCancel(ctx)
 	api.ctx = run
 	c := &Client{
-		accountName: me.Username, api: api, apiOnly: true, ctx: run, cancel: cancel,
+		accountName: me.Username, api: api, ctx: run, cancel: cancel,
 		done: make(chan struct{}), events: make(chan relay.Event, 256),
-		pending: map[uint64]chan json.RawMessage{}, buffers: map[relay.ID]*buffer{},
-		keys: map[string]relay.ID{}, servers: map[string]json.RawMessage{}, nicks: map[string]string{},
-		lastseen: map[string]int64{}, pendingReads: map[relay.ID]int64{},
+		buffers: map[relay.ID]*buffer{},
+		keys:    map[string]relay.ID{}, servers: map[string]json.RawMessage{}, nicks: map[string]string{},
+		lastseen: map[string]int64{},
 	}
 	for _, network := range response.Networks {
 		data, _ := json.Marshal(network)
@@ -229,8 +230,22 @@ func (c *Client) hydrateAPI() {
 }
 
 func (c *Client) hydrateNetwork(server string) {
-	c.apiReadState(server)
 	c.mu.Lock()
+	if c.readPending == nil {
+		c.readPending = map[string]bool{}
+	}
+	c.readPending[server] = true
+	c.mu.Unlock()
+	ok := c.apiReadState(server)
+	if !ok && c.ctx.Err() == nil {
+		_ = waitAPI(c.ctx, time.Second)
+		ok = c.apiReadState(server)
+	}
+	c.mu.Lock()
+	if ok {
+		delete(c.readPending, server)
+		c.hotlist()
+	}
 	raw, exists := c.servers[server]
 	var network Network
 	_ = json.Unmarshal(raw, &network)
@@ -241,31 +256,164 @@ func (c *Client) hydrateNetwork(server string) {
 	if !exists {
 		return
 	}
-	c.apiOpenAndFetch(server, "@status", "")
+	// Buffers open first, so the sidebar fills after two requests. History
+	// then loads for the status buffer and queries before channels, a few at a
+	// time. Member lists come last: the nicklist only matters once a channel is
+	// on screen, and channels-sync already carries them when a network connects.
 	var channels struct {
 		Channels []struct {
 			Name  string `json:"name"`
 			Topic string `json:"topic"`
 		} `json:"channels"`
 	}
-	if err := c.api.request(c.ctx, http.MethodGet, "/api/v1/networks/"+url.PathEscape(server)+"/channels", nil, &channels); err == nil {
-		for _, channel := range channels.Channels {
-			c.apiOpenAndFetch(server, channel.Name, channel.Topic)
-			c.apiMembers(server, channel.Name)
-		}
-	}
 	var buffers struct {
 		Channels []string `json:"channels"`
 		Queries  []string `json:"queries"`
 	}
-	if err := c.api.request(c.ctx, http.MethodGet, "/api/v1/networks/"+url.PathEscape(server)+"/buffers", nil, &buffers); err == nil {
-		for _, target := range buffers.Queries {
-			c.apiOpenAndFetch(server, target, "")
+	base := "/api/v1/networks/" + url.PathEscape(server)
+	var lists sync.WaitGroup
+	lists.Add(2)
+	go func() {
+		defer lists.Done()
+		if c.api.request(c.ctx, http.MethodGet, base+"/channels", nil, &channels) != nil {
+			channels.Channels = nil
+		}
+	}()
+	go func() {
+		defer lists.Done()
+		if c.api.request(c.ctx, http.MethodGet, base+"/buffers", nil, &buffers) != nil {
+			buffers.Queries = nil
+		}
+	}()
+	lists.Wait()
+	targets := []string{"@status"}
+	topics := map[string]string{}
+	// /buffers lists every nick that ever had PM history, but the web app only
+	// shows conversations you left open and the API can't say which. Open the
+	// ones that look live and let the rest appear when someone writes or you
+	// run /query.
+	live := make([]bool, len(buffers.Queries))
+	positions := make([]int, len(buffers.Queries))
+	for i := range positions {
+		positions[i] = i
+	}
+	forEachParallel(c.ctx, apiHydrationWorkers, positions, func(i int) {
+		live[i] = c.apiQueryLive(server, buffers.Queries[i])
+	})
+	for i, target := range buffers.Queries {
+		if live[i] {
+			targets = append(targets, target)
+		}
+	}
+	for _, channel := range channels.Channels {
+		targets = append(targets, channel.Name)
+		topics[channel.Name] = channel.Topic
+	}
+	opened := make([]relay.ID, 0, len(targets))
+	for _, target := range targets {
+		if id, ok := c.apiOpen(server, target, topics[target]); ok {
+			opened = append(opened, id)
+		}
+	}
+	forEachParallel(c.ctx, apiHydrationWorkers, opened, func(id relay.ID) {
+		if response, err := c.apiHistory(id, 100); err == nil {
+			c.queue(response)
+		}
+		c.apiBackfillUnread(id)
+	})
+	names := make([]string, 0, len(channels.Channels))
+	for _, channel := range channels.Channels {
+		names = append(names, channel.Name)
+	}
+	go func() {
+		forEachParallel(c.ctx, apiHydrationWorkers, names, func(name string) { c.apiMembers(server, name) })
+	}()
+}
+
+// apiQueryRecency is how recent a private conversation must be to reopen at
+// startup when everything in it has been read.
+const apiQueryRecency = 7 * 24 * time.Hour
+
+// apiQueryLive reports whether a private conversation should open on connect:
+// it has messages newer than its read marker, or its last message is recent.
+// A conversation with no marker has never been read anywhere, so an old one
+// counts as stale rather than unread.
+func (c *Client) apiQueryLive(server, target string) bool {
+	var result struct {
+		Messages []struct {
+			Timestamp int64 `json:"timestamp"`
+		} `json:"messages"`
+	}
+	path := "/api/v1/networks/" + url.PathEscape(server) + "/messages?limit=1&target=" + url.QueryEscape(target)
+	if err := c.api.request(c.ctx, http.MethodGet, path, nil, &result); err != nil || len(result.Messages) == 0 {
+		return false
+	}
+	last := result.Messages[len(result.Messages)-1].Timestamp
+	c.mu.Lock()
+	seen := c.lastseen[server+":"+strings.ToLower(target)]
+	c.mu.Unlock()
+	return (seen > 0 && last > seen) || time.Since(time.UnixMilli(last)) < apiQueryRecency
+}
+
+// apiBackfillUnread pages further back when the first 100 messages are all
+// newer than the read marker, so a busy channel shows its real unread count
+// instead of stopping at the size of the first page.
+func (c *Client) apiBackfillUnread(id relay.ID) {
+	for range 4 {
+		c.mu.Lock()
+		b := c.buffers[id]
+		if b == nil || len(b.wire.Lines) == 0 || len(b.wire.Lines) >= 1000 {
+			c.mu.Unlock()
+			return
+		}
+		marker := c.lastseen[b.server+":"+strings.ToLower(b.target)]
+		oldest, _ := time.Parse(time.RFC3339Nano, b.wire.Lines[0].Date)
+		before := len(b.wire.Lines)
+		c.mu.Unlock()
+		if marker == 0 || oldest.UnixMilli() <= marker {
+			return
+		}
+		response, err := c.apiHistoryPage(id, 500, true)
+		if err != nil {
+			return
+		}
+		c.queue(response)
+		c.mu.Lock()
+		grew := b != nil && len(c.buffers[id].wire.Lines) > before
+		c.mu.Unlock()
+		if !grew {
+			return
 		}
 	}
 }
 
-func (c *Client) apiReadState(server string) {
+// apiHydrationWorkers bounds concurrent startup requests. The pacer still
+// holds them to the server's budget; this only keeps the connection count low.
+const apiHydrationWorkers = 4
+
+// forEachParallel runs fn over items with at most n in flight, starting them in
+// order so earlier items are favoured.
+func forEachParallel[T any](ctx context.Context, n int, items []T, fn func(T)) {
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, n)
+	for _, item := range items {
+		if ctx.Err() != nil {
+			break
+		}
+		slots <- struct{}{}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer func() { <-slots }()
+			fn(item)
+		}()
+	}
+	wg.Wait()
+}
+
+// apiReadState loads the account's read markers. Until it succeeds, unread
+// counts for the network stay at zero instead of guessing from history.
+func (c *Client) apiReadState(server string) bool {
 	var result struct {
 		ReadState []struct {
 			Target            string `json:"target"`
@@ -274,9 +422,9 @@ func (c *Client) apiReadState(server string) {
 	}
 	path := "/api/v1/networks/" + url.PathEscape(server) + "/read-state"
 	if err := c.api.request(c.ctx, http.MethodGet, path, nil, &result); err != nil {
-		// Read-state hydration should not prevent the network from opening;
-		// history and live messages remain usable if the endpoint is unavailable.
-		return
+		// The network still opens; history and live messages work without
+		// markers, they just aren't counted as unread.
+		return false
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -287,6 +435,7 @@ func (c *Client) apiReadState(server string) {
 		key := server + ":" + strings.ToLower(marker.Target)
 		c.lastseen[key] = max(c.lastseen[key], marker.LastReadTimestamp)
 	}
+	return true
 }
 
 func (c *Client) apiReadAt(id relay.ID, at time.Time) error {
@@ -333,23 +482,22 @@ func (c *Client) apiReadAt(id relay.ID, at time.Time) error {
 	return nil
 }
 
-func (c *Client) apiOpenAndFetch(server, target, topic string) {
+// apiOpen creates the buffer without loading its history.
+func (c *Client) apiOpen(server, target, topic string) (relay.ID, bool) {
 	if strings.TrimSpace(target) == "" {
-		return
+		return 0, false
 	}
 	c.mu.Lock()
+	defer c.mu.Unlock()
 	b := c.open(server, target)
-	if b != nil && topic != "" {
+	if b == nil {
+		return 0, false
+	}
+	if topic != "" {
 		b.wire.Title = topic
 		c.queue(wireResponse("buffer", b.wire.ID, c.snapshot(b), "buffer_updated"))
 	}
-	c.mu.Unlock()
-	if b == nil {
-		return
-	}
-	if response, err := c.apiHistory(b.wire.ID, 100); err == nil {
-		c.queue(response)
-	}
+	return b.wire.ID, true
 }
 
 func (c *Client) apiMembers(server, channel string) {
@@ -390,6 +538,7 @@ type typingUpdate struct {
 }
 
 type historyPage struct {
+	mu        sync.Mutex // one request per buffer at a time; buffers load in parallel
 	buffer    *buffer
 	cursor    string
 	loaded    bool
@@ -401,8 +550,6 @@ func (c *Client) apiHistory(id relay.ID, count int) (relay.Response, error) {
 }
 
 func (c *Client) apiHistoryPage(id relay.ID, count int, older bool) (relay.Response, error) {
-	c.historyMu.Lock()
-	defer c.historyMu.Unlock()
 	c.mu.Lock()
 	b := c.buffers[id]
 	if b == nil {
@@ -411,6 +558,7 @@ func (c *Client) apiHistoryPage(id relay.ID, count int, older bool) (relay.Respo
 	}
 	server, target := b.server, b.target
 	c.mu.Unlock()
+	c.historyMu.Lock()
 	if c.historyPages == nil {
 		c.historyPages = map[relay.ID]*historyPage{}
 	}
@@ -419,6 +567,9 @@ func (c *Client) apiHistoryPage(id relay.ID, count int, older bool) (relay.Respo
 		page = &historyPage{buffer: b}
 		c.historyPages[id] = page
 	}
+	c.historyMu.Unlock()
+	page.mu.Lock()
+	defer page.mu.Unlock()
 	if older && page.loaded && page.exhausted {
 		c.mu.Lock()
 		defer c.mu.Unlock()
@@ -447,14 +598,19 @@ func (c *Client) apiHistoryPage(id relay.ID, count int, older bool) (relay.Respo
 	if c.buffers[id] != b {
 		return relay.Response{}, errors.New("Injected buffer no longer exists")
 	}
+	var newest int64
 	for _, message := range result.Messages {
 		c.line(b, message, true)
+		newest = max(newest, number(message, "timestamp"))
 	}
 	slices.SortStableFunc(b.wire.Lines, func(a, b relay.Line) int {
 		at, _ := time.Parse(time.RFC3339Nano, a.Date)
 		bt, _ := time.Parse(time.RFC3339Nano, b.Date)
 		return at.Compare(bt)
 	})
+	if b.floor == 0 && c.lastseen[server+":"+strings.ToLower(target)] == 0 && !c.readPending[server] {
+		b.floor = newest
+	}
 	c.hotlist()
 	return wireResponse("buffer", id, c.snapshot(b), ""), nil
 }

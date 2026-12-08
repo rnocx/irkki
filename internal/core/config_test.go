@@ -136,3 +136,24 @@ func TestBufferStateLivesInStateFileNotConfig(t *testing.T) {
 		t.Fatal("state stayed in config.toml after saving")
 	}
 }
+
+func TestSessionProfilesMigrateToAPIWithoutTheirToken(t *testing.T) {
+	profiles := []Profile{
+		{ID: "old", Backend: "injected", Address: "injected-irc.com:443", Password: "session-token", RememberPassword: true, AccountName: "alice"},
+		{ID: "new", Backend: "injected-api", Password: "api-token", RememberPassword: true},
+		{ID: "relay", Backend: "weechat", Password: "relay-password"},
+	}
+	migrateSessionProfiles(profiles)
+	if p := profiles[0]; p.Backend != "injected-api" || p.Password != "" || p.RememberPassword || p.AccountName != "alice" || p.Address != "injected-irc.com:443" {
+		t.Fatalf("migrated profile = %+v", p)
+	}
+	if p := profiles[1]; p.Password != "api-token" || !p.RememberPassword {
+		t.Fatalf("API profile was touched: %+v", p)
+	}
+	if profiles[2].Backend != "weechat" || profiles[2].Password != "relay-password" {
+		t.Fatalf("relay profile was touched: %+v", profiles[2])
+	}
+	if CredentialKey(Profile{ID: "p", Backend: "injected"}, false) == CredentialKey(Profile{ID: "p", Backend: "injected-api"}, false) {
+		t.Fatal("a session token's credential key must not match the API profile's")
+	}
+}
