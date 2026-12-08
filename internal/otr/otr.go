@@ -15,7 +15,7 @@ import (
 	"github.com/gofrs/flock"
 )
 
-var ErrUnavailable = errors.New("OTRv3 is unavailable in this build; build Irkki with CGO_ENABLED=1 and -tags libotr")
+var ErrUnavailable = errors.New("OTR is unavailable in this build; use CGO_ENABLED=1 with -tags libotrng for v4/v3 or -tags libotr for v3")
 
 type packet struct {
 	kind       int
@@ -168,7 +168,7 @@ func (a *Account) init() error {
 	if err := a.acquire(); err != nil {
 		return err
 	}
-	for _, name := range []string{"keys", "fingerprints", "instags", "keys.tmp", "fingerprints.tmp", "instags.tmp"} {
+	for _, name := range []string{"keys", "fingerprints", "instags", "keys.tmp", "fingerprints.tmp", "instags.tmp", "identity-v4", "identity-v4.tmp", "fingerprints-v4", "fingerprints-v4.tmp", "profile-v4", "profile-v4.tmp", "profile-expired-v4", "profile-expired-v4.tmp", "prekey-profile-v4", "prekey-profile-v4.tmp", "prekey-expired-v4", "prekey-expired-v4.tmp"} {
 		if err := regular(filepath.Join(a.dir, name)); err != nil {
 			return err
 		}
@@ -267,8 +267,8 @@ func (a *Account) Control(op, peer, arg string, budget int, write func(string, s
 	if op == "verify" {
 		v := strings.ReplaceAll(arg, " ", "")
 		b, err := hex.DecodeString(v)
-		if err != nil || len(b) != 20 {
-			return nil, errors.New("enter the complete 40-hex-digit fingerprint checked with your contact")
+		if err != nil || (len(b) != 20 && len(b) != 56) {
+			return nil, errors.New("enter the complete 40- or 112-hex-digit fingerprint checked with your contact")
 		}
 		arg = strings.ToUpper(v)
 	}

@@ -1,6 +1,14 @@
-//go:build libotr && cgo
+//go:build (libotr || libotrng) && cgo
 
 // This adapter is MIT licensed, like Irkki. libotr is dynamically linked.
+#ifdef IRKKI_WITH_OTRV4
+#define irkki_otr irkki_otr_v3
+#define irkki_otr_new irkki_otr_v3_new
+#define irkki_otr_free irkki_otr_v3_free
+#define irkki_otr_run irkki_otr_v3_run
+#define irkki_otr_packets irkki_otr_v3_packets
+#define irkki_otr_clear irkki_otr_v3_clear
+#endif
 #include "bridge.h"
 #include <stdlib.h>
 #include <string.h>
@@ -337,6 +345,13 @@ int irkki_otr_run(irkki_otr *o,const char *op,const char *peer,const char *text,
         if(strlen(text)>510) {
             fail(o,"Oversized OTR frame discarded");
             return 1;
+        }
+        // V4 uses an additional fragment identifier. A v3-only peer must
+        // ignore those frames rather than treating them as v3 fragments.
+        if(!strncmp(text,"?OTR|",5)) {
+            int pipes=0;
+            for(const char *p=text;*p && *p!=',';p++)if(*p=='|')pipes++;
+            if(pipes==3)return 0;
         }
         unsigned int fi=0,fn=0,si=0,ri=0;
         if(!strncmp(text,"?OTR|",5) && (sscanf(text,"?OTR|%x|%x,%u,%u,",&si,&ri,&fi,&fn)!=4 || !fi || fi>fn || fn>512)) {

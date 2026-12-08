@@ -36,30 +36,55 @@ The official scripts have their own GitHub Actions workflow in `rnocx/irkki-scri
 
 The table in [commands.md](commands.md) is generated from the command registry. After you change the registry, run `UPDATE_README=1 go test ./internal/command` and commit the result.
 
-## Optional OTRv3 build
+## Optional OTR builds
 
-The Lua OTR controller needs the `libotr` build tag and CGO. Install `pkg-config`,
-libotr 4.1.1 development files and libgcrypt development files first. On macOS:
+The Lua OTR controller needs CGO and a native backend. `-tags libotrng`
+supports v4 and v3, preferring v4 when the peer offers it. `-tags libotr`
+supports v3 alone. Both keep cryptographic operations inside the client, with
+no helper process. Standard CGO-free release archives remain unchanged.
+
+### OTRv4 and OTRv3
+
+This backend is experimental because the OTRv4 specification remains a draft.
+Install the build tools and existing library dependencies first. On macOS:
+
+```sh
+brew install autoconf autoconf-archive automake libtool pkg-config libotr libgcrypt libsodium glib
+scripts/build-otr-deps.sh "$HOME/.local/irkki-otr"
+PKG_CONFIG_PATH="$HOME/.local/irkki-otr/lib/pkgconfig" CGO_ENABLED=1 go build -tags libotrng -o irkki ./cmd/irkki
+```
+
+The helper pins libgoldilocks `d07cb5b423995bae1155702aa949846c95d855c1` and
+libotr-ng `c307676a858fe9f85d9638f7a1ad8fa99999c045`. It builds into the specified
+prefix and runs both upstream test executables before finishing. These are
+build dependencies, not runtime helper processes. The script sets libtool's
+command-length limit explicitly to prevent incorrect partial linking on modern
+macOS. Apple Silicon uses the library's portable 64-bit implementation.
+
+Keep the installation prefix available when running the resulting binary: the
+shared libraries are linked at that path. The usual Fyne dependencies above
+still apply for desktop builds. For a terminal-only build with OTR, use
+`-tags 'ci libotrng'` with CGO enabled.
+
+```sh
+PKG_CONFIG_PATH="$HOME/.local/irkki-otr/lib/pkgconfig" CGO_ENABLED=1 go test -race -tags 'ci libotrng' ./internal/otr ./internal/irc ./internal/script ./internal/scripthost ./internal/tui ./internal/ui
+```
+
+### OTRv3 alone
 
 ```sh
 brew install pkg-config libotr libgcrypt
 CGO_ENABLED=1 go build -tags libotr -o irkki ./cmd/irkki
 ```
 
-On Debian/Ubuntu the library packages are `libotr5-dev libgcrypt20-dev pkg-config`.
-The normal Fyne build dependencies above still apply to desktop builds. A
-terminal-only build with OTR can use `-tags 'ci libotr'` and CGO enabled.
+On Debian/Ubuntu the v3 library packages are `libotr5-dev libgcrypt20-dev
+pkg-config`. The v4 build additionally needs autoconf, autoconf-archive,
+automake, libtool, libsodium and glib development files.
 
-```sh
-CGO_ENABLED=1 go test -race -tags 'ci libotr' ./internal/otr ./internal/irc ./internal/script ./internal/scripthost ./internal/tui ./internal/ui
-```
-
-The library is linked into the application; there is no helper process. Its
-shared libraries must be installed on the target machine. Default builds and
-cross-compiled release archives remain free of this dependency and report that
-OTR is unavailable when asked to start it. Enabling this feature in distributed
-archives requires native builds and appropriate library packaging; the existing
-release script does not produce OTR-enabled archives. See [OTRv3](otr.md).
+Builds without either backend report OTR unavailable and retain the plaintext
+guard for protected contacts. Enabling OTR in distributed archives requires
+native builds and library packaging; the existing release script does not
+produce OTR-enabled archives. See [OTR](otr.md) for session controls and limits.
 
 ## Version information
 
