@@ -858,7 +858,16 @@ func (a *app) dispatch(text string) {
 		return
 	}
 	fields := strings.Fields(text)
-	if len(fields) > 0 && fields[0] == "/help" {
+	// WeeChat has its own /help; "/help irkki ..." is how to reach ours there.
+	forwardHelp := false
+	if len(fields) > 0 && strings.EqualFold(fields[0], "/help") && a.selected.n != nil {
+		var local string
+		forwardHelp, local = core.WeeChatHelp(a.selected.n.profile.Backend, text)
+		if !forwardHelp {
+			fields = strings.Fields(local)
+		}
+	}
+	if len(fields) > 0 && fields[0] == "/help" && !forwardHelp {
 		if len(fields) > 1 {
 			a.helpDialog(fields[1])
 		} else {

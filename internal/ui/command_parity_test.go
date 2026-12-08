@@ -3,8 +3,11 @@ package ui
 import (
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
+	"fyne.io/fyne/v2/test"
 	"github.com/rnocx/irkki/internal/command"
 	"github.com/rnocx/irkki/internal/relay"
 )
@@ -77,12 +80,21 @@ func TestJoinCommandCarriesAChannelKey(t *testing.T) {
 
 type inputRecorder struct {
 	relay.Session
+	mu   sync.Mutex
 	sent []string
 }
 
 func (r *inputRecorder) Input(id relay.ID, text string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	r.sent = append(r.sent, fmt.Sprint(id)+"|"+text)
 	return nil
+}
+
+func (r *inputRecorder) snapshot() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]string(nil), r.sent...)
 }
 
 func TestRelayJoinSendsTheKey(t *testing.T) {
@@ -99,5 +111,33 @@ func TestRelayJoinSendsTheKey(t *testing.T) {
 	}
 	if len(rec.sent) != 2 || rec.sent[0] != "1|/join #secret hunter2" || rec.sent[1] != "1|/join #open" {
 		t.Errorf("sent %v", rec.sent)
+	}
+}
+
+// WeeChat answers /help itself; "/help irkki" is how to reach Irkki's list.
+func TestWeeChatHelpIsSentToWeeChat(t *testing.T) {
+	a := test.NewApp()
+	s := newWorkspace(a)
+	s.w.Show()
+	t.Cleanup(func() { s.w.Close(); a.Quit() })
+	v := s.networks[0].view
+	rec := &inputRecorder{}
+	v.profile = connectionProfile{ID: "n", Name: "WeeChat", Backend: "weechat"}
+	v.nick = "me"
+	v.ready = true
+	v.client = &relayCommands{session: rec, buffers: map[string]relay.Buffer{"Server": {ID: 1}}}
+	v.target = "Server"
+	v.sendNow("/help otr")
+	deadline := time.Now().Add(2 * time.Second)
+	for len(rec.snapshot()) == 0 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if got := rec.snapshot(); len(got) != 1 || got[0] != "1|/help otr" {
+		t.Fatalf("sent %v, want /help otr to WeeChat", got)
+	}
+	v.sendNow("/help irkki join")
+	time.Sleep(100 * time.Millisecond)
+	if got := rec.snapshot(); len(got) != 1 {
+		t.Fatalf("/help irkki must stay local, sent %v", got)
 	}
 }
