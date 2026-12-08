@@ -79,3 +79,29 @@ func TestOTRNoticesBelongToTheConversationAndSayHowToVerify(t *testing.T) {
 		t.Errorf("request notice mangled: %+v", got)
 	}
 }
+
+// Frames are sized from the hostmask the server really shows for us, so an
+// OTRv4 handshake isn't split into dozens of lines for a worst case that
+// doesn't exist. Until it's known the safe size stays.
+func TestOTRFramesGrowOnceOurHostmaskIsKnown(t *testing.T) {
+	c := &Client{nick: "me"}
+	worst := c.otrBudget("bob")
+	c.learnPrefix(Message{Command: "001", Params: []string{"me", "Welcome to the Network me!~me@host.example.net"}})
+	known := c.otrBudget("bob")
+	if worst > 200 || known < 350 || known > 480 {
+		t.Fatalf("worst case %d, known %d", worst, known)
+	}
+	c.learnPrefix(Message{Prefix: "me!~me@host.example.net", Command: "CHGHOST", Params: []string{"~me", "a.very.long.cloak.example.net"}})
+	if got := c.otrBudget("bob"); got >= known {
+		t.Fatalf("a longer host left the budget at %d", got)
+	}
+	c.nick = "newnick"
+	c.learnPrefix(Message{Prefix: "me!~me@a.very.long.cloak.example.net", Command: "NICK", Params: []string{"newnick"}})
+	if c.ownPrefix != "newnick!~me@a.very.long.cloak.example.net" {
+		t.Fatalf("prefix after a nick change: %q", c.ownPrefix)
+	}
+	c.learnPrefix(Message{Prefix: "bob!b@h", Command: "PRIVMSG", Params: []string{"#x", "hi"}})
+	if c.ownPrefix != "newnick!~me@a.very.long.cloak.example.net" {
+		t.Fatalf("someone else's prefix replaced ours: %q", c.ownPrefix)
+	}
+}
