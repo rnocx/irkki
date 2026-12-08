@@ -123,6 +123,11 @@ func (a *app) refreshScriptContext() {
 		}
 		for _, b := range n.state.Buffers {
 			nc.Buffers = append(nc.Buffers, b.Name)
+			// Relay buffers carry raw names like irc.libera.alice. Scripts that
+			// take a nickname, OTR among them, are given the short one too.
+			if label := n.bufferLabel(b.Name); label != b.Name && label != "Server" {
+				nc.Buffers = append(nc.Buffers, label)
+			}
 			for _, flag := range []string{core.FlagMute, core.FlagHideEvents} {
 				if n.profile.BufferFlag(n.state.Roster, b.Name, flag) {
 					if nc.Flags == nil {
@@ -328,7 +333,7 @@ func (a *app) scriptTarget(network, name string) (selection, bool) {
 			continue
 		}
 		for _, b := range n.state.Buffers {
-			if n.state.Roster.Same(b.Name, name) {
+			if n.state.Roster.Same(b.Name, name) || (n.grouped() && n.state.Roster.Same(n.bufferLabel(b.Name), name)) {
 				return selection{n, b.Name}, true
 			}
 		}
@@ -446,6 +451,10 @@ func (a *app) scriptRunCommand(text string) bool {
 	ctx := script.CommandContext{}
 	if a.selected.n != nil && !isVirtual(a.selected) {
 		ctx = script.CommandContext{Network: a.selected.n.profile.Name, Buffer: a.selected.name}
+		// /otr needs a nickname, and a relay buffer's raw name is not one.
+		if name == "/otr" && a.selected.n.grouped() {
+			ctx.Buffer = a.selected.n.bufferLabel(a.selected.name)
+		}
 	}
 	args := strings.TrimSpace(rest)
 	job := func() {
