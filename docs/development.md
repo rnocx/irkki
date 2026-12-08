@@ -137,9 +137,9 @@ On GitHub, pushing the tag in step 1 starts the release workflow, which builds a
 `scripts/release.sh` can't build the desktop client, because Fyne needs cgo and cgo doesn't cross-compile. On GitHub, `.github/workflows/release.yml` covers that. Pushing a tag like `v0.3.0` runs it, and it attaches these files to a new release:
 
 - the terminal-only `irkki_<version>_<os>_<arch>` archives from `scripts/release.sh`, which have no C library dependencies at run time
-- `irkki-desktop_<version>_<os>_<arch>` archives with `--gui` included, built natively on macOS (arm64 and amd64), Linux (amd64 and arm64) and Windows (amd64)
-- `Irkki.app` inside each macOS desktop archive, with a launcher that starts the GUI
-- `irkki-desktop-otr_<version>_<os>_<arch>` archives for macOS (arm64 and amd64) and Linux (amd64 and arm64): the desktop build with OTRv4 and OTRv3, and the OTR libraries beside the binary (`lib/`, or `Irkki.app/Contents/Frameworks`). `scripts/bundle-otr.sh` copies them and points the binary at them, using `@executable_path` on macOS and `$ORIGIN` on Linux. Windows has none yet. On Linux they need the glibc of Ubuntu 24.04 or newer
+- `irkki-desktop_<version>_<os>_<arch>` archives with `--gui` included, built natively on macOS (arm64 and amd64), Linux (amd64 and arm64) and Windows (amd64). The macOS ones include OTR
+- On macOS the desktop archives hold an OTR-enabled `Irkki.app` (OTRv4, with OTRv3 as the fallback) and a bare `irkki` binary. The OTR libraries sit in `Irkki.app/Contents/Frameworks` and in `lib/` next to the binary. `scripts/bundle-otr.sh` copies them and points the binary at them with `@executable_path`, then the build is re-signed ad hoc
+- `irkki-desktop-otr_<version>_linux_<arch>` archives next to the plain Linux ones: the same OTR build with the libraries in `lib/`, found through `$ORIGIN`. They need the glibc of Ubuntu 24.04 or newer. Windows has no OTR build yet
 - one `SHA256SUMS-<version>` file for all of them
 
 The terminal-only archives stay because a desktop build on Linux links against libGL and X11, so it won't start on a server that lacks them, even for the terminal interface.

@@ -26,14 +26,12 @@ jobs:
           path: dist/irkki_*
 
   # Full builds with the desktop interface. cgo can't cross-compile, so each
-  # platform builds on its own runner.
+  # platform builds on its own runner. macOS is built by desktop-otr below.
   desktop:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { os: macos-15, goos: darwin, goarch: arm64 }
-          - { os: macos-15-intel, goos: darwin, goarch: amd64 }
           - { os: ubuntu-24.04, goos: linux, goarch: amd64 }
           - { os: ubuntu-24.04-arm, goos: linux, goarch: arm64 }
           - { os: windows-latest, goos: windows, goarch: amd64 }
@@ -67,9 +65,6 @@ jobs:
             -ldflags "-s -w -X main.version=$version -X $pkg/internal/version.Version=$version -X $pkg/internal/version.BuildDate=$built" \
             -o "dist/$name/$bin" ./cmd/irkki
           cp LICENSE THIRD_PARTY_NOTICES.md README.md "dist/$name/"
-          if [ "${{ matrix.goos }}" = darwin ]; then
-            scripts/install.sh --binary "$PWD/dist/$name/$bin" --apps "$PWD/dist/$name"
-          fi
           cd dist
           if [ "${{ matrix.goos }}" = windows ]; then
             7z a -tzip "$name.zip" "$name" >/dev/null
@@ -83,10 +78,12 @@ jobs:
             dist/irkki-desktop_*.tar.gz
             dist/irkki-desktop_*.zip
 
-  # The same desktop build with OTRv3 and OTRv4. The OTR libraries are LGPL and
+  # The desktop build with OTRv3 and OTRv4. The OTR libraries are LGPL and
   # shared, so they travel beside the binary and the binary is pointed at them
-  # (scripts/bundle-otr.sh). No Windows build: the libraries have no packaging
-  # there yet.
+  # (scripts/bundle-otr.sh). On macOS this is the only desktop build, so the
+  # standard archive holds an Irkki.app that supports OTR. On Linux it is an
+  # extra irkki-desktop-otr archive next to the plain one. No Windows build: the
+  # libraries have no packaging there yet.
   desktop-otr:
     strategy:
       fail-fast: false
@@ -121,7 +118,9 @@ jobs:
           version=${GITHUB_REF_NAME#v}
           built=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           pkg=github.com/rnocx/irkki
-          name=irkki-desktop-otr_${version}_${{ matrix.goos }}_${{ matrix.goarch }}
+          kind=desktop-otr
+          [ "${{ matrix.goos }}" = darwin ] && kind=desktop
+          name=irkki-${kind}_${version}_${{ matrix.goos }}_${{ matrix.goarch }}
           mkdir -p "dist/$name"
           go build -trimpath -tags libotrng \
             -ldflags "-s -w -X main.version=$version -X $pkg/internal/version.Version=$version -X $pkg/internal/version.BuildDate=$built" \
@@ -155,7 +154,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: desktop-otr-${{ matrix.goos }}-${{ matrix.goarch }}
-          path: dist/irkki-desktop-otr_*.tar.gz
+          path: dist/irkki-desktop*_*.tar.gz
 
   publish:
     needs: [tui, desktop, desktop-otr]
