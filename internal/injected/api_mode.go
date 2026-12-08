@@ -720,8 +720,25 @@ func (c *Client) apiInput(id relay.ID, text string) error {
 			}
 			return c.apiSend(base+"/raw", map[string]any{"line": "WHOIS " + first})
 		case "msg", "query":
-			if first == "" || rest == "" {
+			if first == "" {
 				return errors.New("use /msg nick message")
+			}
+			if rest == "" {
+				// An empty /query only opens the conversation, so OTR and the
+				// window have a buffer to work with before anything is said.
+				if !strings.EqualFold(command, "query") {
+					return errors.New("use /msg nick message")
+				}
+				if isChannelName(first) {
+					return errors.New("use /join for a channel")
+				}
+				c.mu.Lock()
+				opened := c.open(server, first)
+				c.mu.Unlock()
+				if opened != nil {
+					_, _ = c.apiHistory(opened.wire.ID, 100)
+				}
+				return nil
 			}
 			if err := say(first, rest, false); err != nil {
 				return err
