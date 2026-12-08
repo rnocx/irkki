@@ -962,6 +962,10 @@ func (a *app) dispatch(text string) {
 			a.message(err.Error())
 			return
 		}
+		if err := relay.OTRCommandError(n.relay, text); err != nil {
+			a.message(err.Error())
+			return
+		}
 		id, ok := n.remote[target]
 		if !ok {
 			a.message("Choose a relay buffer first")

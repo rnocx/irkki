@@ -207,6 +207,20 @@ func TestFilterIRCSlowScriptDoesNotStallForLong(t *testing.T) {
 	}
 }
 
+// On a WeeChat relay /otr belongs to WeeChat's own plugin, so a script that
+// registered /otr must not take it. Everywhere else the script still does.
+func TestWeeChatKeepsItsOwnOTRCommand(t *testing.T) {
+	a, _ := scriptFixture(t, map[string]string{"otr.lua": `
+irkki.command("/otr", {summary = "otr"}, function() end)`}, "otr")
+	if !a.scriptRunCommand("/otr status") {
+		t.Fatal("a direct IRC profile must still run the script's /otr")
+	}
+	a.selected.n.profile.Backend = "weechat"
+	if a.scriptRunCommand("/otr status") {
+		t.Fatal("WeeChat's /otr was taken by the script")
+	}
+}
+
 func TestScriptInputOnlyTakesPlainChat(t *testing.T) {
 	a, _ := scriptFixture(t, map[string]string{"i.lua": `irkki.on("input", function(ev) return ev.text end)`}, "i")
 	for _, text := range []string{"/join #x", "/me waves", "", "  ", "two\nlines"} {

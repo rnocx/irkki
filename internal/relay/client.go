@@ -165,6 +165,7 @@ type Client struct {
 	// outstanding IDs are kept per request line and matched oldest first.
 	inflight map[string][]string
 	typing   atomic.Bool // relay API 0.7.0 or later: typing notifications
+	info     serverInfo
 }
 
 // track records a request about to be sent; untrack drops it. claim names an
@@ -230,7 +231,7 @@ func Connect(ctx context.Context, cfg Config) (*Client, error) {
 	if err := checkTOTP(cfg.TOTP); err != nil {
 		return nil, err
 	}
-	auth, apiNumber, err := probe(ctx, cfg, u, dial)
+	auth, info, err := probe(ctx, cfg, u, dial)
 	if err != nil {
 		return nil, err
 	}
@@ -296,7 +297,8 @@ func Connect(ctx context.Context, cfg Config) (*Client, error) {
 	ws.MaxPayloadBytes = 16 << 20
 	run, cancel := context.WithCancel(ctx)
 	c := &Client{ws: ws, ctx: run, cancel: cancel, pending: map[string]chan Response{}}
-	c.typing.Store(typingSupported(apiNumber))
+	c.typing.Store(typingSupported(info.API))
+	c.info = info
 	return c, nil
 }
 func (c *Client) Close() error { c.cancel(); return c.ws.Close() }
@@ -488,10 +490,17 @@ func (c *Client) Run(events chan<- Event) {
 	}
 }
 
+// serverInfo is what /api/version says about the relay, learned before the
+// WebSocket opens so callers know what the server supports.
+type serverInfo struct {
+	API     int    // relay_api_version_number, 0x0700 for API 0.7.0
+	WeeChat int    // weechat_version_number, 0x05000000 for 5.0.0
+	Version string // weechat_version, "5.0.0-dev" on the development branch
+}
+
 // probe runs the unauthenticated handshake, then checks that the endpoint is a
-// WeeChat API relay. It returns how to authenticate and the relay API version
-// number, so callers know what the server supports before they connect.
-func probe(ctx context.Context, cfg Config, u *url.URL, dial func(context.Context, string, string) (net.Conn, error)) (authInfo, int, error) {
+// WeeChat API relay. It returns how to authenticate and what the server is.
+func probe(ctx context.Context, cfg Config, u *url.URL, dial func(context.Context, string, string) (net.Conn, error)) (authInfo, serverInfo, error) {
 	auth := plainAuth()
 	allowPlain := u.Scheme == "wss" || cfg.AllowPlain
 	endpoint := *u
@@ -517,17 +526,17 @@ func probe(ctx context.Context, cfg Config, u *url.URL, dial func(context.Contex
 	offer, _ := json.Marshal(map[string]any{"password_hash_algo": offered(allowPlain)})
 	request, err := http.NewRequestWithContext(ctx, "POST", handshake.String(), strings.NewReader(string(offer)))
 	if err != nil {
-		return auth, 0, err
+		return auth, serverInfo{}, err
 	}
 	request.Header.Set("Content-Type", "application/json")
 	reply, err := client.Do(request)
 	if err != nil {
-		return auth, 0, err
+		return auth, serverInfo{}, err
 	}
 	data, err := io.ReadAll(io.LimitReader(reply.Body, 8193))
 	reply.Body.Close()
 	if err != nil {
-		return auth, 0, err
+		return auth, serverInfo{}, err
 	}
 	if reply.StatusCode == http.StatusOK {
 		var settings struct {
@@ -536,14 +545,14 @@ func probe(ctx context.Context, cfg Config, u *url.URL, dial func(context.Contex
 			Iterations int     `json:"password_hash_iterations"`
 		}
 		if len(data) > 8192 || json.Unmarshal(data, &settings) != nil {
-			return auth, 0, errors.New("invalid relay handshake response")
+			return auth, serverInfo{}, errors.New("invalid relay handshake response")
 		}
 		if settings.Algorithm == nil {
-			return auth, 0, errors.New("relay requires a password hash algorithm Irkki does not support")
+			return auth, serverInfo{}, errors.New("relay requires a password hash algorithm Irkki does not support")
 		}
 		auth = authInfo{algorithm: *settings.Algorithm, iterations: settings.Iterations}
 		if err := auth.validate(allowPlain); err != nil {
-			return auth, 0, err
+			return auth, serverInfo{}, err
 		}
 		// The relay checks the time baked into a hash against its own clock.
 		if served, err := http.ParseTime(reply.Header.Get("Date")); err == nil {
@@ -552,18 +561,18 @@ func probe(ctx context.Context, cfg Config, u *url.URL, dial func(context.Contex
 			}
 		}
 		if settings.TOTP && cfg.TOTP == "" {
-			return auth, 0, &AuthError{TOTP: true, Reason: "Relay requires a fresh TOTP code"}
+			return auth, serverInfo{}, &AuthError{TOTP: true, Reason: "Relay requires a fresh TOTP code"}
 		}
 	} else if reply.StatusCode != http.StatusNotFound && reply.StatusCode != http.StatusMethodNotAllowed {
-		return auth, 0, fmt.Errorf("relay handshake endpoint returned HTTP %d", reply.StatusCode)
+		return auth, serverInfo{}, fmt.Errorf("relay handshake endpoint returned HTTP %d", reply.StatusCode)
 	}
 	req, e := http.NewRequestWithContext(ctx, "GET", endpoint.String(), nil)
 	if e != nil {
-		return auth, 0, e
+		return auth, serverInfo{}, e
 	}
 	authorization, e := auth.header(cfg.Password, time.Now())
 	if e != nil {
-		return auth, 0, e
+		return auth, serverInfo{}, e
 	}
 	req.Header.Set("Authorization", authorization)
 	if cfg.TOTP != "" {
@@ -571,15 +580,15 @@ func probe(ctx context.Context, cfg Config, u *url.URL, dial func(context.Contex
 	}
 	response, e := client.Do(req)
 	if e != nil {
-		return auth, 0, e
+		return auth, serverInfo{}, e
 	}
 	defer response.Body.Close()
 	data, e = io.ReadAll(io.LimitReader(response.Body, 8193))
 	if e != nil {
-		return auth, 0, e
+		return auth, serverInfo{}, e
 	}
 	if len(data) > 8192 {
-		return auth, 0, errors.New("relay version response exceeds limit")
+		return auth, serverInfo{}, errors.New("relay version response exceeds limit")
 	}
 	if response.StatusCode == 401 || response.StatusCode == 403 {
 		var body struct{ Error string }
@@ -589,20 +598,58 @@ func probe(ctx context.Context, cfg Config, u *url.URL, dial func(context.Contex
 		if totp {
 			reason = "Relay requires a fresh TOTP code"
 		}
-		return auth, 0, &AuthError{TOTP: totp, Reason: reason}
+		return auth, serverInfo{}, &AuthError{TOTP: totp, Reason: reason}
 	}
 	if response.StatusCode != 200 {
-		return auth, 0, fmt.Errorf("relay version endpoint returned HTTP %d", response.StatusCode)
+		return auth, serverInfo{}, fmt.Errorf("relay version endpoint returned HTTP %d", response.StatusCode)
 	}
 	var version struct {
-		API    string `json:"relay_api_version"`
-		Number int    `json:"relay_api_version_number"`
+		API     string `json:"relay_api_version"`
+		Number  int    `json:"relay_api_version_number"`
+		WeeChat string `json:"weechat_version"`
+		Build   int    `json:"weechat_version_number"`
 	}
 	if json.Unmarshal(data, &version) != nil || version.API == "" {
-		return auth, 0, errors.New("endpoint is not a WeeChat API relay")
+		return auth, serverInfo{}, errors.New("endpoint is not a WeeChat API relay")
 	}
 	if version.Number == 0 {
 		version.Number = apiNumber(version.API)
 	}
-	return auth, version.Number, nil
+	return auth, serverInfo{API: version.Number, WeeChat: version.Build, Version: version.WeeChat}, nil
+}
+
+// nativeOTRNumber is WeeChat 5.0.0. The OTR plugin exists on the development
+// branch (5.0.0-dev) and is not in any release before it.
+const nativeOTRNumber = 0x05000000
+
+// NativeOTR reports whether the relay's WeeChat can have the OTR plugin, and
+// which WeeChat version it is. It says nothing about the plugin being built or
+// loaded: WeeChat answers that itself when /otr runs.
+func (c *Client) NativeOTR() (bool, string) {
+	return c.info.WeeChat >= nativeOTRNumber, c.info.Version
+}
+
+// OTRSupport is implemented by sessions that can run WeeChat's own OTR plugin.
+type OTRSupport interface{ NativeOTR() (bool, string) }
+
+// OTRCommandError explains why a typed /otr cannot go to this relay, or returns
+// nil when the line is not an /otr command or WeeChat is new enough for it.
+// Irkki's own OTR handles direct IRC. On WeeChat the plugin does the work, so
+// the commands are WeeChat's, not Irkki's.
+func OTRCommandError(session Session, text string) error {
+	name, _, _ := strings.Cut(strings.TrimSpace(text), " ")
+	if !strings.EqualFold(name, "/otr") {
+		return nil
+	}
+	have, version := false, ""
+	if s, ok := session.(OTRSupport); ok {
+		have, version = s.NativeOTR()
+	}
+	if have {
+		return nil
+	}
+	if version == "" {
+		version = "an unknown version"
+	}
+	return fmt.Errorf("WeeChat's OTR plugin is only in the development branch (5.0.0-dev or newer); this relay runs WeeChat %s", version)
 }

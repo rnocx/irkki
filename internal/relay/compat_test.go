@@ -109,3 +109,39 @@ func TestUnlabelledRepliesMatchOldestRequest(t *testing.T) {
 		t.Fatal("explicit ids win")
 	}
 }
+
+type otrStub struct {
+	Session
+	have    bool
+	version string
+}
+
+func (s otrStub) NativeOTR() (bool, string) { return s.have, s.version }
+
+func TestOTRCommandNeedsDevelopmentBranch(t *testing.T) {
+	old, dev := otrStub{have: false, version: "4.10.4"}, otrStub{have: true, version: "5.0.0-dev"}
+	if err := OTRCommandError(old, "/otr start"); err == nil || !strings.Contains(err.Error(), "development branch") || !strings.Contains(err.Error(), "4.10.4") {
+		t.Fatalf("old WeeChat must be refused with its version: %v", err)
+	}
+	if err := OTRCommandError(dev, "/OTR status"); err != nil {
+		t.Fatal(err)
+	}
+	if err := OTRCommandError(old, "/join #go"); err != nil {
+		t.Fatal("only /otr is gated:", err)
+	}
+	if err := OTRCommandError(nil, "/otr"); err == nil {
+		t.Fatal("a session that cannot say must not be assumed to have OTR")
+	}
+}
+
+func TestNativeOTRFromVersion(t *testing.T) {
+	for _, tc := range []struct {
+		number int
+		want   bool
+	}{{0x04030000, false}, {0x040a0400, false}, {0x04ffffff, false}, {0x05000000, true}, {0x05000100, true}} {
+		c := &Client{info: serverInfo{WeeChat: tc.number}}
+		if got, _ := c.NativeOTR(); got != tc.want {
+			t.Errorf("%#x: got %v", tc.number, got)
+		}
+	}
+}

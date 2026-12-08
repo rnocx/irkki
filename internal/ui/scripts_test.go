@@ -469,6 +469,21 @@ end)`}, "cmd")
 	}
 }
 
+// On a WeeChat relay /otr belongs to WeeChat's own plugin, so a script that
+// registered /otr must not take it. Everywhere else the script still does.
+func TestWeeChatKeepsItsOwnOTRCommand(t *testing.T) {
+	s, v, _, _ := scriptFixture(t, map[string]string{"otr.lua": `
+irkki.command("/otr", {summary = "otr"}, function() end)`}, "otr")
+	_ = s
+	if !v.scriptCommandLine("/otr status") {
+		t.Fatal("a direct IRC profile must still run the script's /otr")
+	}
+	v.profile.Backend = "weechat"
+	if v.scriptCommandLine("/otr status") {
+		t.Fatal("WeeChat's /otr was taken by the script")
+	}
+}
+
 func TestScriptCommandInHelpAndCompletion(t *testing.T) {
 	s, v, _, _ := scriptFixture(t, map[string]string{"cmd.lua": `
 irkki.command("/hello", {usage = "<who>", summary = "greet someone"}, function() end)`}, "cmd")

@@ -74,6 +74,42 @@ plaintext fallback. If negotiation fails, check Server and use `/otr status`;
 messages are not queued or silently resent. A nickname change protects the new
 nickname too, but requires fresh negotiation and fingerprint verification.
 
+## WeeChat Relay (development branch only)
+
+On a WeeChat Relay connection Irkki does no OTR of its own. WeeChat's
+development branch (5.0.0-dev) has a built-in `otr` plugin, and Irkki hands
+`/otr` to it. **No released WeeChat has this plugin**, including 4.10.x; it is
+listed as unreleased in WeeChat's ChangeLog. Against an older WeeChat, `/otr`
+says so and tells you which version the relay runs.
+
+Type WeeChat's commands in a private query, not Irkki's:
+
+```
+/otr start
+/otr status
+/otr trust
+/otr finish
+```
+
+WeeChat's plugin has its own subcommands (`start`, `refresh`, `finish`, `end`,
+`status`, `trust`, `distrust`, `smp`, `log`, `policy`, `fingerprint`; see
+`/help otr` in WeeChat). They are not the ones in the table below, and `otr.lua`
+is not involved: on a WeeChat profile Irkki ignores a loaded `otr.lua` and
+forwards the line. The plugin is OTRv3 only, with libotr 4.1.1 built in. There
+is no OTRv4 through WeeChat.
+
+The encryption runs inside WeeChat, so what Irkki receives is already
+decrypted: messages, history and every other client attached to that WeeChat
+read normally. The plugin's notices arrive as lines from `=otr=`. Keys,
+fingerprints and trust live in WeeChat's config folder, not Irkki's, and
+Irkki's plaintext guard and `[OTR]` markers do not apply. Whether messages are
+protected is whatever `/otr status` reports in WeeChat. Between WeeChat and
+Irkki the relay link carries plaintext, so use TLS for it.
+
+Checked against WeeChat 5.0.0-dev built from source: two instances negotiated a
+session through a local IRC server, and a relay client read the decrypted
+messages and the plugin's replies.
+
 ## Storage and scope
 
 Private keys, instance tags, fingerprints, and `required.json` are under
@@ -89,7 +125,7 @@ Only one connection/process may actively use an OTR identity at a time.
 This implementation supports interactive OTRv4 and OTRv3 in direct IRC private
 queries, including IRC connections through network-scoped bouncers. Offline
 prekey-server initiation, channel/group encryption, SMP authentication, and
-encryption through WeeChat/Injected relay APIs are not implemented. Ordinary
+encryption through the Injected API are not implemented. WeeChat Relay is handled by WeeChat itself, development branch only (see above). Ordinary
 ASCII IRC nicknames up to 64 bytes are supported.
 RFC1459 nickname aliases are conservatively protected against plaintext, while
 protocol sessions and trust remain separate for distinct ASCII nicknames.
