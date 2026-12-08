@@ -41,20 +41,32 @@ func (v *view) sendChatCommand(cmd inputCommand, original, origin string, approv
 	}
 	v.addPendingChat(cmd.Target, parts, action)
 	v.performChat(func(c chatClient) error {
+	// The line is already on screen, so clear the input now instead of after
+	// the network round trip. A failed send puts the text back.
+	v.finishInput(origin, original)
 		for _, part := range parts {
 			if _, err := c.SendChat(cmd.Target, part, action); err != nil {
 				return err
 			}
 		}
 		return nil
-	}, func() { v.finishInput(origin, original) }, func() {
+	}, nil, func() {
 		for _, part := range parts {
 			v.markPendingFailed(cmd.Target, part, action)
 		}
 	})
+		v.restoreInput(origin, original)
 }
 
 // addPendingChat shows lines you just sent, before the server confirms them.
+// restoreInput puts back text that was cleared when its send started and then
+// failed. Anything typed since wins, so a new draft is never overwritten.
+func (v *view) restoreInput(origin, text string) {
+	if v.target == origin && v.input.Text == "" {
+		v.input.setTextAtEnd(text)
+	}
+}
+
 // The server's echo (or the timeout) settles each one.
 func (v *view) addPendingChat(target string, parts []string, action bool) {
 	if v.pendingEchoes == nil {
