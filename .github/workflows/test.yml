@@ -44,24 +44,7 @@ jobs:
         with:
           go-version-file: go.mod
           cache-dependency-path: go.sum
-      - name: Install OTR build dependencies
-        run: |
-          if [ "$RUNNER_OS" = Linux ]; then
-            sudo apt-get update
-            sudo apt-get install -y gcc autoconf autoconf-archive automake libtool pkg-config \
-              libotr5-dev libgcrypt20-dev libsodium-dev libglib2.0-dev
-          else
-            brew install autoconf autoconf-archive automake libtool pkg-config libotr libgcrypt libsodium glib
-          fi
-      - name: Cache libotr-ng
-        id: otr-cache
-        uses: actions/cache@v6
-        with:
-          path: ${{ env.OTR_PREFIX }}
-          key: otr-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build-otr-deps.sh') }}
-      - name: Build libotr-ng
-        if: steps.otr-cache.outputs.cache-hit != 'true'
-        run: scripts/build-otr-deps.sh "$OTR_PREFIX"
+      - uses: ./.github/actions/otr-deps
       - run: git clone --depth 1 https://github.com/rnocx/irkki-scripts ../irkki-scripts
       - name: OTRv3 (libotr)
         run: go test -race -tags 'ci libotr' ./internal/otr ./internal/irc ./internal/script ./internal/scripthost ./internal/tui ./internal/ui
@@ -76,3 +59,13 @@ jobs:
         run: |
           go build -tags 'ci libotr' -o /dev/null ./cmd/irkki
           go build -tags 'ci libotrng' -o /dev/null ./cmd/irkki
+      - name: Bundle and run the OTR libraries
+        env:
+          PKG_CONFIG_PATH: ${{ env.OTR_PREFIX }}/lib/pkgconfig
+          LD_LIBRARY_PATH: ${{ env.OTR_PREFIX }}/lib
+        run: |
+          go build -tags 'ci libotrng' -o "$RUNNER_TEMP/irkki" ./cmd/irkki
+          if [ "$RUNNER_OS" = Linux ]; then rpath='$ORIGIN/lib'; else rpath='@executable_path/lib'; fi
+          scripts/bundle-otr.sh "$RUNNER_TEMP/irkki" "$RUNNER_TEMP/lib" "$rpath"
+          # Run it with the build prefix hidden from the loader.
+          env -u LD_LIBRARY_PATH -u PKG_CONFIG_PATH "$RUNNER_TEMP/irkki" --version
