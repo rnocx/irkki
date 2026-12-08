@@ -173,7 +173,18 @@ func (v *view) sendNow(text string) {
 	if v.toolCommand(text) {
 		return
 	}
-	cmd, err := parseCommand(text, v.target)
+	// WeeChat has its own /help; "/help irkki ..." is how to reach ours there.
+	parsed := text
+	if forward, local := core.WeeChatHelp(v.profile.Backend, text); forward {
+		if client, ok := v.client.(*relayCommands); ok && safeRelayText(text) {
+			origin := v.target
+			v.perform(func(chatClient) error { return client.input(origin, text) }, func() { v.finishInput(origin, text) })
+			return
+		}
+	} else {
+		parsed = local
+	}
+	cmd, err := parseCommand(parsed, v.target)
 	if err != nil {
 		name, _, _ := strings.Cut(text, " ")
 		_, known := command.Lookup(name)

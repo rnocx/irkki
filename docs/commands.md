@@ -1,7 +1,7 @@
 # Command reference
 
 Every slash command, and which frontend has it. In Irkki's terminal client,
-`/help` shows the same list grouped by topic, and `/help command` describes one.
+`/help` shows the same list grouped by topic, and `/help command` describes one. On a WeeChat Relay connection `/help` goes to WeeChat instead, so `/help otr` or `/help irc.look.color_nicks_in_names` reads WeeChat's own documentation. Use `/help irkki` there for this list, and `/help irkki join` to describe one of Irkki's commands.
 
 | Command | Action | Available in |
 | --- | --- | --- |
