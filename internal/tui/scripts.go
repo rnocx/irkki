@@ -9,12 +9,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/rivo/tview"
 	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/irc"
 	"github.com/rnocx/irkki/internal/relay"
 	"github.com/rnocx/irkki/internal/script"
 	"github.com/rnocx/irkki/internal/scripthost"
-	"github.com/rivo/tview"
 )
 
 // scriptsDir is <config dir>/irkki/scripts, next to config.toml.
@@ -110,6 +110,9 @@ func (a *app) refreshScriptContext() {
 	for _, n := range a.networks {
 		nc := script.NetContext{ID: n.profile.ID, Name: n.profile.Name, Nick: n.state.Nick,
 			Words: append([]string(nil), n.state.HighlightWords...)}
+		if n.irc != nil {
+			nc.OTR = n.irc
+		}
 		for _, b := range n.state.Buffers {
 			nc.Buffers = append(nc.Buffers, b.Name)
 			for _, flag := range []string{core.FlagMute, core.FlagHideEvents} {

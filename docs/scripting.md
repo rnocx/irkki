@@ -100,6 +100,7 @@ needs no permission. Everything else is off until the user approves it.
 |---|---|
 | `log` | Append lines to files under `logs/<script name>/` through `irkki.log`. |
 | `net` | HTTP and HTTPS requests through `irkki.http`. |
+| `encryption` | Control OTR sessions and fingerprint trust, including explicitly allowing plaintext through `irkki.otr`. |
 | `control` | Switch the buffer on screen and change the ignore list through `irkki.switch`, `irkki.ignore` and `irkki.unignore`. |
 
 Requested permissions are listed in the header. A script that asks for none
@@ -224,6 +225,22 @@ irkki.networks()    irkki.buffers()      irkki.version
 ```
 
 All read-only, all return plain tables and strings.
+
+### OTR session controls
+
+`irkki.otr(buffer, operation, fingerprint)` queues a core OTR operation. It
+requires the `encryption` permission; `buffer` has the same form as `irkki.send`
+and must name an existing private query. Operations are `start`, `status`,
+`verify`, `stop`, and `off`. Only `verify` takes a fingerprint: the complete
+40 hexadecimal digits checked over a separate trusted channel. Results are
+printed in the query, with negotiation notices also appearing in Server.
+
+The official `otr.lua` script provides `/otr` commands. Encryption runs in the
+IRC transport before network writes and before incoming Lua message handlers.
+Scripts never receive private keys. Unloading or disabling the script does not
+remove encryption requirements; only an explicit `off` does. Starting OTR
+blocks plaintext immediately while the operation is queued. See
+[OTRv3](otr.md) for builds, commands, storage, and limits.
 
 ### Storage and timers
 

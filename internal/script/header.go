@@ -29,6 +29,8 @@ const (
 	PermNet = "net"
 	// PermControl lets a script switch buffers and edit the ignore list.
 	PermControl = "control"
+	// PermEncryption grants session controls, fingerprint trust and plaintext opt-out.
+	PermEncryption = "encryption"
 )
 
 var labelRE = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
@@ -67,7 +69,7 @@ func (h *Header) Validate() error {
 	}
 	seen := map[string]bool{}
 	for _, p := range h.Permissions {
-		if p != PermLog && p != PermNet && p != PermControl {
+		if p != PermLog && p != PermNet && p != PermControl && p != PermEncryption {
 			return fmt.Errorf("unknown permission %q", p)
 		}
 		if seen[p] {

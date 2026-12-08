@@ -133,7 +133,9 @@ func (s *workspace) refreshScriptContext() {
 		if c.Ignores == nil {
 			c.Ignores = append([]string(nil), v.ignoreRules...)
 		}
-		c.Networks = append(c.Networks, script.NetContext{ID: v.profile.ID, Name: v.profile.Name, Nick: v.nick,
+		var encryption script.OTRSession
+		encryption, _ = v.client.(script.OTRSession)
+		c.Networks = append(c.Networks, script.NetContext{OTR: encryption, ID: v.profile.ID, Name: v.profile.Name, Nick: v.nick,
 			Words:   append([]string(nil), v.highlightWords...),
 			Buffers: append([]string(nil), v.channels...), Flags: v.bufferFlagsForScripts()})
 	}

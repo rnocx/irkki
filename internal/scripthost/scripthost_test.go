@@ -206,3 +206,12 @@ func TestHelpDetailAndNamesForScriptCommands(t *testing.T) {
 		t.Error("nil manager must give nothing")
 	}
 }
+
+func TestEncryptionApprovalExplainsTrustAndPlaintextControls(t *testing.T) {
+	text := ApprovalText(script.Header{Name: "otr", Permissions: []string{script.PermEncryption}})
+	for _, word := range []string{"OTR", "fingerprints", "plaintext"} {
+		if !strings.Contains(text, word) {
+			t.Fatalf("approval omits %s: %s", word, text)
+		}
+	}
+}

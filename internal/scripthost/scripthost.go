@@ -436,6 +436,8 @@ func ApprovalText(h script.Header) string {
 		switch p {
 		case script.PermLog:
 			b.WriteString("  log: write files under logs/" + h.Name + "/\n")
+		case script.PermEncryption:
+			b.WriteString("  encryption: start and stop OTR, trust fingerprints, and allow plaintext when OTR is turned off\n")
 		case script.PermControl:
 			b.WriteString("  control: switch the buffer you are looking at and change your ignore list\n")
 		case script.PermNet:

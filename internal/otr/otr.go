@@ -1,0 +1,421 @@
+// Package otr owns OTR policy independently of Lua script lifetimes.
+package otr
+
+import (
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"unicode/utf8"
+
+	"github.com/gofrs/flock"
+)
+
+var ErrUnavailable = errors.New("OTRv3 is unavailable in this build; build Irkki with CGO_ENABLED=1 and -tags libotr")
+
+type packet struct {
+	kind       int
+	peer, text string
+}
+type driver interface {
+	run(op, peer, text string, budget int) ([]packet, error)
+	close()
+}
+
+// Account uses one identity per connection profile and IRC account. Keys never
+// enter Lua. Sessions are deliberately not restored after reconnecting.
+type Account struct {
+	nick    string
+	pending sync.Map // starts requested by Lua, protected before asynchronous work begins
+	mu      sync.Mutex
+	dir     string
+	engine  driver
+	lock    *flock.Flock
+	closed  bool
+}
+
+func New(dir string, nick ...string) *Account {
+	a := &Account{dir: dir}
+	if len(nick) > 0 {
+		a.nick = strings.ToLower(nick[0])
+	}
+	return a
+}
+
+// Fold is conservative for plaintext protection: aliases that can compare equal
+// on an RFC1459 server are all protected. Protocol identities use ASCII case
+// folding only, so distinct nicks on an ASCII server never share trust.
+func Fold(peer string) string {
+	return strings.NewReplacer("[", "{", "]", "}", "\\", "|", "^", "~").Replace(strings.ToLower(peer))
+}
+func Peer(peer string) bool {
+	if peer == "" || len(peer) > 64 || strings.EqualFold(peer, "Server") {
+		return false
+	}
+	for i, b := range []byte(peer) {
+		if b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || strings.ContainsRune("[]\\`_^{|}", rune(b)) || i > 0 && (b >= '0' && b <= '9' || b == '-') {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func regular(path string) error {
+	st, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !st.Mode().IsRegular() || st.Mode().Perm()&0077 != 0 {
+		return fmt.Errorf("OTR file must be a private regular file: %s", path)
+	}
+	return nil
+}
+func (a *Account) policy() (map[string]bool, error) {
+	if err := regular(filepath.Join(a.dir, "required.json")); err != nil {
+		return nil, err
+	}
+	data, err := os.ReadFile(filepath.Join(a.dir, "required.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return map[string]bool{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var p map[string]bool
+	if len(data) > 65536 {
+		return nil, errors.New("OTR policy is oversized")
+	}
+	if err = json.Unmarshal(data, &p); err != nil || p == nil {
+		return nil, errors.New("cannot read OTR policy; plaintext is blocked")
+	}
+	return p, nil
+}
+func (a *Account) acquire() error {
+	if a.closed {
+		return errors.New("OTR connection is closed")
+	}
+	if err := os.MkdirAll(a.dir, 0700); err != nil {
+		return err
+	}
+	st, err := os.Lstat(a.dir)
+	if err != nil {
+		return err
+	}
+	if !st.IsDir() || st.Mode().Perm()&0077 != 0 {
+		return errors.New("OTR account directory must be private and not a symlink")
+	}
+	if a.lock != nil {
+		return nil
+	}
+	lock := flock.New(filepath.Join(a.dir, "account.lock"))
+	ok, err := lock.TryLock()
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return errors.New("OTR identity is in use by another connection; close it first")
+	}
+	a.lock = lock
+	return nil
+}
+func (a *Account) save(p map[string]bool) error {
+	if len(p) > 512 {
+		return errors.New("OTR contact limit reached (512)")
+	}
+	b, err := json.Marshal(p)
+	if err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(a.dir, ".required-")
+	if err != nil {
+		return err
+	}
+	name := f.Name()
+	defer os.Remove(name)
+	if _, err = f.Write(b); err != nil {
+		f.Close()
+		return err
+	}
+	if err = f.Sync(); err != nil {
+		f.Close()
+		return err
+	}
+	if err = f.Close(); err != nil {
+		return err
+	}
+	if err = os.Rename(name, filepath.Join(a.dir, "required.json")); err != nil {
+		return err
+	}
+	d, err := os.Open(a.dir)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	return d.Sync()
+}
+func (a *Account) init() error {
+	if a.engine != nil {
+		return nil
+	}
+	if err := a.acquire(); err != nil {
+		return err
+	}
+	for _, name := range []string{"keys", "fingerprints", "instags", "keys.tmp", "fingerprints.tmp", "instags.tmp"} {
+		if err := regular(filepath.Join(a.dir, name)); err != nil {
+			return err
+		}
+	}
+	d, err := newDriver(a.dir, a.nick)
+	if err != nil {
+		return err
+	}
+	a.engine = d
+	return nil
+}
+func (a *Account) reset() {
+	if a.engine != nil {
+		a.engine.close()
+		a.engine = nil
+	}
+}
+func (a *Account) Close() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.closed = true
+	a.reset()
+	if a.lock != nil {
+		_ = a.lock.Unlock()
+		a.lock = nil
+	}
+}
+
+// Required also fails closed when policy cannot be read.
+func (a *Account) Required(peer string) (bool, error) {
+	if _, ok := a.pending.Load(Fold(peer)); ok {
+		return true, nil
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.closed {
+		return true, errors.New("OTR connection is closed")
+	}
+	p, err := a.policy()
+	if err != nil {
+		return true, err
+	}
+	return p[Fold(peer)], nil
+}
+
+// dispatch writes only library-produced protocol frames, never user plaintext.
+func (a *Account) dispatch(op, peer, text string, budget int, write func(string, string) error) (string, []string, error) {
+	if a.engine == nil {
+		return "", nil, errors.New("OTR session is not established; use /otr start")
+	}
+	packets, err := a.engine.run(op, strings.ToLower(peer), text, budget)
+	if err != nil {
+		return "", nil, err
+	}
+	var plain string
+	var notices []string
+	for _, p := range packets {
+		switch p.kind {
+		case 1:
+			if !Peer(p.peer) || !strings.HasPrefix(p.text, "?OTR") || len(p.text) > budget || strings.ContainsAny(p.text, "\r\n\x00") {
+				a.reset()
+				return "", nil, errors.New("invalid OTR wire frame")
+			}
+			if err = write(p.peer, p.text); err != nil {
+				a.reset()
+				return "", nil, err
+			}
+		case 2:
+			if !utf8.ValidString(p.text) || strings.ContainsAny(p.text, "\r\n\x00") {
+				return "", nil, errors.New("OTR message is not single-line UTF-8")
+			}
+			plain = p.text
+		case 3:
+			notices = append(notices, p.text)
+		default:
+			a.reset()
+			return "", nil, errors.New("invalid OTR result")
+		}
+	}
+	return plain, notices, nil
+}
+
+// Control runs off the UI goroutine. stop retains protection; only off permits
+// plaintext again. start persists the requirement BEFORE key generation or AKE.
+func (a *Account) Control(op, peer, arg string, budget int, write func(string, string) error) ([]string, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if !Peer(peer) {
+		return nil, errors.New("OTR supports private nickname buffers only")
+	}
+	switch op {
+	case "start", "stop", "off", "status", "verify":
+	default:
+		return nil, errors.New("unknown OTR operation")
+	}
+	if op == "verify" {
+		v := strings.ReplaceAll(arg, " ", "")
+		b, err := hex.DecodeString(v)
+		if err != nil || len(b) != 20 {
+			return nil, errors.New("enter the complete 40-hex-digit fingerprint checked with your contact")
+		}
+		arg = strings.ToUpper(v)
+	}
+	if err := a.acquire(); err != nil {
+		return nil, err
+	}
+	p, err := a.policy()
+	if err != nil {
+		return nil, err
+	}
+	if op == "start" {
+		p[Fold(peer)] = true
+		if err = a.save(p); err != nil {
+			return nil, err
+		}
+		a.pending.Delete(Fold(peer))
+	}
+	if op == "off" {
+		if a.engine != nil {
+			if _, _, err = a.dispatch("stop", peer, "", budget, write); err != nil {
+				return nil, err
+			}
+		}
+		delete(p, Fold(peer))
+		if err = a.save(p); err != nil {
+			return nil, err
+		}
+		a.pending.Delete(Fold(peer))
+		return []string{"OTR disabled for " + peer + "; plaintext sends are now allowed"}, nil
+	}
+	if op == "status" && a.engine == nil {
+		if p[Fold(peer)] {
+			return []string{"OTR required for " + peer + "; no session, plaintext sends blocked; use /otr start"}, nil
+		}
+		return []string{"OTR disabled for " + peer}, nil
+	}
+	if op == "stop" && a.engine == nil {
+		return []string{"No active OTR session; encryption requirement unchanged"}, nil
+	}
+	if op == "verify" && a.engine == nil {
+		return nil, errors.New("start OTR and complete negotiation before verifying")
+	}
+	if err = a.init(); err != nil {
+		return nil, err
+	}
+	_, notices, err := a.dispatch(op, peer, arg, budget, write)
+	if err == nil && op == "stop" {
+		notices = append(notices, "OTR stopped; plaintext remains blocked. Use /otr start to resume, or /otr off to allow plaintext")
+	}
+	return notices, err
+}
+
+// Send returns handled=false only when plaintext is explicitly permitted.
+func (a *Account) Send(peer, text string, budget int, write func(string, string) error, plain func() error) (handled bool, err error) {
+	if _, ok := a.pending.Load(Fold(peer)); ok {
+		return true, errors.New("OTR start is pending; plaintext sends are blocked")
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.closed {
+		return true, errors.New("OTR connection is closed")
+	}
+	p, err := a.policy()
+	if err != nil {
+		return true, err
+	}
+	if _, pending := a.pending.Load(Fold(peer)); pending {
+		return true, errors.New("OTR start is pending; plaintext sends are blocked")
+	}
+	if !p[Fold(peer)] {
+		return false, plain()
+	}
+	if !Peer(peer) || len(text) > 8000 || strings.ContainsAny(text, "\r\n\x00") {
+		return true, errors.New("invalid OTR peer or text")
+	}
+	if strings.ContainsRune(text, '\x01') && !(strings.HasPrefix(text, "\x01ACTION ") && strings.HasSuffix(text, "\x01") && strings.Count(text, "\x01") == 2) {
+		return true, errors.New("OTR supports encrypted chat and ACTION only")
+	}
+	_, _, err = a.dispatch("send", peer, text, budget, write)
+	return true, err
+}
+
+func (a *Account) Receive(peer, text string, budget int, write func(string, string) error) (string, []string, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.closed {
+		return "", nil, errors.New("OTR connection is closed")
+	}
+	p, err := a.policy()
+	if err != nil {
+		return "", nil, err
+	}
+	if !p[Fold(peer)] {
+		return "", []string{"OTR request from " + peer + "; open the query and use /otr start to accept"}, nil
+	}
+	return a.dispatch("receive", peer, text, budget, write)
+}
+
+// Poll performs libotr's mandatory stale-key cleanup even when chat is idle.
+func (a *Account) Poll(write func(string, string) error) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.engine == nil || a.closed {
+		return nil
+	}
+	_, _, err := a.dispatch("poll", "", "", 80, write)
+	return err
+}
+
+// Rename protects the new nickname before the frontend can send to it. Trust is
+// never transferred to a new name: a fresh authenticated session is required.
+func (a *Account) Rename(old, next string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	p, err := a.policy()
+	if err != nil {
+		return err
+	}
+	_, pending := a.pending.Load(Fold(old))
+	if (!p[Fold(old)] && !pending) || strings.EqualFold(old, next) {
+		return nil
+	}
+	if !Peer(next) {
+		return errors.New("protected OTR contact changed to an unsupported nickname")
+	}
+	if err = a.acquire(); err != nil {
+		return err
+	}
+	p[Fold(next)] = true
+	if pending {
+		a.pending.Store(Fold(next), true)
+	}
+	if err = a.save(p); err != nil {
+		return err
+	}
+	a.reset()
+	return nil
+}
+
+// Require blocks plaintext immediately while the asynchronous start is queued.
+func (a *Account) Require(peer string) { a.pending.Store(Fold(peer), true) }
+
+func (a *Account) SetNick(nick string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.nick = strings.ToLower(nick)
+	if a.engine != nil {
+		_, _ = a.engine.run("nick", "", a.nick, 120)
+	}
+}
