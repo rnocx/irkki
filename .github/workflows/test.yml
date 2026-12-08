@@ -26,3 +26,53 @@ jobs:
       - run: go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 -tags ci ./...
       - run: go build ./cmd/irkki
       - run: go build -tags ci ./cmd/irkki
+
+  # The OTR backends need native libraries, so they get their own job. libotr
+  # gives OTRv3 alone; libotr-ng adds OTRv4 on top of it (and still speaks v3).
+  otr:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      OTR_PREFIX: ${{ github.workspace }}/.otr-prefix
+      CGO_ENABLED: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: Install OTR build dependencies
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            sudo apt-get update
+            sudo apt-get install -y gcc autoconf autoconf-archive automake libtool pkg-config \
+              libotr5-dev libgcrypt20-dev libsodium-dev libglib2.0-dev
+          else
+            brew install autoconf autoconf-archive automake libtool pkg-config libotr libgcrypt libsodium glib
+          fi
+      - name: Cache libotr-ng
+        id: otr-cache
+        uses: actions/cache@v6
+        with:
+          path: ${{ env.OTR_PREFIX }}
+          key: otr-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build-otr-deps.sh') }}
+      - name: Build libotr-ng
+        if: steps.otr-cache.outputs.cache-hit != 'true'
+        run: scripts/build-otr-deps.sh "$OTR_PREFIX"
+      - run: git clone --depth 1 https://github.com/rnocx/irkki-scripts ../irkki-scripts
+      - name: OTRv3 (libotr)
+        run: go test -race -tags 'ci libotr' ./internal/otr ./internal/irc ./internal/script ./internal/scripthost ./internal/tui ./internal/ui
+      - name: OTRv4 and OTRv3 (libotr-ng)
+        env:
+          PKG_CONFIG_PATH: ${{ env.OTR_PREFIX }}/lib/pkgconfig
+          LD_LIBRARY_PATH: ${{ env.OTR_PREFIX }}/lib
+        run: go test -race -tags 'ci libotrng' ./internal/otr ./internal/irc ./internal/script ./internal/scripthost ./internal/tui ./internal/ui
+      - name: Build both variants
+        env:
+          PKG_CONFIG_PATH: ${{ env.OTR_PREFIX }}/lib/pkgconfig
+        run: |
+          go build -tags 'ci libotr' -o /dev/null ./cmd/irkki
+          go build -tags 'ci libotrng' -o /dev/null ./cmd/irkki

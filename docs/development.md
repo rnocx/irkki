@@ -61,8 +61,18 @@ build dependencies, not runtime helper processes. The script sets libtool's
 command-length limit explicitly to prevent incorrect partial linking on modern
 macOS. Apple Silicon uses the library's portable 64-bit implementation.
 
+On Debian and Ubuntu, install the same tools from apt and run the same helper:
+
+```sh
+sudo apt-get install -y gcc autoconf autoconf-archive automake libtool pkg-config \
+  libotr5-dev libgcrypt20-dev libsodium-dev libglib2.0-dev
+scripts/build-otr-deps.sh "$HOME/.local/irkki-otr"
+PKG_CONFIG_PATH="$HOME/.local/irkki-otr/lib/pkgconfig" CGO_ENABLED=1 go build -tags libotrng -o irkki ./cmd/irkki
+```
+
 Keep the installation prefix available when running the resulting binary: the
-shared libraries are linked at that path. The usual Fyne dependencies above
+shared libraries are linked at that path. On Linux, add
+`LD_LIBRARY_PATH="$HOME/.local/irkki-otr/lib"` when you run it or its tests. The usual Fyne dependencies above
 still apply for desktop builds. For a terminal-only build with OTR, use
 `-tags 'ci libotrng'` with CGO enabled.
 
@@ -80,6 +90,11 @@ CGO_ENABLED=1 go build -tags libotr -o irkki ./cmd/irkki
 On Debian/Ubuntu the v3 library packages are `libotr5-dev libgcrypt20-dev
 pkg-config`. The v4 build additionally needs autoconf, autoconf-archive,
 automake, libtool, libsodium and glib development files.
+
+The `otr` job in `.github/workflows/test.yml` builds both backends on Linux and
+macOS and runs the OTR-related packages with `-tags 'ci libotr'` (v3) and
+`-tags 'ci libotrng'` (v4 and v3). It caches the libotr-ng prefix, keyed on
+`scripts/build-otr-deps.sh`, so bumping a pinned commit there rebuilds it.
 
 Builds without either backend report OTR unavailable and retain the plaintext
 guard for protected contacts. Enabling OTR in distributed archives requires
