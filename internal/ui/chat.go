@@ -17,6 +17,7 @@ import (
 	"fyne.io/fyne/v2/widget"
 	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/irc"
+	"github.com/rnocx/irkki/internal/otr"
 )
 
 const historyLimit = 1000
@@ -30,6 +31,7 @@ type chatLine struct {
 	Highlight, Action              bool
 	Historical, ServerTime, Unread bool
 	Kind                           core.EventKind
+	Lock                           otr.Lock // the padlock shown beside the nick
 }
 type mentionRef struct {
 	Buffer string
@@ -468,6 +470,9 @@ func (v *view) messageRow(line chatLine) fyne.CanvasObject {
 	}
 	if tag, ok := author.(*nickTag); ok {
 		tag.text.Alignment = fyne.TextAlignTrailing
+		if line.Lock != otr.LockNone {
+			author = container.NewBorder(nil, nil, nil, padlockIcon(line.Lock), tag)
+		}
 	}
 	// Use the same compact renderer for plain and IRC-formatted messages.
 	// Per-message theme overrides clear Fyne's global text caches on every

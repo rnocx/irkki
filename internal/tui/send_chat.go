@@ -43,7 +43,7 @@ func (a *app) sendIRCChat(n *network, target, body string, action, approved bool
 		if action {
 			line = "* " + n.ownNick(target) + " " + part
 		}
-		n.state.Buffer(target).Add(core.Entry{ID: id, Text: line, At: time.Now(), Live: true})
+		n.state.Buffer(target).Add(core.Entry{ID: id, Text: line, At: time.Now(), Live: true, Lock: outgoingLock(client, target)})
 	}
 	a.sentTo(selection{n, target}, gen)
 	go func() {

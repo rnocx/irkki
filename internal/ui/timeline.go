@@ -11,6 +11,7 @@ import (
 
 	"fyne.io/fyne/v2"
 	"github.com/rnocx/irkki/internal/irc"
+	"github.com/rnocx/irkki/internal/otr"
 )
 
 type historyRequest struct {
@@ -425,7 +426,7 @@ func (v *view) receiveHistory(batch *irc.HistoryBatch) {
 			continue
 		}
 		kind, _ := strconv.Atoi(m.Tags["irkki/event"])
-		line := chatLine{Kind: core.EventKind(kind), At: at.Local(), Author: m.Nick(), Text: text, Action: action, Account: m.Tags["account"], MessageID: m.Tags["msgid"], Historical: true, ServerTime: true, Highlight: m.Tags["irkki/relay-highlight"] == "1" || v.isHighlight(m.Nick(), text)}
+		line := chatLine{Kind: core.EventKind(kind), At: at.Local(), Author: m.Nick(), Text: text, Action: action, Account: m.Tags["account"], MessageID: m.Tags["msgid"], Historical: true, ServerTime: true, Lock: otr.ParseLock(m.Tags[otr.LockTag]), Highlight: m.Tags["irkki/relay-highlight"] == "1" || v.isHighlight(m.Nick(), text)}
 		target = v.canonical(target)
 		grouped[target] = append(grouped[target], line)
 	}

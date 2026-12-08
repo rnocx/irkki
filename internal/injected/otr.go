@@ -237,7 +237,7 @@ func (c *Client) echoPrivate(server, peer, nick, text string, action bool) {
 	}
 	v := map[string]json.RawMessage{
 		"nick": mustJSON(nick), "message": mustJSON(text), "channel": mustJSON(peer),
-		"self": mustJSON(true), "isAction": mustJSON(action),
+		"self": mustJSON(true), "isAction": mustJSON(action), lockField: mustJSON(string(otr.LockVerified)),
 	}
 	if line, added := c.line(b, v, false); added {
 		c.queue(wireResponse("line", b.wire.ID, line, "buffer_line_added"))
@@ -350,7 +350,7 @@ func (c *Client) otrIntercept(server, target string, v map[string]json.RawMessag
 		required, known := st.cached(sender)
 		if known {
 			if required {
-				v["message"] = mustJSON("[UNENCRYPTED] " + text)
+				v[lockField] = mustJSON(string(otr.LockPlain))
 			}
 			return false
 		}
@@ -363,6 +363,10 @@ func (c *Client) otrIntercept(server, target string, v map[string]json.RawMessag
 	}
 	return true
 }
+
+// lockField carries the padlock state on an event we built ourselves. Anything
+// the server sends under that name is discarded first.
+const lockField = "irkki_lock"
 
 const otrHistoryNote = "[OTR history: ciphertext cannot be replayed]"
 
@@ -377,13 +381,12 @@ func (c *Client) otrIncoming(server, target, sender, nick string, st *otrState, 
 	var plain string
 	var notices []string
 	var err error
-	label := ""
+	lock := otr.LockNone
 	if protocol {
 		plain, notices, err = st.acct.Receive(sender, text, otrBudget(nick, sender), c.writeOTR(server, st))
-		label = "[OTR] "
-		for _, notice := range notices {
-			if strings.Contains(notice, "UNVERIFIED OTR fingerprint") {
-				label = "[OTR UNVERIFIED] "
+		if err == nil && plain != "" {
+			if lock = st.acct.Trust(sender); lock == otr.LockNone {
+				lock = otr.LockUnverified // it decrypted, so never present it as plain
 			}
 		}
 	} else {
@@ -391,7 +394,7 @@ func (c *Client) otrIncoming(server, target, sender, nick string, st *otrState, 
 		required, err = st.check(sender)
 		plain = text
 		if required {
-			label = "[UNENCRYPTED] "
+			lock = otr.LockPlain
 		}
 	}
 	c.mu.Lock()
@@ -423,7 +426,10 @@ func (c *Client) otrIncoming(server, target, sender, nick string, st *otrState, 
 			return
 		}
 	}
-	v["message"] = mustJSON(label + plain)
+	v["message"] = mustJSON(plain)
+	if lock != otr.LockNone {
+		v[lockField] = mustJSON(string(lock))
+	}
 	c.deliverMessage(b, v)
 }
 

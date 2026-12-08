@@ -113,8 +113,11 @@ func TestOTRTwoInjectedClientsTalkEncrypted(t *testing.T) {
 	deadline := time.Now().Add(90 * time.Second)
 	for time.Now().Before(deadline) {
 		if err := alice.Input(toBob.wire.ID, secret); err == nil {
-			for _, l := range lines(bob, toAlice) {
-				if l == "[OTR] "+secret || l == "[OTR UNVERIFIED] "+secret {
+			for i, l := range lines(bob, toAlice) {
+				if l == secret {
+					if lock := lockOf(bob, toAlice, i); lock != otr.LockVerified {
+						t.Fatalf("a message from a verified peer has lock %q", lock)
+					}
 					goto received
 				}
 			}

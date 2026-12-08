@@ -76,7 +76,7 @@ func TestOTRClientEncryptsBeforeWireAndDecryptsBeforeScripts(t *testing.T) {
 					m.Prefix = x.src + "!u@host"
 					out, _, drop := x.dest.receiveOTR(m)
 					if !drop {
-						received = append(received, out.Params[1])
+						received = append(received, out.Params[1]+"|"+out.Tags[otr.LockTag])
 					}
 				}
 			}
@@ -112,14 +112,14 @@ func TestOTRClientEncryptsBeforeWireAndDecryptsBeforeScripts(t *testing.T) {
 		t.Fatalf("encrypted send: echo=%v err=%v", echo, err)
 	}
 	pump()
-	if len(received) != 1 || received[0] != "[OTR] wire secret" {
+	if len(received) != 1 || received[0] != "wire secret|verified" {
 		t.Fatalf("wrong plaintext: %q", received)
 	}
 	if err := b.Action("alice", "wire secret action"); err != nil {
 		t.Fatal(err)
 	}
 	pump()
-	if len(received) != 2 || received[1] != "\x01ACTION [OTR] wire secret action\x01" {
+	if len(received) != 2 || received[1] != "\x01ACTION wire secret action\x01|verified" {
 		t.Fatalf("wrong action: %q", received)
 	}
 }

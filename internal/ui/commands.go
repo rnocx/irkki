@@ -6,6 +6,7 @@ import (
 	"fyne.io/fyne/v2/dialog"
 	"github.com/rnocx/irkki/internal/command"
 	"github.com/rnocx/irkki/internal/core"
+	"github.com/rnocx/irkki/internal/otr"
 	"github.com/rnocx/irkki/internal/relay"
 	"github.com/rnocx/irkki/internal/scripthost"
 	"github.com/rnocx/irkki/internal/share"
@@ -469,6 +470,7 @@ func (v *view) markPendingFailed(target, text string, action bool) {
 		for j := range v.history[target] {
 			if v.history[target][j].ID == p.lineID {
 				v.history[target][j].Text += " [failed]"
+				v.history[target][j].Lock = otr.LockNone // it never went out encrypted
 				v.renderLines()
 				return
 			}

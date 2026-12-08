@@ -16,6 +16,7 @@ import (
 	"fyne.io/fyne/v2/widget"
 	"github.com/rnocx/irkki/internal/backend"
 	"github.com/rnocx/irkki/internal/irc"
+	"github.com/rnocx/irkki/internal/otr"
 	"github.com/rnocx/irkki/internal/relay"
 )
 
@@ -223,6 +224,9 @@ func (v *view) relayBuffer(b relay.Buffer, older bool) {
 		if kind := core.KindFromTags(line.Tags); kind != core.EventNone {
 			tags["irkki/event"] = strconv.Itoa(int(kind))
 		}
+		if lock := relayLock(group, line); lock != otr.LockNone {
+			tags[otr.LockTag] = string(lock)
+		}
 		author := relayAuthor(line)
 		text := line.Message
 		if author == "" {
@@ -278,6 +282,15 @@ func relayMembers(root relay.Group) []irc.Member {
 // "*", often padded or coloured.
 func relayIsAction(line relay.Line) bool {
 	return strings.TrimSpace(plainIRC(line.Prefix)) == "*"
+}
+
+// relayLock reads the padlock from a line. Only Injected sends it: its client
+// decrypts, so it knows. A WeeChat line can't claim it.
+func relayLock(v *view, line relay.Line) otr.Lock {
+	if !core.IsInjectedBackend(v.backendKind()) {
+		return otr.LockNone
+	}
+	return otr.LockFromLineTags(line.Tags)
 }
 
 func relayAuthor(line relay.Line) string {
@@ -352,7 +365,7 @@ func (v *view) relayResponse(response relay.Response) {
 				at = time.Now()
 			}
 			author := relayAuthor(line)
-			chat := chatLine{Author: author, Text: line.Message, At: at.Local(), ServerTime: true, MessageID: "relay:" + response.BufferID.String() + ":" + line.ID.String(), Highlight: line.Highlight, Kind: core.KindFromTags(line.Tags)}
+			chat := chatLine{Author: author, Text: line.Message, At: at.Local(), ServerTime: true, MessageID: "relay:" + response.BufferID.String() + ":" + line.ID.String(), Highlight: line.Highlight, Kind: core.KindFromTags(line.Tags), Lock: relayLock(group, line)}
 			if relayIsAction(line) {
 				chat.Action = true
 			}

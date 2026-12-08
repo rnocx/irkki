@@ -23,9 +23,9 @@ func (a *app) entryText(e core.Entry) string {
 		return gutter + stamp + "[" + tc(appearance.Readable(a.palette.ANSI[slot], a.palette)).String() + "]" + tview.Escape(clean(e.Kind.EventLine(appearance.Plain(e.Text)))) + "[-]"
 	}
 	if e.Highlight {
-		return a.highlightRow(stamp + a.chatText(e.Text))
+		return a.highlightRow(stamp + a.chatTextLocked(e.Text, e.Lock))
 	}
-	return gutter + stamp + a.chatText(e.Text)
+	return gutter + stamp + a.chatTextLocked(e.Text, e.Lock)
 }
 
 // gutter is the two-cell column in front of every chat row; mentions put a bar
