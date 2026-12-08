@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -12,10 +13,10 @@ import (
 	"golang.org/x/net/websocket"
 )
 
-func TestSupportsTyping(t *testing.T) {
-	for version, want := range map[string]bool{"0.7.0": false, "0.8.0": true, "0.10.1": true, "1.0.0": true, "2.0.0": true, "": false, "x.y": false, "0": false} {
-		if got := supportsTyping(version); got != want {
-			t.Errorf("supportsTyping(%q) = %v, want %v", version, got, want)
+func TestTypingSupported(t *testing.T) {
+	for version, want := range map[string]bool{"0.1.0": false, "0.6.0": false, "0.6.9": false, "0.7.0": true, "0.10.1": true, "1.0.0": true, "": false, "x.y": false} {
+		if got := typingSupported(apiNumber(version)); got != want {
+			t.Errorf("typingSupported(%q) = %v, want %v", version, got, want)
 		}
 	}
 }
@@ -31,22 +32,20 @@ func typingServer(t *testing.T, version string) (*Client, chan json.RawMessage, 
 	})
 	mux.Handle("/api", websocket.Handler(func(ws *websocket.Conn) {
 		defer ws.Close()
-		var initial []struct {
-			ID   string          `json:"request_id"`
-			Body json.RawMessage `json:"body"`
-		}
-		if websocket.JSON.Receive(ws, &initial) != nil {
+		initial, e := readInitial(ws)
+		if e != nil {
 			return
 		}
 		for _, req := range initial {
 			resp := Response{Code: 204, RequestID: req.ID}
 			switch req.ID {
 			case "version":
-				resp = Response{Code: 200, RequestID: req.ID, Type: "version", Body: json.RawMessage(`{"relay_api_version":"` + version + `"}`)}
+				resp = Response{Code: 200, RequestID: req.ID, Type: "version", Body: json.RawMessage(`{"relay_api_version":"` + version + `","relay_api_version_number":` + strconv.Itoa(apiNumber(version)) + `}`)}
 			case "snapshot", "hotlist":
 				resp = Response{Code: 200, RequestID: req.ID, Type: map[string]string{"snapshot": "buffers", "hotlist": "hotlist"}[req.ID], Body: json.RawMessage(`[]`)}
 			case "sync":
-				syncs <- req.Body
+				b, _ := json.Marshal(req.Body)
+				syncs <- b
 			}
 			websocket.JSON.Send(ws, resp)
 		}
@@ -90,14 +89,14 @@ func typingServer(t *testing.T, version string) (*Client, chan json.RawMessage, 
 }
 
 func TestTypingSentToNewRelay(t *testing.T) {
-	c, syncs, typings, _ := typingServer(t, "0.8.0")
+	c, syncs, typings, _ := typingServer(t, "0.7.0")
 	var sync map[string]any
 	json.Unmarshal(<-syncs, &sync)
 	if sync["typing"] != true {
 		t.Fatalf("sync must ask for typing: %v", sync)
 	}
 	if !c.TypingAvailable() {
-		t.Fatal("0.8.0 supports typing")
+		t.Fatal("0.7.0 supports typing")
 	}
 	if err := c.Typing(7, "active"); err != nil {
 		t.Fatal(err)
@@ -116,9 +115,9 @@ func TestTypingSentToNewRelay(t *testing.T) {
 }
 
 func TestTypingSkippedOnOldRelay(t *testing.T) {
-	c, _, typings, _ := typingServer(t, "0.7.0")
+	c, _, typings, _ := typingServer(t, "0.6.0")
 	if c.TypingAvailable() {
-		t.Fatal("0.7.0 has no typing")
+		t.Fatal("0.6.0 has no typing")
 	}
 	if err := c.Typing(7, "active"); err != nil {
 		t.Fatal(err)

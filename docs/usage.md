@@ -103,7 +103,7 @@ It needs a server that supports `message-tags`, and the server has to pass clien
 tags on. Whether soju, ZNC or your own server do so depends on their version
 and settings, so turn it on and ask someone to watch.
 
-Injected networks use Injected's own typing events instead of tags, in both directions. WeeChat Relay carries them too when the relay speaks API 0.8.0 or later (`POST /api/typing` and the `typing` sync option); older relays show and send nothing.
+Injected networks use Injected's own typing events instead of tags, in both directions. WeeChat Relay carries them too when the relay speaks API 0.7.0 or later (WeeChat 5.0) (`POST /api/typing` and the `typing` sync option); older relays show and send nothing.
 
 ## Selecting and copying
 

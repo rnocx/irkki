@@ -30,11 +30,8 @@ func TestRelaySnapshotRequestsAndCorrelatedInput(t *testing.T) {
 	})
 	mux.Handle("/api", websocket.Handler(func(ws *websocket.Conn) {
 		defer ws.Close()
-		var initial []request
-		if e := websocket.JSON.Receive(ws, &initial); e != nil {
-			return
-		}
-		if len(initial) != 4 {
+		initial, e := readInitial(ws)
+		if e != nil {
 			return
 		}
 		for _, req := range initial {
@@ -198,13 +195,13 @@ func TestHandshakeRequestsTOTPBeforeSendingCredentials(t *testing.T) {
 	cfg := Config{Password: "canary", TLS: server.Client().Transport.(*http.Transport).TLSClientConfig.Clone()}
 	u, _ := url.Parse(strings.Replace(server.URL, "https://", "wss://", 1) + "/api")
 	dial := (&net.Dialer{}).DialContext
-	err := probe(context.Background(), cfg, u, dial)
+	_, _, err := probe(context.Background(), cfg, u, dial)
 	var auth *AuthError
 	if !errors.As(err, &auth) || !auth.TOTP || authenticated != 0 {
 		t.Fatalf("unexpected challenge: %v (%d authenticated requests)", err, authenticated)
 	}
 	cfg.TOTP = "123456"
-	if err := probe(context.Background(), cfg, u, dial); err != nil {
+	if _, _, err := probe(context.Background(), cfg, u, dial); err != nil {
 		t.Fatal(err)
 	}
 	if authenticated != 1 {
@@ -213,7 +210,7 @@ func TestHandshakeRequestsTOTPBeforeSendingCredentials(t *testing.T) {
 }
 
 func TestHandshakeRejectsUnsupportedAuthentication(t *testing.T) {
-	for _, algorithm := range []string{`null`, `"sha512"`} {
+	for _, algorithm := range []string{`null`, `"md5"`} {
 		t.Run(algorithm, func(t *testing.T) {
 			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.URL.Path != "/api/handshake" || r.Header.Get("Authorization") != "" {
@@ -224,7 +221,7 @@ func TestHandshakeRejectsUnsupportedAuthentication(t *testing.T) {
 			defer server.Close()
 			cfg := Config{Password: "canary", TLS: server.Client().Transport.(*http.Transport).TLSClientConfig.Clone()}
 			u, _ := url.Parse(strings.Replace(server.URL, "https://", "wss://", 1) + "/api")
-			if err := probe(context.Background(), cfg, u, (&net.Dialer{}).DialContext); err == nil || !strings.Contains(err.Error(), "hash algorithm") {
+			if _, _, err := probe(context.Background(), cfg, u, (&net.Dialer{}).DialContext); err == nil || !strings.Contains(err.Error(), "hash algorithm") {
 				t.Fatal(err)
 			}
 		})
@@ -236,8 +233,8 @@ func TestCorrelatedPermissionFailureStopsSession(t *testing.T) {
 	mux.HandleFunc("/api/version", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(`{"relay_api_version":"2.0.0"}`)) })
 	mux.Handle("/api", websocket.Handler(func(ws *websocket.Conn) {
 		defer ws.Close()
-		var initial []request
-		if websocket.JSON.Receive(ws, &initial) != nil {
+		initial, e := readInitial(ws)
+		if e != nil {
 			return
 		}
 		for _, req := range initial {
@@ -286,4 +283,17 @@ func TestCorrelatedPermissionFailureStopsSession(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("missing session authentication error")
 	}
+}
+
+// readInitial collects the four requests Run sends on connect, one frame each.
+func readInitial(ws *websocket.Conn) ([]request, error) {
+	var out []request
+	for i := 0; i < 4; i++ {
+		var r request
+		if err := websocket.JSON.Receive(ws, &r); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, nil
 }

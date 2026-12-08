@@ -317,8 +317,8 @@ func (v *view) relayResponse(response relay.Response) {
 			return
 		}
 		if len(buffers) > 512 {
-			v.append("Server", "Relay has too many buffers (limit 512)")
-			return
+			v.append("Server", fmt.Sprintf("Relay has %d buffers, showing the first 512", len(buffers)))
+			buffers = buffers[:512]
 		}
 		for _, b := range buffers {
 			v.relayBuffer(b, false)

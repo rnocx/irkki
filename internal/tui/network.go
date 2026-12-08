@@ -5,11 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/rivo/tview"
 	"github.com/rnocx/irkki/internal/backend"
 	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/irc"
 	"github.com/rnocx/irkki/internal/relay"
-	"github.com/rivo/tview"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -204,7 +204,7 @@ func (a *app) connectNetwork(p core.Profile, password, totp string, focus bool) 
 				}
 			}
 		}
-		cfg := irc.Config{Debugf: core.Debugf, Address: p.Address, Nick: p.Nick, User: p.Nick, RealName: "Irkki terminal", SASLUser: p.SASLUser, SASLPassword: password, Plain: p.DisableTLS, TLSConfig: tlsConfig, DialContext: dial, Bouncer: p.Bouncer, BindNetwork: p.NetworkID}
+		cfg := irc.Config{OTRAccount: p.ID, Debugf: core.Debugf, Address: p.Address, Nick: p.Nick, User: p.Nick, RealName: "Irkki terminal", SASLUser: p.SASLUser, SASLPassword: password, Plain: p.DisableTLS, TLSConfig: tlsConfig, DialContext: dial, Bouncer: p.Bouncer, BindNetwork: p.NetworkID}
 		if p.Bouncer == "znc" && p.NetworkID == "" {
 			a.post(func() {
 				if generation == n.generation {
@@ -446,7 +446,7 @@ func (a *app) relayBuffer(n *network, b relay.Buffer) {
 		for _, line := range b.Lines {
 			if line.Displayed {
 				entry := relayEntryWithHighlights(line, false, n.ownNick(name), a.visual.HighlightKeywords)
-				entry.Unread = b.LastRead != 0 && line.ID > b.LastRead
+				entry.Unread = b.LastRead >= 0 && line.ID > b.LastRead
 				for _, tag := range line.Tags {
 					if tag == "unread" {
 						entry.Unread = true
@@ -456,7 +456,7 @@ func (a *app) relayBuffer(n *network, b relay.Buffer) {
 			}
 		}
 	}
-	if b.LastRead != 0 {
+	if b.LastRead >= 0 {
 		for _, entry := range buffer.Entries {
 			if entry.ID == "relay:"+b.LastRead.String() {
 				buffer.MarkRead(entry.At)
