@@ -83,8 +83,82 @@ jobs:
             dist/irkki-desktop_*.tar.gz
             dist/irkki-desktop_*.zip
 
+  # The same desktop build with OTRv3 and OTRv4. The OTR libraries are LGPL and
+  # shared, so they travel beside the binary and the binary is pointed at them
+  # (scripts/bundle-otr.sh). No Windows build: the libraries have no packaging
+  # there yet.
+  desktop-otr:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, goos: darwin, goarch: arm64 }
+          - { os: macos-15-intel, goos: darwin, goarch: amd64 }
+          - { os: ubuntu-24.04, goos: linux, goarch: amd64 }
+          - { os: ubuntu-24.04-arm, goos: linux, goarch: arm64 }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: Install Fyne build dependencies
+        if: matrix.goos == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgl1-mesa-dev xorg-dev libxkbcommon-dev libwayland-dev
+      - uses: ./.github/actions/otr-deps
+      - name: Build
+        env:
+          CGO_ENABLED: "1"
+          PKG_CONFIG_PATH: ${{ github.workspace }}/.otr-prefix/lib/pkgconfig
+          LD_LIBRARY_PATH: ${{ github.workspace }}/.otr-prefix/lib
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          built=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          pkg=github.com/rnocx/irkki
+          name=irkki-desktop-otr_${version}_${{ matrix.goos }}_${{ matrix.goarch }}
+          mkdir -p "dist/$name"
+          go build -trimpath -tags libotrng \
+            -ldflags "-s -w -X main.version=$version -X $pkg/internal/version.Version=$version -X $pkg/internal/version.BuildDate=$built" \
+            -o irkki ./cmd/irkki
+          cp LICENSE THIRD_PARTY_NOTICES.md README.md docs/otr.md "dist/$name/"
+          if [ "${{ matrix.goos }}" = darwin ]; then
+            # The app gets its own copy of the libraries, the bare binary another.
+            scripts/install.sh --binary "$PWD/irkki" --apps "$PWD/dist/$name"
+            app="dist/$name/Irkki.app/Contents"
+            scripts/bundle-otr.sh "$app/MacOS/irkki-bin" "$app/Frameworks" '@executable_path/../Frameworks'
+            codesign --force --deep --sign - "dist/$name/Irkki.app"
+            install -m 755 irkki "dist/$name/irkki"
+            scripts/bundle-otr.sh "dist/$name/irkki" "dist/$name/lib" '@executable_path/lib'
+          else
+            install -m 755 irkki "dist/$name/irkki"
+            scripts/bundle-otr.sh "dist/$name/irkki" "dist/$name/lib" '$ORIGIN/lib'
+          fi
+          # Fail the release if the bundle still reaches outside itself.
+          if [ "${{ matrix.goos }}" = darwin ]; then
+            leaks=$(otool -L "dist/$name/irkki" "dist/$name"/lib/* "dist/$name/Irkki.app/Contents/MacOS/irkki-bin" "dist/$name/Irkki.app/Contents/Frameworks"/* | grep -E "otr-prefix|/opt/homebrew|/usr/local" || true)
+          else
+            leaks=$(ldd "dist/$name/irkki" | grep -E "libotr|libgoldilocks|libgcrypt|libgpg-error|libsodium" | grep -v "$PWD/dist/$name/lib/" || true)
+          fi
+          if [ -n "$leaks" ]; then
+            echo "bundle still references libraries outside the archive:" >&2
+            echo "$leaks" >&2
+            exit 1
+          fi
+          cd dist
+          tar czf "$name.tar.gz" "$name"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: desktop-otr-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: dist/irkki-desktop-otr_*.tar.gz
+
   publish:
-    needs: [tui, desktop]
+    needs: [tui, desktop, desktop-otr]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v8
@@ -94,7 +168,7 @@ jobs:
       - name: Checksums
         run: |
           cd dist
-          sha256sum irkki_*.tar.gz irkki_*.zip irkki-desktop_*.tar.gz irkki-desktop_*.zip \
+          sha256sum irkki_*.tar.gz irkki_*.zip irkki-desktop_*.tar.gz irkki-desktop_*.zip irkki-desktop-otr_*.tar.gz \
             >"SHA256SUMS-${GITHUB_REF_NAME#v}"
           cat "SHA256SUMS-${GITHUB_REF_NAME#v}"
       - name: Create the release
