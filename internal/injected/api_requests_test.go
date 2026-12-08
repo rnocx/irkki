@@ -56,11 +56,24 @@ func TestAPIRequestPacing(t *testing.T) {
 		if time.Since(start) != 500*time.Millisecond {
 			t.Fatal("read pacing missing")
 		}
-		if err := a.wait(t.Context(), true); err != nil {
-			t.Fatal(err)
+		// Four sends may go together, the fifth waits for the bucket to drain.
+		for range 3 {
+			if err := a.wait(t.Context(), true); err != nil {
+				t.Fatal(err)
+			}
 		}
+		// Only the 500ms request spacing applies, not the 1.5s send interval.
 		if time.Since(start) != 2*time.Second {
-			t.Fatal("send pacing missing")
+			t.Fatalf("a burst of sends was held back until %v", time.Since(start))
+		}
+		// Over a longer run the bucket drains at one send per interval.
+		for range 16 {
+			if err := a.wait(t.Context(), true); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := time.Since(start); got < 16*apiSendInterval {
+			t.Fatalf("20 sends finished after %v, faster than the server drains them", got)
 		}
 	})
 }
