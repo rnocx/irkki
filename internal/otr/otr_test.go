@@ -140,6 +140,7 @@ func TestTrustVerifiesTheFingerprintLastShown(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := New(dir, "me")
+	defer a.Close()
 	d := &scriptedDriver{}
 	a.engine = d
 	noWrite := func(string, string) error { return nil }
