@@ -97,7 +97,13 @@ func TestOTRTwoInjectedClientsTalkEncrypted(t *testing.T) {
 					if op == "trust" {
 						arg = "" // trust takes the fingerprint that was just shown
 					}
-					if _, err := c.OTRControl(id, op, arg); err != nil {
+					_, err := c.OTRControl(id, op, arg)
+					if err != nil && strings.Contains(err.Error(), "No encrypted") {
+						// Both sides started at once, so a second handshake can
+						// still be settling when the first fingerprint shows up.
+						break
+					}
+					if err != nil {
 						t.Fatal(err)
 					}
 					return
