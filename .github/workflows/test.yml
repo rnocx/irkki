@@ -53,13 +53,15 @@ jobs:
           PKG_CONFIG_PATH: ${{ env.OTR_PREFIX }}/lib/pkgconfig
           LD_LIBRARY_PATH: ${{ env.OTR_PREFIX }}/lib
         run: go test -race -tags 'ci libotrng' ./internal/otr ./internal/irc ./internal/injected ./internal/script ./internal/scripthost ./internal/tui ./internal/ui
-      - name: DEBUG native backtrace of the libotr crash
+      - name: DEBUG native backtrace of the libotr-ng crash
         if: failure() && runner.os == 'Linux'
+        env:
+          PKG_CONFIG_PATH: ${{ env.OTR_PREFIX }}/lib/pkgconfig
+          LD_LIBRARY_PATH: ${{ env.OTR_PREFIX }}/lib
         run: |
           sudo apt-get install -y gdb >/dev/null
-          lscpu | grep -E "Model name|Flags" | cut -c1-300
-          go test -c -race -tags 'ci libotr' -o "$RUNNER_TEMP/otr.test" ./internal/otr
-          gdb -batch -ex run -ex bt -ex 'info registers rip' -ex 'x/6i $pc' --args "$RUNNER_TEMP/otr.test" -test.run TestTrustVerifies 2>&1 | tail -40
+          go test -c -tags 'ci libotrng' -o "$RUNNER_TEMP/ng.test" ./internal/otr
+          gdb -batch -ex run -ex bt -ex 'x/4i $pc' --args "$RUNNER_TEMP/ng.test" 2>&1 | grep -v "^\[" | tail -30
       - uses: ./.github/actions/signal-deps
       - name: Signal protocol with OTRv4 (libsignal)
         env:
