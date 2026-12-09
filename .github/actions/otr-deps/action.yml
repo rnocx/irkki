@@ -26,6 +26,4 @@ runs:
     - name: Build libotr-ng
       if: steps.cache.outputs.cache-hit != 'true'
       shell: bash
-      env:
-        IRKKI_SKIP_OTRNG_TESTS: ${{ runner.os == 'Linux' && '1' || '' }}
       run: scripts/build-otr-deps.sh "${{ github.workspace }}/.otr-prefix"
