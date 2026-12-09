@@ -491,3 +491,15 @@ helper installs these additional libraries only into the user-selected prefix;
 no library source is copied into Irkki. The adapter is MIT licensed. Distributing
 shared libraries with an application requires preserving their notices and
 meeting their applicable license requirements.
+
+# Optional Signal protocol support
+
+Builds using `-tags libsignal` link Signal's
+[libsignal](https://github.com/signalapp/libsignal) (v0.109.1) statically
+through its C interface. libsignal is licensed under the GNU Affero General
+Public License version 3. A binary that includes it is therefore distributed
+under AGPL-3.0 as a whole, and the release archives that include it carry
+the license text and say where the corresponding source is. Builds without
+this tag do not contain libsignal and remain under Irkki's MIT license.
+`internal/signalproto` is Irkki's own wrapper code. `scripts/build-signal-deps.sh`
+pins the libsignal release it builds.

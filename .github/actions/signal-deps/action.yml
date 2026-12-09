@@ -1,0 +1,28 @@
+name: Signal dependencies
+description: Build the pinned libsignal C library into .signal-prefix in the workspace.
+outputs:
+  prefix:
+    description: Directory libsignal was installed into.
+    value: ${{ github.workspace }}/.signal-prefix
+runs:
+  using: composite
+  steps:
+    - name: Install build tools
+      shell: bash
+      run: |
+        if [ "$RUNNER_OS" = Linux ]; then
+          sudo apt-get update
+          sudo apt-get install -y protobuf-compiler cmake clang
+        else
+          brew install protobuf cmake
+        fi
+    - name: Cache libsignal
+      id: cache
+      uses: actions/cache@v6
+      with:
+        path: ${{ github.workspace }}/.signal-prefix
+        key: signal-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build-signal-deps.sh') }}
+    - name: Build libsignal
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: scripts/build-signal-deps.sh "${{ github.workspace }}/.signal-prefix"

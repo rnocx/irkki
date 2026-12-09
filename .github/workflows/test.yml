@@ -53,6 +53,17 @@ jobs:
           PKG_CONFIG_PATH: ${{ env.OTR_PREFIX }}/lib/pkgconfig
           LD_LIBRARY_PATH: ${{ env.OTR_PREFIX }}/lib
         run: go test -race -tags 'ci libotrng' ./internal/otr ./internal/irc ./internal/injected ./internal/script ./internal/scripthost ./internal/tui ./internal/ui
+      - uses: ./.github/actions/signal-deps
+      - name: Signal protocol with OTRv4 (libsignal)
+        env:
+          CGO_CFLAGS: -I${{ github.workspace }}/.signal-prefix/include
+          CGO_LDFLAGS: -L${{ github.workspace }}/.signal-prefix/lib
+          PKG_CONFIG_PATH: ${{ env.OTR_PREFIX }}/lib/pkgconfig
+          LD_LIBRARY_PATH: ${{ env.OTR_PREFIX }}/lib
+        run: |
+          go test -race -tags 'ci libsignal' ./internal/signalproto ./internal/otr
+          go test -race -tags 'ci libotrng libsignal' ./internal/otr ./internal/irc ./internal/injected ./internal/script
+          go build -tags 'ci libotrng libsignal' -o /dev/null ./cmd/irkki
       - name: Build both variants
         env:
           PKG_CONFIG_PATH: ${{ env.OTR_PREFIX }}/lib/pkgconfig
