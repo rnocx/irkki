@@ -39,7 +39,6 @@ func otrClient(t *testing.T) (*Client, *sentBodies) {
 	t.Setenv("XDG_CONFIG_HOME", home)
 	t.Setenv("APPDATA", home)
 	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
 	sent := &sentBodies{}
 	c := &Client{
 		ctx: ctx, cancel: cancel, events: make(chan relay.Event, 256), buffers: map[relay.ID]*buffer{}, keys: map[string]relay.ID{},
@@ -51,6 +50,16 @@ func otrClient(t *testing.T) (*Client, *sentBodies) {
 		sent.add(r.URL.Path, string(body))
 		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"ok":true}`)), Header: make(http.Header)}, nil
 	})}}
+	// Stop the background loops and release the identity locks before the
+	// temporary directory goes, or Windows cannot delete the open lock file.
+	t.Cleanup(func() {
+		cancel()
+		c.otrMu.Lock()
+		defer c.otrMu.Unlock()
+		for _, st := range c.otrs {
+			st.acct.Close()
+		}
+	})
 	return c, sent
 }
 

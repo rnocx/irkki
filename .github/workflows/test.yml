@@ -47,12 +47,12 @@ jobs:
       - uses: ./.github/actions/otr-deps
       - run: git clone --depth 1 https://github.com/rnocx/irkki-scripts ../irkki-scripts
       - name: OTRv3 (libotr)
-        run: go test -race -tags 'ci libotr' ./internal/otr ./internal/irc ./internal/injected ./internal/script ./internal/scripthost ./internal/tui ./internal/ui
+        run: go test -race -p 2 -tags 'ci libotr' ./internal/otr ./internal/irc ./internal/injected ./internal/script ./internal/scripthost ./internal/tui ./internal/ui
       - name: OTRv4 and OTRv3 (libotr-ng)
         env:
           PKG_CONFIG_PATH: ${{ env.OTR_PREFIX }}/lib/pkgconfig
           LD_LIBRARY_PATH: ${{ env.OTR_PREFIX }}/lib
-        run: go test -race -tags 'ci libotrng' ./internal/otr ./internal/irc ./internal/injected ./internal/script ./internal/scripthost ./internal/tui ./internal/ui
+        run: go test -race -p 2 -tags 'ci libotrng' ./internal/otr ./internal/irc ./internal/injected ./internal/script ./internal/scripthost ./internal/tui ./internal/ui
       - uses: ./.github/actions/signal-deps
       - name: Signal protocol with OTRv4 (libsignal)
         env:
@@ -61,8 +61,8 @@ jobs:
           PKG_CONFIG_PATH: ${{ env.OTR_PREFIX }}/lib/pkgconfig
           LD_LIBRARY_PATH: ${{ env.OTR_PREFIX }}/lib
         run: |
-          go test -race -tags 'ci libsignal' ./internal/signalproto ./internal/otr
-          go test -race -tags 'ci libotrng libsignal' ./internal/otr ./internal/irc ./internal/injected ./internal/script
+          go test -race -p 2 -tags 'ci libsignal' ./internal/signalproto ./internal/otr
+          go test -race -p 2 -tags 'ci libotrng libsignal' ./internal/otr ./internal/irc ./internal/injected ./internal/script
           go build -tags 'ci libotrng libsignal' -o /dev/null ./cmd/irkki
       - name: Build both variants
         env:
