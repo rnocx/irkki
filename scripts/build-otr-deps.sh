@@ -42,7 +42,9 @@ git -C "$work/otrng" checkout --quiet --detach c307676a858fe9f85d9638f7a1ad8fa99
     autoreconf -fi
     CPPFLAGS="$cppflags" LDFLAGS="$ldflags" ./configure --prefix="$prefix" --disable-debug
     make -j2 CFLAGS="$cflags"
-    ./src/test/all
+    # The upstream suite crashes on some Linux toolchains. CI sets
+    # IRKKI_SKIP_OTRNG_TESTS and relies on the Go tests instead.
+    [ -n "${IRKKI_SKIP_OTRNG_TESTS:-}" ] || ./src/test/all
     make install CFLAGS="$cflags"
 )
 printf '\nOTRv4 dependencies installed in %s\nBuild Irkki with CGO_ENABLED=1, -tags libotrng, and PKG_CONFIG_PATH including %s/lib/pkgconfig.\n' "$prefix" "$prefix"

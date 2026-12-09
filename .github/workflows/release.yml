@@ -12,6 +12,7 @@ jobs:
   # Terminal-only archives: pure Go, cross-compiled, no C libraries needed at
   # run time. This is what scripts/release.sh has always produced.
   tui:
+    if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

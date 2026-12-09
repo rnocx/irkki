@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -98,7 +99,7 @@ func regular(path string) error {
 	if err != nil {
 		return err
 	}
-	if !st.Mode().IsRegular() || st.Mode().Perm()&0077 != 0 {
+	if !st.Mode().IsRegular() || privateMode(st.Mode()) {
 		return fmt.Errorf("OTR file must be a private regular file: %s", path)
 	}
 	return nil
@@ -123,6 +124,14 @@ func (a *Account) policy() (map[string]bool, error) {
 	}
 	return p, nil
 }
+
+// privateMode reports whether no group or other permission bits are set.
+// Windows does not carry Unix permission bits, so the check passes there and
+// the user profile ACLs do the protecting.
+func privateMode(m os.FileMode) bool {
+	return runtime.GOOS == "windows" || m.Perm()&0077 == 0
+}
+
 func (a *Account) acquire() error {
 	if a.closed {
 		return errors.New("OTR connection is closed")
@@ -134,7 +143,7 @@ func (a *Account) acquire() error {
 	if err != nil {
 		return err
 	}
-	if !st.IsDir() || st.Mode().Perm()&0077 != 0 {
+	if !st.IsDir() || !privateMode(st.Mode()) {
 		return errors.New("OTR account directory must be private and not a symlink")
 	}
 	if a.lock != nil {
