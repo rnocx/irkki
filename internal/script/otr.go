@@ -8,7 +8,7 @@ import (
 	lua "github.com/yuin/gopher-lua"
 )
 
-// irkki.otr(buffer, operation[, fullFingerprint]) is a control API. It never
+// irkki.otr(buffer, operation[, fullFingerprint or protocol]) is a control API. It never
 // exposes private keys, plaintext encryption functions, or an insecure send.
 func (s *Script) apiOTR(L *lua.LState) int {
 	if !s.granted(PermEncryption) {
@@ -28,15 +28,20 @@ func (s *Script) apiOTR(L *lua.LState) int {
 	op := L.CheckString(2)
 	arg := L.OptString(3, "")
 	switch op {
-	case "start", "stop", "status", "off", "trust":
+	case "start":
+		if arg != "" && arg != otr.ProtoOTR && arg != otr.ProtoSignal {
+			L.ArgError(3, "start takes otr or signal")
+		}
+	case "stop", "status", "off", "trust":
 		if arg != "" {
 			L.ArgError(3, "this operation takes no fingerprint")
 		}
 	case "verify":
 		arg = strings.ReplaceAll(arg, " ", "")
 		raw, err := hex.DecodeString(arg)
-		if err != nil || (len(raw) != 20 && len(raw) != 56) {
-			L.ArgError(3, "enter the full 40- or 112-hex-digit fingerprint checked out of band")
+		digits := len(arg) == 60 && strings.Trim(arg, "0123456789") == ""
+		if !digits && (err != nil || (len(raw) != 20 && len(raw) != 56)) {
+			L.ArgError(3, "enter the full fingerprint (40 or 112 hex digits) or the 60-digit Signal safety number checked out of band")
 		}
 	default:
 		L.ArgError(2, "use start, stop, status, verify, trust or off")

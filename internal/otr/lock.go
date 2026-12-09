@@ -47,7 +47,7 @@ func LockFromLineTags(tags []string) Lock {
 func (a *Account) Trust(peer string) Lock {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.engine == nil || a.closed {
+	if a.closed || a.driverFor(peer) == nil {
 		return LockNone
 	}
 	_, notices, err := a.dispatch("status", peer, "", 80, func(string, string) error { return nil })

@@ -46,6 +46,13 @@ type Account struct {
 	// while notices and raw lines stay blocked. It is kept in memory only, so
 	// after a restart a required contact is blocked again until stopped anew.
 	stopped map[string]bool
+	// why says what last ended the engine, so a later "not established" can
+	// name the cause instead of leaving it a mystery.
+	why string
+	// sig is the Signal engine, started the first time a contact uses it.
+	sig driver
+	// proto remembers which engine each contact uses. Absent means OTR.
+	proto map[string]string
 }
 
 // Stopped reports whether the user ended the session with peer and chose to
@@ -152,7 +159,15 @@ func (a *Account) save(p map[string]bool) error {
 	if err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(a.dir, ".required-")
+	return a.writeFile("required.json", b)
+}
+
+// writeFile replaces a file in the account directory atomically, so a crash
+// leaves either the old contents or the new, never half of each.
+func (a *Account) writeFile(target string, b []byte) error { return writeAtomic(a.dir, target, b) }
+
+func writeAtomic(dir, target string, b []byte) error {
+	f, err := os.CreateTemp(dir, ".write-")
 	if err != nil {
 		return err
 	}
@@ -169,10 +184,10 @@ func (a *Account) save(p map[string]bool) error {
 	if err = f.Close(); err != nil {
 		return err
 	}
-	if err = os.Rename(name, filepath.Join(a.dir, "required.json")); err != nil {
+	if err = os.Rename(name, filepath.Join(dir, target)); err != nil {
 		return err
 	}
-	d, err := os.Open(a.dir)
+	d, err := os.Open(dir)
 	if err != nil {
 		return err
 	}
@@ -196,6 +211,7 @@ func (a *Account) init() error {
 		return err
 	}
 	a.engine = d
+	a.why = ""
 	return nil
 }
 func (a *Account) reset() {
@@ -203,6 +219,110 @@ func (a *Account) reset() {
 		a.engine.close()
 		a.engine = nil
 	}
+	if a.sig != nil {
+		a.sig.close()
+		a.sig = nil
+	}
+}
+
+// protocols loads which engine each contact uses. It fails closed like the
+// policy file: a damaged file must not silently put a contact back on a
+// different engine.
+func (a *Account) protocols() (map[string]string, error) {
+	if a.proto != nil {
+		return a.proto, nil
+	}
+	path := filepath.Join(a.dir, "protocols.json")
+	if err := regular(path); err != nil {
+		return nil, err
+	}
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		a.proto = map[string]string{}
+		return a.proto, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var m map[string]string
+	if len(data) > 65536 || json.Unmarshal(data, &m) != nil || m == nil {
+		return nil, errors.New("cannot read the OTR protocol choices; plaintext is blocked")
+	}
+	a.proto = m
+	return m, nil
+}
+
+// protoOf is the engine a contact uses.
+func (a *Account) protoOf(peer string) (string, error) {
+	m, err := a.protocols()
+	if err != nil {
+		return "", err
+	}
+	if m[Fold(peer)] == ProtoSignal {
+		return ProtoSignal, nil
+	}
+	return ProtoOTR, nil
+}
+
+func (a *Account) setProto(peer, proto string) error {
+	m, err := a.protocols()
+	if err != nil {
+		return err
+	}
+	next := make(map[string]string, len(m)+1)
+	for k, v := range m {
+		next[k] = v
+	}
+	if proto == ProtoSignal {
+		next[Fold(peer)] = ProtoSignal
+	} else {
+		delete(next, Fold(peer))
+	}
+	b, err := json.Marshal(next)
+	if err != nil {
+		return err
+	}
+	if err = a.writeFile("protocols.json", b); err != nil {
+		return err
+	}
+	a.proto = next
+	return nil
+}
+
+// driverFor is the running engine for a contact, or nil if it hasn't started.
+func (a *Account) driverFor(peer string) driver {
+	if proto, err := a.protoOf(peer); err == nil && proto == ProtoSignal {
+		return a.sig
+	}
+	return a.engine
+}
+
+// ensure starts the engine a contact uses.
+func (a *Account) ensure(peer string) error {
+	proto, err := a.protoOf(peer)
+	if err != nil {
+		return err
+	}
+	if proto != ProtoSignal {
+		return a.init()
+	}
+	if a.sig != nil {
+		return nil
+	}
+	if err := a.acquire(); err != nil {
+		return err
+	}
+	for _, name := range []string{"signal-state", "signal-state.tmp", "signal-meta.json", "signal-meta.json.tmp"} {
+		if err := regular(filepath.Join(a.dir, name)); err != nil {
+			return err
+		}
+	}
+	d, err := newSignalDriver(a.dir, a.nick)
+	if err != nil {
+		return err
+	}
+	a.sig = d
+	return nil
 }
 func (a *Account) Close() {
 	a.mu.Lock()
@@ -283,10 +403,14 @@ func (a *Account) remember(peer string, notices []string) {
 }
 
 func (a *Account) dispatch(op, peer, text string, budget int, write func(string, string) error) (string, []string, error) {
-	if a.engine == nil {
+	drv := a.driverFor(peer)
+	if drv == nil {
+		if a.why != "" {
+			return "", nil, errors.New("OTR session is not established (" + a.why + "); use /otr start")
+		}
 		return "", nil, errors.New("OTR session is not established; use /otr start")
 	}
-	packets, err := a.engine.run(op, strings.ToLower(peer), text, budget)
+	packets, err := drv.run(op, strings.ToLower(peer), text, budget)
 	if err != nil {
 		return "", nil, err
 	}
@@ -295,13 +419,16 @@ func (a *Account) dispatch(op, peer, text string, budget int, write func(string,
 	for _, p := range packets {
 		switch p.kind {
 		case 1:
-			if !Peer(p.peer) || !strings.HasPrefix(p.text, "?OTR") || len(p.text) > budget || strings.ContainsAny(p.text, "\r\n\x00") {
+			if !Peer(p.peer) || !IsFrame(p.text) || len(p.text) > budget || strings.ContainsAny(p.text, "\r\n\x00") {
+				a.why = fmt.Sprintf("the engine produced a %d-byte frame for a %d-byte limit", len(p.text), budget)
 				a.reset()
 				return "", nil, errors.New("invalid OTR wire frame")
 			}
+			// A frame that could not be sent loses that message or step, but the
+			// session itself is intact. Tearing it down would turn one network
+			// hiccup into "not established" for good.
 			if err = write(p.peer, p.text); err != nil {
-				a.reset()
-				return "", nil, err
+				return "", nil, fmt.Errorf("an OTR frame was not sent (the session is kept): %w", err)
 			}
 		case 2:
 			if !utf8.ValidString(p.text) || strings.ContainsAny(p.text, "\r\n\x00") {
@@ -333,24 +460,53 @@ func (a *Account) Control(op, peer, arg string, budget int, write func(string, s
 	default:
 		return nil, errors.New("unknown OTR operation")
 	}
+	proto, err := a.protoOf(peer)
+	if err != nil {
+		return nil, err
+	}
+	var switchTo string
+	if op == "start" {
+		switch arg {
+		case "":
+		case ProtoOTR, ProtoSignal:
+			switchTo, arg = arg, ""
+			if switchTo == ProtoSignal && !SignalAvailable() {
+				return nil, ErrSignalUnavailable
+			}
+		default:
+			return nil, errors.New("start takes otr or signal")
+		}
+	}
+	if switchTo != "" {
+		proto = switchTo
+	}
 	if op == "trust" {
 		if arg != "" {
 			return nil, errors.New("trust takes no fingerprint; use verify <fingerprint> to type one")
 		}
-		if a.engine == nil {
+		if a.driverFor(peer) == nil && proto != ProtoSignal {
 			return nil, errors.New("start OTR and complete negotiation before verifying")
 		}
-		if arg = a.shown[Fold(peer)]; arg == "" {
-			return nil, errors.New("no peer fingerprint has been shown yet; run /otr status, compare it with " + peer + " another way, then /otr trust")
+		if proto != ProtoSignal {
+			if arg = a.shown[Fold(peer)]; arg == "" {
+				return nil, errors.New("no peer fingerprint has been shown yet; run /otr status, compare it with " + peer + " another way, then /otr trust")
+			}
+			op = "verify"
 		}
-		op = "verify"
 	} else if op == "verify" {
 		v := strings.ReplaceAll(arg, " ", "")
-		b, err := hex.DecodeString(v)
-		if err != nil || (len(b) != 20 && len(b) != 56) {
-			return nil, errors.New("enter the complete 40- or 112-hex-digit fingerprint checked with your contact")
+		if proto == ProtoSignal {
+			if len(v) != 60 || strings.Trim(v, "0123456789") != "" {
+				return nil, errors.New("enter the complete 60-digit safety number checked with your contact")
+			}
+			arg = v
+		} else {
+			b, err := hex.DecodeString(v)
+			if err != nil || (len(b) != 20 && len(b) != 56) {
+				return nil, errors.New("enter the complete 40- or 112-hex-digit fingerprint checked with your contact")
+			}
+			arg = strings.ToUpper(v)
 		}
-		arg = strings.ToUpper(v)
 	}
 	if err := a.acquire(); err != nil {
 		return nil, err
@@ -362,6 +518,17 @@ func (a *Account) Control(op, peer, arg string, budget int, write func(string, s
 	if op == "start" || op == "off" {
 		delete(a.stopped, Fold(peer))
 	}
+	if switchTo != "" {
+		if cur, _ := a.protoOf(peer); cur != switchTo {
+			// End whatever the old engine had going before the contact moves.
+			if a.driverFor(peer) != nil {
+				_, _, _ = a.dispatch("stop", peer, "", budget, write)
+			}
+			if err = a.setProto(peer, switchTo); err != nil {
+				return nil, err
+			}
+		}
+	}
 	if op == "start" {
 		p[Fold(peer)] = true
 		if err = a.save(p); err != nil {
@@ -370,8 +537,17 @@ func (a *Account) Control(op, peer, arg string, budget int, write func(string, s
 		a.pending.Delete(Fold(peer))
 	}
 	if op == "off" {
-		if a.engine != nil {
-			if _, _, err = a.dispatch("stop", peer, "", budget, write); err != nil {
+		stopOp := "stop"
+		if proto == ProtoSignal {
+			// Turning Signal off also forgets the contact's key, so a new one
+			// starts unverified.
+			stopOp = "off"
+			if err = a.ensure(peer); err != nil {
+				return nil, err
+			}
+		}
+		if a.driverFor(peer) != nil {
+			if _, _, err = a.dispatch(stopOp, peer, "", budget, write); err != nil {
 				return nil, err
 			}
 		}
@@ -382,20 +558,20 @@ func (a *Account) Control(op, peer, arg string, budget int, write func(string, s
 		a.pending.Delete(Fold(peer))
 		return []string{"OTR disabled for " + peer + "; plaintext sends are now allowed"}, nil
 	}
-	if op == "status" && a.engine == nil {
+	if op == "status" && a.driverFor(peer) == nil && proto != ProtoSignal {
 		if p[Fold(peer)] {
 			return []string{"OTR required for " + peer + "; no session, plaintext sends blocked; use /otr start"}, nil
 		}
 		return []string{"OTR disabled for " + peer}, nil
 	}
-	if op == "stop" && a.engine == nil {
+	if op == "stop" && a.driverFor(peer) == nil && proto != ProtoSignal {
 		a.markStopped(peer, p)
 		return []string{"No active OTR session. Messages to " + peer + " will be sent as plaintext and marked unencrypted"}, nil
 	}
-	if op == "verify" && a.engine == nil {
+	if op == "verify" && a.driverFor(peer) == nil && proto != ProtoSignal {
 		return nil, errors.New("start OTR and complete negotiation before verifying")
 	}
-	if err = a.init(); err != nil {
+	if err = a.ensure(peer); err != nil {
 		return nil, err
 	}
 	_, notices, err := a.dispatch(op, peer, arg, budget, write)
@@ -429,6 +605,14 @@ func (a *Account) Send(peer, text string, budget int, write func(string, string)
 	if !Peer(peer) || len(text) > 8000 || strings.ContainsAny(text, "\r\n\x00") {
 		return true, errors.New("invalid OTR peer or text")
 	}
+	if proto, perr := a.protoOf(peer); perr != nil {
+		return true, perr
+	} else if proto == ProtoSignal {
+		// Signal sessions survive a restart, so bring the engine back up.
+		if err = a.ensure(peer); err != nil {
+			return true, err
+		}
+	}
 	if strings.ContainsRune(text, '\x01') && !(strings.HasPrefix(text, "\x01ACTION ") && strings.HasSuffix(text, "\x01") && strings.Count(text, "\x01") == 2) {
 		return true, errors.New("OTR supports encrypted chat and ACTION only")
 	}
@@ -446,7 +630,7 @@ func (a *Account) Receive(peer, text string, budget int, write func(string, stri
 	if err != nil {
 		return "", nil, err
 	}
-	if strings.HasPrefix(text, "?OTR") && !strings.HasPrefix(text, "?OTR Error") {
+	if IsFrame(text) && !strings.HasPrefix(text, "?OTR Error") {
 		delete(a.stopped, Fold(peer)) // they want encryption again
 	}
 	var accepted []string
@@ -455,11 +639,21 @@ func (a *Account) Receive(peer, text string, budget int, write func(string, stri
 		// a command only left the other side hanging. Protection starts here, so
 		// nothing goes to them in plaintext, and sending stays held until their
 		// fingerprint is verified like any other session.
-		if !Peer(peer) || !strings.HasPrefix(text, "?OTR") || strings.HasPrefix(text, "?OTR Error") {
+		if !Peer(peer) || !IsFrame(text) || strings.HasPrefix(text, "?OTR Error") {
 			return "", nil, nil
+		}
+		if IsSignalFrame(text) && !SignalAvailable() {
+			return "", nil, nil // we can't speak it, so don't claim to
 		}
 		if err = a.acquire(); err != nil {
 			return "", nil, err
+		}
+		// The first frame picks the engine. After that the contact keeps it, so
+		// a stray frame from the other engine can't move a protected contact.
+		if IsSignalFrame(text) {
+			if err = a.setProto(peer, ProtoSignal); err != nil {
+				return "", nil, err
+			}
 		}
 		p[Fold(peer)] = true
 		if err = a.save(p); err != nil {
@@ -467,12 +661,23 @@ func (a *Account) Receive(peer, text string, budget int, write func(string, stri
 		}
 		a.pending.Delete(Fold(peer))
 		accepted = []string{"OTR request from " + peer + " accepted; plaintext sends to them are now blocked"}
+		if IsSignalFrame(text) {
+			accepted = []string{"Signal request from " + peer + " accepted; plaintext sends to them are now blocked"}
+		}
 	}
-	if a.engine == nil {
+	proto, perr := a.protoOf(peer)
+	if perr != nil {
+		return "", nil, perr
+	}
+	// A frame from the other engine would be read as plain text by this one.
+	if IsFrame(text) && IsSignalFrame(text) != (proto == ProtoSignal) {
+		return "", accepted, nil
+	}
+	if a.driverFor(peer) == nil {
 		if err = a.acquire(); err != nil {
 			return "", nil, err
 		}
-		if err = a.init(); err != nil {
+		if err = a.ensure(peer); err != nil {
 			return "", nil, err
 		}
 	}
@@ -484,7 +689,15 @@ func (a *Account) Receive(peer, text string, budget int, write func(string, stri
 func (a *Account) Poll(write func(string, string) error) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.engine == nil || a.closed {
+	if a.closed {
+		return nil
+	}
+	if a.sig != nil {
+		if _, err := a.sig.run("poll", "", "", 80); err != nil {
+			return err
+		}
+	}
+	if a.engine == nil {
 		return nil
 	}
 	_, _, err := a.dispatch("poll", "", "", 80, write)
@@ -511,12 +724,18 @@ func (a *Account) Rename(old, next string) error {
 		return err
 	}
 	p[Fold(next)] = true
+	if proto, _ := a.protoOf(old); proto == ProtoSignal {
+		if err = a.setProto(next, ProtoSignal); err != nil {
+			return err
+		}
+	}
 	if pending {
 		a.pending.Store(Fold(next), true)
 	}
 	if err = a.save(p); err != nil {
 		return err
 	}
+	a.why = old + " changed nickname to " + next + ", which needs a new session"
 	a.reset()
 	return nil
 }
@@ -543,12 +762,21 @@ func (a *Account) SetNick(nick string) {
 	if a.engine != nil {
 		_, _ = a.engine.run("nick", "", a.nick, 120)
 	}
+	if a.sig != nil {
+		_, _ = a.sig.run("nick", "", a.nick, 120)
+	}
 }
 
 // FrameKind names a protocol frame for logs: a query, a fragment (with its
 // position), or a data or handshake message. The frame's content stays out.
 func FrameKind(text string) string {
 	switch {
+	case IsSignalFrame(text):
+		parts := strings.SplitN(text, "|", 5)
+		if len(parts) == 5 {
+			return "signal-fragment " + parts[2] + "/" + parts[3]
+		}
+		return "signal"
 	case strings.HasPrefix(text, "?OTR Error"):
 		return "error"
 	case strings.HasPrefix(text, "?OTRv") || strings.HasPrefix(text, "?OTR?"):
