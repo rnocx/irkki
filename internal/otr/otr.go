@@ -99,7 +99,7 @@ func regular(path string) error {
 	if err != nil {
 		return err
 	}
-	if !st.Mode().IsRegular() || privateMode(st.Mode()) {
+	if !st.Mode().IsRegular() || !privateMode(st.Mode()) {
 		return fmt.Errorf("OTR file must be a private regular file: %s", path)
 	}
 	return nil
