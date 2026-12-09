@@ -201,6 +201,10 @@ func writeAtomic(dir, target string, b []byte) error {
 		return err
 	}
 	defer d.Close()
+	if runtime.GOOS == "windows" {
+		// Windows cannot fsync a directory handle.
+		return nil
+	}
 	return d.Sync()
 }
 func (a *Account) init() error {
