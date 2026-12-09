@@ -20,8 +20,10 @@ import (
 	"github.com/rnocx/irkki/internal/relay"
 )
 
-// otrFrameLimit is the longest text one Injected message may carry.
-const otrFrameLimit = 400
+// otrFrameLimit is the longest text one Injected message may carry whole. The
+// API takes 400 bytes, but the backend cuts what it relays to IRC at 350 and
+// sends the rest as a second message, which splits a frame in two.
+const otrFrameLimit = 350
 
 // otrTag marks the status lines OTR adds to a conversation. They are neither
 // chat nor join/part noise, so they stay visible and don't count as unread.
@@ -277,7 +279,7 @@ func (c *Client) writeOTR(server string, st *otrState) func(peer, text string) e
 		st.mu.Lock()
 		nick := st.nick
 		st.mu.Unlock()
-		if !otr.Peer(peer) || !strings.HasPrefix(text, "?OTR") || len(text) > c.budget(server, nick, peer) {
+		if !otr.Peer(peer) || !otr.IsFrame(text) || len(text) > c.budget(server, nick, peer) {
 			return errors.New("invalid OTR frame")
 		}
 		// request() retries a rate-limited call once. A handshake can't lose a
@@ -397,12 +399,20 @@ func (c *Client) otrIntercept(server, target string, v map[string]json.RawMessag
 	var self bool
 	_ = json.Unmarshal(v["self"], &self)
 	own = own || self
-	protocol := strings.HasPrefix(text, "?OTR")
+	protocol := otr.IsFrame(text)
 	if own {
 		return protocol // ciphertext echoes never replace the plaintext we showed
 	}
 	if !otr.Peer(sender) {
 		return false
+	}
+	// A frame the backend cut in two lines is put back together first.
+	if joined, wait := c.otrJoin.Join(sender, text, time.Now()); wait {
+		return true
+	} else if joined != text {
+		text = joined
+		v["message"] = mustJSON(joined)
+		protocol = true
 	}
 	if protocol {
 		// The same frame can arrive more than once (live and raw, or a
@@ -613,7 +623,7 @@ func (c *Client) otrPeer(id relay.ID) (server, peer, nick string, ok bool) {
 // when the line was an OTR frame. The caller holds c.mu.
 func (c *Client) otrRaw(server string, v map[string]json.RawMessage) bool {
 	m, err := irc.Parse(str(v, "line"))
-	if err != nil || len(m.Params) < 2 || !strings.HasPrefix(m.Params[1], "?OTR") {
+	if err != nil || len(m.Params) < 2 || !otr.IsFrame(m.Params[1]) {
 		return false
 	}
 	nick := m.Nick()

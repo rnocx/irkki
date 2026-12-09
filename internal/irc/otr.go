@@ -65,7 +65,7 @@ func (c *Client) learnPrefix(m Message) {
 	}
 }
 func (c *Client) writeOTR(peer, text string) error {
-	if !otr.Peer(peer) || !strings.HasPrefix(text, "?OTR") || len(text) > c.otrBudget(peer) {
+	if !otr.Peer(peer) || !otr.IsFrame(text) || len(text) > c.otrBudget(peer) {
 		return fmt.Errorf("invalid OTR frame")
 	}
 	// Handshakes can span dozens of frames. Pace them independently of Lua's
@@ -135,12 +135,22 @@ func (c *Client) receiveOTR(m Message) (Message, []string, bool) {
 	self := strings.EqualFold(m.Nick(), c.nick)
 	toUs := strings.EqualFold(target, c.nick)
 	c.capMu.RUnlock()
-	protocol := strings.HasPrefix(text, "?OTR")
+	protocol := otr.IsFrame(text)
 	if self && protocol {
 		return m, nil, true
 	} // ciphertext echoes never replace local plaintext echoes
 	if !toUs || self {
 		return m, nil, false
+	}
+	// A sender or server may cut a long frame in two lines. Put it back.
+	joined, wait := c.otrJoin.Join(m.Nick(), text, time.Now())
+	if wait {
+		return m, nil, true
+	}
+	if joined != text {
+		text = joined
+		m.Params[1] = joined
+		protocol = otr.IsFrame(text)
 	}
 	if protocol {
 		// Replayed AKE must not change a live session. Batch history bypasses this

@@ -82,6 +82,7 @@ type Client struct {
 	otrWireAt                            time.Time
 	otrWireEvery                         time.Duration
 	otr                                  *otr.Account
+	otrJoin                              otr.Joiner
 	closeOnce                            sync.Once
 	closeErr                             error
 	monitorSupported, monitorReady, whox bool

@@ -9,7 +9,7 @@ sends independently of Lua. There is no helper process or encryption service.
 Use a CGO-enabled Irkki build with `-tags libotrng` for OTRv4 and OTRv3.
 It offers both versions, prefers v4, and permits v3 for peers without v4. The
 negotiated version appears in `/otr status` and the security notices. A build
-with `-tags libotr` supports v3 alone. The macOS desktop release (`Irkki.app`) and the Linux `irkki-desktop-otr` archives include the v4 backend with its libraries; the other archives do not. See [development.md](development.md#optional-otr-builds)
+with `-tags libotr` supports v3 alone. The macOS desktop release (`Irkki.app`) and the Linux `irkki-desktop-otr` archives and AppImages include the v4 backend with its libraries; the other archives do not. See [development.md](development.md#optional-otr-builds)
 for dependencies and build commands. Builds without either library retain the
 plaintext guard for protected contacts but cannot negotiate OTR.
 
@@ -164,6 +164,52 @@ Injected's own `/secure` can't be read by any API client. Irkki shows them as
 Injected allows 30 messages a minute, and every OTR frame is one message, so
 the first negotiation can take a while. Irkki waits for a free slot and never
 drops a frame. Chat you send during that time queues behind the handshake.
+
+## Signal protocol (optional build)
+
+A build made with `-tags libsignal` can also talk to a contact over the Signal
+protocol (X3DH with a post-quantum Kyber prekey, then the Double Ratchet),
+using Signal's own libsignal library. Pick it per contact:
+
+```
+/otr start signal
+```
+
+Both people need a build with Signal support. This is not the Signal
+messenger. It is the same cryptography carried inside ordinary IRC private
+messages, so a Signal app cannot be the other end. Contacts that still use OTR
+keep using it, and each contact sticks to the engine it began with. An
+incoming Signal request is accepted automatically, like an OTR one, and
+plaintext sends to that person are blocked from then on.
+
+The handshake is interactive, so both people must be online. There are no
+offline prekeys. Frames look like `?SIG1|<id>|<n>|<total>|<data>` and are split
+to fit your line limit. A key bundle takes several lines, so the first
+handshake is slower on a rate-limited backend like Injected.
+
+Verification works like OTR but with a 60-digit safety number instead of a
+fingerprint. `/otr status` shows it in twelve groups of five. Compare it with
+your contact over another channel, then run `/otr trust` or
+`/otr verify <number>`. Chat stays blocked until you have. The number does not
+change when someone changes nickname. If a contact's identity key changes,
+nothing from the new key is accepted. Run `/otr off`, which forgets the old
+key and its verification, then `/otr start signal` and verify again.
+`/otr stop` ends the session but keeps the key and your verification.
+
+Ratchet state survives restarts, so a conversation resumes without a new
+handshake. It lives in `signal-state` in the account directory (mode 0600,
+written atomically after every message) next to `signal-meta.json` and
+`protocols.json`. Unlike the rest of this page, that file holds session keys
+in the clear on disk, as libotr's key files do. Encrypting it with the OS
+keychain is a possible follow-up. Group chats are not supported.
+
+**License.** libsignal is AGPL-3.0. Builds with `-tags libsignal` link it and
+are therefore AGPL-3.0 as a whole. Default builds and the OTR builds do not
+include it and stay MIT. The release archives with Signal are the macOS
+`Irkki.app` archives and the Linux `irkki-desktop-otr` archives and AppImages. They carry the
+AGPL text and a note on where the source is. The terminal-only archives stay MIT. This protocol has automated tests, including two
+accounts talking through the real code path, but it has only been tested
+against itself and has not been audited.
 
 ## Storage and scope
 

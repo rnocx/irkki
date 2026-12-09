@@ -3,6 +3,7 @@ package injected
 import (
 	"context"
 	"encoding/json"
+	"github.com/rnocx/irkki/internal/otr"
 	"github.com/rnocx/irkki/internal/relay"
 	"sync"
 	"time"
@@ -46,6 +47,7 @@ type Client struct {
 	ownPrefix    map[string]string // our nick!user@host per network, once seen
 	prefixAsked  map[string]bool   // networks where we already asked the server for it
 	otrSeen      map[string]time.Time
+	otrJoin      otr.Joiner
 }
 type buffer struct {
 	memberModes    map[string]string

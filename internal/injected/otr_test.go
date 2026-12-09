@@ -175,8 +175,8 @@ func TestOTRCiphertextEchoesAndStaleHandshakesAreNotShown(t *testing.T) {
 	b := privateBuffer(c, "bob")
 	// Our own ciphertext coming back from the server.
 	c.mu.Lock()
-	c.handle("irc:event:message", messageEvent("alice", "bob", "?OTR:AAMD", map[string]any{"self": true}))
-	c.handle("irc:event:message", messageEvent("alice", "bob", "?OTR:AAMD", nil))
+	c.handle("irc:event:message", messageEvent("alice", "bob", "?OTR:AAMD.", map[string]any{"self": true}))
+	c.handle("irc:event:message", messageEvent("alice", "bob", "?OTR:AAMD.", nil))
 	c.mu.Unlock()
 	if got := lines(c, b); len(got) != 0 {
 		t.Fatalf("own ciphertext echo became lines: %v", got)
@@ -184,7 +184,7 @@ func TestOTRCiphertextEchoesAndStaleHandshakesAreNotShown(t *testing.T) {
 	// A handshake from an hour ago must not be negotiated.
 	old := time.Now().Add(-time.Hour).UnixMilli()
 	c.mu.Lock()
-	c.handle("irc:event:message", messageEvent("bob", "alice", "?OTR:AAMD", map[string]any{"timestamp": old}))
+	c.handle("irc:event:message", messageEvent("bob", "alice", "?OTR:AAMD.", map[string]any{"timestamp": old}))
 	c.mu.Unlock()
 	got := lines(c, b)
 	if len(got) != 1 || got[0] != otrHistoryNote {
@@ -326,11 +326,11 @@ func TestOTRFramesArriveAsRawLinesAndDuplicatesAreIgnored(t *testing.T) {
 	c, _ := otrClient(t)
 	b := privateBuffer(c, "bob")
 	old := time.Now().Add(-time.Hour).UnixMilli()
-	frame := mustJSON(map[string]any{"serverId": "net", "command": "PRIVMSG", "timestamp": old, "line": ":bob!bob@host PRIVMSG alice :?OTR:AAMD"})
+	frame := mustJSON(map[string]any{"serverId": "net", "command": "PRIVMSG", "timestamp": old, "line": ":bob!bob@host PRIVMSG alice :?OTR:AAMD."})
 	c.mu.Lock()
 	c.handle("irc:event:raw", frame)
-	c.handle("irc:event:raw", frame)                                 // seen again: not processed twice
-	c.handle("irc:event:raw", rawFrame("bob", "#chan", "?OTR:AAMD")) // not for us
+	c.handle("irc:event:raw", frame)                                  // seen again: not processed twice
+	c.handle("irc:event:raw", rawFrame("bob", "#chan", "?OTR:AAMD.")) // not for us
 	c.mu.Unlock()
 	if got := lines(c, b); len(got) != 1 || got[0] != otrHistoryNote {
 		t.Fatalf("lines %v", got)
@@ -392,8 +392,8 @@ func TestFramesGrowOnceOurHostmaskIsSeen(t *testing.T) {
 	}
 	c.learnPrefix("n1", line(":bob!b@elsewhere JOIN #go")) // someone else's prefix
 	c.learnPrefix("n1", line(":me!~me@host.example PRIVMSG bob :hi"))
-	if got := c.budget("n1", "me", "bob"); got != 400 {
-		t.Fatalf("known hostmask should reach Injected's 400-byte limit, got %d", got)
+	if got := c.budget("n1", "me", "bob"); got != 350 {
+		t.Fatalf("known hostmask should reach the 350-byte relay limit, got %d", got)
 	}
 	if c.budget("n2", "me", "bob") > 160 {
 		t.Fatal("one network's hostmask leaked into another")

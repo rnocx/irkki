@@ -217,7 +217,24 @@ func TestOTRDirectIRCAndInjectedNegotiateEitherWay(t *testing.T) {
 				}
 				evMu.Unlock()
 				if got && back {
-					return
+					// Idle for a while, as people do while reading, then talk again:
+					// housekeeping must not have ended either session.
+					time.Sleep(4 * time.Second)
+					before := len(lines(inj, toDirect))
+					if err := inj.Input(toDirect.wire.ID, "second from injected"); err != nil {
+						t.Fatalf("injected cannot send after idling: %v", err)
+					}
+					if _, err := direct.SendChat("inj", "second from direct", false); err != nil {
+						t.Fatalf("direct cannot send after idling: %v", err)
+					}
+					for until := time.Now().Add(20 * time.Second); time.Now().Before(until); time.Sleep(200 * time.Millisecond) {
+						for _, l := range lines(inj, toDirect)[before:] {
+							if l == "second from direct" {
+								return
+							}
+						}
+					}
+					t.Fatal("second message never arrived after idling")
 				}
 			}
 			evMu.Lock()

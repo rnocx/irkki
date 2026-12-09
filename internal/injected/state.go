@@ -103,7 +103,7 @@ func (c *Client) line(b *buffer, v map[string]json.RawMessage, history bool) (re
 	if len(text) > 65536 {
 		text = text[:65536]
 	}
-	if history && strings.HasPrefix(text, "?OTR") {
+	if history && otr.IsFrame(text) {
 		text = otrHistoryNote // stored ciphertext can't be decrypted or replayed
 	}
 	if strings.HasPrefix(text, "?IJE1") {
