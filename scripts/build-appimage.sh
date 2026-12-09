@@ -70,7 +70,7 @@ RUN
 chmod 755 "$app/AppRun"
 
 # The image must not reach outside itself for the libraries it bundles.
-leaks=$(ldd "$app/usr/bin/irkki" | grep -E "libotr|libgoldilocks|libgcrypt|libgpg-error|libsodium" | grep -vF -e "$app/usr/lib/" -e "$app/usr/bin/../lib/" || true)
+leaks=$(env -u LD_LIBRARY_PATH ldd "$app/usr/bin/irkki" | grep -E "libotr|libgoldilocks|libgcrypt|libgpg-error|libsodium" | grep -vF -e "$app/usr/lib/" -e "$app/usr/bin/../lib/" || true)
 if [ -n "$leaks" ]; then
     echo "AppDir still references libraries outside itself:" >&2
     echo "$leaks" >&2
