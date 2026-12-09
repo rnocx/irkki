@@ -100,6 +100,23 @@ Builds without either backend report OTR unavailable and retain the plaintext
 guard for protected contacts. `scripts/release.sh` does not
 produce OTR-enabled archives, but the release workflow does (below). See [OTR](otr.md) for session controls and limits.
 
+## Optional Signal build
+
+`-tags libsignal` adds Signal-protocol private messages next to OTR (see
+[otr.md](otr.md#signal-protocol-optional-build)). It links Signal's libsignal,
+which is AGPL-3.0, so a binary built this way is AGPL-3.0 as well. Default and
+OTR builds are unaffected. You need git, rustup, protoc and cmake:
+
+```sh
+scripts/build-signal-deps.sh "$HOME/.local/irkki-signal"
+P="$HOME/.local/irkki-signal"
+CGO_ENABLED=1 CGO_CFLAGS="-I$P/include" CGO_LDFLAGS="-L$P/lib" go build -tags libsignal -o irkki ./cmd/irkki
+```
+
+The helper pins libsignal v0.109.1 and builds its static C library. The first
+build downloads Rust crates and takes several minutes. Tests run the same
+way with `-tags 'ci libsignal'`.
+
 ## Version information
 
 `/version` (and `irkki --version`) reports the release, the commit and when the binary was compiled. A release build sets the first and last:
@@ -139,7 +156,7 @@ On GitHub, pushing the tag in step 1 starts the release workflow, which builds a
 - the terminal-only `irkki_<version>_<os>_<arch>` archives from `scripts/release.sh`, which have no C library dependencies at run time
 - `irkki-desktop_<version>_<os>_<arch>` archives with `--gui` included, built natively on macOS (arm64 and amd64), Linux (amd64 and arm64) and Windows (amd64). The macOS ones include OTR
 - On macOS the desktop archives hold an OTR-enabled `Irkki.app` (OTRv4, with OTRv3 as the fallback) and a bare `irkki` binary. The OTR libraries sit in `Irkki.app/Contents/Frameworks` and in `lib/` next to the binary. `scripts/bundle-otr.sh` copies them and points the binary at them with `@executable_path`, then the build is re-signed ad hoc
-- `irkki-desktop-otr_<version>_linux_<arch>` archives next to the plain Linux ones: the same OTR build with the libraries in `lib/`, found through `$ORIGIN`. They need the glibc of Ubuntu 24.04 or newer. Windows has no OTR build yet
+- `irkki-desktop-otr_<version>_linux_<arch>` archives next to the plain Linux ones: the same OTR build with the libraries in `lib/`, found through `$ORIGIN`. They need the glibc of Ubuntu 24.04 or newer. Each also ships as `irkki-desktop-otr_<version>_linux_<arch>.AppImage` with OTRv3, OTRv4 and Signal in one file. `chmod +x` it and run it. Started from a launcher it opens the window, and from a shell it takes the usual arguments, so `./Irkki.AppImage --gui` opens the window and no arguments gives the terminal client. It needs FUSE 2 (`libfuse2` on Ubuntu 24.04) or `--appimage-extract-and-run`. `scripts/build-appimage.sh` makes it from a built binary, after the same libotr-ng and libsignal builds the tarball uses. Windows has no OTR build yet
 - one `SHA256SUMS-<version>` file for all of them
 
 The terminal-only archives stay because a desktop build on Linux links against libGL and X11, so it won't start on a server that lacks them, even for the terminal interface.

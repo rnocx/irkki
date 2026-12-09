@@ -78,9 +78,11 @@ jobs:
             dist/irkki-desktop_*.tar.gz
             dist/irkki-desktop_*.zip
 
-  # The desktop build with OTRv3 and OTRv4. The OTR libraries are LGPL and
-  # shared, so they travel beside the binary and the binary is pointed at them
-  # (scripts/bundle-otr.sh). On macOS this is the only desktop build, so the
+  # The desktop build with OTRv3, OTRv4 and the Signal protocol. The OTR
+  # libraries are LGPL and shared, so they travel beside the binary and the
+  # binary is pointed at them (scripts/bundle-otr.sh). libsignal is AGPL-3.0 and
+  # linked statically, so these binaries are AGPL-3.0 as a whole and carry its
+  # license text. The pure-Go archives above contain neither library. On macOS this is the only desktop build, so the
   # standard archive holds an Irkki.app that supports OTR. On Linux it is an
   # extra irkki-desktop-otr archive next to the plain one. No Windows build: the
   # libraries have no packaging there yet.
@@ -109,9 +111,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libgl1-mesa-dev xorg-dev libxkbcommon-dev libwayland-dev
       - uses: ./.github/actions/otr-deps
+      - uses: ./.github/actions/signal-deps
       - name: Build
         env:
           CGO_ENABLED: "1"
+          CGO_CFLAGS: -I${{ github.workspace }}/.signal-prefix/include
+          CGO_LDFLAGS: -L${{ github.workspace }}/.signal-prefix/lib
           PKG_CONFIG_PATH: ${{ github.workspace }}/.otr-prefix/lib/pkgconfig
           LD_LIBRARY_PATH: ${{ github.workspace }}/.otr-prefix/lib
         run: |
@@ -122,10 +127,19 @@ jobs:
           [ "${{ matrix.goos }}" = darwin ] && kind=desktop
           name=irkki-${kind}_${version}_${{ matrix.goos }}_${{ matrix.goarch }}
           mkdir -p "dist/$name"
-          go build -trimpath -tags libotrng \
+          go build -trimpath -tags "libotrng libsignal" \
             -ldflags "-s -w -X main.version=$version -X $pkg/internal/version.Version=$version -X $pkg/internal/version.BuildDate=$built" \
             -o irkki ./cmd/irkki
           cp LICENSE THIRD_PARTY_NOTICES.md README.md docs/otr.md "dist/$name/"
+          cp .signal-prefix/share/libsignal-LICENSE "dist/$name/LICENSE-libsignal-AGPL-3.0"
+          cat >"dist/$name/LICENSE-BINARY.txt" <<NOTE
+          This build links libsignal (AGPL-3.0), so this binary is distributed
+          under the GNU Affero General Public License version 3. The complete
+          corresponding source is the irkki repository at tag v$version
+          (https://github.com/rnocx/irkki) and libsignal v0.109.1
+          (https://github.com/signalapp/libsignal). The pure-Go terminal archives
+          do not include libsignal and stay under the MIT license.
+          NOTE
           if [ "${{ matrix.goos }}" = darwin ]; then
             # The app gets its own copy of the libraries, the bare binary another.
             scripts/install.sh --binary "$PWD/irkki" --apps "$PWD/dist/$name"
@@ -149,12 +163,22 @@ jobs:
             echo "$leaks" >&2
             exit 1
           fi
+          if [ "${{ matrix.goos }}" = linux ]; then
+            # The same build as one self-contained file.
+            case "${{ matrix.goarch }}" in amd64) appimage_arch=x86_64 ;; *) appimage_arch=aarch64 ;; esac
+            scripts/build-appimage.sh irkki "dist/$name.AppImage" "$appimage_arch" \
+              LICENSE THIRD_PARTY_NOTICES.md "dist/$name/LICENSE-libsignal-AGPL-3.0" "dist/$name/LICENSE-BINARY.txt"
+            # It has to start with the build prefix hidden from the loader.
+            env -u LD_LIBRARY_PATH -u PKG_CONFIG_PATH APPIMAGE_EXTRACT_AND_RUN=1 "dist/$name.AppImage" --version
+          fi
           cd dist
           tar czf "$name.tar.gz" "$name"
       - uses: actions/upload-artifact@v7
         with:
           name: desktop-otr-${{ matrix.goos }}-${{ matrix.goarch }}
-          path: dist/irkki-desktop*_*.tar.gz
+          path: |
+            dist/irkki-desktop*_*.tar.gz
+            dist/irkki-desktop*_*.AppImage
 
   publish:
     needs: [tui, desktop, desktop-otr]
@@ -167,7 +191,7 @@ jobs:
       - name: Checksums
         run: |
           cd dist
-          sha256sum irkki_*.tar.gz irkki_*.zip irkki-desktop_*.tar.gz irkki-desktop_*.zip irkki-desktop-otr_*.tar.gz \
+          sha256sum irkki_*.tar.gz irkki_*.zip irkki-desktop_*.tar.gz irkki-desktop_*.zip irkki-desktop-otr_*.tar.gz irkki-desktop-otr_*.AppImage \
             >"SHA256SUMS-${GITHUB_REF_NAME#v}"
           cat "SHA256SUMS-${GITHUB_REF_NAME#v}"
       - name: Create the release
