@@ -87,7 +87,7 @@ jobs:
             dist/irkki-desktop_*.tar.gz
             dist/irkki-desktop_*.zip
 
-  # The desktop build with OTRv3, OTRv4 and the Signal protocol. The OTR
+  # The desktop build with OTRv3 (libotr) and the Signal protocol. The OTR
   # libraries are LGPL and shared, so they travel beside the binary and the
   # binary is pointed at them (scripts/bundle-otr.sh). libsignal is AGPL-3.0 and
   # linked statically, so these binaries are AGPL-3.0 as a whole and carry its
@@ -118,22 +118,20 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libgl1-mesa-dev xorg-dev libxkbcommon-dev libwayland-dev
-      - uses: ./.github/actions/otr-deps
+      - uses: ./.github/actions/libotr-deps
       - uses: ./.github/actions/signal-deps
       - name: Build
         env:
           CGO_ENABLED: "1"
           CGO_CFLAGS: -I${{ github.workspace }}/.signal-prefix/include
           CGO_LDFLAGS: -L${{ github.workspace }}/.signal-prefix/lib
-          PKG_CONFIG_PATH: ${{ github.workspace }}/.otr-prefix/lib/pkgconfig
-          LD_LIBRARY_PATH: ${{ github.workspace }}/.otr-prefix/lib
         run: |
           version=${GITHUB_REF_NAME#v}
           built=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           pkg=github.com/rnocx/irkki
           name=irkki-desktop-otr_${version}_${{ matrix.goos }}_${{ matrix.goarch }}
           mkdir -p "dist/$name"
-          go build -trimpath -tags "libotrng libsignal" \
+          go build -trimpath -tags "libotr libsignal" \
             -ldflags "-s -w -X main.version=$version -X $pkg/internal/version.Version=$version -X $pkg/internal/version.BuildDate=$built" \
             -o irkki ./cmd/irkki
           cp LICENSE THIRD_PARTY_NOTICES.md README.md docs/otr.md "dist/$name/"

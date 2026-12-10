@@ -1,0 +1,14 @@
+name: libotr dependencies
+description: Install libotr (OTRv3) and the tools that bundle it. No libotr-ng.
+runs:
+  using: composite
+  steps:
+    - name: Install libotr
+      shell: bash
+      run: |
+        if [ "$RUNNER_OS" = Linux ]; then
+          sudo apt-get update
+          sudo apt-get install -y gcc pkg-config patchelf libotr5-dev libgcrypt20-dev
+        else
+          brew install pkg-config libotr libgcrypt
+        fi
