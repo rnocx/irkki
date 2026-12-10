@@ -9,7 +9,7 @@ sends independently of Lua. There is no helper process or encryption service.
 Use a CGO-enabled Irkki build with `-tags libotrng` for OTRv4 and OTRv3.
 It offers both versions, prefers v4, and permits v3 for peers without v4. The
 negotiated version appears in `/otr status` and the security notices. A build
-with `-tags libotr` supports v3 alone. The `irkki-desktop-otr` downloads for macOS (archives and the universal disk image) and Linux (archives and AppImages) include the v4 backend and Signal with their libraries. The other archives do not. See [development.md](development.md#optional-otr-builds)
+with `-tags libotr` supports v3 alone. The `irkki-desktop-otr` downloads for macOS (archives and the universal disk image) and Linux (archives and AppImages) are built with `-tags libotr` and include OTRv3 and Signal with their libraries. They do not include the v4 backend, which stays an opt-in source build. The other archives do not. See [development.md](development.md#optional-otr-builds)
 for dependencies and build commands. Builds without either library retain the
 plaintext guard for protected contacts but cannot negotiate OTR.
 
