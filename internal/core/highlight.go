@@ -12,9 +12,14 @@ func wordChar(r rune) bool {
 	return unicode.IsLetter(r) || unicode.IsNumber(r) || strings.ContainsRune("-_[]\\`^{}|~", r)
 }
 
+// channelPrefix reports whether r starts a channel name. A word right behind
+// one is part of that name, so "#alex" is a channel and does not address alex.
+func channelPrefix(r rune) bool { return r == '#' || r == '&' }
+
 // ContainsWord reports whether word appears in text on word boundaries,
 // ignoring case and IRC formatting codes. Unicode letters count as word
-// characters, so "alex" does not match "alexander" or "pre-alex".
+// characters, so "alex" does not match "alexander" or "pre-alex", and a
+// channel name such as "#alex" does not match "alex" either.
 func ContainsWord(text, word string) bool {
 	if word == "" {
 		return false
@@ -25,7 +30,7 @@ func ContainsWord(text, word string) bool {
 		if string(hay[i:i+len(needle)]) != string(needle) {
 			continue
 		}
-		if i > 0 && wordChar(hay[i-1]) {
+		if i > 0 && (wordChar(hay[i-1]) || channelPrefix(hay[i-1]) && !channelPrefix(needle[0])) {
 			continue
 		}
 		end := i + len(needle)
