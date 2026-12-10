@@ -144,6 +144,8 @@ func TestMentionMatching(t *testing.T) {
 	for text, want := range map[string]bool{
 		"hey alex!": true, "alexander": false, "pre-alex": false, "ALEX: ping": true,
 		"\x02alex\x02 look": true, "\x0304alex\x03,": true,
+		"see #alex": false, "joined #alex.": false, "&alex is open": false, "#alex #other alex": true,
+		"(alex)": true, "#chan alex: hi": true,
 	} {
 		if Mention(text, "alex") != want {
 			t.Errorf("%q: want %v", text, want)
@@ -167,6 +169,12 @@ func TestIsHighlight(t *testing.T) {
 	}
 	if !IsHighlight(r, "[me]", "bob", "hi {me}", nil) {
 		t.Fatal("rfc1459 case mapping")
+	}
+	if IsHighlight(r, "me", "bob", "something happened in #me", nil) || IsHighlight(r, "me", "bob", "go to #deploy", []string{"deploy"}) {
+		t.Fatal("a channel name counted as a mention")
+	}
+	if !IsHighlight(r, "me", "bob", "watch #ops", []string{"#ops"}) {
+		t.Fatal("a keyword that is itself a channel name stopped matching")
 	}
 }
 

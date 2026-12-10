@@ -29,12 +29,15 @@ jobs:
           path: dist/irkki_*
 
   # Full builds with the desktop interface. cgo can't cross-compile, so each
-  # platform builds on its own runner. macOS is built by desktop-otr below.
+  # platform builds on its own runner. The macOS ones become Irkki.app archives
+  # and, joined by macos-dmg, a universal disk image.
   desktop:
     strategy:
       fail-fast: false
       matrix:
         include:
+          - { os: macos-15, goos: darwin, goarch: arm64 }
+          - { os: macos-15-intel, goos: darwin, goarch: amd64 }
           - { os: ubuntu-24.04, goos: linux, goarch: amd64 }
           - { os: ubuntu-24.04-arm, goos: linux, goarch: arm64 }
           - { os: windows-latest, goos: windows, goarch: amd64 }
@@ -68,6 +71,9 @@ jobs:
             -ldflags "-s -w -X main.version=$version -X $pkg/internal/version.Version=$version -X $pkg/internal/version.BuildDate=$built" \
             -o "dist/$name/$bin" ./cmd/irkki
           cp LICENSE THIRD_PARTY_NOTICES.md README.md "dist/$name/"
+          if [ "${{ matrix.goos }}" = darwin ]; then
+            scripts/install.sh --binary "$PWD/dist/$name/$bin" --apps "$PWD/dist/$name"
+          fi
           cd dist
           if [ "${{ matrix.goos }}" = windows ]; then
             7z a -tzip "$name.zip" "$name" >/dev/null
@@ -85,10 +91,9 @@ jobs:
   # libraries are LGPL and shared, so they travel beside the binary and the
   # binary is pointed at them (scripts/bundle-otr.sh). libsignal is AGPL-3.0 and
   # linked statically, so these binaries are AGPL-3.0 as a whole and carry its
-  # license text. The pure-Go archives above contain neither library. On macOS this is the only desktop build, so the
-  # standard archive holds an Irkki.app that supports OTR. On Linux it is an
-  # extra irkki-desktop-otr archive next to the plain one. No Windows build: the
-  # libraries have no packaging there yet.
+  # license text. The pure-Go archives above contain neither library. Every
+  # platform gets an irkki-desktop-otr archive next to the plain one. No Windows
+  # build: the libraries have no packaging there yet.
   desktop-otr:
     strategy:
       fail-fast: false
@@ -126,9 +131,7 @@ jobs:
           version=${GITHUB_REF_NAME#v}
           built=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           pkg=github.com/rnocx/irkki
-          kind=desktop-otr
-          [ "${{ matrix.goos }}" = darwin ] && kind=desktop
-          name=irkki-${kind}_${version}_${{ matrix.goos }}_${{ matrix.goarch }}
+          name=irkki-desktop-otr_${version}_${{ matrix.goos }}_${{ matrix.goarch }}
           mkdir -p "dist/$name"
           go build -trimpath -tags "libotrng libsignal" \
             -ldflags "-s -w -X main.version=$version -X $pkg/internal/version.Version=$version -X $pkg/internal/version.BuildDate=$built" \
@@ -183,8 +186,61 @@ jobs:
             dist/irkki-desktop*_*.tar.gz
             dist/irkki-desktop*_*.AppImage
 
+  # Joins the arm64 and x86_64 Irkki.app of each variant into one universal
+  # app and wraps it in a disk image (scripts/make-universal-dmg.sh). The app is
+  # signed ad hoc, not notarized, so Gatekeeper asks on first launch.
+  macos-dmg:
+    needs: [desktop, desktop-otr]
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [desktop, desktop-otr]
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: ${{ matrix.kind }}-darwin-*
+          path: in
+          merge-multiple: true
+      - name: Build the disk image
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          kind=${{ matrix.kind }}
+          mkdir -p arm amd dist
+          tar -xzf "in/irkki-${kind}_${version}_darwin_arm64.tar.gz" -C arm
+          tar -xzf "in/irkki-${kind}_${version}_darwin_amd64.tar.gz" -C amd
+          armdir=arm/irkki-${kind}_${version}_darwin_arm64
+          out=dist/irkki-${kind}_${version}_macos-universal.dmg
+          # The license texts and notes travel inside the image next to the app.
+          extras=$(ls "$armdir"/LICENSE* "$armdir"/THIRD_PARTY_NOTICES.md)
+          scripts/make-universal-dmg.sh "$armdir/Irkki.app" "amd/irkki-${kind}_${version}_darwin_amd64/Irkki.app" "$out" $extras
+          # Open the image the way a user would and run both halves.
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg" "$out" >/dev/null
+          trap 'hdiutil detach "$RUNNER_TEMP/dmg" >/dev/null || true' EXIT
+          app="$RUNNER_TEMP/dmg/Irkki.app/Contents"
+          lipo -archs "$app/MacOS/irkki-bin"
+          arch -arm64 "$app/MacOS/irkki-bin" --version
+          if arch -x86_64 /usr/bin/true 2>/dev/null; then
+            arch -x86_64 "$app/MacOS/irkki-bin" --version
+          else
+            echo "::warning::Rosetta is not available here, so the x86_64 half was not run"
+          fi
+          if [ "$kind" = desktop-otr ]; then
+            leaks=$(otool -L "$app/MacOS/irkki-bin" "$app/Frameworks"/* | grep -E "otr-prefix|/opt/homebrew|/usr/local" || true)
+            if [ -n "$leaks" ]; then
+              echo "the image still references libraries outside itself:" >&2
+              echo "$leaks" >&2
+              exit 1
+            fi
+          fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos-dmg-${{ matrix.kind }}
+          path: dist/*.dmg
+
   publish:
-    needs: [tui, desktop, desktop-otr]
+    needs: [tui, desktop, desktop-otr, macos-dmg]
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     steps:
@@ -195,7 +251,7 @@ jobs:
       - name: Checksums
         run: |
           cd dist
-          sha256sum irkki_*.tar.gz irkki_*.zip irkki-desktop_*.tar.gz irkki-desktop_*.zip irkki-desktop-otr_*.tar.gz irkki-desktop-otr_*.AppImage \
+          sha256sum irkki_*.tar.gz irkki_*.zip irkki-desktop_*.tar.gz irkki-desktop_*.zip irkki-desktop-otr_*.tar.gz irkki-desktop-otr_*.AppImage irkki-desktop*_*.dmg \
             >"SHA256SUMS-${GITHUB_REF_NAME#v}"
           cat "SHA256SUMS-${GITHUB_REF_NAME#v}"
       - name: Create the release
