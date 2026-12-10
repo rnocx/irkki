@@ -8,6 +8,7 @@ package scripthost
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -272,7 +273,7 @@ func State(s Row) string {
 }
 
 // Usage is shown for a malformed /script line.
-const Usage = "Usage: /script [list] | load|unload|enable|disable|autoload|unautoload|revoke name | reload [name] | available | install|update name "
+const Usage = "Usage: /script [list] | load|unload|enable|disable|autoload|unautoload|revoke|view name | reload [name] | available | install|update name "
 
 // Command is a parsed /script line.
 type Command struct {
@@ -304,7 +305,7 @@ func ParseCommand(text string) (c Command, ok bool) {
 		return Command{Open: true, Verb: "available"}, true
 	}
 	switch verb {
-	case "load", "unload", "enable", "disable", "autoload", "unautoload", "revoke", "reload", "available", "upgrade", "install", "update":
+	case "load", "unload", "enable", "disable", "autoload", "unautoload", "revoke", "reload", "available", "upgrade", "install", "update", "view":
 		return Command{Verb: verb, Name: name}, true
 	}
 	return Command{Bad: true}, true
@@ -483,4 +484,95 @@ func MembershipFields(network string, m irc.Message) (event string, fields map[s
 		return "quit", f, true
 	}
 	return "", nil, false
+}
+
+// Code is a script's source ready to put on screen: split into lines, with tabs
+// expanded and every control or escape sequence removed, so a script cannot
+// draw on or reconfigure the terminal by being read.
+type Code struct {
+	Name, Version string
+	Where         string // a file path, or a note for an online script
+	Note          string // what is not shown, if anything
+	Lines         []string
+	Online        bool
+	Raw           string // the text as it is, for copying
+}
+
+const (
+	codeTab      = 4
+	codeLineMax  = 2000
+	codeLinesMax = 6000
+)
+
+// View reads the code of a script. It can go to the network for a script that
+// is only published, so call it off the UI goroutine.
+func View(mgr *script.Manager, name string) (Code, error) {
+	if mgr == nil {
+		return Code{}, errors.New("scripting is unavailable")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	src, err := mgr.Source(ctx, name)
+	if err != nil {
+		return Code{}, err
+	}
+	c := Code{Name: src.Name, Version: src.Version, Online: src.Online, Raw: src.Text}
+	if src.Online {
+		c.Where = "official list, not installed"
+	} else {
+		c.Where = src.Path
+	}
+	var notes []string
+	if src.Folder {
+		notes = append(notes, "a folder script: only init.lua is shown")
+	}
+	if src.Truncated {
+		notes = append(notes, "cut at the size a script may have")
+	}
+	c.Lines = CodeLines(src.Text)
+	if len(c.Lines) > codeLinesMax {
+		c.Lines = c.Lines[:codeLinesMax]
+		notes = append(notes, fmt.Sprintf("only the first %d lines are shown", codeLinesMax))
+	}
+	c.Note = strings.Join(notes, " · ")
+	return c, nil
+}
+
+// CodeLines splits text into display lines. Tabs become spaces. Other control
+// characters and escape sequences are dropped, and a very long line is cut.
+func CodeLines(text string) []string {
+	text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
+	text = strings.ReplaceAll(text, "\t", strings.Repeat(" ", codeTab))
+	text = strings.TrimSuffix(text, "\n")
+	lines := strings.Split(text, "\n")
+	for i, l := range lines {
+		lines[i] = visible(Clean(l))
+	}
+	return lines
+}
+
+// visible makes characters that change how text reads, without showing
+// anything, show up as <U+XXXX>: right-to-left overrides and zero-width
+// characters can make code look like it does something else. C1 controls are
+// dropped, and a very long line is cut.
+func visible(l string) string {
+	var b strings.Builder
+	n := 0
+	for _, r := range l {
+		if n >= codeLineMax {
+			b.WriteString("…")
+			break
+		}
+		n++
+		switch {
+		case r >= 0x80 && r <= 0x9f:
+			n--
+		case r == 0x200b || r == 0x200c || r == 0x200d || r == 0x200e || r == 0x200f || r == 0x2028 || r == 0x2029 ||
+			(r >= 0x202a && r <= 0x202e) || (r >= 0x2060 && r <= 0x2064) || (r >= 0x2066 && r <= 0x2069) || r == 0xfeff || r == 0x00ad:
+			fmt.Fprintf(&b, "<U+%04X>", r)
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }

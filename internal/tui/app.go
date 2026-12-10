@@ -133,6 +133,8 @@ type app struct {
 	scriptsNet                     *network
 	windowsNet                     *network // hidden home of script windows
 	scriptsCursor                  string
+	scriptCode                     *scripthost.Code // the code on screen in the Scripts buffer, when one is being read
+	scriptCodeTop, scriptCodeLeft  int
 	selected                       selection
 	splitSelection                 selection
 	splitActive                    bool

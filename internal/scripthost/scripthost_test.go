@@ -215,3 +215,29 @@ func TestEncryptionApprovalExplainsTrustAndPlaintextControls(t *testing.T) {
 		}
 	}
 }
+
+func TestCodeLinesAreSafeToDraw(t *testing.T) {
+	got := CodeLines("a\tb\r\n\x1b[31mred\x1b[0m\n‮evil‬ \u009b x​y\n")
+	want := []string{"a    b", "red", "<U+202E>evil<U+202C>  x<U+200B>y"}
+	if len(got) != len(want) {
+		t.Fatalf("lines: %q", got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("line %d: got %q, want %q", i, got[i], want[i])
+		}
+	}
+	long := CodeLines(strings.Repeat("x", 5000))
+	if n := len([]rune(long[0])); n != codeLineMax+1 {
+		t.Errorf("a long line was %d runes", n)
+	}
+}
+
+func TestParseCommandAcceptsView(t *testing.T) {
+	if c, ok := ParseCommand("/script view demo"); !ok || c.Bad || c.Verb != "view" || c.Name != "demo" {
+		t.Fatalf("view: %+v", c)
+	}
+	if c, _ := ParseCommand("/script view"); !c.Bad {
+		t.Fatal("view without a name should show the usage")
+	}
+}

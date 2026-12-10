@@ -1313,3 +1313,52 @@ func TestNetworksWorksFromAnyNetworkOfABouncer(t *testing.T) {
 		t.Fatalf("answer not shown where it was typed: %v", child.history["#go"])
 	}
 }
+
+func TestScriptsWindowShowsAScriptsCode(t *testing.T) {
+	s, v, _, _ := scriptFixture(t, map[string]string{
+		"a.lua": "--[[irkki\nversion = \"1.2\"\n]]\n-- hello\x1b[31m\nirkki.on(\"join\", function() end)\n",
+	})
+	v.send("/script")
+	d := s.scripting.dialog
+	if d == nil || d.view == nil {
+		t.Fatal("no View code button")
+	}
+	if !d.view.Disabled() {
+		t.Error("View code is live with nothing selected")
+	}
+	d.list.Select(0)
+	if d.view.Disabled() {
+		t.Fatal("View code stays disabled with a script selected")
+	}
+	test.Tap(d.view)
+	runIn(t, s)
+	if !d.code.Visible() || d.list.Visible() || d.buttonBar.Visible() {
+		t.Fatal("the code did not replace the list")
+	}
+	body := d.codeBody.Text
+	if !strings.Contains(body, "-- hello") || !strings.Contains(body, `irkki.on("join"`) || strings.Contains(body, "\x1b") {
+		t.Errorf("code shown:\n%q", body)
+	}
+	if !strings.Contains(d.codeTitle.Text, "a.lua") || !strings.Contains(d.codeTitle.Text, "1.2") {
+		t.Errorf("title = %q", d.codeTitle.Text)
+	}
+	if !strings.Contains(d.codeRaw, "\x1b[31m") {
+		t.Error("Copy should hand over the script exactly as it is")
+	}
+	d.hideCode()
+	if !d.list.Visible() || !d.buttonBar.Visible() || d.code.Visible() || d.codeBody.Text != "" {
+		t.Error("Back did not restore the list")
+	}
+	// A refresh while reading leaves the code on screen.
+	s.scriptCommand("/script view a")
+	runIn(t, s)
+	d.refresh()
+	if !d.code.Visible() {
+		t.Error("a refresh closed the code")
+	}
+	s.scriptCommand("/script view nope")
+	runIn(t, s)
+	if !strings.Contains(d.status.Text, "nope") {
+		t.Errorf("status after a bad name = %q", d.status.Text)
+	}
+}

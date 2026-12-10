@@ -389,8 +389,19 @@ func (a *app) scriptCommand(text string) bool {
 	}
 	a.scriptRowsCache = a.scriptRows()
 	a.scriptBusy = true
+	if verb == "view" {
+		a.openScripts()
+	}
 	select {
 	case a.scriptIn <- func() {
+		if verb == "view" {
+			code, err := scripthost.View(a.scripts, name)
+			a.scriptResult(func() {
+				a.scriptBusy = false
+				a.finishScriptView(code, err)
+			})
+			return
+		}
 		note, err := scripthost.Run(a.scripts, verb, name)
 		a.scriptResult(func() {
 			a.scriptBusy = false

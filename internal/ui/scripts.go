@@ -374,8 +374,19 @@ func (s *workspace) scriptCommand(text string) bool {
 	verb, name := cmd.Verb, cmd.Name
 	sc.rows = s.scriptRows()
 	sc.busy = true
+	if verb == "view" {
+		s.showScripts()
+	}
 	select {
 	case sc.in <- func() {
+		if verb == "view" {
+			code, err := scripthost.View(sc.mgr, name)
+			fyne.Do(func() {
+				sc.busy = false
+				s.finishScriptView(code, err)
+			})
+			return
+		}
 		note, err := scripthost.Run(sc.mgr, verb, name)
 		fyne.Do(func() {
 			sc.busy = false
@@ -389,6 +400,19 @@ func (s *workspace) scriptCommand(text string) bool {
 		s.scriptMessage("Scripts are busy; operation not queued", true)
 	}
 	return true
+}
+
+// finishScriptView puts the code a /script view fetched into the Scripts window.
+func (s *workspace) finishScriptView(code scripthost.Code, err error) {
+	defer s.refreshScriptsDialog()
+	if err != nil {
+		s.scriptMessage("/script view: "+err.Error(), true)
+		return
+	}
+	s.showScripts()
+	if d := s.scripting.dialog; d != nil {
+		d.showCode(code)
+	}
 }
 
 func (s *workspace) finishScriptCommand(verb, name, text, note string, err error) {
@@ -700,9 +724,18 @@ type scriptsDialog struct {
 	auto   *widget.Button
 	revoke *widget.Button
 	update *widget.Button
+	view   *widget.Button
 	hint   *widget.Label
 	rows   []scripthost.Row
 	quiet  bool // OnSelected should ignore selections the window makes itself
+
+	// The code viewer takes the place of the list while a script is being read.
+	code      *fyne.Container
+	codeTitle *widget.Label
+	codeBody  *widget.Label
+	codeScrl  *container.Scroll
+	codeRaw   string
+	buttonBar *fyne.Container
 }
 
 // showScripts opens the Scripts buffer, or brings the open one up to date.
@@ -781,12 +814,26 @@ func (s *workspace) showScripts() {
 	})
 	d.revoke = widget.NewButton("Revoke approval", run("revoke"))
 	d.update = widget.NewButton("Update", run("update"))
+	d.view = widget.NewButton("View code", run("view"))
 	upgrade := widget.NewButton("Update all", func() { s.scriptCommand("/script upgrade") })
 	refresh := widget.NewButton("Refresh", func() { s.scriptCommand("/script available"); d.refresh() })
-	buttons := container.NewHBox(d.toggle, d.update, d.reload, d.auto, d.revoke, upgrade, refresh)
+	d.buttonBar = container.NewHBox(d.toggle, d.view, d.update, d.reload, d.auto, d.revoke, upgrade, refresh)
 	d.hint = widget.NewLabel("")
 	d.hint.Wrapping = fyne.TextWrapWord
-	d.body = container.NewBorder(d.hint, container.NewVBox(buttons, d.status), nil, nil, d.list)
+	d.codeTitle = widget.NewLabelWithStyle("", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
+	d.codeTitle.Truncation = fyne.TextTruncateEllipsis
+	d.codeBody = widget.NewLabel("")
+	d.codeBody.TextStyle = fyne.TextStyle{Monospace: true}
+	d.codeScrl = container.NewScroll(d.codeBody)
+	back := widget.NewButton("Back to list", d.hideCode)
+	copyCode := widget.NewButton("Copy", func() {
+		if s.w != nil {
+			s.w.Clipboard().SetContent(d.codeRaw)
+		}
+	})
+	d.code = container.NewBorder(container.NewBorder(nil, nil, container.NewHBox(back, copyCode), nil, d.codeTitle), nil, nil, nil, d.codeScrl)
+	d.code.Hide()
+	d.body = container.NewBorder(d.hint, container.NewVBox(d.buttonBar, d.status), nil, nil, container.NewStack(d.list, d.code))
 	sc.dialog = d
 	d.refresh()
 	s.openPane("scripts")
@@ -848,7 +895,7 @@ func (d *scriptsDialog) refresh() {
 
 func (d *scriptsDialog) buttons() {
 	r, ok := d.current()
-	for _, b := range []*widget.Button{d.toggle, d.reload, d.auto, d.revoke, d.update} {
+	for _, b := range []*widget.Button{d.toggle, d.reload, d.auto, d.revoke, d.update, d.view} {
 		if !ok || d.s.scripting.busy {
 			b.Disable()
 		} else {
@@ -878,4 +925,38 @@ func (d *scriptsDialog) buttons() {
 	} else {
 		d.auto.SetText("Autoload")
 	}
+}
+
+// showCode swaps the script list for the code of one script.
+func (d *scriptsDialog) showCode(c scripthost.Code) {
+	title := scripthost.Clean(c.Name)
+	if c.Version != "" {
+		title += "  " + scripthost.Clean(c.Version)
+	}
+	title += "  ·  " + scripthost.Clean(c.Where)
+	if c.Note != "" {
+		title += "  ·  " + scripthost.Clean(c.Note)
+	}
+	width := len(fmt.Sprint(len(c.Lines)))
+	var b strings.Builder
+	for i, l := range c.Lines {
+		fmt.Fprintf(&b, "%*d  %s\n", width, i+1, l)
+	}
+	d.codeTitle.SetText(title)
+	d.codeBody.SetText(strings.TrimSuffix(b.String(), "\n"))
+	d.codeRaw = c.Raw
+	d.list.Hide()
+	d.buttonBar.Hide()
+	d.code.Show()
+	d.codeScrl.ScrollToTop()
+	d.codeScrl.Refresh()
+}
+
+// hideCode goes back from the code to the list.
+func (d *scriptsDialog) hideCode() {
+	d.code.Hide()
+	d.codeBody.SetText("")
+	d.codeRaw = ""
+	d.list.Show()
+	d.buttonBar.Show()
 }

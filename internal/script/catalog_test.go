@@ -128,3 +128,54 @@ func TestListShowsOnlineAndLocalScripts(t *testing.T) {
 		t.Fatalf("still outdated: %+v", l[0])
 	}
 }
+
+func TestSourceReadsInstalledAndOnlineScripts(t *testing.T) {
+	m := catalogServer(t, "1.0", "", "")
+	online, err := m.Source(context.Background(), "demo")
+	if err != nil || !online.Online || online.Version != "1.0" || !strings.Contains(online.Text, `irkki.command("/demo"`) {
+		t.Fatalf("online source: %+v, %v", online, err)
+	}
+	if _, err := os.Stat(filepath.Join(m.Root, "demo.lua")); err == nil {
+		t.Fatal("reading an online script installed it")
+	}
+	if _, err := m.Install(context.Background(), "demo", false); err != nil {
+		t.Fatal(err)
+	}
+	local, err := m.Source(context.Background(), "demo")
+	if err != nil || local.Online || local.Path != filepath.Join(m.Root, "demo.lua") || local.Text != online.Text {
+		t.Fatalf("installed source: %+v, %v", local, err)
+	}
+	if _, err := m.Source(context.Background(), "nope"); err == nil {
+		t.Fatal("an unknown script has no source")
+	}
+	if _, err := m.Source(context.Background(), "../demo"); err == nil {
+		t.Fatal("a path was accepted as a script name")
+	}
+}
+
+func TestSourceRefusesOnlineCodeThatFailsItsChecksum(t *testing.T) {
+	m := catalogServer(t, "1.0", strings.Repeat("0", 64), "")
+	if s, err := m.Source(context.Background(), "demo"); err == nil || !strings.Contains(err.Error(), "checksum") || s.Text != "" {
+		t.Fatalf("unchecked code was shown: %+v, %v", s, err)
+	}
+}
+
+func TestSourceOfAFolderScriptShowsItsEntryFile(t *testing.T) {
+	m := NewManager(t.TempDir(), nil)
+	t.Cleanup(m.Close)
+	dir := filepath.Join(m.Root, "big")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	body := "-- entry\n"
+	if err := os.WriteFile(filepath.Join(dir, "init.lua"), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "script.toml"), []byte("name = \"big\"\nversion = \"2\"\ndescription = \"d\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := m.Source(context.Background(), "big")
+	if err != nil || !s.Folder || s.Text != body || s.Version != "2" {
+		t.Fatalf("folder source: %+v, %v", s, err)
+	}
+}
