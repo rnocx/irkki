@@ -481,17 +481,6 @@ is LGPL-2.1-or-later. No upstream source is copied into Irkki. The adapter in
 libraries with an application bundle, include their license notices and comply
 with their source/relinking requirements. Default builds do not link them.
 
-# Optional OTRv4 support
-
-Builds using `-tags libotrng` additionally link the system libotr-ng shared
-library (LGPL-2.1-or-later) and libgoldilocks (MIT). The pinned source revisions
-and upstream tests are recorded in `scripts/build-otr-deps.sh`. libotr-ng also
-uses libsodium (ISC), GLib (LGPL-2.1-or-later), libgcrypt and libotr. The build
-helper installs these additional libraries only into the user-selected prefix;
-no library source is copied into Irkki. The adapter is MIT licensed. Distributing
-shared libraries with an application requires preserving their notices and
-meeting their applicable license requirements.
-
 # Optional Signal protocol support
 
 Builds using `-tags libsignal` link Signal's

@@ -6,17 +6,13 @@ sends independently of Lua. There is no helper process or encryption service.
 
 ## Build and load
 
-Use a CGO-enabled Irkki build with `-tags libotrng` for OTRv4 and OTRv3.
-It offers both versions, prefers v4, and permits v3 for peers without v4. The
-negotiated version appears in `/otr status` and the security notices. A build
-with `-tags libotr` supports v3 alone. The `irkki-desktop-otr` downloads for macOS (archives and the universal disk image) and Linux (archives and AppImages) are built with `-tags libotr` and include OTRv3 and Signal with their libraries. They do not include the v4 backend, which stays an opt-in source build. The other archives do not. See [development.md](development.md#optional-otr-builds)
-for dependencies and build commands. Builds without either library retain the
-plaintext guard for protected contacts but cannot negotiate OTR.
-
-The v4 backend is experimental: the published OTRv4 specification is still a
-[draft](https://github.com/otrv4/otrv4). The build helper pins libotr-ng and its
-curve dependency to tested revisions. This integration has no independent
-security audit.
+Use a CGO-enabled Irkki build with `-tags libotr`, which links the system
+libotr for OTRv3. The `irkki-desktop-otr` downloads for macOS (archives and the
+universal disk image) and Linux (archives and AppImages) are built that way and
+carry libotr and its libraries with them, along with Signal support. The other
+archives do not. See [development.md](development.md#optional-otr-builds) for
+dependencies and build commands. Builds without libotr retain the plaintext
+guard for protected contacts but cannot negotiate OTR.
 
 Install the script from the matching irkki-scripts checkout or catalog:
 
@@ -29,7 +25,7 @@ Install the script from the matching irkki-scripts checkout or catalog:
 
 Approve the script's `encryption` permission. It allows starting and stopping
 sessions, marking fingerprints trusted, and explicitly allowing plaintext.
-Both people need clients with a common OTR version (v4 or v3). An incoming
+Both people need an OTRv3 client. An incoming
 OTR request is accepted automatically and noted in that conversation.
 
 When negotiation completes, `/otr status` shows your fingerprint and the
@@ -45,9 +41,8 @@ it verifies the fingerprint Irkki last showed for that person, and refuses if
 their key has changed since. Run it only after the comparison, because it
 takes your word for it.
 
-OTRv3 fingerprints have 40 hexadecimal digits; OTRv4 fingerprints have 112.
-Spaces between fingerprint groups are accepted. Trust is stored separately for
-each version and nickname; a verified v4 key does not trust a v3 key. Each person
+Fingerprints have 40 hexadecimal digits. Spaces between fingerprint groups are
+accepted. Trust is stored separately for each nickname. Each person
 verifies the other independently. A mismatched fingerprint changes no trust. Outgoing
 chat is blocked until the active fingerprint is verified.
 
@@ -95,9 +90,8 @@ person starts OTR again, the session resumes and your lines are encrypted again.
 Notices and raw lines to a stopped contact stay blocked.
 
 After disconnecting, restart the session with `/otr start`. Identity keys and
-verified fingerprints persist, but session keys do not. Active v4 sessions
-reject v3 protocol traffic; use `/otr start` to explicitly renegotiate after a
-peer changes clients. Remote disconnects, script unloads, script errors, and
+verified fingerprints persist, but session keys do not. Use `/otr start` to
+renegotiate after a peer changes clients. Remote disconnects, script unloads, script errors, and
 unavailable encryption support do not permit
 plaintext fallback. If negotiation fails, check Server and use `/otr status`;
 messages are not queued or silently resent. A nickname change protects the new
@@ -124,8 +118,7 @@ WeeChat's plugin has its own subcommands (`start`, `refresh`, `finish`, `end`,
 `status`, `trust`, `distrust`, `smp`, `log`, `policy`, `fingerprint`; see
 `/help otr` in WeeChat). They are not the ones in the table below, and `otr.lua`
 is not involved: on a WeeChat profile Irkki ignores a loaded `otr.lua` and
-forwards the line. The plugin is OTRv3 only, with libotr 4.1.1 built in. There
-is no OTRv4 through WeeChat.
+forwards the line. The plugin has libotr 4.1.1 built in.
 
 The encryption runs inside WeeChat, so what Irkki receives is already
 decrypted: messages, history and every other client attached to that WeeChat
@@ -217,16 +210,15 @@ Private keys, instance tags, fingerprints, and `required.json` are under
 `<config dir>/irkki/otr/<account hash>/`, outside Lua's store. The hash includes
 the profile ID, server address, bound network, and configured IRC username. For
 Injected it is the API address, the account and the network instead.
-V3 key and trust files keep their existing format. V4 adds `identity-v4`,
-`fingerprints-v4` and signed profile files without replacing the v3 identity.
+Key and trust files use libotr's own format.
 Account directories use mode 0700 and data files use mode 0600. Changes to the
 profile identity select a different OTR account. Do not copy or edit the policy
 file to turn encryption off; use `/otr off` before changing profiles if needed.
 Only one connection/process may actively use an OTR identity at a time.
 
-This implementation supports interactive OTRv4 and OTRv3 in direct IRC private
+This implementation supports interactive OTRv3 in direct IRC private
 queries, including IRC connections through network-scoped bouncers and
-Injected. Offline prekey-server initiation, channel/group encryption and SMP
+Injected. Channel/group encryption and SMP
 authentication are not implemented. WeeChat Relay is handled by WeeChat itself, development branch only (see above). Ordinary
 ASCII IRC nicknames up to 64 bytes are supported.
 RFC1459 nickname aliases are conservatively protected against plaintext, while

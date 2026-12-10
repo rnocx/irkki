@@ -232,7 +232,7 @@ All read-only, all return plain tables and strings.
 requires the `encryption` permission; `buffer` has the same form as `irkki.send`
 and must name an existing private query. Operations are `start`, `status`,
 `verify`, `trust`, `stop`, and `off`. Only `verify` takes a fingerprint: the
-complete 40 hexadecimal digits for v3 or 112 for v4, checked over a separate
+complete 40 hexadecimal digits, or the 60-digit safety number of a Signal contact, checked over a separate
 trusted channel. `trust` takes none and verifies the peer fingerprint Irkki last
 showed for that query. Results are printed in the query, with negotiation notices also
 appearing in Server.

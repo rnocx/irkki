@@ -1,4 +1,4 @@
-//go:build (libotr || libotrng) && cgo
+//go:build libotr && cgo
 
 package injected
 

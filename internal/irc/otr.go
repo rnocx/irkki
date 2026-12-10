@@ -23,7 +23,7 @@ func newOTRAccount(cfg Config) (*otr.Account, error) {
 // otrBudget is how much text fits in one PRIVMSG to target after the server
 // adds our hostmask. Until the real hostmask has been seen it assumes the
 // longest one a server allows, which only leaves room for about 160 bytes and
-// turns an OTRv4 handshake into dozens of lines.
+// turns a handshake into dozens of lines.
 func (c *Client) otrBudget(target string) int {
 	c.capMu.RLock()
 	nick, own := c.nick, c.ownPrefix

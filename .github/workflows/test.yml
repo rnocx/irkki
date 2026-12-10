@@ -27,8 +27,7 @@ jobs:
       - run: go build ./cmd/irkki
       - run: go build -tags ci ./cmd/irkki
 
-  # The OTR backends need native libraries, so they get their own job. libotr
-  # gives OTRv3 alone; libotr-ng adds OTRv4 on top of it (and still speaks v3).
+  # The OTR build needs the native libotr, so it gets its own job.
   otr:
     strategy:
       fail-fast: false
@@ -36,7 +35,6 @@ jobs:
         os: [ubuntu-24.04, macos-latest]
     runs-on: ${{ matrix.os }}
     env:
-      OTR_PREFIX: ${{ github.workspace }}/.otr-prefix
       CGO_ENABLED: "1"
     steps:
       - uses: actions/checkout@v7
@@ -44,39 +42,25 @@ jobs:
         with:
           go-version-file: go.mod
           cache-dependency-path: go.sum
-      - uses: ./.github/actions/otr-deps
+      - uses: ./.github/actions/libotr-deps
       - run: git clone --depth 1 https://github.com/rnocx/irkki-scripts ../irkki-scripts
       - name: OTRv3 (libotr)
         run: go test -race -p 2 -tags 'ci libotr' ./internal/otr ./internal/irc ./internal/injected ./internal/script ./internal/scripthost ./internal/tui ./internal/ui
-      - name: OTRv4 and OTRv3 (libotr-ng)
-        env:
-          PKG_CONFIG_PATH: ${{ env.OTR_PREFIX }}/lib/pkgconfig
-          LD_LIBRARY_PATH: ${{ env.OTR_PREFIX }}/lib
-        run: go test -race -p 2 -tags 'ci libotrng' ./internal/otr ./internal/irc ./internal/injected ./internal/script ./internal/scripthost ./internal/tui ./internal/ui
       - uses: ./.github/actions/signal-deps
-      - name: Signal protocol with OTRv4 (libsignal)
+      - name: Signal protocol (libsignal)
         env:
           CGO_CFLAGS: -I${{ github.workspace }}/.signal-prefix/include
           CGO_LDFLAGS: -L${{ github.workspace }}/.signal-prefix/lib
-          PKG_CONFIG_PATH: ${{ env.OTR_PREFIX }}/lib/pkgconfig
-          LD_LIBRARY_PATH: ${{ env.OTR_PREFIX }}/lib
         run: |
           go test -race -p 2 -tags 'ci libsignal' ./internal/signalproto ./internal/otr
-          go test -race -p 2 -tags 'ci libotrng libsignal' ./internal/otr ./internal/irc ./internal/injected ./internal/script
-          go build -tags 'ci libotrng libsignal' -o /dev/null ./cmd/irkki
-      - name: Build both variants
-        env:
-          PKG_CONFIG_PATH: ${{ env.OTR_PREFIX }}/lib/pkgconfig
-        run: |
-          go build -tags 'ci libotr' -o /dev/null ./cmd/irkki
-          go build -tags 'ci libotrng' -o /dev/null ./cmd/irkki
+          go test -race -p 2 -tags 'ci libotr libsignal' ./internal/otr ./internal/irc ./internal/injected ./internal/script
+          go build -tags 'ci libotr libsignal' -o /dev/null ./cmd/irkki
+      - name: Build
+        run: go build -tags 'ci libotr' -o /dev/null ./cmd/irkki
       - name: Bundle and run the OTR libraries
-        env:
-          PKG_CONFIG_PATH: ${{ env.OTR_PREFIX }}/lib/pkgconfig
-          LD_LIBRARY_PATH: ${{ env.OTR_PREFIX }}/lib
         run: |
-          go build -tags 'ci libotrng' -o "$RUNNER_TEMP/irkki" ./cmd/irkki
+          go build -tags 'ci libotr' -o "$RUNNER_TEMP/irkki" ./cmd/irkki
           if [ "$RUNNER_OS" = Linux ]; then rpath='$ORIGIN/lib'; else rpath='@executable_path/lib'; fi
           scripts/bundle-otr.sh "$RUNNER_TEMP/irkki" "$RUNNER_TEMP/lib" "$rpath"
-          # Run it with the build prefix hidden from the loader.
-          env -u LD_LIBRARY_PATH -u PKG_CONFIG_PATH "$RUNNER_TEMP/irkki" --version
+          # The bundled copy has to start without the system libraries on its path.
+          env -u LD_LIBRARY_PATH "$RUNNER_TEMP/irkki" --version

@@ -81,7 +81,7 @@ func TestOTRNoticesBelongToTheConversationAndSayHowToVerify(t *testing.T) {
 }
 
 // Frames are sized from the hostmask the server really shows for us, so an
-// OTRv4 handshake isn't split into dozens of lines for a worst case that
+// handshake isn't split into dozens of lines for a worst case that
 // doesn't exist. Until it's known the safe size stays.
 func TestOTRFramesGrowOnceOurHostmaskIsKnown(t *testing.T) {
 	c := &Client{nick: "me"}

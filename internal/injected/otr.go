@@ -186,7 +186,7 @@ func otrBudget(nick, peer string) int { return frameBudget(nick, "", peer) }
 
 // frameBudget is otrBudget once our real hostmask is known. Until then it
 // assumes the longest one a server allows, which leaves about 140 bytes a frame
-// and turns an OTRv4 handshake into dozens of paced API calls.
+// and turns a handshake into dozens of paced API calls.
 func frameBudget(nick, own, peer string) int {
 	prefix := 1 + max(64, len(nick)) + 1 + 32 + 1 + 253 + 1
 	if own != "" {

@@ -1,5 +1,5 @@
 name: libotr dependencies
-description: Install libotr (OTRv3) and the tools that bundle it. No libotr-ng.
+description: Install libotr and the tools that bundle it.
 runs:
   using: composite
   steps:

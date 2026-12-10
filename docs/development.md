@@ -38,65 +38,29 @@ The table in [commands.md](commands.md) is generated from the command registry. 
 
 ## Optional OTR builds
 
-The Lua OTR controller needs CGO and a native backend. `-tags libotrng`
-supports v4 and v3, preferring v4 when the peer offers it. `-tags libotr`
-supports v3 alone. Both keep cryptographic operations inside the client, with
-no helper process. Standard CGO-free release archives remain unchanged.
+The Lua OTR controller needs CGO and the system libotr. `-tags libotr` links it
+for OTRv3. Cryptographic operations stay inside the client, with no helper
+process. Standard CGO-free release archives remain unchanged.
 
-### OTRv4 and OTRv3
-
-This backend is experimental because the OTRv4 specification remains a draft.
-Install the build tools and existing library dependencies first. On macOS:
-
-```sh
-brew install autoconf autoconf-archive automake libtool pkg-config libotr libgcrypt libsodium glib
-scripts/build-otr-deps.sh "$HOME/.local/irkki-otr"
-PKG_CONFIG_PATH="$HOME/.local/irkki-otr/lib/pkgconfig" CGO_ENABLED=1 go build -tags libotrng -o irkki ./cmd/irkki
-```
-
-The helper pins libgoldilocks `d07cb5b423995bae1155702aa949846c95d855c1` and
-libotr-ng `c307676a858fe9f85d9638f7a1ad8fa99999c045`. It builds into the specified
-prefix and runs both upstream test executables before finishing. These are
-build dependencies, not runtime helper processes. The script sets libtool's
-command-length limit explicitly to prevent incorrect partial linking on modern
-macOS. Apple Silicon uses the library's portable 64-bit implementation.
-
-On Debian and Ubuntu, install the same tools from apt and run the same helper:
-
-```sh
-sudo apt-get install -y gcc autoconf autoconf-archive automake libtool pkg-config \
-  libotr5-dev libgcrypt20-dev libsodium-dev libglib2.0-dev
-scripts/build-otr-deps.sh "$HOME/.local/irkki-otr"
-PKG_CONFIG_PATH="$HOME/.local/irkki-otr/lib/pkgconfig" CGO_ENABLED=1 go build -tags libotrng -o irkki ./cmd/irkki
-```
-
-Keep the installation prefix available when running the resulting binary: the
-shared libraries are linked at that path. On Linux, add
-`LD_LIBRARY_PATH="$HOME/.local/irkki-otr/lib"` when you run it or its tests. The usual Fyne dependencies above
-still apply for desktop builds. For a terminal-only build with OTR, use
-`-tags 'ci libotrng'` with CGO enabled.
-
-```sh
-PKG_CONFIG_PATH="$HOME/.local/irkki-otr/lib/pkgconfig" CGO_ENABLED=1 go test -race -tags 'ci libotrng' ./internal/otr ./internal/irc ./internal/injected ./internal/script ./internal/scripthost ./internal/tui ./internal/ui
-```
-
-### OTRv3 alone
+On macOS:
 
 ```sh
 brew install pkg-config libotr libgcrypt
 CGO_ENABLED=1 go build -tags libotr -o irkki ./cmd/irkki
 ```
 
-On Debian/Ubuntu the v3 library packages are `libotr5-dev libgcrypt20-dev
-pkg-config`. The v4 build additionally needs autoconf, autoconf-archive,
-automake, libtool, libsodium and glib development files.
+On Debian and Ubuntu the packages are `libotr5-dev libgcrypt20-dev pkg-config`.
+The usual Fyne dependencies above still apply for desktop builds. For a
+terminal-only build with OTR, use `-tags 'ci libotr'` with CGO enabled.
 
-The `otr` job in `.github/workflows/test.yml` builds both backends on Linux and
-macOS and runs the OTR-related packages with `-tags 'ci libotr'` (v3) and
-`-tags 'ci libotrng'` (v4 and v3). It caches the libotr-ng prefix, keyed on
-`scripts/build-otr-deps.sh`, so bumping a pinned commit there rebuilds it.
+```sh
+CGO_ENABLED=1 go test -race -tags 'ci libotr' ./internal/otr ./internal/irc ./internal/injected ./internal/script ./internal/scripthost ./internal/tui ./internal/ui
+```
 
-Builds without either backend report OTR unavailable and retain the plaintext
+The `otr` job in `.github/workflows/test.yml` runs the OTR-related packages with
+`-tags 'ci libotr'` on Linux and macOS, then with libsignal as well.
+
+Builds without libotr report OTR unavailable and retain the plaintext
 guard for protected contacts. `scripts/release.sh` does not
 produce OTR-enabled archives, but the release workflow does (below). See [OTR](otr.md) for session controls and limits.
 
@@ -157,7 +121,7 @@ On GitHub, pushing the tag in step 1 starts the release workflow, which builds a
 - `irkki-desktop_<version>_<os>_<arch>` archives with `--gui` included, built natively on macOS (arm64 and amd64), Linux (amd64 and arm64) and Windows (amd64). The macOS ones hold a plain `Irkki.app` without OTR
 - `irkki-desktop-otr_<version>_darwin_<arch>` archives hold an OTR-enabled `Irkki.app` (OTRv3 through libotr, plus Signal) and a bare `irkki` binary. The OTR libraries sit in `Irkki.app/Contents/Frameworks` and in `lib/` next to the binary. `scripts/bundle-otr.sh` copies them and points the binary at them with `@executable_path`, then the build is re-signed ad hoc
 - `irkki-desktop_<version>_macos-universal.dmg` and `irkki-desktop-otr_<version>_macos-universal.dmg`: one disk image per variant with a universal `Irkki.app` that runs on Apple silicon and Intel. `scripts/make-universal-dmg.sh` joins the arm64 and amd64 apps with `lipo`, including every bundled library, signs the result ad hoc and wraps it with `hdiutil`. The apps are not notarized, so macOS asks for confirmation the first time. Both need the macOS version the runners build on (15 at the time of writing)
-- `irkki-desktop-otr_<version>_linux_<arch>` archives next to the plain Linux ones: the same OTR build with the libraries in `lib/`, found through `$ORIGIN`. They need the glibc of Ubuntu 24.04 or newer. Each also ships as `irkki-desktop-otr_<version>_linux_<arch>.AppImage` with OTRv3 and Signal in one file. `chmod +x` it and run it. Started from a launcher it opens the window, and from a shell it takes the usual arguments, so `./Irkki.AppImage --gui` opens the window and no arguments gives the terminal client. It needs FUSE 2 (`libfuse2` on Ubuntu 24.04) or `--appimage-extract-and-run`. `scripts/build-appimage.sh` makes it from a built binary, after the same libotr-ng and libsignal builds the tarball uses. Windows has no OTR build yet
+- `irkki-desktop-otr_<version>_linux_<arch>` archives next to the plain Linux ones: the same OTR build with the libraries in `lib/`, found through `$ORIGIN`. They need the glibc of Ubuntu 24.04 or newer. Each also ships as `irkki-desktop-otr_<version>_linux_<arch>.AppImage` with OTRv3 and Signal in one file. `chmod +x` it and run it. Started from a launcher it opens the window, and from a shell it takes the usual arguments, so `./Irkki.AppImage --gui` opens the window and no arguments gives the terminal client. It needs FUSE 2 (`libfuse2` on Ubuntu 24.04) or `--appimage-extract-and-run`. `scripts/build-appimage.sh` makes it from a built binary, after the same libsignal build the tarball uses. Windows has no OTR build yet
 - one `SHA256SUMS-<version>` file for all of them
 
 The terminal-only archives stay because a desktop build on Linux links against libGL and X11, so it won't start on a server that lacks them, even for the terminal interface.
