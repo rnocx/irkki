@@ -4,12 +4,16 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestStringReplacementIsBoundedBeforeExpansion(t *testing.T) {
 	m, _ := setup(t, map[string]string{
 		"bomb.lua": `string.gsub(string.rep("a", 1000), "a", string.rep("b", 2048))`,
 	})
+	// This checks the size bound, not speed. The default test deadline is short
+	// enough to trip first on a slow runner running under the race detector.
+	m.Limits.Load = 10 * time.Second
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
 	err := m.Load("bomb")
