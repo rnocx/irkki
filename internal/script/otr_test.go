@@ -60,7 +60,7 @@ func TestOfficialOTRScriptCommands(t *testing.T) {
 	for _, tc := range []struct{ args, want string }{
 		{"", "status "}, {"trust", "trust "}, {"start", "start "}, {"stop", "stop "}, {"off", "off "},
 		{"verify AAAAAAAA BBBBBBBB CCCCCCCC DDDDDDDD EEEEEEEE", "verify AAAAAAAABBBBBBBBCCCCCCCCDDDDDDDDEEEEEEEE"},
-		{"verify " + strings.Repeat("a", 112), "verify " + strings.Repeat("a", 112)},
+		{"verify " + strings.Repeat("a", 40), "verify " + strings.Repeat("a", 40)},
 	} {
 		t.Run(tc.args, func(t *testing.T) {
 			m, h := encryptionSetup(t, string(b))

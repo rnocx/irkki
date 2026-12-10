@@ -158,9 +158,9 @@ jobs:
           fi
           # Fail the release if the bundle still reaches outside itself.
           if [ "${{ matrix.goos }}" = darwin ]; then
-            leaks=$(otool -L "dist/$name/irkki" "dist/$name"/lib/* "dist/$name/Irkki.app/Contents/MacOS/irkki-bin" "dist/$name/Irkki.app/Contents/Frameworks"/* | grep -E "otr-prefix|/opt/homebrew|/usr/local" || true)
+            leaks=$(otool -L "dist/$name/irkki" "dist/$name"/lib/* "dist/$name/Irkki.app/Contents/MacOS/irkki-bin" "dist/$name/Irkki.app/Contents/Frameworks"/* | grep -E "/opt/homebrew|/usr/local" || true)
           else
-            leaks=$(env -u LD_LIBRARY_PATH ldd "dist/$name/irkki" | grep -E "libotr|libgoldilocks|libgcrypt|libgpg-error|libsodium" | grep -v "$PWD/dist/$name/lib/" || true)
+            leaks=$(env -u LD_LIBRARY_PATH ldd "dist/$name/irkki" | grep -E "libotr|libgcrypt|libgpg-error" | grep -v "$PWD/dist/$name/lib/" || true)
           fi
           if [ -n "$leaks" ]; then
             echo "bundle still references libraries outside the archive:" >&2
@@ -225,7 +225,7 @@ jobs:
             echo "::warning::Rosetta is not available here, so the x86_64 half was not run"
           fi
           if [ "$kind" = desktop-otr ]; then
-            leaks=$(otool -L "$app/MacOS/irkki-bin" "$app/Frameworks"/* | grep -E "otr-prefix|/opt/homebrew|/usr/local" || true)
+            leaks=$(otool -L "$app/MacOS/irkki-bin" "$app/Frameworks"/* | grep -E "/opt/homebrew|/usr/local" || true)
             if [ -n "$leaks" ]; then
               echo "the image still references libraries outside itself:" >&2
               echo "$leaks" >&2

@@ -22,10 +22,10 @@ rpath=$3
 mkdir -p "$libdir"
 libdir=$(cd "$libdir" && pwd -P)
 
-# The libraries libotr and libotr-ng pull in. Anything else is the system's.
+# The libraries libotr pulls in. Anything else is the system's.
 bundled() {
     case $(basename "$1") in
-    libotr[.-]* | libgoldilocks[.-]* | libgcrypt[.-]* | libgpg-error[.-]* | libsodium[.-]* | libintl[.-]*) return 0 ;;
+    libotr[.-]* | libgcrypt[.-]* | libgpg-error[.-]* | libintl[.-]*) return 0 ;;
     esac
     return 1
 }

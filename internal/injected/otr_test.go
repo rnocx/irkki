@@ -387,7 +387,7 @@ func TestEmptyQueryOpensTheConversationWithoutSending(t *testing.T) {
 	}
 }
 
-// Frames are sized from the hostmask the server shows for us, so an OTRv4
+// Frames are sized from the hostmask the server shows for us, so an OTR
 // handshake isn't cut into dozens of 2-second API calls for a worst case that
 // doesn't exist. Until it's seen, the safe size stays.
 func TestFramesGrowOnceOurHostmaskIsSeen(t *testing.T) {

@@ -1,11 +1,9 @@
-//go:build (libotr || libotrng) && cgo
+//go:build libotr && cgo
 
 package otr
 
 /*
-#cgo !libotrng pkg-config: libotr libgcrypt
-#cgo libotrng pkg-config: libotr-ng libgcrypt
-#cgo libotrng CFLAGS: -DIRKKI_WITH_OTRV4
+#cgo pkg-config: libotr libgcrypt
 #cgo CFLAGS: -Wall -Wextra
 #include <stdlib.h>
 #include "bridge.h"
