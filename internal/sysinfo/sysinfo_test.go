@@ -45,6 +45,7 @@ func TestFormatting(t *testing.T) {
 
 func TestSummaryHasNoIdentity(t *testing.T) {
 	s := Summary()
+	t.Log(s)
 	if !strings.HasPrefix(s, "OS: ") || strings.ContainsAny(s, "\r\n") {
 		t.Errorf("bad summary %q", s)
 	}

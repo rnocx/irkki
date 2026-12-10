@@ -14,12 +14,15 @@ import (
 	"time"
 )
 
-// Summary returns "OS: ... | CPU: ... | RAM: ... | Uptime: ...", leaving out
+// Summary returns "OS: ... | CPU: ... | GPU: ... | RAM: ... | Uptime: ...", leaving out
 // any part the platform can't tell us.
 func Summary() string {
 	parts := []string{"OS: " + osName()}
 	if cpu := cpuName(); cpu != "" {
 		parts = append(parts, "CPU: "+cpu)
+	}
+	if gpu := gpuName(); gpu != "" {
+		parts = append(parts, "GPU: "+gpu)
 	}
 	if mem := memTotal(); mem > 0 {
 		parts = append(parts, "RAM: "+FormatBytes(mem))
@@ -79,9 +82,9 @@ func cpuName() string {
 	}
 	name = strings.Join(strings.Fields(name), " ")
 	if name == "" {
-		return fmt.Sprintf("%d cores", runtime.NumCPU())
+		return fmt.Sprintf("%d logical CPUs", runtime.NumCPU())
 	}
-	return fmt.Sprintf("%s (%d cores)", name, runtime.NumCPU())
+	return fmt.Sprintf("%s (%d logical CPUs)", name, runtime.NumCPU())
 }
 
 func memTotal() uint64 {
@@ -89,6 +92,8 @@ func memTotal() uint64 {
 	case "darwin":
 		n, _ := strconv.ParseUint(run("sysctl", "-n", "hw.memsize"), 10, 64)
 		return n
+	case "windows":
+		return windowsMemory()
 	case "linux":
 		return MemInfo(readFile("/proc/meminfo"))
 	}
@@ -99,6 +104,8 @@ func uptime() time.Duration {
 	switch runtime.GOOS {
 	case "darwin":
 		return BootTime(run("sysctl", "-n", "kern.boottime"), time.Now())
+	case "windows":
+		return windowsUptime()
 	case "linux":
 		return ProcUptime(readFile("/proc/uptime"))
 	}

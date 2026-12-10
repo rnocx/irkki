@@ -17,7 +17,6 @@ import (
 	"github.com/rnocx/irkki/internal/relay"
 	"github.com/rnocx/irkki/internal/script"
 	"github.com/rnocx/irkki/internal/scripthost"
-	"github.com/rnocx/irkki/internal/sysinfo"
 	"github.com/rnocx/irkki/internal/termquery"
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
@@ -799,18 +798,7 @@ func (a *app) dispatch(text string) {
 		a.shutdown()
 		return
 	}
-	if fields := strings.Fields(text); len(fields) > 0 && strings.EqualFold(fields[0], "/sysinfo") {
-		info := sysinfo.Summary()
-		if len(fields) > 1 && strings.EqualFold(fields[1], "show") {
-			a.message(info)
-			return
-		}
-		if a.selected.n == nil || a.selected.name == "Server" || isVirtual(a.selected) {
-			a.message("Select a channel or query to send it to, or use /sysinfo show")
-			return
-		}
-		text = info
-	}
+
 	if a.vaultCommand(text) {
 		return
 	}

@@ -27,6 +27,10 @@ type Header struct {
 const (
 	PermLog = "log"
 	PermNet = "net"
+	// PermSysinfo exposes OS, hardware and uptime without machine identity.
+	PermSysinfo = "sysinfo"
+	// PermMedia reads metadata published by local media players.
+	PermMedia = "media"
 	// PermControl lets a script switch buffers and edit the ignore list.
 	PermControl = "control"
 	// PermEncryption grants session controls, fingerprint trust and plaintext opt-out.
@@ -69,7 +73,7 @@ func (h *Header) Validate() error {
 	}
 	seen := map[string]bool{}
 	for _, p := range h.Permissions {
-		if p != PermLog && p != PermNet && p != PermControl && p != PermEncryption {
+		if p != PermLog && p != PermNet && p != PermControl && p != PermEncryption && p != PermSysinfo && p != PermMedia {
 			return fmt.Errorf("unknown permission %q", p)
 		}
 		if seen[p] {

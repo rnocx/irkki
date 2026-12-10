@@ -98,6 +98,8 @@ needs no permission. Everything else is off until the user approves it.
 
 | Permission | Grants |
 |---|---|
+| `media` | Read local media metadata through `irkki.nowplaying`; does not control playback. |
+| `sysinfo` | Read OS, CPU, GPUs, total RAM and system uptime through `irkki.sysinfo`; no hostname, username or IP addresses. |
 | `log` | Append lines to files under `logs/<script name>/` through `irkki.log`. |
 | `net` | HTTP and HTTPS requests through `irkki.http`. |
 | `encryption` | Control OTR sessions and fingerprint trust, including explicitly allowing plaintext through `irkki.otr`. |
@@ -280,6 +282,7 @@ Scripts and `Ctrl+W` or `/close` removes one.
 ### Permissioned
 
 ```lua
+irkki.sysinfo(fn)                           -- needs sysinfo, callback gets (err, summary)
 irkki.log(name, line)                        -- needs log
 irkki.http(url, {method, headers, body}, fn) -- needs net, callback gets (err, response)
 irkki.switch(buffer)                        -- needs control, show an existing buffer
@@ -410,3 +413,33 @@ section in `/help` rather than being added to it.
 
 - Whether `message` handlers should be able to see lines the user has ignored.
 - How much of `irkki.buffers()` to expose (names only, or unread counts too).
+
+`irkki.sysinfo(fn)` collects a one-line system summary asynchronously on macOS,
+Linux and Windows. The callback runs under the normal handler limits. Only one
+collection per script may be pending; another call receives a busy error.
+Unavailable fields are omitted. Unloading suppresses pending callbacks.
+Install the official `sysinfo` script to use `/sysinfo [show]` in either client.
+
+## Now playing
+
+`irkki.nowplaying(fn)` requires the `media` permission. It returns immediately,
+then calls `fn(err, track)` under the script's usual limits. `err` is a string
+on failure; `track` is nil when no item is available, otherwise a table with
+`title`, `artist`, `album`, `player` (strings) and `playing` (boolean). A paused
+track has `playing = false`. Fields are sanitized and bounded for IRC output.
+Only one query per script can run at a time; concurrent requests raise a busy
+error. Unloading cancels collection and suppresses callbacks. Queries time out
+after six seconds. No artwork, URLs, credentials or playback controls are exposed.
+
+macOS queries system Now Playing through private MediaRemote classes using the
+system `osascript` interpreter; this may change in a future macOS release.
+Linux reads MPRIS over the user's desktop D-Bus session without `playerctl`.
+Windows 10 version 1809+ and Windows 11 use system media sessions through a fixed
+Windows PowerShell query. Only players publishing media metadata are visible.
+On Windows and Linux, a playing session is preferred over paused sessions.
+Install the official `nowplaying` script to add `/np [show]` to either client.
+The query runs on the machine hosting Irkki, including for relay connections.
+
+References: [MPRIS](https://specifications.freedesktop.org/mpris/latest/),
+[Windows sessions](https://learn.microsoft.com/en-us/uwp/api/windows.media.control.globalsystemmediatransportcontrolssessionmanager),
+[macOS query background](https://github.com/ungive/mediaremote-adapter#useful-links).

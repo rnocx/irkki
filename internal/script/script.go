@@ -50,12 +50,16 @@ type Script struct {
 	logDir  string
 	// approved is true when the user's saved approval covers Header. Without it
 	// the permissioned functions refuse to run.
-	approved bool
-	anyPort  bool // tests only: allow ports other than 80 and 443
-	resolve  func(ctx context.Context, host string) ([]netip.Addr, error)
-	runCtx   context.Context
-	cancel   context.CancelFunc
-	inflight atomic.Int32
+	approved       bool
+	anyPort        bool // tests only: allow ports other than 80 and 443
+	resolve        func(ctx context.Context, host string) ([]netip.Addr, error)
+	runCtx         context.Context
+	cancel         context.CancelFunc
+	inflight       atomic.Int32
+	sysinfoBusy    atomic.Bool
+	mediaBusy      atomic.Bool
+	collectMedia   mediaCollector
+	collectSysinfo func() string // nil uses the platform collector; injectable for lifecycle tests
 
 	mu         sync.Mutex // serialises everything that touches L
 	L          *lua.LState
@@ -272,6 +276,8 @@ func (s *Script) api() *lua.LTable {
 	L := s.L
 	h := L.NewTable()
 	h.RawSetString("version", lua.LString(Version))
+	h.RawSetString("sysinfo", L.NewFunction(s.apiSysinfo))
+	h.RawSetString("nowplaying", L.NewFunction(s.apiNowPlaying))
 	h.RawSetString("on", L.NewFunction(s.apiOn))
 	h.RawSetString("timer", L.NewFunction(func(L *lua.LState) int { return s.apiTimer(L, false) }))
 	h.RawSetString("interval", L.NewFunction(func(L *lua.LState) int { return s.apiTimer(L, true) }))

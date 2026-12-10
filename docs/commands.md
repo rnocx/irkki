@@ -10,7 +10,6 @@ Every slash command, and which frontend has it. In Irkki's terminal client,
 | `/query nick` | open a private conversation | Both |
 | `/msg nick message` | send a private message | Both |
 | `/me action` | send an action to this conversation | Both |
-| `/sysinfo [show]` | send your OS, CPU, RAM and uptime to this conversation (show: only display it to you) | Terminal |
 | `/vault [lock\|unlock\|passwd]` | lock or unlock the encrypted password file, or change its master password | Terminal |
 | `/version [-o]` | show the Irkki release, commit and build time (-o: send it to this conversation) | Both |
 | `/nick nickname` | change your nickname | Both |
@@ -69,3 +68,12 @@ Every slash command, and which frontend has it. In Irkki's terminal client,
 | `/ctcp nickname VERSION\|PING\|TIME` | query a client | Both |
 | `/quit` | quit Irkki | Terminal |
 | `//text` | Send text beginning with `/` | Both |
+
+The official `sysinfo` script adds `/sysinfo [show]` to both clients. It shares
+OS, CPU, GPUs, RAM and uptime; `show` previews the summary locally. Install and
+load it with `/script install sysinfo` and `/script load sysinfo`.
+
+The official `nowplaying` script adds `/np [show]` to both clients. `/np` shares
+the playing artist, title and album; `/np show` previews locally, including
+paused tracks. Install and load it with `/script install nowplaying` and
+`/script load nowplaying`, then approve the `media` permission.

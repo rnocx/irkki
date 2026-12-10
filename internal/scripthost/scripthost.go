@@ -434,6 +434,10 @@ func ApprovalText(h script.Header) string {
 	b.WriteString("\nThis script asks for:\n")
 	for _, p := range h.Permissions {
 		switch p {
+		case script.PermMedia:
+			b.WriteString("  media: read title, artist, album and playback state from local media sessions\n")
+		case script.PermSysinfo:
+			b.WriteString("  sysinfo: read OS, CPU, GPUs, total RAM and system uptime (no hostname, username or IP addresses)\n")
 		case script.PermLog:
 			b.WriteString("  log: write files under logs/" + h.Name + "/\n")
 		case script.PermEncryption:

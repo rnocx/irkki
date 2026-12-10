@@ -37,7 +37,6 @@ var Registry = []Spec{
 	{Name: "/query", Usage: "nick", Summary: "open a private conversation", Where: Both, Args: args(1, 1)},
 	{Name: "/msg", Usage: "nick message", Summary: "send a private message", Where: Both, Args: args(2, -1)},
 	{Name: "/me", Usage: "action", Summary: "send an action to this conversation", Where: Both, Args: args(1, -1)},
-	{Name: "/sysinfo", Usage: "[show]", Summary: "send your OS, CPU, RAM and uptime to this conversation (show: only display it to you)", Where: TUI, Args: args(0, 1)},
 	{Name: "/vault", Usage: "[lock|unlock|passwd]", Summary: "lock or unlock the encrypted password file, or change its master password", Where: TUI, Args: args(0, 1)},
 	{Name: "/version", Usage: "[-o]", Summary: "show the Irkki release, commit and build time (-o: send it to this conversation)", Where: Both, Args: args(0, 1)},
 	{Name: "/nick", Usage: "nickname", Summary: "change your nickname", Where: Both, Args: args(1, 1)},
@@ -248,7 +247,7 @@ func Markdown() string {
 var Groups = []string{"Chat", "Channels", "Buffers", "Network", "Sharing", "Settings", "Moderation"}
 
 var groupOf = map[string]string{
-	"/msg": "Chat", "/me": "Chat", "/sysinfo": "Chat", "/version": "Chat", "/query": "Chat", "/nick": "Chat", "/whois": "Chat", "/userinfo": "Chat", "/nickmenu": "Chat", "/ctcp": "Chat", "/ignore": "Chat", "/unignore": "Chat", "/mentions": "Chat", "/help": "Chat",
+	"/msg": "Chat", "/me": "Chat", "/version": "Chat", "/query": "Chat", "/nick": "Chat", "/whois": "Chat", "/userinfo": "Chat", "/nickmenu": "Chat", "/ctcp": "Chat", "/ignore": "Chat", "/unignore": "Chat", "/mentions": "Chat", "/help": "Chat",
 	"/join": "Channels", "/part": "Channels", "/topic": "Channels", "/list": "Channels", "/history": "Channels", "/quiet": "Channels", "/events": "Channels", "/typing": "Channels", "/search": "Channels", "/notify": "Settings", "/mute": "Channels", "/hideevents": "Channels", "/mentionwin": "Channels", "/debug": "Settings", "/script": "Settings", "/clear": "Channels",
 	"/next": "Buffers", "/go": "Buffers", "/numbers": "Buffers", "/buffer": "Buffers", "/hide": "Buffers", "/close": "Buffers", "/move": "Buffers", "/split": "Buffers", "/focus": "Buffers", "/unsplit": "Buffers",
 	"/connect": "Network", "/vault": "Network", "/disconnect": "Network", "/reconnect": "Network", "/networks": "Network", "/cap": "Network", "/quit": "Network",
