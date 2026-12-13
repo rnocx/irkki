@@ -156,6 +156,7 @@ type request struct {
 }
 type Client struct {
 	ws          *websocket.Conn
+	transport   net.Conn
 	ctx         context.Context
 	cancel      context.CancelFunc
 	mu, writeMu sync.Mutex
@@ -243,6 +244,7 @@ func Connect(ctx context.Context, cfg Config) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
+	transport := raw
 	if u.Scheme == "wss" {
 		t := &tls.Config{ServerName: u.Hostname(), MinVersion: tls.VersionTLS12}
 		if cfg.TLS != nil {
@@ -296,12 +298,17 @@ func Connect(ctx context.Context, cfg Config) (*Client, error) {
 	raw.SetDeadline(time.Time{})
 	ws.MaxPayloadBytes = 16 << 20
 	run, cancel := context.WithCancel(ctx)
-	c := &Client{ws: ws, ctx: run, cancel: cancel, pending: map[string]chan Response{}}
+	c := &Client{ws: ws, transport: transport, ctx: run, cancel: cancel, pending: map[string]chan Response{}}
 	c.typing.Store(typingSupported(info.API))
 	c.info = info
 	return c, nil
 }
-func (c *Client) Close() error { c.cancel(); return c.ws.Close() }
+func (c *Client) Close() error {
+	c.cancel()
+	// Closing the WebSocket writes a close frame under its writer lock.
+	// Close the underlying transport to interrupt any stalled I/O immediately.
+	return c.transport.Close()
+}
 func (c *Client) send(value any) error {
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()
@@ -415,7 +422,7 @@ func (c *Client) Run(events chan<- Event) {
 			return false
 		}
 	}
-	stop := context.AfterFunc(c.ctx, func() { c.ws.Close() })
+	stop := context.AfterFunc(c.ctx, func() { c.transport.Close() })
 	defer stop()
 	// One request per frame: only 4.5 and later accept an array, and a single
 	// request is understood everywhere.
@@ -435,7 +442,7 @@ func (c *Client) Run(events chan<- Event) {
 				return
 			case <-ticker.C:
 				if _, e := c.Request("POST /api/ping", nil); e != nil {
-					c.ws.Close()
+					c.transport.Close()
 					return
 				}
 				c.track("GET /api/hotlist", "hotlist")

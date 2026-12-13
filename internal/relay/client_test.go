@@ -10,11 +10,108 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"golang.org/x/net/websocket"
 )
+
+func TestCloseInterruptsStalledRelayWrite(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/version", func(w http.ResponseWriter, _ *http.Request) {
+		w.Write([]byte(`{"relay_api_version":"0.7.0"}`))
+	})
+	mux.Handle("/api", websocket.Handler(func(ws *websocket.Conn) {
+		var message string
+		_ = websocket.Message.Receive(ws, &message)
+	}))
+	server := httptest.NewServer(mux)
+	defer server.Close()
+
+	blocked, peer := net.Pipe()
+	defer peer.Close()
+	defer blocked.Close()
+	stalled := make(chan struct{}, 1)
+	var dials atomic.Int32
+	var pauseWrites atomic.Bool
+	dialer := &net.Dialer{}
+	client, err := Connect(t.Context(), Config{
+		URL:        "ws" + strings.TrimPrefix(server.URL, "http") + "/api",
+		AllowPlain: true,
+		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
+			conn, err := dialer.DialContext(ctx, network, address)
+			if err != nil {
+				return nil, err
+			}
+			// Leave the handshake and version HTTP requests on ordinary sockets.
+			if dials.Add(1) <= 2 {
+				return conn, nil
+			}
+			return &stalledRelayConn{conn, blocked, &pauseWrites, stalled}, nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pauseWrites.Store(true)
+	requestDone := make(chan error, 1)
+	go func() { requestDone <- client.Input(1, "hello") }()
+	select {
+	case <-stalled:
+	case <-time.After(time.Second):
+		t.Fatal("relay write did not start")
+	}
+
+	closeDone := make(chan error, 1)
+	go func() { closeDone <- client.Close() }()
+	select {
+	case err := <-closeDone:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("closing the relay waited for a stalled network write")
+	}
+	select {
+	case err := <-requestDone:
+		if err == nil {
+			t.Fatal("pending request succeeded after close")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("closing the relay did not release its pending write")
+	}
+}
+
+type stalledRelayConn struct {
+	net.Conn
+	blocked net.Conn
+	pause   *atomic.Bool
+	started chan struct{}
+}
+
+func (c *stalledRelayConn) Write(p []byte) (int, error) {
+	if c.pause.Load() {
+		select {
+		case c.started <- struct{}{}:
+		default:
+		}
+		return c.blocked.Write(p)
+	}
+	return c.Conn.Write(p)
+}
+
+func (c *stalledRelayConn) SetWriteDeadline(at time.Time) error {
+	if c.pause.Load() {
+		return c.blocked.SetWriteDeadline(at)
+	}
+	return c.Conn.SetWriteDeadline(at)
+}
+
+func (c *stalledRelayConn) Close() error {
+	_ = c.blocked.Close()
+	return c.Conn.Close()
+}
 
 func TestRelaySnapshotRequestsAndCorrelatedInput(t *testing.T) {
 	commands := make(chan string, 1)
