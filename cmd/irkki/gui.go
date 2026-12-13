@@ -23,6 +23,8 @@ func runGUI() error {
 	a.SetIcon(fyne.NewStaticResource("irkki.png", icon))
 	w := ui.NewShared(a)
 	ui.ShowCrashReport(w, crash, crashPath)
+	stopFreezeDiagnostics := startFreezeDiagnostics(a)
+	defer stopFreezeDiagnostics()
 	w.ShowAndRun()
 	return nil
 }

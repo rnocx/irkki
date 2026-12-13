@@ -155,6 +155,20 @@ The icon is `packaging/irkki.svg`. After editing it, `go run packaging/mkicons.g
 
 The module path is `github.com/rnocx/irkki`.
 
+## Diagnose a frozen macOS window
+
+If the desktop event loop stops responding for about 10 seconds, Irkki saves
+Go goroutine stacks and a native macOS process sample to
+`~/Library/Application Support/irkki/freeze.log`. The report also includes the
+last system sleep and wake times when macOS provides them. The file stays
+available after restart and the next capture replaces it.
+
+If the window still accepts some actions but typing or switching buffers stops
+working, find Irkki's PID in Activity Monitor and run `kill -USR1 <PID>` in
+Terminal while the problem is happening. This asks the desktop app to save a
+report even if its event loop is still running. Review the report for local
+file paths before sharing it with a bug report.
+
 ## Screenshots
 
 The README and [feature showcase](index.html) use Irkki's visual fixtures with sample conversations. To regenerate the source captures, run:
