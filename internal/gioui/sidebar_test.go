@@ -41,8 +41,9 @@ func TestSidebarListsOnlyConnectedNetworks(t *testing.T) {
 	}
 	a.openConnect("")
 	names := map[string]session.Phase{}
-	for _, p := range a.connect.saved {
-		names[p.Name] = a.profilePhase(p)
+	act, sav := a.connRows()
+	for _, r := range append(act, sav...) {
+		names[r.p.Name] = r.phase
 	}
 	if names["Snoonet"] != session.PhaseOffline || names["Libera"] != session.PhaseConnected {
 		t.Errorf("dialog states: %v", names)

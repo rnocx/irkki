@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/tunnel"
 )
 
@@ -21,17 +22,29 @@ func formApp(t *testing.T) *App {
 	a.mgr.Lock()
 	a.openConnect("")
 	a.mgr.Unlock()
-	c := &a.connect
-	c.name.SetText("Tunnelled")
-	c.addr.SetText("irc.example.org:6697")
-	c.nick.SetText("alex")
+	f := &a.connect.form
+	f.name.SetText("Tunnelled")
+	f.server.SetText("irc.example.org")
+	f.port.SetText("6697")
+	f.nick.SetText("alex")
 	return a
+}
+
+// built reads the form the way autosave does.
+func built(a *App) (core.Profile, []formErr) {
+	return a.connect.form.build(core.Profile{ID: "t1"}, nil)
+}
+
+func firstErr(errs []formErr) error {
+	if len(errs) == 0 {
+		return nil
+	}
+	return errors.New(errs[0].msg)
 }
 
 func TestConnectFormCarriesSSHAndTLSFields(t *testing.T) {
 	a := formApp(t)
-	c := &a.connect
-	f := &c.tr
+	f := &a.connect.form.tr
 	f.ssh.Value = true
 	f.host.SetText("me@jump.example.org")
 	f.port.SetText("2222")
@@ -43,8 +56,8 @@ func TestConnectFormCarriesSSHAndTLSFields(t *testing.T) {
 	f.ca.SetText("/etc/ssl/internal-ca.pem")
 	f.tlsName.SetText("irc.internal")
 	f.bind.SetText("127.0.0.1")
-	p, err := c.buildProfile()
-	if err != nil {
+	p, errs := built(a)
+	if err := firstErr(errs); err != nil {
 		t.Fatal(err)
 	}
 	if p.SSHHost != "me@jump.example.org" || p.SSHPort != 2222 || p.SSHAuth != "key" || p.SSHKey != "~/.ssh/id_ed25519" ||
@@ -65,37 +78,39 @@ func TestConnectFormRejectsBadTransport(t *testing.T) {
 		name string
 		set  func(f *transportForm)
 		want string
+		tab  int
 	}{
-		{"no host", func(f *transportForm) { f.ssh.Value = true }, "SSH host"},
+		{"no host", func(f *transportForm) { f.ssh.Value = true }, "SSH host", tabSSH},
 		{"bad port", func(f *transportForm) {
 			f.ssh.Value = true
 			f.host.SetText("jump")
 			f.port.SetText("99999")
-		}, "SSH port"},
-		{"key mode without key", func(f *transportForm) { f.ssh.Value, f.mode = true, 1; f.host.SetText("jump") }, "key file"},
-		{"option as host", func(f *transportForm) { f.ssh.Value = true; f.host.SetText("-oProxyCommand=x") }, "SSH host"},
-		{"bad bind", func(f *transportForm) { f.bind.SetText("no-such-iface0") }, "neither"},
+		}, "SSH port", tabSSH},
+		{"key mode without key", func(f *transportForm) { f.ssh.Value, f.mode = true, 1; f.host.SetText("jump") }, "key file", tabSSH},
+		{"option as host", func(f *transportForm) { f.ssh.Value = true; f.host.SetText("-oProxyCommand=x") }, "SSH host", tabSSH},
+		{"bad bind", func(f *transportForm) { f.bind.SetText("no-such-iface0") }, "neither", tabAdvanced},
 	}
 	for _, tc := range cases {
 		a := formApp(t)
-		tc.set(&a.connect.tr)
-		_, err := a.connect.buildProfile()
+		tc.set(&a.connect.form.tr)
+		_, errs := built(a)
+		err := firstErr(errs)
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: err=%v, want %q", tc.name, err, tc.want)
 		}
-		if a.connect.tr.tab != 1 {
-			t.Errorf("%s: the dialog must switch to the SSH & TLS tab to show the error", tc.name)
+		if len(errs) > 0 && errs[0].tab != tc.tab {
+			t.Errorf("%s: the error belongs to tab %d, got %d", tc.name, tc.tab, errs[0].tab)
 		}
 	}
 }
 
 func TestSSHOffClearsStaleTunnelFields(t *testing.T) {
 	a := formApp(t)
-	f := &a.connect.tr
+	f := &a.connect.form.tr
 	f.host.SetText("jump")
 	f.secret.SetText("s")
-	p, err := a.connect.buildProfile()
-	if err != nil {
+	p, errs := built(a)
+	if err := firstErr(errs); err != nil {
 		t.Fatal(err)
 	}
 	if p.SSHHost != "" || p.SSHSecret != "" || p.RememberSSH {
@@ -131,7 +146,7 @@ func TestTunnelTestReportsResult(t *testing.T) {
 			}
 			return nil
 		}
-		f := &a.connect.tr
+		f := &a.connect.form.tr
 		f.ssh.Value = true
 		f.host.SetText("jump")
 		a.mgr.Lock()

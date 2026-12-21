@@ -11,19 +11,17 @@ import (
 	"strings"
 	"time"
 
-	"gioui.org/layout"
 	"gioui.org/widget"
 
 	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/tunnel"
 )
 
-// transportForm holds the "SSH & TLS" tab of the connection dialog: how the
+// transportForm holds the "SSH & TLS" tab (and the bind address of the
+// "Advanced" tab) of the Connections window: how the
 // connection reaches the server. The session layer dials through
 // core.Transport, so every field here takes effect with no other wiring.
 type transportForm struct {
-	tab                            int // 0 connection, 1 SSH & TLS
-	tabChips                       [2]widget.Clickable
 	ssh                            widget.Bool
 	host, port, key, known, secret widget.Editor
 	remember                       widget.Bool
@@ -137,7 +135,7 @@ func tunnelTarget(address string) (string, error) {
 // testTunnel opens the SSH channel to the server without speaking IRC.
 func (a *App) testTunnel() {
 	c := &a.connect
-	f := &c.tr
+	f := &c.form.tr
 	if f.testing {
 		return
 	}
@@ -149,7 +147,7 @@ func (a *App) testTunnel() {
 		}
 		return
 	}
-	target, err := tunnelTarget(c.addr.Text())
+	target, err := tunnelTarget(c.form.target())
 	if err != nil {
 		f.testMsg = err.Error()
 		return
@@ -181,97 +179,4 @@ func (a *App) testTunnel() {
 			f.testMsg = "Tunnel works: SSH authenticated and opened " + target + ". IRC login and inner TLS were not tested."
 		})
 	}()
-}
-
-func (a *App) tabRow(gtx layout.Context) layout.Dimensions {
-	f := &a.connect.tr
-	labels := []string{"Connection", "SSH & TLS"}
-	items := make([]layout.Widget, len(labels))
-	for i, l := range labels {
-		i, l := i, l
-		if f.tabChips[i].Clicked(gtx) {
-			f.tab = i
-		}
-		items[i] = func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Right: 8, Bottom: 4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return f.tabChips[i].Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					bg, fg := a.col.Panel, a.col.Muted
-					if f.tab == i {
-						bg, fg = a.col.Selection, a.col.Accent
-					}
-					return background(gtx, bg, 12, func(gtx layout.Context) layout.Dimensions {
-						return layout.Inset{Left: 14, Right: 14, Top: 4, Bottom: 4}.Layout(gtx, a.bold(13, fg, l).Layout)
-					})
-				})
-			})
-		}
-	}
-	return flow(gtx, items)
-}
-
-// transportRows is the SSH & TLS tab.
-func (a *App) transportRows() []layout.Widget {
-	c := &a.connect
-	f := &c.tr
-	mode := func(gtx layout.Context) layout.Dimensions {
-		items := make([]layout.Widget, len(sshModes))
-		for i, m := range sshModes {
-			i, m := i, m
-			if f.modeChips[i].Clicked(gtx) {
-				f.mode = i
-			}
-			items[i] = func(gtx layout.Context) layout.Dimensions {
-				return layout.Inset{Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return f.modeChips[i].Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						bg, fg := a.col.Panel, a.col.Muted
-						if f.mode == i {
-							bg, fg = a.col.Selection, a.col.Accent
-						}
-						return background(gtx, bg, 12, func(gtx layout.Context) layout.Dimensions {
-							return layout.Inset{Left: 10, Right: 10, Top: 3, Bottom: 3}.Layout(gtx, a.sans(12, fg, m.label).Layout)
-						})
-					})
-				})
-			}
-		}
-		return flow(gtx, items)
-	}
-	hint := func(text string) layout.Widget {
-		return func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Bottom: 10}.Layout(gtx, a.sans(12, a.col.Muted, text).Layout)
-		}
-	}
-	return []layout.Widget{
-		a.formRow("", a.check(&f.ssh, "Connect through SSH")),
-		a.formRow("SSH host / alias", a.field(&f.host, "user@host or SSH config alias")),
-		a.formRow("SSH port", a.field(&f.port, "SSH config or 22")),
-		a.formRow("Authentication", mode),
-		a.formRow("Private key file", a.field(&f.key, "~/.ssh/id_ed25519")),
-		a.formRow("SSH secret", a.field(&f.secret, sshHint(c))),
-		a.formRow("", a.check(&f.remember, "Save the SSH secret in the "+a.storeName())),
-		a.formRow("Known hosts file", a.field(&f.known, "optional")),
-		a.formRow("Trusted CA file", a.field(&f.ca, "PEM file, optional")),
-		a.formRow("TLS server name", a.field(&f.tlsName, "optional, when it differs from the host")),
-		a.formRow("Connect from", a.field(&f.bind, "local IP or interface, blank = system choice")),
-		func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Bottom: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				if f.testBtn.Clicked(gtx) {
-					a.testTunnel()
-				}
-				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-					layout.Rigid(a.button(&f.testBtn, "Test tunnel", false)),
-					layout.Rigid(spacer(12, 0)),
-					layout.Flexed(1, a.sans(12, a.col.Muted, f.testMsg).Layout),
-				)
-			})
-		},
-		hint("OpenSSH must already trust the server's host key. Turn on TLS in the Connection tab to encrypt and verify the destination."),
-	}
-}
-
-func sshHint(c *connectDialog) string {
-	if p := c.selected(); p.RememberSSH {
-		return "saved · leave blank to reuse"
-	}
-	return "password or key passphrase, optional"
 }

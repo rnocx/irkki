@@ -215,3 +215,40 @@ func (a *App) headBodyFoot(gtx layout.Context, header, body, footer []layout.Wid
 	w := max(hd.Size.X, bd.Size.X, fd.Size.X)
 	return layout.Dimensions{Size: image.Pt(w, hd.Size.Y+bd.Size.Y+fd.Size.Y)}
 }
+func (a *App) formRow(label string, w layout.Widget) layout.Widget {
+	return func(gtx layout.Context) layout.Dimensions {
+		return layout.Inset{Bottom: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return fixedWidth(gtx, gtx.Dp(150), a.sans(13, a.col.Muted, label).Layout)
+				}),
+				layout.Flexed(1, w),
+			)
+		})
+	}
+}
+
+func (a *App) field(e *widget.Editor, hint string) layout.Widget {
+	return func(gtx layout.Context) layout.Dimensions {
+		return background(gtx, mix(a.col.Bg, a.col.Fg, .07), 8, func(gtx layout.Context) layout.Dimensions {
+			return layout.Inset{Left: 10, Right: 10, Top: 7, Bottom: 7}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				ed := material.Editor(a.th, e, hint)
+				ed.Font.Typeface = monoTypeface
+				ed.TextSize = 13
+				ed.Color, ed.HintColor, ed.SelectionColor = a.col.Fg, a.col.Muted, a.col.Selection
+				return ed.Layout(gtx)
+			})
+		})
+	}
+}
+
+func (a *App) check(b *widget.Bool, label string) layout.Widget {
+	return func(gtx layout.Context) layout.Dimensions {
+		cb := material.CheckBox(a.th, b, label)
+		cb.Color = a.col.Fg
+		cb.IconColor = a.col.Accent
+		cb.TextSize = 13
+		cb.Font.Typeface = "Go"
+		return cb.Layout(gtx)
+	}
+}

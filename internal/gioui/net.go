@@ -66,6 +66,7 @@ func (a *App) connectProfile(p core.Profile, password string) {
 // file and still locked, the master-password prompt comes up before dialing,
 // and cancelling it aborts without connecting.
 func (a *App) connectSaved(n *network) {
+	n.adoptSaved()
 	p, secret := n.Profile, n.Secret
 	if !(p.RememberPassword || p.RememberSSH) || (secret != "" && !p.RememberSSH) {
 		a.connectProfile(p, secret)

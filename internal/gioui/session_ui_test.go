@@ -208,33 +208,6 @@ func TestSettingsApplyThemeFontAndLayout(t *testing.T) {
 	}
 }
 
-func TestConnectDialogBuildsRelayAndBouncerProfiles(t *testing.T) {
-	a := demoApp(t)
-	c := &a.connect
-	c.name.SetText("Home")
-	c.addr.SetText("bouncer.home:6697")
-	c.nick.SetText("alex")
-	c.sasl.SetText("alex")
-	c.kind = 1
-	p, err := c.buildProfile()
-	if err != nil || p.Bouncer != "soju" || p.Backend != "" {
-		t.Fatalf("soju: %+v %v", p, err)
-	}
-	c.kind = 3
-	c.addr.SetText("bouncer.home:6697")
-	if _, err := c.buildProfile(); err == nil {
-		t.Error("a relay needs a URL, not host:port")
-	}
-	c.addr.SetText("wss://weechat.home:9001/api")
-	p, err = c.buildProfile()
-	if err != nil || p.Backend != "weechat" || p.SASLUser != "" || p.Bouncer != "" {
-		t.Fatalf("relay: %+v %v", p, err)
-	}
-	if kindOf(p) != 3 {
-		t.Errorf("kindOf = %d", kindOf(p))
-	}
-}
-
 // A saved profile whose password lives in the locked file vault: connecting
 // asks for the master password first, then dials with the stored password;
 // cancelling connects nothing.

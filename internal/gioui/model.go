@@ -38,6 +38,28 @@ type network struct {
 	wasUp     bool // connected on the last frame, for outage detection
 	views     map[string]*bufView
 	demoPing  []irc.PingSample // latency samples for demo mode and tests
+	// saved holds a profile edited in Connections while the network was live.
+	// The running session keeps its own settings; the saved ones apply the
+	// next time it connects.
+	saved *core.Profile
+}
+
+// edited is the profile as the user last saved it, which differs from
+// Profile while a live connection waits for its next connect.
+func (n *network) edited() core.Profile {
+	if n.saved != nil {
+		return *n.saved
+	}
+	return n.Profile
+}
+
+// adoptSaved makes the saved settings the running ones. Call it right before
+// connecting.
+func (n *network) adoptSaved() {
+	if n.saved != nil {
+		copyEdited(&n.Profile, *n.saved)
+		n.saved = nil
+	}
 }
 
 // bufView is per-buffer view state: scroll position, divider, draft, history.

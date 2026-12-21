@@ -95,9 +95,11 @@ func New(opts Options) (*App, error) {
 		a.showNotice("Settings", note)
 	}
 	a.addSavedProfiles(cfg.Profiles)
-	// Saved profiles stay offline until chosen, so the Connections dialog is
-	// the start screen.
-	a.openConnect("")
+	// Profiles marked "Connect when Irkki starts" connect now. With none,
+	// the Connections window is the start screen.
+	if a.startupConnections() == 0 {
+		a.openConnect("")
+	}
 	return a, nil
 }
 

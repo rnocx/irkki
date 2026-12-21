@@ -50,6 +50,12 @@ func (a *App) handleKeys(gtx layout.Context) {
 	if !overlay && a.hasRowSelection() {
 		filters = append(filters, key.Filter{Name: "C", Required: key.ModShortcut})
 	}
+	if a.connect.open {
+		filters = append(filters, key.Filter{Name: "F", Required: key.ModShortcut})
+		if !gtx.Focused(&a.connect.form.channels) { // the autojoin box needs its own arrows
+			filters = append(filters, key.Filter{Name: key.NameUpArrow}, key.Filter{Name: key.NameDownArrow})
+		}
+	}
 	if a.switcher.open {
 		filters = append(filters,
 			key.Filter{Focus: &a.switcher.ed, Name: key.NameUpArrow},
@@ -109,10 +115,13 @@ func (a *App) dispatchKey(gtx layout.Context, ke key.Event, sc []shortcut, overl
 			a.notice = nil
 			a.wantFocus = true
 		case a.connect.open:
-			a.closeConnect()
+			a.connectEscape()
 		case a.switcher.open:
 			a.closeSwitcher()
 		}
+		return
+	}
+	if a.connect.open && !a.switcher.open && a.connectKey(ke) {
 		return
 	}
 	if a.switcher.open {
@@ -232,3 +241,19 @@ func (a *App) submitInput() {
 }
 
 var _ widget.Editor
+
+// connectKey handles the keys of the Connections window: Up and Down move
+// through the list, Ctrl+F goes to the filter. It reports whether it used the key.
+func (a *App) connectKey(ke key.Event) bool {
+	switch {
+	case ke.Name == key.NameUpArrow && ke.Modifiers == 0:
+		a.moveSel(-1)
+	case ke.Name == key.NameDownArrow && ke.Modifiers == 0:
+		a.moveSel(1)
+	case ke.Name == "F" && ke.Modifiers == key.ModShortcut:
+		a.focusTag = &a.connect.filter
+	default:
+		return false
+	}
+	return true
+}
