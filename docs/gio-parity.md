@@ -21,7 +21,7 @@ Status: **Done** works like the old client or better. **Partial** works with a s
 2. ~~IRC colours and styles are stripped~~ (Done). Bold, italic, underline, strike-through, reverse, mIRC colours (`^C`), hex colours (`^D`) and reset are drawn, through the shared `internal/appearance` parser. A line with codes is laid out word by word, so it cannot be selected by character (whole-line selection and copy work, and copy leaves the codes out). Bold is drawn by double-striking and italic by shearing, because the bundled fonts ship Regular only. Settings, Layout can switch it off (`plain_chat` in `[desktop]`).
 3. ~~Join/part/quit grouping and "quiet" mode~~ (Done). Runs of two or more join, part and quit lines fold into one row ("3 joins · 1 part"); click it to open the run. A run never crosses a chat line, a highlight, a day change or the New messages marker. `/events [on|off|grouped|individual|hidden|expand|collapse]` and Settings, Layout choose the mode; `/quiet` limits the lines to people who spoke in the last five minutes (the roster stays right). Stored as `individual_events` and `quiet_events` in `[desktop]`.
 4. ~~Draft recovery~~ (Done). Each buffer keeps its unsent text across buffer switches. A chat line submitted while its network is down stays in the input ("Draft kept · nothing sent"). Once the network is back, Enter does not send a held draft; the buffer shows an "Unsent draft" bar with Send and Keep editing. Not ported: the per-channel "missed lines" recovery tracking that Fyne ran next to it.
-5. **Resizable side panels, narrow-window layout, unified/tab sidebar, panel toggles for Mentions and Scripts rows** (Missing). Gio has a fixed layout with `Ctrl+B` and `Ctrl+U` to hide panels.
+5. **Unified/tab sidebar and panel toggles for the Mentions and Scripts rows** (Missing). Resizable panels are done: drag the divider next to the sidebar or nicklist (double-click restores the default); widths are saved in `[desktop]` (`sidebar_width`, `nicklist_width`, dp). A narrow window squeezes the panels, not the transcript (it keeps 280 dp, and 460 dp while the panels can give it), with the same rules as Fyne's `panelLayout`, and never overwrites the saved width. `Ctrl+B` and `Ctrl+U` still hide the panels.
 6. **Appearance extras**: theme import (Ghostty), custom font files, window opacity and wallpaper-adaptive colours (Missing). The bundled themes and four bundled fonts work.
 7. **Sharing settings tab** (Missing). Paste and upload dialogs take their server in the dialog and use the defaults from `config.toml`.
 8. **Right-click menus** (n/a for now). Gio's `Clickable` answers only the primary button, so Gio opens menus on a plain click (nicknames) and offers `/buffer` for buffer management.
@@ -63,7 +63,7 @@ Status: **Done** works like the old client or better. **Partial** works with a s
 | nick_groups.go | Group nicklist by rank | Done | Always grouped. No toggle. |
 | nick_style.go | `nick_prefix`, `nick_suffix`, `show_modes` | Missing | |
 | otr.go, padlock.go | OTR padlocks and controls | Done | libotr builds. |
-| panels.go, resize.go, workspace.go | Panels, dividers, workspace | Partial | Fixed widths, see gap 5. |
+| panels.go, resize.go, workspace.go | Panels, dividers, workspace | Done | `internal/gioui/panels.go`: drag dividers, saved widths, narrow-window clamp. |
 | presence.go | MONITOR presence | Done | Session layer. |
 | previews.go | Link previews | Done | |
 | privatebin.go, sharing.go | PrivateBin and uploads | Done | |
@@ -80,7 +80,7 @@ Status: **Done** works like the old client or better. **Partial** works with a s
 | tools.go | Channel tools (`/op`, `/kick`, `/ctcp`) | Done | Also in the nickname menu. |
 | transcript_cache.go | Row cache | n/a | Gio draws only visible rows. |
 | typing.go | Typing indicators | Done | |
-| unified_sidebar.go | Unified sidebar | Missing | One sidebar layout. |
+| unified_sidebar.go | Unified sidebar | Missing | One sidebar layout (gap 5). |
 | user_info.go | User info | Done | `/userinfo`, nickname menu. |
 | view_menu.go | View menu | n/a | See gap 9. |
 | window.go | Window, shortcuts, title | Partial | No unread count in the title. |

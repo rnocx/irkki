@@ -70,6 +70,6 @@ func TestNicklistSurvivesSelectionLeavingTheChannelMidFrame(t *testing.T) {
 			a.selectBuffer(a.networks()[0], "#irkki")
 		}
 		a.sel = selection{nil, name} // what a sidebar click does before the nicklist is drawn
-		a.layoutNicklist(layout.Context{Ops: new(op.Ops), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Constraints: layout.Exact(image.Pt(200, 300))})
+		a.layoutNicklist(layout.Context{Ops: new(op.Ops), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Constraints: layout.Exact(image.Pt(200, 300))}, 200)
 	}
 }

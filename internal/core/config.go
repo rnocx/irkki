@@ -101,6 +101,10 @@ type DesktopSettings struct {
 	// QuietEvents keeps join, part, quit and nick lines to people who spoke
 	// in the last five minutes.
 	QuietEvents bool `toml:"quiet_events,omitempty"`
+	// SidebarWidth and NicklistWidth are the dragged panel widths in dp, 0 for
+	// the defaults.
+	SidebarWidth  int `toml:"sidebar_width,omitempty"`
+	NicklistWidth int `toml:"nicklist_width,omitempty"`
 }
 
 type CustomTheme struct {

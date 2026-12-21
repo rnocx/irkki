@@ -28,29 +28,45 @@ import (
 // chatSize is the transcript font size in sp; settings change it.
 var chatSize = float32(14)
 
-const (
-	sidebarWidth  = unit.Dp(216)
-	nicklistWidth = unit.Dp(176)
-)
-
 // layoutRoot draws the three panes and any overlay on top.
 func (a *App) layoutRoot(gtx layout.Context) layout.Dimensions {
 	fill(gtx, a.col.Bg, gtx.Constraints.Max)
 	showNicks := a.showNicks && a.sel.net != nil && isChannel(a.sel.name)
+	if a.sideW == 0 {
+		a.sideW, a.nickW = defaultSidebar, defaultNicks
+	}
 	main := func(gtx layout.Context) layout.Dimensions {
+		total := float32(gtx.Constraints.Max.X) / gtx.Metric.PxPerDp
+		lw, rw := panelWidths(total, a.sideW, a.nickW, a.showBuffers, showNicks)
 		return layout.Flex{}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				if !a.showBuffers {
 					return layout.Dimensions{}
 				}
-				return a.layoutSidebar(gtx)
+				d := a.layoutSidebar(gtx, int(lw*gtx.Metric.PxPerDp+.5))
+				// The divider changes the asked-for width; what is drawn is the
+				// clamped one, so a narrow window never rewrites the saved size.
+				st := op.Offset(image.Pt(d.Size.X, 0)).Push(gtx.Ops)
+				dd, done := a.layoutDivider(gtx, &a.sideDiv, &a.sideW, 1, defaultSidebar)
+				st.Pop()
+				if done {
+					a.savePanels()
+				}
+				return layout.Dimensions{Size: image.Pt(d.Size.X+dd.Size.X, d.Size.Y)}
 			}),
 			layout.Flexed(1, a.layoutCenter),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				if !showNicks {
 					return layout.Dimensions{}
 				}
-				return a.layoutNicklist(gtx)
+				dd, done := a.layoutDivider(gtx, &a.nickDiv, &a.nickW, -1, defaultNicks)
+				if done {
+					a.savePanels()
+				}
+				st := op.Offset(image.Pt(dd.Size.X, 0)).Push(gtx.Ops)
+				nd := a.layoutNicklist(gtx, int(rw*gtx.Metric.PxPerDp+.5))
+				st.Pop()
+				return layout.Dimensions{Size: image.Pt(dd.Size.X+nd.Size.X, nd.Size.Y)}
 			}),
 		)
 	}
@@ -144,8 +160,7 @@ func (a *App) sidebarNetworks() []*network {
 	return out
 }
 
-func (a *App) layoutSidebar(gtx layout.Context) layout.Dimensions {
-	w := gtx.Dp(sidebarWidth)
+func (a *App) layoutSidebar(gtx layout.Context, w int) layout.Dimensions {
 	gtx.Constraints = layout.Exact(image.Pt(w, gtx.Constraints.Max.Y))
 	fill(gtx, a.col.Panel, gtx.Constraints.Max)
 	layout.Flex{Axis: layout.Vertical}.Layout(gtx,
@@ -794,8 +809,7 @@ func (a *App) sendButton(gtx layout.Context) layout.Dimensions {
 
 // ---- nicklist --------------------------------------------------------------
 
-func (a *App) layoutNicklist(gtx layout.Context) layout.Dimensions {
-	w := gtx.Dp(nicklistWidth)
+func (a *App) layoutNicklist(gtx layout.Context, w int) layout.Dimensions {
 	gtx.Constraints = layout.Exact(image.Pt(w, gtx.Constraints.Max.Y))
 	fill(gtx, a.col.Panel, gtx.Constraints.Max)
 	n, _ := a.currentBuffer()

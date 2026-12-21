@@ -93,6 +93,14 @@ func (a *App) applyConfig(cfg core.Config) {
 	a.loadCatchUp(t)
 	a.linkPreviews = cfg.Desktop == nil || !cfg.Desktop.HidePreviews
 	a.plainChat = cfg.Desktop != nil && cfg.Desktop.PlainChat
+	if d := cfg.Desktop; d != nil {
+		if d.SidebarWidth > 0 {
+			a.sideW = clampPanel(float32(d.SidebarWidth))
+		}
+		if d.NicklistWidth > 0 {
+			a.nickW = clampPanel(float32(d.NicklistWidth))
+		}
+	}
 	a.individualEvents = cfg.Desktop != nil && cfg.Desktop.IndividualEvents
 	a.mgr.Prefs.QuietEvents = cfg.Desktop != nil && cfg.Desktop.QuietEvents
 	if d := cfg.Desktop; d != nil {

@@ -78,6 +78,8 @@ type App struct {
 	sel selection
 
 	showBuffers, showNicks bool
+	sideW, nickW           float32 // panel widths in dp, as asked for
+	sideDiv, nickDiv       divider
 	showEvents             bool
 	individualEvents       bool // list every join/part/quit line instead of grouping runs
 
