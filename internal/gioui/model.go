@@ -155,6 +155,9 @@ type App struct {
 	customThemes  []appearance.CustomTheme
 	themeName     string
 	colorNicks    bool
+	flatNicklist  bool // no rank headings in the nicklist
+	plainNicklist bool // nicklist names in the text colour
+	flatNetworks  bool // bouncer and relay networks level with their connection
 	notifyMode    string
 	linkPreviews  bool
 	customFont    string // typeface name of the loaded font file, or ""

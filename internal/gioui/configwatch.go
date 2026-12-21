@@ -103,6 +103,10 @@ func (a *App) checkConfig(path string) bool {
 func (a *App) reloadConfig(cfg core.Config) {
 	a.reloads++
 	a.adaptive.on = false
+	if cfg.Desktop == nil {
+		// A removed [desktop] table means defaults, not "keep what was set".
+		cfg.Desktop = &core.DesktopSettings{}
+	}
 	a.mgr.Prefs = prefsOf(cfg)
 	a.applyConfig(cfg)
 	a.loadKeybindings()

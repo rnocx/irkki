@@ -66,7 +66,7 @@ func TestNickColumnWidth(t *testing.T) {
 
 func TestGroupedNickRows(t *testing.T) {
 	members := []irc.Member{{Nick: "a", Prefix: "~"}, {Nick: "b", Prefix: "@"}, {Nick: "c", Prefix: "@+"}, {Nick: "d", Prefix: "+"}, {Nick: "e"}, {Nick: "f"}}
-	rows := groupedNickRows(members)
+	rows := groupedNickRows(members, true)
 	var shape []string
 	for _, r := range rows {
 		if r.Header != "" {
@@ -82,8 +82,21 @@ func TestGroupedNickRows(t *testing.T) {
 	if rows[2].Count != 2 {
 		t.Errorf("operator count %d", rows[2].Count)
 	}
-	if len(groupedNickRows(nil)) != 0 {
+	if len(groupedNickRows(nil, true)) != 0 {
 		t.Error("no members, no rows")
+	}
+}
+
+func TestUngroupedNickRows(t *testing.T) {
+	members := []irc.Member{{Nick: "a", Prefix: "~"}, {Nick: "e"}, {Nick: "b", Prefix: "@"}}
+	rows := groupedNickRows(members, false)
+	if len(rows) != 3 {
+		t.Fatalf("rows %v", rows)
+	}
+	for i, r := range rows {
+		if r.Header != "" || r.Member.Nick != members[i].Nick {
+			t.Errorf("row %d = %+v, want %s in roster order", i, r, members[i].Nick)
+		}
 	}
 }
 

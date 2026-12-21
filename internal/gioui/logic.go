@@ -134,8 +134,16 @@ func rankSlot(prefix string) int {
 }
 
 // groupedNickRows groups members under Owners, Admins, Operators, Half-Op,
-// Voiced and Users headings. Empty groups are left out.
-func groupedNickRows(members []irc.Member) []nickRow {
+// Voiced and Users headings; empty groups are left out. Not grouped, the
+// members stay in roster order with no headings.
+func groupedNickRows(members []irc.Member, grouped bool) []nickRow {
+	if !grouped {
+		rows := make([]nickRow, 0, len(members))
+		for _, m := range members {
+			rows = append(rows, nickRow{Member: m})
+		}
+		return rows
+	}
 	symbols := []string{"~", "&", "@", "%", "+"}
 	names := []string{"Owners", "Admins", "Operators", "Half-Op", "Voiced", "Users"}
 	slots := []int{1, 4, 2, 6, 3, -1}

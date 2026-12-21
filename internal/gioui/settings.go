@@ -112,6 +112,7 @@ func (a *App) applyConfig(cfg core.Config) {
 	a.plainChat = cfg.Desktop != nil && cfg.Desktop.PlainChat
 	if d := cfg.Desktop; d != nil {
 		a.sidebarTabs, a.hideStamps = d.SidebarTabs, d.HideTimestamps
+		a.flatNicklist, a.plainNicklist, a.flatNetworks = d.FlatNicklist, d.PlainNicklist, d.FlatNetworkList
 		a.adaptive.image = d.AdaptiveImage
 		if d.AdaptivePalette {
 			a.adaptive.on, a.adaptive.base = true, a.themeName
@@ -447,6 +448,18 @@ func (a *App) settingsLayout(gtx layout.Context) layout.Dimensions {
 			})
 		},
 		func(gtx layout.Context) layout.Dimensions {
+			return a.toggle(gtx, "groupnicks", "Group the nicklist by rank (Owners, Operators, Voiced, Users)", func() bool { return !a.flatNicklist }, func(on bool) {
+				a.flatNicklist = !on
+				a.saveDesktop(func(d *core.DesktopSettings) { d.FlatNicklist = !on })
+			})
+		},
+		func(gtx layout.Context) layout.Dimensions {
+			return a.toggle(gtx, "colornicklist", "Colour nicknames in the nicklist", func() bool { return !a.plainNicklist }, func(on bool) {
+				a.plainNicklist = !on
+				a.saveDesktop(func(d *core.DesktopSettings) { d.PlainNicklist = !on })
+			})
+		},
+		func(gtx layout.Context) layout.Dimensions {
 			return a.toggle(gtx, "ircformat", "Show IRC colours and text styles (off draws them as plain text)", func() bool { return !a.plainChat }, func(on bool) {
 				a.plainChat = !on
 				a.saveDesktop(func(d *core.DesktopSettings) { d.PlainChat = !on })
@@ -549,6 +562,9 @@ func (a *App) settingsSidebar(gtx layout.Context) layout.Dimensions {
 		row("tabs", "Open one network at a time: the others fold to their name (off lists every network's buffers)",
 			func() bool { return a.sidebarTabs },
 			func(on bool, d *core.DesktopSettings) { a.sidebarTabs, d.SidebarTabs = on, on }),
+		row("flatnets", "List a connection's networks level with it, not indented under it",
+			func() bool { return a.flatNetworks },
+			func(on bool, d *core.DesktopSettings) { a.flatNetworks, d.FlatNetworkList = on, on }),
 		layout.Rigid(spacer(0, 4)),
 		layout.Rigid(a.bold(13, a.col.Muted, "Rows above the networks").Layout),
 		layout.Rigid(spacer(0, 6)),

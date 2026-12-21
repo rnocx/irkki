@@ -111,3 +111,21 @@ func TestEmptySidebarShowsHint(t *testing.T) {
 func profileFor(name string) core.Profile {
 	return core.Profile{ID: "id-" + name, Name: name, Address: "127.0.0.1:1", Nick: "x"}
 }
+
+func TestNicklistAndNetworkListOptionsLoadAndSave(t *testing.T) {
+	a := demoApp(t)
+	a.mgr.Lock()
+	defer a.mgr.Unlock()
+	if a.flatNicklist || a.plainNicklist || a.flatNetworks {
+		t.Fatal("defaults must keep the grouped, coloured, nested look")
+	}
+	a.applyConfig(core.Config{Theme: core.ThemeSettings{Name: "Irkki"}, Desktop: &core.DesktopSettings{FlatNicklist: true, PlainNicklist: true, FlatNetworkList: true}})
+	if !a.flatNicklist || !a.plainNicklist || !a.flatNetworks {
+		t.Errorf("flat=%v plain=%v nets=%v", a.flatNicklist, a.plainNicklist, a.flatNetworks)
+	}
+	// Dropping the [desktop] table on a reload restores the defaults.
+	a.reloadConfig(core.Config{Theme: core.ThemeSettings{Name: "Irkki"}})
+	if a.flatNicklist || a.plainNicklist || a.flatNetworks {
+		t.Error("reload without [desktop] kept the old options")
+	}
+}

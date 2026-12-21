@@ -332,9 +332,9 @@ func (a *App) layoutSidebarRowBody(gtx layout.Context, r sbRow, btn *widget.Clic
 		row := func(gtx layout.Context) layout.Dimensions {
 			left := pad
 			switch {
-			case r.header && r.net.Parent != nil:
+			case r.header && r.net.Parent != nil && !a.flatNetworks:
 				left = 22
-			case !r.header && !r.mentions && r.net.Parent != nil:
+			case !r.header && !r.mentions && r.net.Parent != nil && !a.flatNetworks:
 				left = 34
 			case !r.header && !r.mentions:
 				left = 22
@@ -886,7 +886,7 @@ func (a *App) layoutNicklist(gtx layout.Context, w int) layout.Dimensions {
 		return layout.Dimensions{Size: gtx.Constraints.Max}
 	}
 	members := n.State.Roster.Members(a.sel.name)
-	rows := groupedNickRows(members)
+	rows := groupedNickRows(members, !a.flatNicklist)
 	layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(inset(14, 12, 10, 8, func(gtx layout.Context) layout.Dimensions {
 			title := fmt.Sprintf("Members · %d", len(members))
@@ -931,7 +931,10 @@ func (a *App) layoutNickRow(gtx layout.Context, n *network, r nickRow) layout.Di
 	if m.Away {
 		label += " (away)"
 	}
-	col := a.col.nick(m.Nick)
+	col := a.col.Fg
+	if !a.plainNicklist {
+		col = a.col.nick(m.Nick)
+	}
 	if m.Away {
 		col = mix(col, a.col.Bg, .4)
 	}
