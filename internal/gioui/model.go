@@ -127,7 +127,8 @@ type App struct {
 	previewJobs   int
 	notifier      func(mode, title, body string) // replaced in tests
 
-	demo bool
+	demo    bool
+	demoOTR bool // demo only: show OTR controls without libotr
 }
 
 // mentionLine is one line of the global Mentions view.

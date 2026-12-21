@@ -3,6 +3,10 @@
 package gioui
 
 import (
+	"context"
+	"image"
+	"image/color"
+	"os"
 	"sort"
 	"strings"
 	"time"
@@ -10,6 +14,8 @@ import (
 	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/history"
 	"github.com/rnocx/irkki/internal/irc"
+	"github.com/rnocx/irkki/internal/otr"
+	"github.com/rnocx/irkki/internal/preview"
 )
 
 // loadDemo fills the window with two fake networks, for screenshots and for
@@ -88,7 +94,11 @@ func (a *App) loadDemo() {
 	feed(libera, "#development", devLines)
 	libera.State.Buffer("#general")
 	libera.State.Buffer("#off-topic")
-	feed(libera, "Mira", []msg{{20, 0, "Mira", "Did you see the new layout?", false, false}, {20, 30, "alex", "Yes, it looks great.", false, false}})
+	feed(libera, "Mira", []msg{{20, 0, "Mira", "Did you see the new layout?", false, false}, {20, 30, "alex", "Yes, it looks great.", false, false},
+		{21, 0, "Mira", "I turned on OTR for this chat.", false, false}, {21, 20, "alex", "Verified the fingerprint over the phone.", false, false}})
+	mira := libera.State.Buffer("Mira")
+	mira.Entries[0].Lock, mira.Entries[1].Lock = otr.LockUnverified, otr.LockUnverified
+	mira.Entries[2].Lock, mira.Entries[3].Lock = otr.LockVerified, otr.LockVerified
 	feed(libera, "Jonas", []msg{{30, 0, "Jonas", "ping", false, false}})
 	libera.State.Buffer("Server").Add(core.Entry{Text: "*** Welcome to Libera.Chat", At: at(0, 0)})
 	libera.State.Buffer("Server").Add(core.Entry{Text: "Connected to Libera", At: at(0, 1)})
@@ -105,6 +115,16 @@ func (a *App) loadDemo() {
 	libera.LastSpoke["emma"] = now
 	libera.State.Roster.Apply(irc.Message{Command: "AWAY", Prefix: "Kai!k@h", Params: []string{"lunch"}}, "alex")
 	a.loadDemoBouncers(at, nil)
+	a.previewer = demoPreviewer{}
+	a.catchUp = catchSettings{enabled: true}
+	if os.Getenv("IRKKI_GIO_DEMO_OTR") != "" {
+		// Show the OTR controls without libotr: a stand-in connection.
+		a.demoOTR = true
+		libera.Client = demoOTRClient{}
+	}
+	if dir := os.Getenv("IRKKI_GIO_DEMO_SCRIPTS"); dir != "" {
+		a.startScriptsIn(dir)
+	}
 	a.searcher = a.demoSearch
 	a.selectBuffer(libera, "#irkki")
 }
@@ -186,3 +206,46 @@ func (a *App) demoSearch(spec core.SearchSpec, _ []core.SearchNet) ([]core.Searc
 	}
 	return hits, nil
 }
+
+// demoPreviewer answers link previews without touching the network.
+type demoPreviewer struct{}
+
+func (demoPreviewer) Page(_ context.Context, raw string) (*preview.Result, error) {
+	return &preview.Result{URL: raw, Title: "Irkki desktop client", Description: "How the Gio-based desktop client is laid out: a calm sidebar, a dense IRC transcript, and a few well-placed controls."}, nil
+}
+
+func (demoPreviewer) Image(_ context.Context, raw string) (*preview.Result, error) {
+	img := image.NewNRGBA(image.Rect(0, 0, 360, 200))
+	for y := 0; y < 200; y++ {
+		for x := 0; x < 360; x++ {
+			img.Set(x, y, color.NRGBA{R: uint8(40 + x/3), G: uint8(120 + y/3), B: 160, A: 255})
+		}
+	}
+	return &preview.Result{URL: raw, Image: img}, nil
+}
+
+// demoOTRClient lets the OTR controls be shown in a build without libotr.
+type demoOTRClient struct{}
+
+func (demoOTRClient) Close() error                                { return nil }
+func (demoOTRClient) Join(string) error                           { return nil }
+func (demoOTRClient) JoinKey(string, string) error                { return nil }
+func (demoOTRClient) Part(string, string) error                   { return nil }
+func (demoOTRClient) Nick(string) error                           { return nil }
+func (demoOTRClient) Whois(string) error                          { return nil }
+func (demoOTRClient) Topic(string) error                          { return nil }
+func (demoOTRClient) SetTopic(string, string) error               { return nil }
+func (demoOTRClient) List() error                                 { return nil }
+func (demoOTRClient) Away(string) error                           { return nil }
+func (demoOTRClient) SendChat(string, string, bool) (bool, error) { return false, nil }
+func (demoOTRClient) Tool(irc.ToolAction) error                   { return nil }
+func (demoOTRClient) TypingSupported() bool                       { return false }
+func (demoOTRClient) Typing(string, string) error                 { return nil }
+func (demoOTRClient) ReadCommand() string                         { return "" }
+func (demoOTRClient) ReadMarker(string, time.Time) error          { return nil }
+
+func (demoOTRClient) OTRRequire(string) {}
+func (demoOTRClient) OTRControl(peer, op, _ string) ([]string, error) {
+	return []string{"demo: " + op + " with " + peer}, nil
+}
+func (demoOTRClient) OTRLock(string) otr.Lock { return otr.LockVerified }

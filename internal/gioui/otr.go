@@ -85,7 +85,7 @@ type otrClient interface {
 
 // otrControls reports whether the header should offer OTR for this buffer.
 func (a *App) otrControls(n *network, name string) bool {
-	if !otrBuilt || n == nil || n.Client == nil || name == "Server" || isChannel(name) {
+	if !(otrBuilt || a.demoOTR) || n == nil || n.Client == nil || name == "Server" || isChannel(name) {
 		return false
 	}
 	_, ok := n.Client.(otrClient)
