@@ -19,32 +19,20 @@ type shortcut struct {
 }
 
 func (a *App) shortcuts() []shortcut {
+	// These stay fixed: they are the terminal client's keys, which the desktop
+	// client has always answered to as well.
 	list := []shortcut{
-		{"P", key.ModCtrl, func(a *App) { a.openSwitcher() }},
-		{"N", key.ModCtrl, func(a *App) { a.openConnect("") }},
 		{"G", key.ModCtrl, func(a *App) { a.nextUnread(false) }},
 		{"Y", key.ModCtrl, func(a *App) { a.nextUnread(true) }},
-		{"B", key.ModCtrl, func(a *App) { a.showBuffers = !a.showBuffers }},
-		{"U", key.ModCtrl, func(a *App) { a.showNicks = !a.showNicks }},
-		{"W", key.ModCtrl, func(a *App) { a.closeBuffer() }},
 		{key.NameF5, 0, func(a *App) { a.step(-1) }},
 		{key.NameF6, 0, func(a *App) { a.step(1) }},
 		{key.NameLeftArrow, key.ModAlt, func(a *App) { a.step(-1) }},
 		{key.NameRightArrow, key.ModAlt, func(a *App) { a.step(1) }},
-		{"F", key.ModShortcut, func(a *App) { a.openSearch(false, "") }},
-		{key.NameF2, 0, func(a *App) { a.openSettings("") }},
 	}
+	// The rest follow the configured key bindings (/keybinds).
+	list = append(list, a.boundShortcuts()...)
 	list = append(list, a.scriptKeyShortcuts()...)
 	list = append(list, shortcut{"C", key.ModShortcut | key.ModShift, func(a *App) { a.copyNext = true }})
-	for i := 1; i <= 9; i++ {
-		i := i
-		list = append(list, shortcut{key.Name(string(rune('0' + i))), key.ModAlt, func(a *App) {
-			refs := a.allBuffers()
-			if i-1 < len(refs) {
-				a.selectBuffer(refs[i-1].net, refs[i-1].name)
-			}
-		}})
-	}
 	return list
 }
 
@@ -135,7 +123,7 @@ func (a *App) dispatchKey(gtx layout.Context, ke key.Event, sc []shortcut, overl
 		}
 	}
 	for _, s := range sc {
-		if s.name == ke.Name && ke.Modifiers.Contain(s.mods) && (s.mods != 0 || ke.Modifiers == 0) {
+		if s.name == ke.Name && ke.Modifiers == s.mods {
 			// Alt+Left/Right and the like must not fire while an overlay owns
 			// the keyboard, except the ones that toggle overlays.
 			if overlay && !(ke.Name == "N" || ke.Name == "P") {

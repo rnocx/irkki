@@ -21,6 +21,7 @@ import (
 
 	"github.com/rnocx/irkki/internal/appearance"
 	"github.com/rnocx/irkki/internal/core"
+	"github.com/rnocx/irkki/internal/keybind"
 	"github.com/rnocx/irkki/internal/session"
 )
 
@@ -78,6 +79,7 @@ func New(opts Options) (*App, error) {
 		return nil, fmt.Errorf("cannot read configuration: %w", err)
 	}
 	a.startScripts()
+	a.loadKeybindings()
 	a.mgr.Prefs = prefsOf(cfg)
 	a.applyConfig(cfg)
 	a.addSavedProfiles(cfg.Profiles)
@@ -96,6 +98,7 @@ func newApp() (*App, error) {
 		wrap:        map[*session.Network]*network{},
 		col:         newColors(pal),
 		showBuffers: true, showNicks: true, showEvents: true, colorNicks: true, linkPreviews: true,
+		keys:    keybind.Defaults(false),
 		clicks:  map[string]*widget.Clickable{},
 		selects: map[string]*widget.Selectable{},
 	}

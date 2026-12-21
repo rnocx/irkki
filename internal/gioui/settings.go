@@ -31,6 +31,8 @@ type settingsState struct {
 	close     widget.Clickable
 	sizeDown  widget.Clickable
 	sizeUp    widget.Clickable
+	keysBtn   widget.Clickable
+	wordsBtn  widget.Clickable
 	bools     map[string]*widget.Bool
 	themes    []string
 	catalog   map[string]appearance.Palette
@@ -339,6 +341,22 @@ func (a *App) settingsLayout(gtx layout.Context) layout.Dimensions {
 				a.mgr.Prefs.SendTyping = on
 				a.saveTyping()
 			})
+		}),
+		layout.Rigid(spacer(0, 6)),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			if a.settings.keysBtn.Clicked(gtx) {
+				a.closeSettings()
+				a.openKeybindings()
+			}
+			if a.settings.wordsBtn.Clicked(gtx) {
+				a.closeSettings()
+				a.openHighlightWords()
+			}
+			return layout.Flex{}.Layout(gtx,
+				layout.Rigid(a.button(&a.settings.keysBtn, "Keyboard shortcuts…", false)),
+				layout.Rigid(spacer(8, 0)),
+				layout.Rigid(a.button(&a.settings.wordsBtn, "Highlight words and ignores…", false)),
+			)
 		}),
 	)
 }

@@ -17,6 +17,7 @@ import (
 
 	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/credentials"
+	"github.com/rnocx/irkki/internal/keybind"
 	"github.com/rnocx/irkki/internal/session"
 )
 
@@ -105,6 +106,7 @@ type App struct {
 	catchList     widget.List
 	catchBtn      catchButtons
 	saved         map[string]struct{}
+	keys          keybind.Bindings
 	savedList     widget.List
 	flash         string // a short script notice for the footer
 	flashAt       time.Time

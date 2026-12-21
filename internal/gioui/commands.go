@@ -247,7 +247,13 @@ func (a *App) runCommand(inv command.Invocation) {
 		default:
 			a.do(n, func(c session.Client) error { return c.SetTopic(channel, rest) })
 		}
+	case "/keybinds":
+		a.openKeybindings()
 	case "/settings", "/theme":
+		if strings.HasPrefix("keys", strings.ToLower(rest)) && rest != "" || strings.HasPrefix(strings.ToLower(rest), "keybind") {
+			a.openKeybindings()
+			return
+		}
 		section := rest
 		if inv.Name == "/theme" {
 			section = "appearance"
