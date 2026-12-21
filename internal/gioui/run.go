@@ -140,6 +140,7 @@ func (a *App) loop() error {
 	a.expl = explorer.NewExplorer(w)
 	a.mgr.Unlock()
 	var ops op.Ops
+	activated := false
 	for {
 		ev := w.Event()
 		a.expl.ListenEvents(ev)
@@ -152,6 +153,12 @@ func (a *App) loop() error {
 			a.mgr.SetFocused(e.Config.Focused)
 			a.mgr.Unlock()
 		case app.FrameEvent:
+			if !activated {
+				// The first frame means the native window exists. A bare
+				// binary on macOS needs a nudge to show it (activate_darwin.go).
+				activated = true
+				activateApp()
+			}
 			gtx := app.NewContext(&ops, e)
 			a.mgr.Lock()
 			a.frame(gtx)
