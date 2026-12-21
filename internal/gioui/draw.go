@@ -14,6 +14,7 @@ import (
 	"gioui.org/op/paint"
 	"gioui.org/text"
 	"gioui.org/unit"
+	"gioui.org/widget"
 	"gioui.org/widget/material"
 
 	"github.com/rnocx/irkki/internal/appearance"
@@ -178,4 +179,39 @@ func flow(gtx layout.Context, items []layout.Widget) layout.Dimensions {
 		}
 	}
 	return layout.Dimensions{Size: image.Pt(width, y+lineH)}
+}
+
+// headBodyFoot stacks a fixed header and footer around a scrolling body that
+// takes whatever height is left, so the buttons never fall off a short window.
+func (a *App) headBodyFoot(gtx layout.Context, header, body, footer []layout.Widget, list *widget.List) layout.Dimensions {
+	col := func(gtx layout.Context, items []layout.Widget) layout.Dimensions {
+		children := make([]layout.FlexChild, len(items))
+		for i, it := range items {
+			children[i] = layout.Rigid(it)
+		}
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
+	}
+	rec := func(gtx layout.Context, items []layout.Widget) (op.CallOp, layout.Dimensions) {
+		m := op.Record(gtx.Ops)
+		d := col(gtx, items)
+		return m.Stop(), d
+	}
+	hc, hd := rec(gtx, header)
+	fc, fd := rec(gtx, footer)
+	bgtx := gtx
+	bgtx.Constraints.Min = image.Point{}
+	bgtx.Constraints.Max.Y = max(gtx.Constraints.Max.Y-hd.Size.Y-fd.Size.Y, 60)
+	list.Axis = layout.Vertical
+	bm := op.Record(gtx.Ops)
+	bd := material.List(a.th, list).Layout(bgtx, len(body), func(gtx layout.Context, i int) layout.Dimensions { return body[i](gtx) })
+	bc := bm.Stop()
+	hc.Add(gtx.Ops)
+	st := op.Offset(image.Pt(0, hd.Size.Y)).Push(gtx.Ops)
+	bc.Add(gtx.Ops)
+	st.Pop()
+	st = op.Offset(image.Pt(0, hd.Size.Y+bd.Size.Y)).Push(gtx.Ops)
+	fc.Add(gtx.Ops)
+	st.Pop()
+	w := max(hd.Size.X, bd.Size.X, fd.Size.X)
+	return layout.Dimensions{Size: image.Pt(w, hd.Size.Y+bd.Size.Y+fd.Size.Y)}
 }

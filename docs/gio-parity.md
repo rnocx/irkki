@@ -17,7 +17,7 @@ Status: **Done** works like the old client or better. **Partial** works with a s
 ## Gaps, by user impact
 
 
-1. **Connection form lacks SSH tunnel, custom CA and TLS server name** (Missing). Profiles that carry these fields connect, and editing in Gio keeps them, but they can only be changed in `config.toml` or the terminal client.
+1. ~~Connection form lacks SSH tunnel, custom CA and TLS server name~~ (Done). The connection dialog has an SSH & TLS tab: SSH host, port, authentication, key file, secret (optionally saved in the credential store), known hosts, trusted CA file, TLS server name, bind address and a Test tunnel button. Everything goes through `core.Transport`, like the terminal client.
 2. **IRC colours and styles are stripped** (Missing). Fyne drew mIRC bold, italic, underline and colours; Gio shows plain text.
 3. **Join/part/quit grouping and "quiet" mode** (Missing). Gio shows individual event lines, or hides them with `/events` and `/hideevents`. `/quiet` answers "not yet available".
 4. **Draft recovery after a reconnect** (Missing). Fyne held drafts typed while offline for review.
@@ -46,7 +46,7 @@ Status: **Done** works like the old client or better. **Partial** works with a s
 | commands.go | Command dispatch | Done | See the command table. |
 | config_file.go | Open config file, settings menu | Missing | |
 | connection_state.go | Status line | Done | Footer shows status and script status items. |
-| connections.go, network_dialog.go | Connection and profile editor | Partial | See gap 1. TOTP prompt, vault, soju/ZNC/relay/Injected kinds done. |
+| connections.go, network_dialog.go | Connection and profile editor | Done | SSH & TLS tab, TOTP prompt, vault, soju/ZNC/relay/Injected kinds done. |
 | crash.go | Crash report on next start | Done | |
 | credentials.go, vault.go | Keychain and encrypted file | Done | `/vault lock|unlock`, prompt on start. |
 | desktop_style.go, theme.go, fonts.go | Theme, fonts | Partial | Bundled themes and fonts, size. Custom fonts and imports missing. |
@@ -122,7 +122,7 @@ Missing: `/quiet` (the "recent speakers only" filter).
 | Sharing | Missing. |
 | Keybindings | Done (dialog). |
 | History | Done (History tab, shared `[history]` key). |
-| Dialogs: connect, vault unlock, TOTP, paste review, upload review, OTR verify, crash report, Catch up filter, channel browser, diagnostics, user info, nick menu, buffer manager, scripts studio, install review, key bindings | All present. The connect dialog lacks the SSH and TLS options. |
+| Dialogs: connect, vault unlock, TOTP, paste review, upload review, OTR verify, crash report, Catch up filter, channel browser, diagnostics, user info, nick menu, buffer manager, scripts studio, install review, key bindings | All present. The connect dialog has the SSH and TLS options on its own tab. |
 
 ## Packaging
 

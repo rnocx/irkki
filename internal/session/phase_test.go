@@ -1,6 +1,7 @@
 package session
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/rnocx/irkki/internal/core"
@@ -84,3 +85,26 @@ func TestChildrenFollowParent(t *testing.T) {
 type errString string
 
 func (e errString) Error() string { return string(e) }
+
+// A profile's transport settings (CA file, bind address, SSH) reach the dial:
+// a bad CA path stops the connection before any socket is opened.
+func TestDialUsesProfileTransport(t *testing.T) {
+	for name, p := range map[string]core.Profile{
+		"ca":   {CAFile: "/nonexistent/ca.pem"},
+		"bind": {BindAddress: "no-such-iface0", DisableTLS: true},
+	} {
+		m := NewManager()
+		t.Cleanup(m.Shutdown)
+		p.ID, p.Name, p.Address, p.Nick = name, name, "127.0.0.1:1", "x"
+		m.Lock()
+		n := m.Connect(p, "", "")
+		m.Unlock()
+		waitFor(t, m, name+" failure", func() bool { return n.Phase() == PhaseOffline })
+		m.Lock()
+		got := entries(n, "Server")
+		m.Unlock()
+		if want := map[string]string{"ca": "ca.pem", "bind": "no-such-iface0"}[name]; !strings.Contains(got, want) {
+			t.Errorf("%s: the transport error should name %q: %s", name, want, got)
+		}
+	}
+}

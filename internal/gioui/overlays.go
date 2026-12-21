@@ -303,6 +303,8 @@ type connectDialog struct {
 	kind                                   int // index into connKinds
 	kindChips                              [5]widget.Clickable
 	err                                    string
+	tr                                     transportForm
+	scroll                                 widget.List
 	busy                                   bool
 }
 
@@ -362,6 +364,8 @@ func (a *App) openConnect(id string) {
 		e.SingleLine = true
 	}
 	c.pass.Mask = '•'
+	c.tr.init()
+	c.tr.tab = 0
 	c.sel = -1
 	for i, p := range c.saved {
 		if p.ID == id {
@@ -391,6 +395,7 @@ func (a *App) loadProfileFields() {
 	c.remember.Value = p.RememberPassword
 	c.reconnect.Value = p.Reconnect
 	c.kind = kindOf(p)
+	c.tr.load(p)
 	c.err = ""
 }
 
@@ -436,6 +441,10 @@ func (c *connectDialog) buildProfile() (core.Profile, error) {
 	}
 	if p.Bouncer != "" && (p.SASLUser == "" || strings.ContainsAny(p.SASLUser, "/ \r\n\x00:")) {
 		return p, errors.New("enter the bouncer username without /network and its password")
+	}
+	if err := c.tr.apply(&p); err != nil {
+		c.tr.tab = 1
+		return p, err
 	}
 	if p.ID == "" {
 		p.ID = newProfileID()
@@ -645,23 +654,34 @@ func (a *App) layoutConnect(gtx layout.Context) {
 		}
 	}
 	if a.modal(gtx, 640, 60, func(gtx layout.Context) layout.Dimensions {
-		items := []layout.Widget{
+		header := []layout.Widget{
 			a.bold(17, a.col.Fg, "Connections").Layout,
 			spacer(0, 10),
 			a.chipRow,
 			a.profileState,
-			spacer(0, 8),
-			a.kindRow,
-			spacer(0, 14),
-			a.formRow("Name", a.field(&c.name, "Network name")),
-			a.formRow(map[bool]string{false: "Host:port", true: "Relay URL"}[c.relay()], a.field(&c.addr, map[bool]string{false: "irc.libera.chat:6697", true: "wss://host:9001/api"}[c.relay()])),
-			a.formRow("", a.check(&c.tls, "Enable TLS")),
-			a.formRow("Nickname", a.field(&c.nick, "nickname")),
-			a.formRow("Account username", a.field(&c.sasl, "SASL account (optional)")),
-			a.formRow("Account password", a.field(&c.pass, passHint(c))),
-			a.formRow("", a.check(&c.remember, "Save password in the "+a.storeName())),
-			a.formRow("Autojoin", a.field(&c.channels, "#channel #other")),
-			a.formRow("", a.check(&c.reconnect, "Reconnect after connection loss")),
+			spacer(0, 4),
+			a.tabRow,
+			spacer(0, 6),
+		}
+		var items []layout.Widget
+		if c.tr.tab == 1 {
+			items = append(items, a.transportRows()...)
+		} else {
+			items = append(items,
+				a.kindRow,
+				spacer(0, 14),
+				a.formRow("Name", a.field(&c.name, "Network name")),
+				a.formRow(map[bool]string{false: "Host:port", true: "Relay URL"}[c.relay()], a.field(&c.addr, map[bool]string{false: "irc.libera.chat:6697", true: "wss://host:9001/api"}[c.relay()])),
+				a.formRow("", a.check(&c.tls, "Enable TLS")),
+				a.formRow("Nickname", a.field(&c.nick, "nickname")),
+				a.formRow("Account username", a.field(&c.sasl, "SASL account (optional)")),
+				a.formRow("Account password", a.field(&c.pass, passHint(c))),
+				a.formRow("", a.check(&c.remember, "Save password in the "+a.storeName())),
+				a.formRow("Autojoin", a.field(&c.channels, "#channel #other")),
+				a.formRow("", a.check(&c.reconnect, "Reconnect after connection loss")),
+			)
+		}
+		footer := []layout.Widget{
 			func(gtx layout.Context) layout.Dimensions {
 				if c.err == "" {
 					return layout.Dimensions{}
@@ -693,11 +713,7 @@ func (a *App) layoutConnect(gtx layout.Context) {
 				)
 			},
 		}
-		children := make([]layout.FlexChild, len(items))
-		for i, it := range items {
-			children[i] = layout.Rigid(it)
-		}
-		return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
+		return a.headBodyFoot(gtx, header, items, footer, &c.scroll)
 	}) {
 		a.closeConnect()
 	}
@@ -803,7 +819,7 @@ func (a *App) profileState(gtx layout.Context) layout.Dimensions {
 	}
 	text, ph := "Offline · not in the sidebar. Connect to bring it back.", a.profilePhase(p)
 	if n := a.profileNet(p); n != nil && ph != session.PhaseOffline {
-		text = ph.String() + " · " + n.Status
+		text = ph.String() + " · " + strings.TrimPrefix(n.Status, ph.String()+" · ")
 	} else if n != nil && n.Status != "" && n.Status != "Offline" {
 		text = n.Status + " · not in the sidebar"
 	}

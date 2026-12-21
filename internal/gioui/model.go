@@ -3,6 +3,7 @@
 package gioui
 
 import (
+	"context"
 	"net/http"
 	"sync/atomic"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"github.com/rnocx/irkki/internal/credentials"
 	"github.com/rnocx/irkki/internal/keybind"
 	"github.com/rnocx/irkki/internal/session"
+	"github.com/rnocx/irkki/internal/tunnel"
 )
 
 // network is one connection as the window sees it: the toolkit-neutral
@@ -132,7 +134,8 @@ type App struct {
 	linkPreviews  bool
 	previewer     previewer // nil means internal/preview
 	previewJobs   int
-	notifier      func(mode, title, body string) // replaced in tests
+	notifier      func(mode, title, body string)                                    // replaced in tests
+	tunnelTester  func(ctx context.Context, cfg tunnel.Config, target string) error // replaced in tests
 
 	demo    bool
 	demoOTR bool // demo only: show OTR controls without libotr
