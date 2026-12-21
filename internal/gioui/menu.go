@@ -3,6 +3,7 @@
 package gioui
 
 import (
+	"image"
 	"strings"
 
 	"gioui.org/layout"
@@ -27,6 +28,9 @@ type menuState struct {
 	title string
 	items []menuItem
 	list  widget.List
+	// popup menus open at the pointer (a right click) instead of centred.
+	popup bool
+	at    image.Point
 }
 
 func (a *App) openMenu(title string, items []menuItem) {
@@ -42,6 +46,10 @@ func (a *App) closeMenu() {
 
 func (a *App) layoutMenu(gtx layout.Context) {
 	m := a.menu
+	if m.popup {
+		a.layoutPopup(gtx)
+		return
+	}
 	if a.modal(gtx, 320, 120, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			layout.Rigid(oneLine(a.bold(15, a.col.Fg, m.title)).Layout),
@@ -138,6 +146,14 @@ func (a *App) openNickMenu(n *network, nick string) {
 		}
 	}
 	a.openMenu(nick, items)
+}
+
+// openNickPopup is the nickname menu opened by a right click.
+func (a *App) openNickPopup(n *network, nick string) {
+	a.openNickMenu(n, nick)
+	if a.menu != nil {
+		a.menu.popup, a.menu.at = true, a.mouse
+	}
 }
 
 // openBufferManager is /buffer: every buffer of the network on screen, with

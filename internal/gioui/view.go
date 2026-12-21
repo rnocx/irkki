@@ -31,6 +31,8 @@ var chatSize = float32(14)
 // layoutRoot draws the three panes and any overlay on top.
 func (a *App) layoutRoot(gtx layout.Context) layout.Dimensions {
 	fill(gtx, a.col.Bg, gtx.Constraints.Max)
+	a.ctxTaken = false
+	a.trackMouse(gtx)
 	showNicks := a.showNicks && a.sel.net != nil && isChannel(a.sel.name)
 	if a.sideW == 0 {
 		a.sideW, a.nickW = defaultSidebar, defaultNicks
@@ -98,6 +100,7 @@ func (a *App) layoutRoot(gtx layout.Context) layout.Dimensions {
 	case a.switcher.open:
 		a.layoutSwitcher(gtx)
 	}
+	a.hookMouse(gtx)
 	return dims
 }
 
@@ -269,6 +272,23 @@ func (a *App) layoutSidebarRow(gtx layout.Context, r sbRow) layout.Dimensions {
 			a.selectBuffer(r.net, r.name)
 		}
 	}
+	var onRight func()
+	switch {
+	case r.header:
+		onRight = func() { a.openNetworkContext(r.net) }
+	case !r.mentions && r.net != nil:
+		onRight = func() { a.openBufferContext(r.net, r.name) }
+	}
+	draw := func(gtx layout.Context) layout.Dimensions {
+		return a.layoutSidebarRowBody(gtx, r, btn, selected)
+	}
+	if onRight == nil {
+		return draw(gtx)
+	}
+	return a.withContext(gtx, a.contextKey(r.key), draw, onRight)
+}
+
+func (a *App) layoutSidebarRowBody(gtx layout.Context, r sbRow, btn *widget.Clickable, selected bool) layout.Dimensions {
 	return btn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		pad := unit.Dp(10)
 		bold := r.unread > 0 || r.hl > 0
@@ -633,7 +653,13 @@ func (a *App) layoutLine(gtx layout.Context, e core.Entry, source string, nickCo
 											a.openNickMenu(n, l.Nick)
 										}
 									}
-									return btn.Layout(gtx, lbl.Layout)
+									return a.withContext(gtx, a.contextKey("nick:"+key), func(gtx layout.Context) layout.Dimensions {
+										return btn.Layout(gtx, lbl.Layout)
+									}, func() {
+										if n, _ := a.currentBuffer(); n != nil {
+											a.openNickPopup(n, l.Nick)
+										}
+									})
 								}),
 							)
 						})
@@ -698,6 +724,14 @@ func (a *App) layoutLine(gtx layout.Context, e core.Entry, source string, nickCo
 				}),
 			)
 		})
+	}
+	if source == "" {
+		if n, _ := a.currentBuffer(); n != nil {
+			buffer, plain := a.sel.name, row
+			row = func(gtx layout.Context) layout.Dimensions {
+				return a.withContext(gtx, a.contextKey("line:"+key), plain, func() { a.openLineContext(n, buffer, e) })
+			}
+		}
 	}
 	if l.Highlight {
 		return a.layoutRow(gtx, hook, func(gtx layout.Context) layout.Dimensions { return background(gtx, a.col.Highlight, 4, row) })
@@ -871,16 +905,18 @@ func (a *App) layoutNickRow(gtx layout.Context, n *network, r nickRow) layout.Di
 	if btn.Clicked(gtx) {
 		a.openNickMenu(n, m.Nick)
 	}
-	return btn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		bg := a.col.Bg
-		bg.A = 0
-		if btn.Hovered() {
-			bg = a.col.Hover
-		}
-		return background(gtx, bg, 6, func(gtx layout.Context) layout.Dimensions {
-			return a.memberRow(gtx, m, sym, label, col)
+	return a.withContext(gtx, a.contextKey("member:"+n.ID+"\x00"+m.Nick), func(gtx layout.Context) layout.Dimensions {
+		return btn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			bg := a.col.Bg
+			bg.A = 0
+			if btn.Hovered() {
+				bg = a.col.Hover
+			}
+			return background(gtx, bg, 6, func(gtx layout.Context) layout.Dimensions {
+				return a.memberRow(gtx, m, sym, label, col)
+			})
 		})
-	})
+	}, func() { a.openNickPopup(n, m.Nick) })
 }
 
 func (a *App) memberRow(gtx layout.Context, m irc.Member, sym, label string, col color.NRGBA) layout.Dimensions {

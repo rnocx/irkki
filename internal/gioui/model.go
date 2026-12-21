@@ -4,6 +4,7 @@ package gioui
 
 import (
 	"context"
+	"image"
 	"net/http"
 	"sync/atomic"
 	"time"
@@ -104,6 +105,9 @@ type App struct {
 	draftEdit       widget.Clickable
 	attach          widget.Clickable
 	scrim, panelTag struct{ _ byte }
+	rootTag         struct{ _ byte }
+	mouse           image.Point // last pointer position in window pixels
+	ctxTaken        bool        // a right click was handled this frame
 	focusTag        any
 	mentionList     widget.List
 	mentions        []mentionLine

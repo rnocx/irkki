@@ -24,7 +24,7 @@ Status: **Done** works like the old client or better. **Partial** works with a s
 5. **Unified/tab sidebar and panel toggles for the Mentions and Scripts rows** (Missing). Resizable panels are done: drag the divider next to the sidebar or nicklist (double-click restores the default); widths are saved in `[desktop]` (`sidebar_width`, `nicklist_width`, dp). A narrow window squeezes the panels, not the transcript (it keeps 280 dp, and 460 dp while the panels can give it), with the same rules as Fyne's `panelLayout`, and never overwrites the saved width. `Ctrl+B` and `Ctrl+U` still hide the panels.
 6. **Appearance extras**: theme import (Ghostty), custom font files, window opacity and wallpaper-adaptive colours (Missing). The bundled themes and four bundled fonts work.
 7. **Sharing settings tab** (Missing). Paste and upload dialogs take their server in the dialog and use the defaults from `config.toml`.
-8. **Right-click menus** (n/a for now). Gio's `Clickable` answers only the primary button, so Gio opens menus on a plain click (nicknames) and offers `/buffer` for buffer management.
+8. ~~Right-click menus~~ (Done). `widget.Clickable` answers only the primary button, so a pointer handler laid over the widget (with `pointer.PassOp`, so left clicks still reach the Clickable) reads `pointer.ButtonSecondary`. Right-click opens a menu at the pointer on: a nickname (transcript and member list), a buffer row (mark read, mute, hide join/part, move, hide, leave), a network header (reconnect, disconnect, status, settings) and a chat line (copy, save, message, search, open link). Left click is unchanged, including the nickname menu.
 9. **Native menu bar** (n/a). Gio has no menu API.
 10. **Drag and drop of files to upload** (n/a). Gio v0.10.3 and `gioui.org/x` have no file-drop support on any platform: `io/transfer` carries data inside the window only, and the Wayland code only implements drag sources. Uploads go through the attach button and `/share`.
 11. **Window icon at run time** (n/a). Gio has no API for it; see [Packaging](#packaging).
@@ -37,12 +37,12 @@ Status: **Done** works like the old client or better. **Partial** works with a s
 | appearance.go | Opacity, theme preview | Missing | Theme switching works (Settings, Appearance). |
 | bouncer.go | soju/ZNC network discovery and children | Done | `internal/session/bouncer.go`. |
 | buffer_flags.go | Mute and hide-events per buffer | Done | `/mute`, `/hideevents`. |
-| buffers.go | Buffer order, hide, close, manage | Partial | `/move`, `/hide`, `/close`, new `/buffer` menu. No right-click menu or drag. |
+| buffers.go | Buffer order, hide, close, manage | Partial | `/move`, `/hide`, `/close`, `/buffer` menu and a right-click menu. No drag to reorder. |
 | catchup.go | Catch up settings and `/catchup filter` | Done | Same shared `[theme]` keys. |
 | channel_browser.go | `/list` browser | Done | New: `internal/session/list.go`, `browser.go`. Search, min users, sort, hide joined, click to join. |
 | chat.go | Transcript, timestamps, nick column, link chips | Partial | Timestamps always on. IRC formatting is drawn (Settings, Layout turns it off). Link open/preview chips done. |
 | client.go, transport.go, relay_client.go | Client interface, transports | Done | `internal/session`. |
-| close_network.go | Close a network | Partial | Disconnect/delete live in the connection dialog; no sidebar menu. |
+| close_network.go | Close a network | Done | Right-click the network header, or `/disconnect`; delete the profile in the connection dialog. |
 | commands.go | Command dispatch | Done | See the command table. |
 | config_file.go | Open config file, settings menu | Missing | |
 | connection_state.go | Status line | Done | Footer shows status and script status items. |
@@ -71,7 +71,7 @@ Status: **Done** works like the old client or better. **Partial** works with a s
 | recovery.go | Draft recovery | Partial | `internal/gioui/draft.go`. Drafts and the review bar; no missed-line tracking. |
 | relay.go | WeeChat relay and Injected | Done | Including script message filtering (new). |
 | review_pane.go | Unread, Mentions, Saved, Search review | Done | Unread and Mentions in Catch up; Saved view new; Search is the overlay. No "back to results" button. |
-| row_selection.go, transcript_selection.go | Row and text selection | Done | Per-row text selection, multi-row line selection, Ctrl+C. No context menu. |
+| row_selection.go, transcript_selection.go | Row and text selection | Done | Per-row text selection, multi-row line selection, Ctrl+C, right-click menu on a line. |
 | script_tools.go, scripts.go | Scripts studio, hooks, key bindings | Done | Local, Browse, Editor, Events, Settings tabs; script commands; status items. |
 | scriptwin.go | Script windows | Done | New, with buttons. |
 | settings.go, sharing_settings.go | Settings dialog | Partial | Appearance, Layout, Notifications, History. Highlight words and ignores, key bindings, Catch up channels are dialogs. No Sharing tab or timestamps toggle. |
