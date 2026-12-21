@@ -5,7 +5,9 @@ package openurl
 import (
 	"errors"
 	"net/url"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"strings"
@@ -30,6 +32,43 @@ func Open(link string) error {
 	}
 	go func() { _ = cmd.Wait() }()
 	return nil
+}
+
+// OpenFile opens a local file in the system's default application. The path
+// must be absolute and name an existing regular file; it is passed as one
+// argument, never through a shell.
+func OpenFile(path string) error {
+	cmd, err := fileCommand(runtime.GOOS, path)
+	if err != nil {
+		return err
+	}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	go func() { _ = cmd.Wait() }()
+	return nil
+}
+
+// fileCommand builds the opener for goos. It is separate so tests can check
+// the arguments without starting anything.
+func fileCommand(goos, path string) (*exec.Cmd, error) {
+	if !filepath.IsAbs(path) || strings.ContainsAny(path, "\r\n\x00") {
+		return nil, errors.New("not an absolute file path")
+	}
+	if fi, err := os.Stat(path); err != nil {
+		return nil, err
+	} else if !fi.Mode().IsRegular() {
+		return nil, errors.New("not a regular file")
+	}
+	switch goos {
+	case "darwin":
+		// "--" so a path can never be read as an option.
+		return exec.Command("open", "--", path), nil
+	case "windows":
+		return exec.Command("rundll32", "url.dll,FileProtocolHandler", path), nil
+	default:
+		return exec.Command("xdg-open", path), nil
+	}
 }
 
 // Valid reports whether link is an http(s) URL with a host.
