@@ -381,6 +381,7 @@ func (a *App) layoutTranscript(gtx layout.Context) layout.Dimensions {
 	v := n.view(a.sel.name)
 	idx := a.visibleEntries(v, b, n.Quiet(a.sel.name))
 	cols := nickColumn(b.Entries)
+	hooks := a.rowHooks(v, b, idx)
 	return inset(18, 6, 12, 6, func(gtx layout.Context) layout.Dimensions {
 		// A transcript that fits is drawn from the top; once it overflows the
 		// list follows the newest line, like the earlier Fyne client.
@@ -415,7 +416,7 @@ func (a *App) layoutTranscript(gtx layout.Context) layout.Dimensions {
 					}
 					return a.layoutMarker(gtx)
 				}),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions { return a.layoutLine(gtx, e, "", cols) }),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions { return a.layoutLine(gtx, e, "", cols, hooks(i)) }),
 			)
 		})
 	})(gtx)
@@ -431,7 +432,7 @@ func (a *App) layoutMentions(gtx layout.Context) layout.Dimensions {
 		list.Axis, list.ScrollToEnd = layout.Vertical, false
 		return material.List(a.th, list).Layout(gtx, len(a.mentions), func(gtx layout.Context, i int) layout.Dimensions {
 			m := a.mentions[i]
-			return a.layoutLine(gtx, m.entry, m.buffer, cols)
+			return a.layoutLine(gtx, m.entry, m.buffer, cols, nil)
 		})
 	})(gtx)
 }
@@ -452,7 +453,7 @@ func (a *App) layoutMarker(gtx layout.Context) layout.Dimensions {
 const timeCols = 9
 
 // layoutLine draws one transcript row as timestamp | nick | text columns.
-func (a *App) layoutLine(gtx layout.Context, e core.Entry, source string, nickCols int) layout.Dimensions {
+func (a *App) layoutLine(gtx layout.Context, e core.Entry, source string, nickCols int, hook *rowHook) layout.Dimensions {
 	l := splitEntry(e)
 	nickCol := a.col.Fg
 	bodyCol := a.col.Fg
@@ -481,6 +482,9 @@ func (a *App) layoutLine(gtx layout.Context, e core.Entry, source string, nickCo
 		links = links[:2]
 	}
 	key := rowKey(e)
+	if hook != nil {
+		hook.gutter = gtx.Dp(2) + monoWidth(gtx, chatSize, timeCols) + monoWidth(gtx, chatSize, nickCols) + gtx.Dp(14)
+	}
 	row := func(gtx layout.Context) layout.Dimensions {
 		return layout.Inset{Top: 1, Bottom: 1, Left: 2, Right: 2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Alignment: layout.Start}.Layout(gtx,
@@ -535,9 +539,9 @@ func (a *App) layoutLine(gtx layout.Context, e core.Entry, source string, nickCo
 		})
 	}
 	if l.Highlight {
-		return background(gtx, a.col.Highlight, 4, row)
+		return a.layoutRow(gtx, hook, func(gtx layout.Context) layout.Dimensions { return background(gtx, a.col.Highlight, 4, row) })
 	}
-	return row(gtx)
+	return a.layoutRow(gtx, hook, row)
 }
 
 // ---- input -----------------------------------------------------------------

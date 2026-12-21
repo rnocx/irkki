@@ -40,6 +40,7 @@ type bufView struct {
 	visible     []int
 	fits        bool
 	visFor      visKey
+	rows        *rowSel
 }
 
 type visKey struct {

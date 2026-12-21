@@ -57,6 +57,9 @@ func (a *App) handleKeys(gtx layout.Context) {
 		filters = append(filters, key.Filter{Name: s.name, Required: s.mods})
 	}
 	filters = append(filters, key.Filter{Name: key.NameEscape})
+	if !overlay && a.hasRowSelection() {
+		filters = append(filters, key.Filter{Name: "C", Required: key.ModShortcut})
+	}
 	if a.switcher.open {
 		filters = append(filters,
 			key.Filter{Focus: &a.switcher.ed, Name: key.NameUpArrow},
@@ -85,7 +88,15 @@ func (a *App) handleKeys(gtx layout.Context) {
 }
 
 func (a *App) dispatchKey(gtx layout.Context, ke key.Event, sc []shortcut, overlay bool) {
+	if ke.Name == "C" && ke.Modifiers == key.ModShortcut && !overlay && a.hasRowSelection() {
+		a.copyRowSelection(gtx)
+		return
+	}
 	if ke.Name == key.NameEscape {
+		if !overlay && a.hasRowSelection() {
+			a.clearRowSelection()
+			return
+		}
 		switch {
 		case a.prompt != nil:
 			a.closePrompt(true)

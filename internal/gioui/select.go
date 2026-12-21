@@ -59,7 +59,10 @@ func (a *App) bufferText() string {
 func formatPlain(e core.Entry, source string) string {
 	l := splitEntry(e)
 	s := l.Time + " "
-	if l.Nick != "" {
+	switch {
+	case l.Kind == lineChat:
+		s += "<" + l.Nick + "> "
+	case l.Nick != "":
 		s += l.Nick + " "
 	}
 	body := stripFormatting(l.Body)
