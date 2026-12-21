@@ -247,6 +247,18 @@ func (a *App) runCommand(inv command.Invocation) {
 		default:
 			a.do(n, func(c session.Client) error { return c.SetTopic(channel, rest) })
 		}
+	case "/netstatus":
+		a.netstatus()
+	case "/cap":
+		a.capCommand(fields)
+	case "/userinfo":
+		if len(fields) == 0 {
+			a.localNotice("Usage: /userinfo nickname")
+			return
+		}
+		a.userInfo(fields[0])
+	case "/save":
+		a.localNotice("Everything is saved as you change it: profiles, layout, theme and settings.")
 	case "/keybinds":
 		a.openKeybindings()
 	case "/settings", "/theme":

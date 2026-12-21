@@ -100,6 +100,7 @@ func (n *Network) handleIRC(gen int, e irc.Event) {
 func (n *Network) registered(gen int) {
 	retried := n.Retry.Attempts > 0
 	n.Ready = true
+	n.Diag.Connected(n.IRC)
 	n.emit("connect")
 	n.Retry.Reset()
 	n.Status = "Connected as " + n.State.Nick

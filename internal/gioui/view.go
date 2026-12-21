@@ -5,6 +5,7 @@ package gioui
 import (
 	"fmt"
 	"image"
+	"image/color"
 	"strconv"
 	"strings"
 	"time"
@@ -20,6 +21,7 @@ import (
 	"gioui.org/widget/material"
 
 	"github.com/rnocx/irkki/internal/core"
+	"github.com/rnocx/irkki/internal/irc"
 	"github.com/rnocx/irkki/internal/openurl"
 )
 
@@ -61,6 +63,8 @@ func (a *App) layoutRoot(gtx layout.Context) layout.Dimensions {
 	switch {
 	case a.prompt != nil:
 		a.layoutPrompt(gtx)
+	case a.menu != nil:
+		a.layoutMenu(gtx)
 	case a.dlg != nil:
 		a.layoutDialog(gtx)
 	case a.scripts.ui.open:
@@ -579,7 +583,19 @@ func (a *App) layoutLine(gtx layout.Context, e core.Entry, source string, nickCo
 									}
 									return layout.Inset{Right: 5}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return a.padlock(gtx, e.Lock, 12) })
 								}),
-								layout.Rigid(oneLine(a.mono(chatSize, nickCol, l.Nick)).Layout),
+								layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+									lbl := oneLine(a.mono(chatSize, nickCol, l.Nick))
+									if source != "" || l.Kind != lineChat && l.Kind != lineAction {
+										return lbl.Layout(gtx)
+									}
+									btn := a.click("nick:" + key)
+									if btn.Clicked(gtx) {
+										if n, _ := a.currentBuffer(); n != nil {
+											a.openNickMenu(n, l.Nick)
+										}
+									}
+									return btn.Layout(gtx, lbl.Layout)
+								}),
 							)
 						})
 					})
@@ -806,6 +822,23 @@ func (a *App) layoutNickRow(gtx layout.Context, n *network, r nickRow) layout.Di
 	if m.Away {
 		col = mix(col, a.col.Bg, .4)
 	}
+	btn := a.click("member:" + n.ID + "\x00" + m.Nick)
+	if btn.Clicked(gtx) {
+		a.openNickMenu(n, m.Nick)
+	}
+	return btn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		bg := a.col.Bg
+		bg.A = 0
+		if btn.Hovered() {
+			bg = a.col.Hover
+		}
+		return background(gtx, bg, 6, func(gtx layout.Context) layout.Dimensions {
+			return a.memberRow(gtx, m, sym, label, col)
+		})
+	})
+}
+
+func (a *App) memberRow(gtx layout.Context, m irc.Member, sym, label string, col color.NRGBA) layout.Dimensions {
 	return layout.Inset{Left: 8, Top: 2, Bottom: 2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {

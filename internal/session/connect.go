@@ -37,6 +37,7 @@ func (n *Network) connect(p core.Profile, password, totp string) {
 	n.Gen++
 	gen := n.Gen
 	n.Status = "Connecting · " + n.Label()
+	n.Diag.Dial()
 	n.Notice("Server", "Connecting to "+p.Address+"…")
 	if p.Backend == "weechat" || core.IsInjectedBackend(p.Backend) {
 		go n.dialRelay(ctx, gen, p, password, totp)
@@ -119,6 +120,7 @@ func (n *Network) lost(gen int, err error) {
 	if n.Gen != gen {
 		return
 	}
+	n.Diag.End(n.IRC, err)
 	n.teardown()
 	n.emit("disconnect")
 	n.Notice("Server", "Connection lost: "+err.Error())
@@ -132,6 +134,7 @@ func (n *Network) lost(gen int, err error) {
 		n.Status = "Offline · connection lost"
 		return
 	}
+	n.Diag.Retry(delay)
 	n.m.emit("reconnecting", map[string]any{"network": n.Profile.Name, "attempt": n.Retry.Attempts, "delay": delay.Seconds()})
 	n.Status = fmt.Sprintf("Disconnected · reconnect in %ds", int(delay.Seconds()))
 	n.Notice("Server", fmt.Sprintf("Reconnecting in %ds…", int(delay.Seconds())))

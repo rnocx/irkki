@@ -1,0 +1,141 @@
+//go:build cgo && !ci
+
+package gioui
+
+import (
+	"strings"
+
+	"gioui.org/layout"
+	"gioui.org/widget"
+	"gioui.org/widget/material"
+
+	"github.com/rnocx/irkki/internal/command"
+	"github.com/rnocx/irkki/internal/core"
+)
+
+// A menu is a short list of actions in a small overlay. Gio's clickables only
+// answer the primary button, so menus open from a plain click (a nickname in
+// the member list or beside a chat line) rather than a right click.
+
+type menuItem struct {
+	label string
+	run   func()
+	rule  bool // a thin rule above this item
+}
+
+type menuState struct {
+	title string
+	items []menuItem
+	list  widget.List
+}
+
+func (a *App) openMenu(title string, items []menuItem) {
+	m := &menuState{title: title, items: items}
+	m.list.Axis = layout.Vertical
+	a.menu = m
+}
+
+func (a *App) closeMenu() {
+	a.menu = nil
+	a.wantFocus = true
+}
+
+func (a *App) layoutMenu(gtx layout.Context) {
+	m := a.menu
+	if a.modal(gtx, 320, 120, func(gtx layout.Context) layout.Dimensions {
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+			layout.Rigid(oneLine(a.bold(15, a.col.Fg, m.title)).Layout),
+			layout.Rigid(spacer(0, 8)),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				gtx.Constraints.Max.Y = min(gtx.Constraints.Max.Y, gtx.Dp(420))
+				return material.List(a.th, &m.list).Layout(gtx, len(m.items), func(gtx layout.Context, i int) layout.Dimensions {
+					return a.menuRow(gtx, i, m.items[i])
+				})
+			}),
+		)
+	}) {
+		a.closeMenu()
+	}
+}
+
+func (a *App) menuRow(gtx layout.Context, i int, it menuItem) layout.Dimensions {
+	btn := a.click("menu:" + it.label)
+	if btn.Clicked(gtx) {
+		a.closeMenu()
+		it.run()
+		return layout.Dimensions{}
+	}
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			if !it.rule {
+				return layout.Dimensions{}
+			}
+			return layout.Inset{Top: 4, Bottom: 4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return hline(gtx, a.col.Border) })
+		}),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return btn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				bg := a.col.Bg
+				bg.A = 0
+				if btn.Hovered() {
+					bg = a.col.Hover
+				}
+				gtx.Constraints.Min.X = gtx.Constraints.Max.X
+				return background(gtx, bg, 6, func(gtx layout.Context) layout.Dimensions {
+					return layout.Inset{Left: 10, Right: 10, Top: 6, Bottom: 6}.Layout(gtx, oneLine(a.sans(14, a.col.Fg, it.label)).Layout)
+				})
+			})
+		}),
+	)
+}
+
+// runLine runs a slash command as if it had been typed, without touching the
+// input history or the draft.
+func (a *App) runLine(text string) {
+	inv := command.Parse(text)
+	if spec, ok := command.Lookup(inv.Name); ok {
+		if err := spec.Check(inv); err != nil {
+			a.localNotice(err.Error())
+			return
+		}
+	}
+	a.runCommand(inv)
+}
+
+// openNickMenu offers what can be done with a person: talk to them, look them
+// up, find what they said, ignore them, and, in a channel, moderate.
+func (a *App) openNickMenu(n *network, nick string) {
+	if n == nil || nick == "" {
+		return
+	}
+	buffer := a.sel.name
+	ignored := core.Ignored(n.State.Roster, a.mgr.Prefs.IgnoreRules, nick+"!*@*")
+	items := []menuItem{
+		{label: "Message " + nick, run: func() { n.Open(nick); a.selectBuffer(n, nick) }},
+		{label: "Whois", run: func() { a.runLine("/whois " + nick) }},
+		{label: "User info", run: func() { a.runLine("/userinfo " + nick) }},
+		{label: "Mention", run: func() {
+			a.input.SetText(a.input.Text() + nick + ": ")
+			n := len([]rune(a.input.Text()))
+			a.input.SetCaret(n, n)
+			a.wantFocus = true
+		}},
+		{label: "Search messages from " + nick, run: func() { a.openSearch(false, "from:"+nick) }},
+		{label: "Copy nickname", run: func() { a.copyText(nick) }},
+	}
+	if ignored {
+		items = append(items, menuItem{label: "Unignore", rule: true, run: func() { a.ignoreCommand(true, nick) }})
+	} else {
+		items = append(items, menuItem{label: "Ignore", rule: true, run: func() { a.ignoreCommand(false, nick) }})
+	}
+	for _, q := range []string{"version", "ping", "time", "finger"} {
+		q := q
+		items = append(items, menuItem{label: "CTCP " + strings.ToUpper(q), rule: q == "version", run: func() { a.runLine("/ctcp " + nick + " " + q) }})
+	}
+	if isChannel(buffer) {
+		for i, act := range []string{"op", "deop", "voice", "devoice", "kick", "ban", "unban"} {
+			act := act
+			items = append(items, menuItem{label: strings.ToUpper(act[:1]) + act[1:] + " " + nick, rule: i == 0, run: func() { a.runLine("/" + act + " " + nick) }})
+		}
+	}
+	a.openMenu(nick, items)
+}

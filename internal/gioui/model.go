@@ -107,6 +107,7 @@ type App struct {
 	catchBtn      catchButtons
 	saved         map[string]struct{}
 	keys          keybind.Bindings
+	menu          *menuState
 	savedList     widget.List
 	flash         string // a short script notice for the footer
 	flashAt       time.Time

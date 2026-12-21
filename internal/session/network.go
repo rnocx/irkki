@@ -79,6 +79,8 @@ type Network struct {
 
 	cancel context.CancelFunc
 	relayS *relayState
+	// Diag records connection events and link statistics for /netstatus.
+	Diag core.Diagnostics
 	disco  *discovery
 }
 
