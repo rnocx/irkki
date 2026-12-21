@@ -122,6 +122,9 @@ func (n *Network) lost(gen int, err error) {
 		return
 	}
 	n.Diag.End(n.IRC, err)
+	if n.Ready || n.Recovery.Active {
+		n.beginRecovery() // before teardown drops the client
+	}
 	n.teardown()
 	n.emit("disconnect")
 	n.Notice("Server", "Connection lost: "+err.Error())

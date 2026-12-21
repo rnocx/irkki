@@ -53,6 +53,8 @@ type Network struct {
 	Closed    core.ClosedBuffers
 	Hidden    map[string]bool
 	Retry     core.Reconnector
+	// Recovery tracks the lines missed during the last connection drop.
+	Recovery core.Recovery
 	LastSpoke map[string]time.Time
 	// JoinFocus, when set, is a channel the frontend wants shown once joined.
 	JoinFocus string

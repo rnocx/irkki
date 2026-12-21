@@ -64,6 +64,7 @@ func (n *Network) RequestHistory(target string, before bool) {
 			}
 			delete(n.hist, key)
 			if err != nil {
+				n.historyFailed(key)
 				n.Notice(target, "History: "+err.Error())
 			}
 		})
@@ -138,6 +139,10 @@ func (n *Network) historyBatch(batch *irc.HistoryBatch) {
 		}
 		grouped[target] = append(grouped[target], m)
 	}
+	if batch.Target != "" && len(grouped) == 0 {
+		// An empty replay still answers the question.
+		n.recovered(batch.Target, nil, nil, false)
+	}
 	wasBefore := batch.Target != "" && n.before[roster.Fold(batch.Target)]
 	if wasBefore && len(grouped) == 0 && !n.Closed.Has(roster, batch.Target) {
 		n.noOlder[roster.Fold(batch.Target)] = true
@@ -151,9 +156,11 @@ func (n *Network) historyBatch(batch *irc.HistoryBatch) {
 			e := b.Entries[0]
 			first = &e
 		}
+		before := append([]core.Entry(nil), b.Entries...)
 		for _, m := range grouped[target] {
 			n.State.Message(m, true)
 		}
+		n.recovered(target, before, b.Entries, len(grouped[target]) >= 100)
 		if first != nil {
 			for i, e := range b.Entries {
 				if e.ID == first.ID && e.At.Equal(first.At) && e.Text == first.Text {

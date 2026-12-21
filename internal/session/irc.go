@@ -111,6 +111,7 @@ func (n *Network) registered(gen int) {
 	n.emit("connect")
 	n.Retry.Reset()
 	n.Status = "Connected as " + n.State.Nick
+	n.finishRecovery(n.Gen)
 	if retried {
 		n.Notice("Server", "Reconnected to "+n.Label())
 	} else {
