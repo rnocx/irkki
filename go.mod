@@ -6,6 +6,7 @@ toolchain go1.26.11
 
 require (
 	gioui.org v0.10.3
+	gioui.org/x v0.10.3
 	github.com/BurntSushi/toml v1.6.0
 	github.com/ebitengine/purego v0.9.0
 	github.com/gdamore/tcell/v2 v2.8.1
@@ -21,8 +22,9 @@ require (
 
 require (
 	gioui.org/shader v1.0.9 // indirect
-	gioui.org/x v0.10.3 // indirect
+	git.wow.st/gmp/jni v0.0.0-20210610011705-34026c7e22d0 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
+	github.com/go-ole/go-ole v1.2.6 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
 	github.com/ncruces/go-strftime v1.1.0 // indirect
