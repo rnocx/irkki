@@ -53,6 +53,12 @@ func Run(opts Options) error {
 		err := a.loop()
 		core.CloseHistory()
 		done <- err
+		if err != nil {
+			// No window could be opened (for example no active display on
+			// macOS); say why instead of exiting silently.
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 		os.Exit(0)
 	}()
 	app.Main()
@@ -137,6 +143,11 @@ func (a *App) loop() error {
 	if !a.demo {
 		// Opening the credential store can probe the OS keychain for a while.
 		go func() { _, _, _ = a.resolveStore(); a.update(func() {}) }()
+	}
+	// On macOS a window cannot be created while every display is asleep:
+	// Gio would panic. Wait for one (display.go).
+	if err := displayGate(); err != nil {
+		return err
 	}
 	w := new(app.Window)
 	a.title = "Irkki"
