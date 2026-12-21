@@ -231,3 +231,48 @@ func TestConnectDialogBuildsRelayAndBouncerProfiles(t *testing.T) {
 		t.Errorf("kindOf = %d", kindOf(p))
 	}
 }
+
+// A saved profile whose password lives in the locked file vault: connecting
+// asks for the master password first, then dials with the stored password;
+// cancelling connects nothing.
+func TestConnectSavedUnlocksVaultFirst(t *testing.T) {
+	srv := newFakeServer(t)
+	a := demoApp(t)
+	v := credentials.NewVault(filepath.Join(t.TempDir(), "credentials.enc"))
+	v.SetKDF(credentials.KDF{Time: 1, Memory: 8, Threads: 1})
+	p := core.Profile{ID: "saved1", Name: "Saved", Address: srv.ln.Addr().String(), Nick: "tester", SASLUser: "tester", DisableTLS: true, RememberPassword: true}
+	if err := v.Create("master"); err != nil {
+		t.Fatal(err)
+	}
+	if err := v.Set(core.CredentialKey(p, false), "stored-secret"); err != nil {
+		t.Fatal(err)
+	}
+	v.Lock()
+	a.mgr.Lock()
+	a.store, a.vault = v, v
+	n := a.netOf(a.mgr.Add(p))
+	n.Profile = p
+	a.connectSaved(n)
+	a.mgr.Unlock()
+	waitFor(t, a, "unlock prompt", func() bool { return a.prompt != nil })
+	a.mgr.Lock()
+	if n.Client != nil || n.Secret != "" {
+		t.Error("connected before the vault was unlocked")
+	}
+	a.closePrompt(true)
+	a.mgr.Unlock()
+	time.Sleep(50 * time.Millisecond)
+	a.mgr.Lock()
+	if n.Secret != "" || n.Client != nil || v.Unlocked() {
+		t.Errorf("cancel connected anyway: secret=%q", n.Secret)
+	}
+	a.connectSaved(n)
+	a.mgr.Unlock()
+	waitFor(t, a, "second prompt", func() bool { return a.prompt != nil })
+	a.mgr.Lock()
+	a.prompt.fields[0].editor.SetText("master")
+	a.submitPrompt()
+	a.mgr.Unlock()
+	t.Cleanup(func() { a.mgr.Lock(); a.disconnect(n); a.mgr.Unlock() })
+	waitFor(t, a, "dial with the stored password", func() bool { return n.Secret == "stored-secret" })
+}

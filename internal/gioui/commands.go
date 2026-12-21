@@ -178,7 +178,7 @@ func (a *App) runCommand(inv command.Invocation) {
 		}
 	case "/reconnect":
 		if n != nil {
-			a.connectProfile(n.Profile, n.Secret)
+			a.connectSaved(n)
 		}
 	case "/join":
 		if n == nil {

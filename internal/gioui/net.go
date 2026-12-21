@@ -3,9 +3,11 @@
 package gioui
 
 import (
+	"errors"
 	"strings"
 
 	"github.com/rnocx/irkki/internal/core"
+	"github.com/rnocx/irkki/internal/credentials"
 	"github.com/rnocx/irkki/internal/session"
 )
 
@@ -55,6 +57,73 @@ func (a *App) addSavedProfiles(profiles []core.Profile) {
 func (a *App) connectProfile(p core.Profile, password string) {
 	n := a.netOf(a.mgr.Connect(p, password, ""))
 	a.selectBuffer(n, "Server")
+}
+
+// connectSaved (re)connects a network from its saved profile. A password kept
+// in the credential store is fetched first; when that store is the encrypted
+// file and still locked, the master-password prompt comes up before dialing,
+// and cancelling it aborts without connecting.
+func (a *App) connectSaved(n *network) {
+	p, secret := n.Profile, n.Secret
+	if !(p.RememberPassword || p.RememberSSH) || (secret != "" && !p.RememberSSH) {
+		a.connectProfile(p, secret)
+		return
+	}
+	go func() {
+		store, vault, err := a.resolveStore()
+		a.update(func() {
+			fail := func(err error) { n.Notice("Server", "Cannot read the saved password: "+err.Error()) }
+			if err != nil {
+				fail(err)
+				return
+			}
+			load := func() {
+				go func() {
+					pw, ssh, err := loadSecrets(store, p)
+					a.update(func() {
+						if err != nil {
+							fail(err)
+							return
+						}
+						if secret == "" {
+							secret = pw
+						}
+						p.SSHSecret = ssh
+						a.connectProfile(p, secret)
+					})
+				}()
+			}
+			if vault != nil && !vault.Unlocked() {
+				a.unlockVault(vault, func(ok bool) {
+					if !ok {
+						n.Notice("Server", "Saved passwords are locked; not connecting.")
+						return
+					}
+					load()
+				})
+				return
+			}
+			load()
+		})
+	}()
+}
+
+// loadSecrets reads the remembered account password and SSH secret. It blocks.
+func loadSecrets(store credentials.Store, p core.Profile) (password, ssh string, err error) {
+	if store == nil {
+		return "", "", errors.New("saved-password store is unavailable")
+	}
+	if p.RememberPassword {
+		if password, err = store.Get(core.CredentialKey(p, false)); err != nil {
+			return "", "", err
+		}
+	}
+	if p.RememberSSH {
+		if ssh, err = store.Get(core.CredentialKey(p, true)); err != nil {
+			return "", "", err
+		}
+	}
+	return password, ssh, nil
 }
 
 // disconnect closes the session but keeps the transcript.
