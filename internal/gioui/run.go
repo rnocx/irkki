@@ -10,6 +10,7 @@ import (
 	"image/color"
 	"os"
 	"strings"
+	"time"
 
 	"gioui.org/app"
 	"gioui.org/io/key"
@@ -158,6 +159,10 @@ func (a *App) loop() error {
 			a.mgr.SetFocused(e.Config.Focused)
 			a.mgr.Unlock()
 		case app.FrameEvent:
+			var began time.Time
+			if a.bench != nil {
+				began = time.Now()
+			}
 			if !activated {
 				// The first frame means the native window exists. A bare
 				// binary on macOS needs a nudge to show it (activate_darwin.go).
@@ -167,8 +172,15 @@ func (a *App) loop() error {
 			gtx := app.NewContext(&ops, e)
 			a.mgr.Lock()
 			a.frame(gtx)
+			var tok int64
+			if a.bench != nil {
+				tok = a.bench.next
+			}
 			a.mgr.Unlock()
 			e.Frame(gtx.Ops)
+			if a.bench != nil {
+				a.bench.rec.Frame(began, tok)
+			}
 		}
 	}
 }

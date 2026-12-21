@@ -97,10 +97,12 @@ type selection struct {
 // App is the whole desktop client. One mutex guards every field: Gio frames
 // and the network goroutines both take it, so no state is touched without it.
 type App struct {
-	mgr  *session.Manager
-	win  atomic.Pointer[app.Window]
-	wrap map[*session.Network]*network
-	th   *material.Theme
+	// bench is set only while IRKKI_BENCH runs the desktop benchmark.
+	bench *benchHost
+	mgr   *session.Manager
+	win   atomic.Pointer[app.Window]
+	wrap  map[*session.Network]*network
+	th    *material.Theme
 	// faces is every font the shaper knows; a custom font file is added to it.
 	faces []font.FontFace
 	col   colors
