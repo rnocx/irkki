@@ -108,7 +108,22 @@ func (a *App) loadDemo() {
 		devLines = append(devLines, msg{50 + (i*10)/60, (i * 10) % 60, []string{"Kai", "Jonas", "Emma", "Sam"}[i%4], "CI is green on the gio-ui branch (run " + string(rune('A'+i)) + ").", true, i == 7})
 	}
 	feed(libera, "#development", devLines)
-	libera.State.Buffer("#general")
+	gen := libera.State.Buffer("#general")
+	gen.Add(core.Entry{Text: "<Mira> morning all", At: at(2, 0)})
+	for i, e := range []struct {
+		kind core.EventKind
+		text string
+	}{{core.EventJoin, "* Lina joined #general"}, {core.EventJoin, "* Noah joined #general"}, {core.EventQuit, "* Theo quit"}, {core.EventJoin, "* Ari joined #general"}, {core.EventPart, "* Sam left #general"}} {
+		gen.Add(core.Entry{Text: e.text, At: at(3, i*7), Kind: e.kind})
+	}
+	gen.Add(core.Entry{Text: "<Emma> welcome back everyone", At: at(4, 0)})
+	gen.Add(core.Entry{Text: "* Kai joined #general", At: at(5, 0), Kind: core.EventJoin})
+	for i, e := range []struct {
+		kind core.EventKind
+		text string
+	}{{core.EventPart, "* Iris left #general"}, {core.EventQuit, "* Robin quit"}} {
+		gen.Add(core.Entry{Text: e.text, At: at(6, i*9), Kind: e.kind})
+	}
 	libera.State.Buffer("#off-topic")
 	feed(libera, "Mira", []msg{{20, 0, "Mira", "Did you see the new layout?", false, false}, {20, 30, "alex", "Yes, it looks great.", false, false},
 		{21, 0, "Mira", "I turned on OTR for this chat.", false, false}, {21, 20, "alex", "Verified the fingerprint over the phone.", false, false}})

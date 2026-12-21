@@ -19,7 +19,7 @@ Status: **Done** works like the old client or better. **Partial** works with a s
 
 1. ~~Connection form lacks SSH tunnel, custom CA and TLS server name~~ (Done). The connection dialog has an SSH & TLS tab: SSH host, port, authentication, key file, secret (optionally saved in the credential store), known hosts, trusted CA file, TLS server name, bind address and a Test tunnel button. Everything goes through `core.Transport`, like the terminal client.
 2. ~~IRC colours and styles are stripped~~ (Done). Bold, italic, underline, strike-through, reverse, mIRC colours (`^C`), hex colours (`^D`) and reset are drawn, through the shared `internal/appearance` parser. A line with codes is laid out word by word, so it cannot be selected by character (whole-line selection and copy work, and copy leaves the codes out). Bold is drawn by double-striking and italic by shearing, because the bundled fonts ship Regular only. Settings, Layout can switch it off (`plain_chat` in `[desktop]`).
-3. **Join/part/quit grouping and "quiet" mode** (Missing). Gio shows individual event lines, or hides them with `/events` and `/hideevents`. `/quiet` answers "not yet available".
+3. ~~Join/part/quit grouping and "quiet" mode~~ (Done). Runs of two or more join, part and quit lines fold into one row ("3 joins · 1 part"); click it to open the run. A run never crosses a chat line, a highlight, a day change or the New messages marker. `/events [on|off|grouped|individual|hidden|expand|collapse]` and Settings, Layout choose the mode; `/quiet` limits the lines to people who spoke in the last five minutes (the roster stays right). Stored as `individual_events` and `quiet_events` in `[desktop]`.
 4. **Draft recovery after a reconnect** (Missing). Fyne held drafts typed while offline for review.
 5. **Resizable side panels, narrow-window layout, unified/tab sidebar, panel toggles for Mentions and Scripts rows** (Missing). Gio has a fixed layout with `Ctrl+B` and `Ctrl+U` to hide panels.
 6. **Appearance extras**: theme import (Ghostty), custom font files, window opacity and wallpaper-adaptive colours (Missing). The bundled themes and four bundled fonts work.
@@ -51,7 +51,7 @@ Status: **Done** works like the old client or better. **Partial** works with a s
 | credentials.go, vault.go | Keychain and encrypted file | Done | `/vault lock|unlock`, prompt on start. |
 | desktop_style.go, theme.go, fonts.go | Theme, fonts | Partial | Bundled themes and fonts, size. Custom fonts and imports missing. |
 | diagnostics.go | `/netstatus` pages, ping graph | Partial | Text overview, latency summary and sparkline, capabilities, events, copyable report. No pages, picker or graph widget. |
-| event_groups.go | Grouped join/part/quit | Missing | See gap 3. |
+| event_groups.go | Grouped join/part/quit | Done | `internal/gioui/events.go`. |
 | filtering.go | Ignore rules | Done | `/ignore`, `/unignore`, settings dialog, nick menu. |
 | formatting.go | mIRC formatting | Done | `internal/gioui/formatting.go`. |
 | history_search.go | `/search` over the saved log | Done | Overlay with `from:`, `in:`, `net:`. |
@@ -107,18 +107,18 @@ Status: **Done** works like the old client or better. **Partial** works with a s
 
 ## Commands flagged GUI or Both in `internal/command`
 
-Done: `/join /part /query /msg /me /version /nick /whois /userinfo /topic /clear /help /mentions /share /paste /list /buffer /hide /close /move /ignore /unignore /events /script /catchup /saved /find /search /typing /notify /mute /hideevents /cap /history /networks /reconnect /settings /keybinds /save /op /deop /voice /devoice /kick /ban /unban /ctcp`.
+Done: `/join /part /query /msg /me /version /nick /whois /userinfo /topic /clear /help /mentions /share /paste /list /buffer /hide /close /move /ignore /unignore /events /script /catchup /saved /find /search /typing /notify /mute /hideevents /cap /history /networks /reconnect /settings /keybinds /save /op /deop /voice /devoice /kick /ban /unban /ctcp /quiet`.
 
 Partial: `/netstatus` (text, see above); `/save` tells you everything is saved already.
 
-Missing: `/quiet` (the "recent speakers only" filter).
+Missing: none.
 
 ## Settings sections and dialogs
 
 | Fyne | Gio |
 | --- | --- |
 | Appearance: theme, import, custom font, size, opacity, wallpaper | Theme and bundled fonts, size. Rest missing. |
-| Chat: sidebar mode, rows, Catch up channels, nick grouping and colours, ignores, event mode, quiet, status symbols, typing, highlight words, alerts, timestamps | Sidebar, nicklist, events and colour toggles, typing, previews, alerts mode (Notifications tab), Catch up channels, highlight words and ignores (dialog). Rest missing. |
+| Chat: sidebar mode, rows, Catch up channels, nick grouping and colours, ignores, event mode, quiet, status symbols, typing, highlight words, alerts, timestamps | Sidebar, nicklist, event grouping, quiet events, IRC formatting and colour toggles, typing, previews, alerts mode (Notifications tab), Catch up channels, highlight words and ignores (dialog). Rest missing. |
 | Sharing | Missing. |
 | Keybindings | Done (dialog). |
 | History | Done (History tab, shared `[history]` key). |

@@ -34,11 +34,12 @@ func sortMentions(m []mentionLine) {
 func (a *App) localNotice(text string) {
 	n, _ := a.currentBuffer()
 	if n == nil {
-		if len(a.networks()) == 0 {
+		l := a.listedNetworks()
+		if len(l) == 0 {
 			a.showNotice("Not connected", text)
 			return
 		}
-		n = a.networks()[0]
+		n = l[0]
 		a.notice = nil
 		n.Notice("Server", text)
 		return
@@ -174,12 +175,9 @@ func (a *App) runCommand(inv command.Invocation) {
 	case "/mentions":
 		a.selectBuffer(nil, "")
 	case "/events":
-		on, ok := core.ParseToggle(rest, a.showEvents)
-		if !ok {
-			a.localNotice("Usage: /events [on|off]")
-			return
-		}
-		a.showEvents = on
+		a.eventsCommand(rest)
+	case "/quiet":
+		a.quietCommand(rest)
 	case "/version":
 		a.localNotice(version.Get().String())
 	case "/connect":

@@ -95,6 +95,12 @@ type DesktopSettings struct {
 	// PlainChat draws IRC colour and style codes as plain text instead of
 	// bold, italic and colours.
 	PlainChat bool `toml:"plain_chat,omitempty"`
+	// IndividualEvents lists every join, part and quit line instead of folding
+	// runs of them into one summary row.
+	IndividualEvents bool `toml:"individual_events,omitempty"`
+	// QuietEvents keeps join, part, quit and nick lines to people who spoke
+	// in the last five minutes.
+	QuietEvents bool `toml:"quiet_events,omitempty"`
 }
 
 type CustomTheme struct {

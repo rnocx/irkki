@@ -19,7 +19,14 @@ type Prefs struct {
 	IgnoreRules    []string
 	ShowTyping     bool
 	SendTyping     bool
+	// QuietEvents drops join, part, quit and nick lines for people who have
+	// not spoken in the last QuietWindow. The roster is still kept up to date.
+	QuietEvents bool
 }
+
+// QuietWindow is how recently someone must have spoken for their membership
+// events to show while QuietEvents is on.
+const QuietWindow = 5 * time.Minute
 
 // RelayBuffer resolves a relay buffer id to the network and buffer it shows.
 type RelayBuffer func(relay.ID) (netID, name string, ok bool)

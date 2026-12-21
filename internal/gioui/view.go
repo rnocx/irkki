@@ -419,7 +419,8 @@ func (a *App) layoutHeader(gtx layout.Context) layout.Dimensions {
 // join/part/quit toggle, caching the answer per buffer.
 func (a *App) visibleEntries(v *bufView, b *core.Buffer, quiet bool) []int {
 	hide := !a.showEvents || quiet
-	key := visKey{n: len(b.Entries), hideEvents: hide}
+	grouped := !hide && !a.individualEvents
+	key := visKey{n: len(b.Entries), hideEvents: hide, grouped: grouped}
 	if len(b.Entries) > 0 {
 		key.first = b.Entries[0].At
 	}
@@ -432,6 +433,11 @@ func (a *App) visibleEntries(v *bufView, b *core.Buffer, quiet bool) []int {
 			continue
 		}
 		v.visible = append(v.visible, i)
+	}
+	if grouped {
+		v.visible = a.groupRuns(v, b, v.visible)
+	} else {
+		v.groups = nil
 	}
 	if v.visible == nil {
 		v.visible = []int{}
@@ -493,7 +499,19 @@ func (a *App) layoutTranscript(gtx layout.Context) layout.Dimensions {
 					}
 					return a.layoutMarker(gtx)
 				}),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions { return a.layoutLine(gtx, e, "", cols, hooks(i)) }),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					g := v.groups[idx[i]]
+					if g == nil {
+						return a.layoutLine(gtx, e, "", cols, hooks(i))
+					}
+					if !v.groupOpen(g, b) {
+						return a.layoutGroup(gtx, v, b, g, cols)
+					}
+					return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions { return a.layoutGroup(gtx, v, b, g, cols) }),
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions { return a.layoutLine(gtx, e, "", cols, hooks(i)) }),
+					)
+				}),
 			)
 		})
 	})(gtx)

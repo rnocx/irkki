@@ -93,6 +93,8 @@ func (a *App) applyConfig(cfg core.Config) {
 	a.loadCatchUp(t)
 	a.linkPreviews = cfg.Desktop == nil || !cfg.Desktop.HidePreviews
 	a.plainChat = cfg.Desktop != nil && cfg.Desktop.PlainChat
+	a.individualEvents = cfg.Desktop != nil && cfg.Desktop.IndividualEvents
+	a.mgr.Prefs.QuietEvents = cfg.Desktop != nil && cfg.Desktop.QuietEvents
 	if d := cfg.Desktop; d != nil {
 		if d.Font != "" {
 			a.setFont(d.Font, d.FontSize)
@@ -321,6 +323,15 @@ func (a *App) settingsLayout(gtx layout.Context) layout.Dimensions {
 				a.showEvents = on
 				save(func(t *core.ThemeSettings) { t.HideEvents = !on })
 			})
+		}),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return a.toggle(gtx, "groupevents", "Fold runs of join, part and quit lines into one row", func() bool { return !a.individualEvents }, func(on bool) {
+				a.individualEvents = !on
+				a.saveDesktop(func(d *core.DesktopSettings) { d.IndividualEvents = !on })
+			})
+		}),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return a.toggle(gtx, "quiet", "Quiet events: join, part, quit and nick lines only for people who spoke in the last 5 minutes", func() bool { return a.mgr.Prefs.QuietEvents }, a.setQuietEvents)
 		}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return a.toggle(gtx, "colornicks", "Colour nicknames", func() bool { return a.colorNicks }, func(on bool) {

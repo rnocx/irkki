@@ -58,6 +58,10 @@ func (n *Network) handleIRC(gen int, e irc.Event) {
 		roster.Apply(m, n.State.Nick)
 		return
 	}
+	if n.m.Prefs.QuietEvents && !own && n.quietEvent(m) {
+		roster.Apply(m, n.State.Nick)
+		return
+	}
 	switch m.Command {
 	case "353", "366", "332", "331", "333":
 		// Membership and topic replies feed the nicklist and the header only.
@@ -302,4 +306,17 @@ func (n *Network) SetAway(reason string) error {
 	c := n.IRC
 	go func() { _ = c.Away(reason) }()
 	return nil
+}
+
+// quietEvent reports whether a membership line should be dropped under
+// Prefs.QuietEvents: someone joining, leaving or renaming who has not spoken
+// lately.
+func (n *Network) quietEvent(m irc.Message) bool {
+	switch m.Command {
+	case "JOIN", "PART", "QUIT", "NICK":
+	default:
+		return false
+	}
+	at, ok := n.LastSpoke[n.Fold(m.Nick())]
+	return !ok || time.Since(at) > QuietWindow
 }

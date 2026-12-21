@@ -101,6 +101,16 @@ func (a *App) applyJump(v *bufView, b *core.Buffer, idx []int) {
 		s.anchor, s.head, s.active = key, key, true
 		return
 	}
+	// The line may sit inside a folded join/part/quit run: open it and retry.
+	for _, grp := range v.groups {
+		for _, m := range grp.members {
+			if rowKey(b.Entries[m]) == key && !v.groupOpen(grp, b) {
+				v.toggleGroup(grp, b)
+				v.jumpKey = key
+				return
+			}
+		}
+	}
 	a.setFlash("That line is no longer in scrollback")
 }
 

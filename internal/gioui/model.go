@@ -42,6 +42,9 @@ type bufView struct {
 	history     []string
 	histIdx     int
 	histScratch string
+	groups      map[int]*eventGroup // folded join/part/quit runs, by first entry
+	openGroups  map[string]bool     // runs the user opened, by first entry key
+	openAll     bool
 	visible     []int
 	fits        bool
 	visFor      visKey
@@ -53,6 +56,7 @@ type visKey struct {
 	n          int
 	first      time.Time
 	hideEvents bool
+	grouped    bool
 }
 
 type selection struct {
@@ -73,6 +77,7 @@ type App struct {
 
 	showBuffers, showNicks bool
 	showEvents             bool
+	individualEvents       bool // list every join/part/quit line instead of grouping runs
 
 	input     widget.Editor
 	comp      completer
@@ -132,7 +137,7 @@ type App struct {
 	colorNicks    bool
 	notifyMode    string
 	linkPreviews  bool
-	plainChat     bool // draw IRC colour and style codes as plain text
+	plainChat     bool      // draw IRC colour and style codes as plain text
 	previewer     previewer // nil means internal/preview
 	previewJobs   int
 	notifier      func(mode, title, body string)                                    // replaced in tests
@@ -250,6 +255,7 @@ func (a *App) selectBuffer(n *network, name string) {
 	b := n.State.Buffer(name)
 	v := n.view(name)
 	v.hasDivider = false
+	v.visFor = visKey{}
 	for _, e := range b.Entries {
 		if e.Unread {
 			v.divider, v.hasDivider = e.At, true
