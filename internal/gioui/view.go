@@ -535,7 +535,12 @@ func (a *App) layoutTranscript(gtx layout.Context) layout.Dimensions {
 	n, b := a.currentBuffer()
 	v := n.view(a.sel.name)
 	idx := a.visibleEntries(v, b, n.Quiet(a.sel.name))
-	cols := nickColumn(b.Entries) + a.nickExtra()
+	// The nick column width scans every line, so keep it until the lines change
+	// (visFor is reset whenever they or the display options do).
+	if v.nickFor != v.visFor || v.nickFor == (visKey{}) {
+		v.nickCols, v.nickFor = nickColumn(b.Entries), v.visFor
+	}
+	cols := v.nickCols + a.nickExtra()
 	hooks := a.rowHooks(v, b, idx)
 	a.applyJump(v, b, idx)
 	return inset(18, 6, 12, 6, func(gtx layout.Context) layout.Dimensions {

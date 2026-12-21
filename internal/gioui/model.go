@@ -79,6 +79,8 @@ type bufView struct {
 	fits        bool
 	visFor      visKey
 	dropped     int    // core.Buffer.Dropped when visible was last built
+	nickCols    int    // nickColumn of the entries when visible was built
+	nickFor     visKey // the visFor that nickCols belongs to
 	jumpKey     string // scroll to this line on the next frame
 	rows        *rowSel
 }
