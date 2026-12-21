@@ -2,12 +2,12 @@ package tui
 
 import (
 	"fmt"
+	"github.com/rivo/tview"
 	"github.com/rnocx/irkki/internal/appearance"
 	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/irc"
 	"github.com/rnocx/irkki/internal/otr"
 	"github.com/rnocx/irkki/internal/relay"
-	"github.com/rivo/tview"
 	"strings"
 	"time"
 )
@@ -20,6 +20,7 @@ func (a *app) pauseChildren(parent *network) {
 		if child.profile.ParentID != parent.profile.ID {
 			continue
 		}
+		child.diagnostics.End(child.irc, nil)
 		child.generation++
 		if child.cancel != nil {
 			child.cancel()
@@ -29,6 +30,9 @@ func (a *app) pauseChildren(parent *network) {
 		}
 		child.irc = nil
 		child.status = "waiting for bouncer"
+		if a.classic() {
+			child.recovery.Begin(time.Now())
+		}
 		a.suspendConnectionBuffers(child)
 	}
 }
@@ -38,8 +42,8 @@ func (a *app) lost(n *network, generation int, err error) {
 	}
 	// Invalidate queued events immediately; repeated failures from the same
 	// session must not schedule multiple retries or apply stale messages.
+	n.diagnostics.End(n.irc, err)
 	n.generation++
-	generation = n.generation
 	if n.irc != nil {
 		n.irc.Close()
 	}
@@ -51,6 +55,9 @@ func (a *app) lost(n *network, generation int, err error) {
 	n.relay = nil
 	n.pending = nil
 	n.connectionError = err.Error()
+	if a.classic() {
+		n.recovery.Begin(time.Now())
+	}
 	a.suspendConnectionBuffers(n)
 	a.pauseChildren(n)
 	n.state.Buffer("Server").Append("Connection lost: " + err.Error())
@@ -66,7 +73,17 @@ func (a *app) lost(n *network, generation int, err error) {
 		a.render()
 		return
 	}
+	a.scheduleRetry(n, delay)
+}
+
+func (a *app) scheduleRetry(n *network, delay time.Duration) {
+	generation := n.generation
+	n.recovery.RetryPaused = false
+	a.emit("reconnecting", map[string]any{"network": n.profile.Name, "attempt": n.retry.Attempts, "delay": delay.Seconds()})
+	n.diagnostics.Retry(delay)
 	n.status = fmt.Sprintf("retry in %s", delay)
+	n.recovery.RetryAt = time.Now().Add(delay)
+	a.retryWatch.Store(true)
 	ctx := n.ctx
 	time.AfterFunc(delay, func() {
 		if ctx.Err() != nil {
@@ -86,6 +103,12 @@ func (a *app) lost(n *network, generation int, err error) {
 }
 func (a *app) ircMessage(n *network, m irc.Message) {
 	a.emitMembership(n, m)
+	switch m.Command {
+	case "AWAY":
+		a.emit("away_changed", map[string]any{"network": n.profile.Name, "nick": m.Nick(), "away": len(m.Params) > 0 && m.Params[0] != ""})
+	case "305", "306":
+		a.emit("away_changed", map[string]any{"network": n.profile.Name, "nick": n.state.Nick, "away": m.Command == "306"})
+	}
 	if a.typingMessage(n, m) {
 		return
 	}
@@ -123,8 +146,10 @@ func (a *app) ircMessage(n *network, m irc.Message) {
 		}
 	}
 	if m.Command == "001" {
+		retried := n.retry.Attempts > 0 || n.recovery.Active
 		n.retry.Reset()
 		n.status = "connected"
+		n.diagnostics.Connected(n.irc)
 		n.connectionError = ""
 		a.announceConnected(n)
 		a.restoreConnectionBuffers(n)
@@ -134,6 +159,9 @@ func (a *app) ircMessage(n *network, m irc.Message) {
 			a.syncRead(n, b)
 		}
 		a.emit("connect", map[string]any{"network": n.profile.Name})
+		if retried {
+			a.emit("reconnected", map[string]any{"network": n.profile.Name})
+		}
 		if n.irc != nil && (n.profile.Bouncer == "" || n.profile.NetworkID != "") {
 			channels := append([]string(nil), n.profile.Channels...)
 			for _, b := range n.state.Buffers {
@@ -286,7 +314,7 @@ func (a *app) requestHistory(n *network, target string, before bool) {
 		return
 	}
 	b := n.state.Buffer(target)
-	if len(b.Entries) >= 1000 {
+	if t := n.recovery.Targets[key]; len(b.Entries) >= 1000 && (before || t == nil || !t.Waiting) {
 		a.message("History limit reached (1000 lines)")
 		return
 	}
@@ -299,13 +327,15 @@ func (a *app) requestHistory(n *network, target string, before bool) {
 			}
 			if err != nil {
 				delete(n.historyPending, key)
+				a.historyUnavailable(n, key)
 				a.message(err.Error())
 			}
 		})
 	}
 	time.AfterFunc(15*time.Second, func() {
 		a.post(func() {
-			if gen == n.generation {
+			if gen == n.generation && n.historyPending[key] {
+				a.historyUnavailable(n, key)
 				delete(n.historyPending, key)
 			}
 		})
@@ -369,6 +399,11 @@ func (a *app) requestHistory(n *network, target string, before bool) {
 }
 func (a *app) historyBatch(n *network, batch *irc.HistoryBatch) {
 	if batch.Target != "" {
+		defer func() {
+			if t := n.recovery.Targets[n.state.Roster.Fold(batch.Target)]; t != nil && t.Waiting {
+				t.Waiting = false
+			}
+		}()
 		delete(n.historyPending, n.state.Roster.Fold(batch.Target))
 	}
 	// Playback batches can span channels and private chats. Route and check
@@ -399,9 +434,20 @@ func (a *app) historyBatch(n *network, batch *irc.HistoryBatch) {
 		if len(b.Entries) > 0 {
 			anchor = entryKey(b.Entries[0])
 		}
+		t := n.recovery.Targets[n.state.Roster.Fold(target)]
+		var prior []core.Entry
+		if t != nil && t.Waiting {
+			prior = append(prior, b.Entries...)
+		}
 		for _, m := range messages {
 			n.state.Message(m, true)
 		}
+		if t != nil && t.Waiting {
+			t.Finish(prior, b.Entries, len(messages) >= 100)
+			n.diagnostics.Restored(t.Count)
+			a.chatCache = nil
+		}
+		a.emit("history_restored", map[string]any{"network": n.profile.Name, "buffer": target, "count": len(messages)})
 		if a.selected.n == n && n.state.Roster.Same(a.selected.name, target) {
 			v := a.view(a.selected)
 			if v.Hold {

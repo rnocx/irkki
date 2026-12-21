@@ -7,10 +7,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/rnocx/irkki/internal/appearance"
-	"github.com/rnocx/irkki/internal/core"
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
+	"github.com/rnocx/irkki/internal/appearance"
+	"github.com/rnocx/irkki/internal/core"
 )
 
 // Keyboard buffer switching. Every buffer gets a number in the order the
@@ -59,11 +59,14 @@ func (a *app) activateTreeNode(node *tview.TreeNode) {
 // mouse handling. This is important because the application-level mouse
 // capture also handles split panes, resizing, glyphs, and text selection.
 func (a *app) treeMouse(e *tcell.EventMouse, action tview.MouseAction) bool {
-	if action != tview.MouseLeftDown || !a.showBuffers || a.tree == nil {
+	if action != tview.MouseLeftDown || !a.buffersVisible() || a.tree == nil {
 		return false
 	}
 	x, y := e.Position()
 	left, top, width, height := a.tree.GetInnerRect()
+	if a.classic() {
+		left, top, width, height = a.tree.GetRect()
+	}
 	if x < left || x >= left+width || y < top || y >= top+height {
 		return false
 	}
@@ -150,9 +153,15 @@ func visibleRows(node *tview.TreeNode, level int, rows []*tview.TreeNode) []*tvi
 // reserved. It runs after the tree has drawn, so it sees the final scroll
 // position.
 func (a *app) drawBufferNumbers(screen tcell.Screen) {
+	if !a.pages.HasPage("dialog") {
+		a.paintBufferNumbers(screen)
+	}
+}
+
+func (a *app) paintBufferNumbers(screen tcell.Screen) {
 	gutter := a.numberWidth()
 	root := a.tree.GetRoot()
-	if gutter == 0 || root == nil || !a.showBuffers {
+	if gutter == 0 || root == nil || !a.buffersVisible() {
 		return
 	}
 	inner, top, _, height := a.tree.GetInnerRect()
@@ -169,6 +178,11 @@ func (a *app) drawBufferNumbers(screen tcell.Screen) {
 	style := a.normalStyle().Foreground(tc(appearance.Readable(a.palette.ANSI[8], a.palette)))
 	for i := offset; i < len(rows) && i-offset < height; i++ {
 		y := top + i - offset
+		if a.classic() {
+			a.drawClassicRow(screen, rows[i], y, number[rows[i]], gutter)
+			continue
+		}
+
 		for x := column; x < inner; x++ {
 			screen.SetContent(x, y, ' ', nil, style)
 		}

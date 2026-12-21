@@ -549,6 +549,9 @@ func (v *view) showConnections(preferNew bool) {
 	form.Show()
 }
 func (v *view) resetSessionData() {
+	v.clearReviewBack()
+	v.diagnostics = core.Diagnostics{}
+	v.heldDrafts = map[string]bool{}
 	v.offlineChannels = nil
 	v.resumeBuffer = ""
 	v.rowCache = nil
@@ -590,7 +593,7 @@ func (v *view) startProfileHere(p connectionProfile, password string) {
 	if v.workspace != nil && !same {
 		v.workspace.removeBouncerChildren(v)
 	}
-	v.disconnect()
+	v.disconnectSession(same && v.recovery.Active)
 	if password == "" && p.Password != "" {
 		password = p.Password // written in config.toml
 	}
@@ -612,12 +615,18 @@ func (v *view) dialSession(ctx context.Context, sessionID int) {
 	if ctx.Err() != nil || sessionID != v.sessionID {
 		return
 	}
+	v.diagnostics.Dial()
+	v.recovery.RetryPaused = false
+	v.recovery.RetryAt = time.Time{}
 	v.generation++
 	gen := v.generation
 	status := "Connecting · " + v.profile.Name
 	if v.connectionError != "" {
 		status = "Reconnecting · " + v.profile.Name
 	}
+	runCtx, stop := context.WithCancel(ctx)
+	v.connectionCancel = stop
+	v.connectionContext = runCtx
 	v.setConnectionStatus(status)
 	cfg := irc.Config{OTRAccount: v.profile.ID, Debugf: core.Debugf, Bouncer: v.profile.Bouncer, BindNetwork: v.profile.NetworkID, Address: v.profile.Address, Nick: v.nick, User: v.profile.Nick, RealName: "Irkki IRC", SASLUser: v.profile.SASLUser, SASLPassword: v.sessionPassword}
 	if v.profile.Bouncer == "znc" {
@@ -635,9 +644,6 @@ func (v *view) dialSession(ctx context.Context, sessionID int) {
 	cfg.Plain = v.profile.DisableTLS
 	cfg.DialContext = dial
 	cfg.TLSConfig = tlsConfig
-	runCtx, stop := context.WithCancel(ctx)
-	v.connectionCancel = stop
-	v.connectionContext = runCtx
 	if v.isRelay() {
 		settings := relay.Config{URL: v.profile.Address, Password: v.sessionPassword, TOTP: v.profile.RelayTOTP, AllowPlain: v.profile.DisableTLS, TLS: tlsConfig, DialContext: dial}
 		v.profile.RelayTOTP = ""
@@ -692,11 +698,13 @@ func (v *view) pumpIRC(events <-chan irc.Event, scripts *workspace, netID string
 	})
 }
 func (v *view) connectionLost(err error) {
+	v.diagnostics.End(v.diagnosticIRC(), err)
 	v.closeSojuNetworksDialog()
 	v.connectionError = err.Error()
 	if v.ready {
 		v.emitScript("disconnect")
 	}
+	v.beginRecovery()
 	v.stopConnectionChildren()
 	v.cancelPreviews()
 	v.append("Server", err.Error())
@@ -752,15 +760,36 @@ func (v *view) connectionLost(err error) {
 		}
 		return
 	}
+	v.scheduleRetry(delay)
+}
+
+func (v *view) scheduleRetry(delay time.Duration) {
+	v.recovery.RetryPaused = false
+	v.diagnostics.Retry(delay)
+	v.recovery.RetryAt = time.Now().Add(delay)
+	v.workspace.emitScript("reconnecting", map[string]any{"network": v.profile.Name, "attempt": v.retry.Attempts, "delay": delay.Seconds()})
 	ctx, id, generation := v.sessionContext, v.sessionID, v.generation
 	v.setConnectionStatus(fmt.Sprintf("Disconnected · reconnect in %ds · %s", int(delay.Seconds()), v.profile.Name))
 	go func() {
 		timer := time.NewTimer(delay)
 		defer timer.Stop()
-		select {
-		case <-ctx.Done():
-			return
-		case <-timer.C:
+		ticker := time.NewTicker(time.Second)
+		defer ticker.Stop()
+	wait:
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				fyne.Do(func() {
+					if generation == v.generation && id == v.sessionID && ctx.Err() == nil {
+						left := max(0, (time.Until(v.recovery.RetryAt)+time.Second-1)/time.Second)
+						v.setConnectionStatus(fmt.Sprintf("Disconnected · reconnect in %ds · %s", left, v.profile.Name))
+					}
+				})
+			case <-timer.C:
+				break wait
+			}
 		}
 		fyne.Do(func() {
 			if id == v.sessionID && generation == v.generation && ctx.Err() == nil {

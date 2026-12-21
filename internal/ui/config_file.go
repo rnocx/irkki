@@ -30,6 +30,7 @@ func (v *view) settingsButton(icon fyne.Resource) *widget.Button {
 func (v *view) settingsMenu(pos fyne.Position) {
 	menu := fyne.NewMenu("",
 		fyne.NewMenuItem("Open settings", v.showSettings),
+		fyne.NewMenuItem("Catch up channels", v.catchSettingsDialog),
 		fyne.NewMenuItem("Open config file", v.openConfigFile),
 	)
 	widget.ShowPopUpMenuAtPosition(menu, v.w.Canvas(), pos)
@@ -105,9 +106,10 @@ func (s *workspace) reloadConfig() {
 		}
 		return
 	}
+	s.loadCatchUp(cfg.Theme)
 	prefix, suffix := cleanNickAffix(cfg.Theme.NickPrefix), cleanNickAffix(cfg.Theme.NickSuffix)
 	words := cfg.HighlightKeywords
-	redraw := false
+
 	for _, n := range s.networks {
 		v := n.view
 		if cfg.HighlightKeywords != nil && !slices.Equal(v.highlightWords, words) {
@@ -118,7 +120,7 @@ func (s *workspace) reloadConfig() {
 			if v.target != "" {
 				v.render()
 			}
-			redraw = true
+
 		}
 	}
 	if s.active != nil {
@@ -128,9 +130,7 @@ func (s *workspace) reloadConfig() {
 			first.reloadTheme(cfg)
 		}
 	}
-	if redraw {
-		s.refreshTree()
-	}
+	s.refreshTree()
 }
 
 func customThemesChanged(have []customTheme, want []core.CustomTheme) bool {

@@ -27,6 +27,7 @@ import (
 // workspace (ctx), and everything they ask for goes back through fyne.Do. The
 // workspace is only ever touched from Fyne's UI goroutine.
 type scriptState struct {
+	scriptTools
 	mgr     *script.Manager
 	ctx     atomic.Pointer[script.Context] // read-only view for script goroutines
 	in      chan func()                    // input filters, commands and loads, one at a time, in order
@@ -77,6 +78,17 @@ func (s *workspace) startScriptsIn(dir string) {
 	sc.done, sc.stop = context.WithCancel(context.Background())
 	sc.mgr = script.NewManager(dir, s.scriptReport)
 	sc.mgr.Host = scriptHost{s}
+	sc.mgr.Trace = s.traceScript
+	sc.keys = map[string]string{"events": "F8"}
+	if cfg, err := core.LoadConfig(); err == nil {
+		if cfg.ScriptKeys != nil {
+			sc.keys = cfg.ScriptKeys
+		}
+		sc.hidden = cfg.HideScriptStatus
+	}
+	if s.active != nil {
+		s.active.view.installShortcuts()
+	}
 	sc.in = make(chan func(), 64)
 	sc.out = make(chan func(), 256)
 	go sc.worker(sc.in)
@@ -296,7 +308,8 @@ func (v *view) scriptCommandLine(text string) bool {
 	if core.WeeChatOwnsCommand(v.backendKind(), name) {
 		return false
 	}
-	if _, ok := s.scripting.mgr.Command(name); !ok {
+	info, ok := s.scripting.mgr.Command(name)
+	if !ok {
 		return false
 	}
 	sc := &s.scripting
@@ -304,7 +317,7 @@ func (v *view) scriptCommandLine(text string) bool {
 	args := strings.TrimSpace(rest)
 	origin := v.target
 	job := func() {
-		if err := sc.mgr.RunCommand(name, args, ctx); err != nil {
+		if err := sc.mgr.RunOwnedCommand(info.Script, name, args, ctx); err != nil {
 			fyne.Do(func() { s.scriptMessage(name+": "+err.Error(), true) })
 		}
 	}
@@ -356,14 +369,20 @@ func (s *workspace) scriptCommand(text string) bool {
 	case sc.mgr == nil:
 		s.scriptMessage("Scripting is unavailable: no config folder", true)
 		return true
+	case s.scriptToolCommand(strings.Fields(text)):
+		return true
 	case cmd.Open:
 		s.showScripts()
-		if cmd.Verb == "" {
-			if sc.busy || !sc.mgr.OnlineStale() {
-				return true
-			}
-			cmd.Verb = "available"
+		if cmd.Verb == "available" {
+			s.scripting.dialog.showTab("Browse")
+		} else {
+			s.scripting.dialog.showTab("Local")
+			return true
 		}
+		if sc.busy {
+			return true
+		}
+
 	case cmd.Bad:
 		s.scriptMessage(scripthost.Usage, true)
 		return true
@@ -417,6 +436,7 @@ func (s *workspace) finishScriptView(code scripthost.Code, err error) {
 
 func (s *workspace) finishScriptCommand(verb, name, text, note string, err error) {
 	s.refreshScriptContext()
+	s.recordScript(name, verb, "", err)
 	defer s.refreshScriptsDialog()
 	var need *script.ApprovalError
 	if errors.As(err, &need) {
@@ -714,6 +734,7 @@ func (s *workspace) scriptRows() []scripthost.Row {
 }
 
 type scriptsDialog struct {
+	studioPane
 	s      *workspace
 	body   fyne.CanvasObject // the pane, stacked into the chat area while open
 	host   *view             // the network whose chat area holds it
@@ -757,20 +778,19 @@ func (s *workspace) showScripts() {
 		name.TextStyle = fyne.TextStyle{Bold: true}
 		detail := widget.NewLabel("")
 		detail.Truncation = fyne.TextTruncateEllipsis
-		state := widget.NewLabel("")
-		return container.NewBorder(nil, nil, nil, state, container.NewVBox(name, detail))
+		name.Truncation = fyne.TextTruncateEllipsis
+		return container.NewVBox(name, detail)
 	}, func(i widget.ListItemID, o fyne.CanvasObject) {
 		if i >= len(d.rows) {
 			return
 		}
 		r := d.rows[i]
-		box := o.(*fyne.Container)
-		texts := box.Objects[0].(*fyne.Container)
+		texts := o.(*fyne.Container)
 		title := scripthost.Clean(r.Name)
 		if r.Version != "" {
 			title += "  " + scripthost.Clean(r.Version)
 		}
-		texts.Objects[0].(*widget.Label).SetText(title)
+
 		texts.Objects[1].(*widget.Label).SetText(scriptDetail(r))
 		state := r.Source + " · " + scripthost.State(r)
 		if r.Enabled {
@@ -779,7 +799,7 @@ func (s *workspace) showScripts() {
 		if r.Latest != "" {
 			state += " · update " + scripthost.Clean(r.Latest)
 		}
-		box.Objects[1].(*widget.Label).SetText(state)
+		texts.Objects[0].(*widget.Label).SetText(title + "    " + state)
 	})
 	d.list.OnSelected = func(i widget.ListItemID) {
 		if d.quiet || i >= len(d.rows) {
@@ -797,7 +817,7 @@ func (s *workspace) showScripts() {
 	}
 	d.toggle = widget.NewButton("Load", func() {
 		if r, ok := d.current(); ok && r.Remote {
-			run("install")()
+			s.reviewInstall(r.Name, false)
 		} else if ok && r.Loaded {
 			run("unload")()
 		} else {
@@ -813,11 +833,25 @@ func (s *workspace) showScripts() {
 		}
 	})
 	d.revoke = widget.NewButton("Revoke approval", run("revoke"))
-	d.update = widget.NewButton("Update", run("update"))
+	d.update = widget.NewButton("Update", func() {
+		if r, ok := d.current(); ok {
+			s.reviewInstall(r.Name, true)
+		}
+	})
 	d.view = widget.NewButton("View code", run("view"))
 	upgrade := widget.NewButton("Update all", func() { s.scriptCommand("/script upgrade") })
-	refresh := widget.NewButton("Refresh", func() { s.scriptCommand("/script available"); d.refresh() })
-	d.buttonBar = container.NewHBox(d.toggle, d.view, d.update, d.reload, d.auto, d.revoke, upgrade, refresh)
+	refresh := widget.NewButton("Refresh", func() {
+		if d.tab == "Browse" {
+			s.scriptCommand("/script available")
+		}
+		d.refresh()
+	})
+	d.edit = widget.NewButton("Edit", func() {
+		if r, ok := d.current(); ok {
+			s.editScript(r.Name)
+		}
+	})
+	d.buttonBar = container.NewHBox(d.toggle, d.edit, d.view, d.update, d.reload, d.auto, d.revoke, upgrade, refresh)
 	d.hint = widget.NewLabel("")
 	d.hint.Wrapping = fyne.TextWrapWord
 	d.codeTitle = widget.NewLabelWithStyle("", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
@@ -833,7 +867,7 @@ func (s *workspace) showScripts() {
 	})
 	d.code = container.NewBorder(container.NewBorder(nil, nil, container.NewHBox(back, copyCode), nil, d.codeTitle), nil, nil, nil, d.codeScrl)
 	d.code.Hide()
-	d.body = container.NewBorder(d.hint, container.NewVBox(d.buttonBar, d.status), nil, nil, container.NewStack(d.list, d.code))
+	d.buildStudio()
 	sc.dialog = d
 	d.refresh()
 	s.openPane("scripts")
@@ -854,6 +888,7 @@ func scriptDetail(r scripthost.Row) string {
 }
 
 func (s *workspace) refreshScriptsDialog() {
+	s.refreshScriptStatus()
 	if d := s.scripting.dialog; d != nil {
 		d.refresh()
 	}
@@ -870,13 +905,24 @@ func (d *scriptsDialog) current() (scripthost.Row, bool) {
 
 func (d *scriptsDialog) refresh() {
 	sc := &d.s.scripting
-	d.rows = d.s.scriptRows()
-	hint := "Local scripts are .lua files in " + sc.mgr.Root + ". Online scripts come from irkki-scripts."
-	if e := sc.mgr.OnlineError(); e != "" {
+	d.rows = nil
+	for _, r := range d.s.scriptRows() {
+		if d.tab == "Browse" && (r.Remote || r.Latest != "") || d.tab != "Browse" && !r.Remote {
+			d.rows = append(d.rows, r)
+		}
+	}
+	hint := "Select an installed script to manage it."
+	if len(d.rows) == 0 {
+		hint = sc.mgr.Root
+	}
+	if d.tab == "Browse" {
+		hint = "Review source and dependencies before installing."
+	}
+	if e := sc.mgr.OnlineError(); d.tab == "Browse" && e != "" {
 		hint += " Online list unavailable: " + scripthost.Clean(e)
 	}
 	d.hint.SetText(hint)
-	if len(d.rows) == 0 {
+	if len(d.rows) == 0 && d.tab == "Local" {
 		d.status.SetText("No scripts yet. Put a .lua file in the folder above, then press Refresh.")
 	} else if strings.HasPrefix(d.status.Text, "No scripts yet") {
 		d.status.SetText("")
@@ -895,7 +941,7 @@ func (d *scriptsDialog) refresh() {
 
 func (d *scriptsDialog) buttons() {
 	r, ok := d.current()
-	for _, b := range []*widget.Button{d.toggle, d.reload, d.auto, d.revoke, d.update, d.view} {
+	for _, b := range []*widget.Button{d.toggle, d.reload, d.auto, d.revoke, d.update, d.view, d.edit} {
 		if !ok || d.s.scripting.busy {
 			b.Disable()
 		} else {
@@ -906,7 +952,7 @@ func (d *scriptsDialog) buttons() {
 		return
 	}
 	if r.Remote {
-		for _, b := range []*widget.Button{d.reload, d.auto, d.revoke} {
+		for _, b := range []*widget.Button{d.reload, d.auto, d.revoke, d.edit} {
 			b.Disable()
 		}
 	}
@@ -929,6 +975,9 @@ func (d *scriptsDialog) buttons() {
 
 // showCode swaps the script list for the code of one script.
 func (d *scriptsDialog) showCode(c scripthost.Code) {
+	if d.tab != "Local" && d.tab != "Browse" {
+		d.showTab("Local")
+	}
 	title := scripthost.Clean(c.Name)
 	if c.Version != "" {
 		title += "  " + scripthost.Clean(c.Version)

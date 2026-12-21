@@ -11,11 +11,11 @@ import (
 const maxCachedTranscriptRows = 2 * historyLimit
 
 type messageRowKey struct {
-	buffer, author, text          string
-	id                            uint64
-	at                            time.Time
-	action, highlight, timestamps bool
-	nickStyle                     string
+	buffer, author, text                 string
+	id                                   uint64
+	at                                   time.Time
+	action, highlight, timestamps, saved bool
+	nickStyle                            string
 }
 type cachedTranscriptRow struct {
 	key messageRowKey
@@ -31,7 +31,7 @@ func (v *view) cachedMessageRow(line chatLine) fyne.CanvasObject {
 		v.rowCache = &messageRowCache{rows: map[messageRowKey]*list.Element{}, order: list.New()}
 	}
 	cache := v.rowCache
-	key := messageRowKey{buffer: v.target, author: line.Author, text: line.Text, id: line.ID, at: line.At, action: line.Action, highlight: line.Highlight, timestamps: v.timestamps, nickStyle: v.nickStyle()}
+	key := messageRowKey{buffer: v.target, author: line.Author, text: line.Text, id: line.ID, at: line.At, action: line.Action, highlight: line.Highlight, timestamps: v.timestamps, saved: line.Saved, nickStyle: v.nickStyle()}
 	if element := cache.rows[key]; element != nil {
 		row := element.Value.(*cachedTranscriptRow)
 		if !row.box.selectionOpen {

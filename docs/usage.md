@@ -4,7 +4,11 @@
 
 | Key | Action |
 | --- | --- |
-| `Ctrl+P` | Fuzzy buffer switcher. It searches buffer names, not message text |
+| `Ctrl+P` | Open the buffer switcher |
+| `/layout` or `/split` | Open the Classic buffer layout manager |
+| `F4` or `/focus` | Switch to the other writable pane |
+| `/unsplit` | Keep the active buffer and close the split |
+| `Ctrl+F`, `/find [words]` | Find messages in the current buffer in Classic or on desktop |
 | `Ctrl+N` | Open Connections in either client |
 | `Alt+1` to `Alt+9`, `Alt+0` | Jump to buffer 1 to 9, and 10. `Esc` then the digit works too |
 | `Alt+Left` / `Alt+Right`, `F5` / `F6` | Previous / next buffer, wrapping at the ends |
@@ -20,11 +24,156 @@
 | `Up/Down` | Recall the last 100 inputs in this buffer |
 | `Tab` | Complete nicks, channels, commands and emoji. `Shift+Tab` cycles backward |
 
-Buffers are numbered in the order the buffer list shows them, with every network's Server and Mentions rows included. Folding a network never renumbers anything. To see the numbers, turn on **Number buffers** in `/settings layout` or run `/numbers on`. The `Alt+number` keys work either way. Past 10, use `/go N`, `Alt+Left/Right` or `Ctrl+P`.
+Buffers are numbered in the order the buffer list shows them, with every network's Server and Mentions rows included. Folding a network never renumbers anything. Classic always shows numbers. In the bordered layout, turn on **Number buffers** in `/settings layout` or run `/numbers on`. The `Alt+number` keys work either way. Past 10, use `/go N`, `Alt+Left/Right` or `Ctrl+P`.
 
 Drafts survive buffer switches but live in memory only, as does input history. Closing a channel parts it, and it stays closed across reconnects until you `/join` or `/query` it again. `/move 1` puts the current buffer first, and the order is saved per network.
 
-In the desktop client, open **View → Show Networks** or **View → Show Members** to toggle either sidebar. The menu shows the active keyboard shortcuts. The members sidebar is available in channels. `Ctrl+N` opens Connections and `Ctrl+U` toggles the nicklist in both clients. The desktop client also takes `Cmd+N` and `Cmd+U` on macOS, and `Super+N` and `Super+U` elsewhere.
+On desktop, the member list starts hidden. Click **Members** in a channel header to show the list, then **Hide members** to close it. Irkki remembers your choice. You can also use **View → Show Networks** or **View → Show Members**. The menu shows the active keyboard shortcuts. The members sidebar is available in channels. `Ctrl+N` opens Connections and `Ctrl+U` toggles the nicklist in both clients. The desktop client also takes `Cmd+N` and `Cmd+U` on macOS, and `Super+N` and `Super+U` elsewhere.
+
+## Desktop chat and search
+
+The desktop transcript uses a compact `14:32 <nick> message` layout. New installations start at size 12. Change it in **Settings → Appearance**. Drag across lines and press Ctrl+C or Cmd+C to copy them. Double-click a message for text selection and press Escape to return. Right-click a nickname for IRC commands such as WHOIS.
+
+**IRC events.** Desktop starts in **Grouped** mode. Two or more consecutive joins, parts or quits share a summary such as `2 joins · 1 part · 1 quit`. Click the summary to reveal timestamps and any supplied part or quit reasons. Click it again to fold the lines. **Expand all** and **Collapse all** apply to the current channel. Single events stay visible. A chat message, highlight, mode change, day boundary, unread divider or recovered history marker starts a new group.
+
+Use **IRC events** above the channel or in **Settings → Chat** to choose **Grouped**, **Individual** or **Hidden**. The desktop remembers your choice across networks and restarts. Searching and opening a saved line reveal the matching event inside a folded group. Hidden events stay in scrollback and become searchable when shown again.
+
+**Saved messages.** Click a timestamp to save a line. Its time changes color and becomes bold. Click it again to remove the bookmark. Open **Saved** in the unified sidebar, choose **View → Saved messages** or type `/saved`. Click a result to jump to the line or choose **Remove**. Bookmarks work with Catch up turned off. They last until the line leaves scrollback, you close the buffer or you quit. If timestamps are hidden, enable **Show timestamps** in **Settings → Chat** to save new lines.
+
+**Catch up.** Open the cogwheel menu and choose **Catch up channels**, or type `/catchup filter`. Check **Enable Catch up** and save. Classic and desktop share this setting and the channel list. Catch up starts off. Open it from the unified sidebar, **View → Catch up** or `/catchup`.
+
+- **Unread** previews the first available unread line per conversation, with highlights first. A muted conversation appears only for highlights. Opening the list preserves unread counts. Picking a conversation uses normal read behavior.
+- **Mentions** shows loaded highlights and incoming private messages, newest first.
+- **Saved** keeps all your bookmarks regardless of the filter.
+
+Use **Channels** to switch between all conversations, only selected channels or excluding selected channels. Each channel belongs to a specific network. **Only selected channels** excludes private messages and shows nothing if the selection is empty. The other modes include private messages. Filters leave normal unread badges, alerts and the separate Mentions pane unchanged.
+
+**Search.** Click the magnifying glass in the channel header, press Ctrl+F or type `/find reconnect`. Click a nickname in chat to find that author's lines. Choose **All networks** in the search pane or open **View → Search all networks**. Search covers messages loaded in memory. Use `/search` for saved history.
+
+| Search | Matches |
+| --- | --- |
+| `from:mira reconnect` | Lines by mira containing reconnect |
+| `in:#linux network:oftc` | Lines from #linux on a network whose name contains oftc |
+| `has:link` | Lines containing HTTP or HTTPS links |
+
+Use the arrows to move through matches. Enter or a click opens the original line. Use **← Search** in the header to return to your results. Escape closes search.
+
+## Classic terminal controls
+
+**Switch buffers.** Press `Ctrl+P` or click the topic or the destination in the status bar. Highlights come first, followed by unread buffers, recently visited buffers and the rest. Type part of a network or buffer name, or an exact buffer number. Use the arrows and Enter, or click a result. Click a number under `Act` to jump straight to that buffer.
+
+**Find a message.** Press `Ctrl+F`, click **Find** or type `/find lunch`. Matches update as you type, newest first. The search covers timestamps, nicknames and text loaded in this buffer, including events inside folded groups. Enter or a click reveals the original line. Escape cancels. Use `/search` for saved history across networks.
+
+![Finding messages from ronny in the Classic chat buffer](screenshots/tui-find.svg)
+
+**Read and quote.** Click a message or press Page Up to pause at a message. Use ↑ and ↓ or `k` and `j` to move, `g` to reach the oldest loaded line and `/` to find text. Press `q` or click **Quote** to put the message before your draft. Review it before pressing Enter. Press `G`, Escape or Ctrl+End to follow live chat again. The scrollback controls share the status bar and disappear when you return live. Drag to select text for copying as usual.
+
+**Catch up across networks.** This feature is off by default. Turn on **Enable Catch up** in `/settings layout`. Click **Catch up** in the status bar or run `/catchup`. **Unread** shows one row per unread buffer, with highlights first. Each row previews the first available unread line. Muted buffers appear only for highlights. **Mentions** lists loaded highlights and private messages, newest first. **Saved** lists your bookmarks. The existing `/mentions` command still jumps to the next mention.
+
+**Choose channels.** Open `/catchup filter` or **Settings → Layout → Catch up channels**. Set **Show** to one of these modes.
+
+- **All buffers** keeps the default behavior and remembers your selections for later.
+- **Only selected** shows just the checked channels. Private messages stay out, and an empty selection shows nothing.
+- **Exclude selected** hides the checked channels and keeps other channels and private messages.
+
+Click channel rows or use Tab and Space, then choose **Save**. To follow three channels, choose **Only selected** and check those three rows. Each row includes the network, so selecting `libera / #go` leaves `oftc / #go` independent. Closed selections remain available for when you rejoin.
+
+![Selecting three channels across two networks](screenshots/tui-filter.svg)
+
+The filter applies to the Catch up count and its Unread and Mentions tabs. It leaves activity numbers, normal unread badges, alerts, the separate Mentions window and saved lines unchanged.
+
+![Classic with the catch-up panel open](screenshots/tui-catchup.svg)
+
+Use Left and Right or Tab to change tabs, Up and Down to select a result, and Enter to jump to the original message. You can also click a tab or result. Escape closes the panel. Opening the panel leaves unread buffers alone. Visiting a result uses the usual read behavior. If a relay reports unread traffic older than the loaded history, the row opens the buffer.
+
+**Save a line.** Bookmarks work with Catch up on or off. Click its timestamp, or select the message and press `s` or click **Save**. Click the star count in the status bar or run `/saved` to return to it. Click the timestamp again, use **Unsave**, or press Delete on a saved result to remove the bookmark. Bookmarks last for this session while the buffer stays open and the message remains in scrollback. Irkki writes no separate bookmark file.
+
+**Use nickname actions.** Click a nick in the author column or the nicklist. Choose **Address** to put `nick: ` before your draft, **Query** to open a private conversation, **WHOIS** to request server information or **Find lines** to search messages by that author in the current buffer. Use the arrow keys and Enter to choose an action or Escape to cancel. The existing `/nickmenu` still offers moderation and CTCP actions.
+
+![Nickname actions in Classic](screenshots/tui-nick.svg)
+
+**Toggle the nicklist and event groups.** Click the nick count to hide or show the list. Click a summary such as `+ 2 joins, 1 quit` to open it and click its first event to fold it again. [Layout settings](configuration.md) control grouping, panel widths and status fields.
+
+## Network diagnostics in both clients
+
+Open `/netstatus` or select the online count. Choose a network and use **Overview**, **Capabilities**, **Server log** or **Report**. Select **Refresh** to update the snapshot. See [network diagnostics](connections.md#network-diagnostics) for the latency graph, sparkline and report contents.
+
+For a connected network in Classic, choose **Connection** and then **Reconnect** or **Disconnect**. Desktop shows these controls in **Overview**. For a virtual desktop relay network, select the parent relay to manage its connection.
+
+## Desktop connection recovery
+
+After a connection drops, you can still read cached conversations. Type in a channel or query and press Enter to keep a draft locally. Irkki never automatically sends it. Once connected, check the network and recipient above the input. **Send now** sends the draft after the channel has rejoined. **Keep editing** returns to normal editing and Enter will send.
+
+Click the online count, choose **View → Network status** or type `/netstatus`. Use **Reconnect** to retry immediately or **Cancel retry** to stop a pending countdown. Reopen network status and choose **Resume retry** to restart the wait. Open **Server** for connection messages.
+
+When the server supplies history, **Review** jumps to the first newly recovered message in that conversation. A missing history capability, timeout or limited batch can leave gaps. Relay history may also be incomplete. **Dismiss notice** clears the banner.
+
+## Connection recovery in Classic
+
+When a connection drops, Classic keeps cached channels, queries and split
+panes open. The nicklist clears until the server supplies fresh membership.
+Other networks remain usable. The banner shows the reason for the drop and
+the retry countdown when automatic reconnection is enabled.
+
+Click the banner, select the online network count or type `/netstatus` to
+inspect a network. You can reconnect immediately, cancel a scheduled retry
+or open its Server buffer. Canceling a retry leaves your profile settings
+unchanged. **Resume retry** restarts the pending wait. Use `/reconnect` to retry the current network.
+
+During an interruption, Enter keeps ordinary chat text in the composer.
+Drafts stay in memory per buffer. After reconnecting, Enter opens a review
+with **Keep editing** selected. **Send now** checks that the destination,
+text and connection still match. Slash commands remain commands.
+
+On IRC servers with history support, Classic requests recent history and
+marks the first recovered line. Choose **Review** in network status to jump
+to it. The count excludes duplicate message IDs and older backlog. A missing
+history capability, timeout or full page of recovered messages can leave
+gaps. Relay recovery cannot verify completeness. **Dismiss notice** hides
+the recovery banner. Catch up is independent and remains optional.
+
+## Desktop scripts
+
+Choose **View → Scripts** or type `/script`. Under **Local**, select an installed script and click **Edit**. **Browse** lets you inspect catalog entries and dependencies. In **Editor**, use **Try event** to test a draft in isolation and **Apply & reload** to save and run it. Closing the pane preserves one draft until you quit.
+
+Click a script status label to open **Events** or press F8 from chat. **Settings** controls label visibility and F7–F9 assignments shared with Classic. The [Lua guide](writing-scripts.md) walks through creating a reconnect counter and a window action.
+
+## Scripts in Classic
+
+Open **Scripts** in the buffer tree or type `/script`. The dock sits below
+the active chat. It keeps the channel nicklist and composer draft in place.
+Use **+** to expand, **−** to restore and **×** or Escape to close. Closing
+restores any split you were using. Catch up is independent and remains opt-in.
+
+| Tab | What you can do |
+| --- | --- |
+| Local | Load, unload, reload, edit, change autoload, revoke approval or open a script window. |
+| Browse | Run `/script available` to refresh. Inspect source and review dependencies before confirming an install or update. |
+| Editor | Open `/script edit hello`. Try the draft with Ctrl+T. Apply and reload with Ctrl+S. |
+| Events | Open `/script events` or press F8 by default. Inspect a callback, open its script or clear the session log. |
+| Settings | Open `/script settings` to change script status visibility or assign a function key. |
+
+Click a tab or use Ctrl+Left and Ctrl+Right. With an empty composer, use
+Up and Down to pick a row, Left and Right to choose an action and Enter to
+run it. In the editor, press Ctrl+Space to select an action with Left and
+Right, then press Enter. You can still type chat or commands in the composer. See the
+[Lua guide](writing-scripts.md) for a working example.
+
+## Saved buffer layouts
+
+In Classic, click **Layouts** on the status bar or enter `/layout`. Choose an **Active buffer** and a **Second pane**. Both lists show the network alongside each channel or private conversation. Choose **Stacked** or **Side by side** and set the second pane’s share from 20 to 80 percent. **Apply** changes the current view. To reuse it later, enter a name under **Save as** and choose **Save**. Choose **No split** to save a single buffer.
+
+![Classic buffer layout manager](screenshots/tui-layouts.svg)
+
+**Switch focus.** Press `F4`, type `/focus`, or click the other conversation or its **Focus** control. The buffers stay in place. The nicklist, topic and prompt follow the active conversation. Check the network and buffer beside the prompt before sending, especially when both channels have the same name. Each buffer keeps its draft during the session.
+
+![Classic showing two channels named #go on separate networks](screenshots/tui-split.svg)
+
+The buffer list marks the other pane with `▸` and an unsent draft with `✎`. Messages in the other pane continue to count as unread until you visit that buffer. Click **Change** to edit the split or **×** to keep just the active conversation. On narrow screens use `/layout` and `/unsplit` if the controls do not fit.
+
+**Reopen a view.** Select its name under **Layout** and choose **Apply**. Both buffers must already be open. If one is missing, open it on its original network or explicitly choose a replacement. **Save** updates the selected layout under the same name. **Remove** forgets the selected layout and leaves the conversations open.
+
+For a quick split, use `/split horizontal 4` to stack buffer 4 with the active conversation or `/split vertical 4` for side by side. A buffer number disambiguates repeated names. The global Mentions buffer remains read-only in `/split mentions`.
 
 ## When Alt doesn't work
 

@@ -9,7 +9,7 @@ import (
 // so a click on exactly that cell can collapse or expand its row.
 func (a *app) findGlyphs(screen tcell.Screen) {
 	a.glyphCells = map[[2]int]bool{}
-	if !a.showBuffers {
+	if !a.buffersVisible() {
 		return
 	}
 	x, y, w, h := a.tree.GetInnerRect()

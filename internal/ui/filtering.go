@@ -138,6 +138,9 @@ func (v *view) membershipNotice(m irc.Message, affected []string) bool {
 		channels = strings.Split(p[0], ",")
 		kind = core.EventPart
 		text = m.Nick() + " left"
+		if len(p) > 1 && p[1] != "" {
+			text += " (" + p[1] + ")"
+		}
 		if self {
 			for _, ch := range channels {
 				v.rememberChannel(ch, false)
@@ -185,6 +188,9 @@ func (v *view) membershipNotice(m irc.Message, affected []string) bool {
 	case "QUIT":
 		kind = core.EventQuit
 		text = m.Nick() + " quit"
+		if len(p) > 0 && p[0] != "" {
+			text += " (" + p[0] + ")"
+		}
 	case "NICK":
 		if len(p) < 1 {
 			return true

@@ -15,12 +15,18 @@ func (v *view) nickText(nick string) string {
 			mode = highestNickPrefix(p)
 		}
 	}
+	if v.nickPrefix == "" && v.nickSuffix == "" {
+		return "<" + mode + nick + ">"
+	}
 	return v.nickPrefix + mode + nick + v.nickSuffix
 }
 
 // nickExtra is how many characters the nick column grows by.
 func (v *view) nickExtra() int {
 	n := len([]rune(v.nickPrefix)) + len([]rune(v.nickSuffix))
+	if n == 0 {
+		n = 2
+	}
 	if v.showModes {
 		n++
 	}

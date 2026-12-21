@@ -12,7 +12,7 @@ import (
 	"github.com/rnocx/irkki/internal/relay"
 )
 
-func TestDisconnectRemovesConversationsUntilRegistration(t *testing.T) {
+func TestDisconnectKeepsConversationsUntilRegistration(t *testing.T) {
 	v := featureView(t)
 	v.profile.Reconnect = false
 	v.addLine("#go", chatLine{Author: "alice", Text: "retained history"}, false)
@@ -21,8 +21,8 @@ func TestDisconnectRemovesConversationsUntilRegistration(t *testing.T) {
 	serverLine(t, v, ":alex JOIN #go")
 	serverLine(t, v, ":s 353 alex = #go :@alice alex")
 	v.connectionLost(errors.New("SSH tunnel closed"))
-	if len(v.channels) != 1 || v.channels[0] != "Server" || v.target != "Server" {
-		t.Fatal("disconnected conversations remain visible")
+	if !slices.Contains(v.channels, "#go") || v.target != "#go" {
+		t.Fatal("cached conversation disappeared")
 	}
 	if v.ready || len(v.members) != 0 || v.roster.Has("#go") {
 		t.Fatal("disconnected session retained live membership")
@@ -41,8 +41,8 @@ func TestDisconnectRemovesConversationsUntilRegistration(t *testing.T) {
 	if v.target != "#go" || v.input.Text != "unsent draft" || len(v.history["#go"]) == 0 {
 		t.Fatal("reconnection lost the conversation or draft")
 	}
-	if v.connectionBanner.Visible() {
-		t.Fatal("successful registration did not clear the notice")
+	if !strings.Contains(v.connectionBanner.Text, "possible gaps") {
+		t.Fatal("missing history warning")
 	}
 }
 
@@ -71,7 +71,7 @@ func TestClosedEventStreamsDisconnectOnce(t *testing.T) {
 				}
 			}
 			closed()
-			if v.ready || len(v.channels) != 1 || !strings.Contains(v.connectionBanner.Text, "stream closed") {
+			if v.ready || !slices.Contains(v.channels, "#go") || !strings.Contains(v.connectionBanner.Text, "stream closed") {
 				t.Fatal("closed stream left the conversation online")
 			}
 			lines := len(v.history["Server"])
@@ -92,10 +92,8 @@ func TestBackgroundDisconnectIsVisibleWithoutStealingFocus(t *testing.T) {
 	if !active.connectionBanner.Visible() || !strings.Contains(active.connectionBanner.Text, "Libera") {
 		t.Fatal("background disconnect was not visible in the active pane")
 	}
-	for _, row := range s.entries() {
-		if row.view == background && row.buffer != "Server" {
-			t.Fatal("disconnected network still lists conversations")
-		}
+	if !slices.ContainsFunc(s.entries(), func(row sidebarEntry) bool { return row.view == background && row.buffer == "#same" }) {
+		t.Fatal("offline conversation missing")
 	}
 }
 
@@ -104,7 +102,7 @@ func TestParentFailureSuspendsDesktopChildren(t *testing.T) {
 	child.bouncerParent = parent
 	child.profile.ParentID = parent.profile.ID
 	parent.connectionLost(errors.New("SSH tunnel closed"))
-	if parent.ready || child.ready || len(child.channels) != 1 || child.target != "Server" {
+	if parent.ready || child.ready || !slices.Contains(child.channels, "#same") || child.target != "#same" {
 		t.Fatal("parent failure left a child conversation live")
 	}
 	if s.active.view != child || !child.connectionBanner.Visible() {

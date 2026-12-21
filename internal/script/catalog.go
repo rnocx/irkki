@@ -28,13 +28,14 @@ const (
 
 // CatalogEntry is one official script as listed in index.json.
 type CatalogEntry struct {
-	Name        string   `json:"name"`
-	Version     string   `json:"version"`
-	Description string   `json:"description"`
-	Permissions []string `json:"permissions"`
-	Hosts       []string `json:"hosts"`
-	Path        string   `json:"path"`
-	SHA256      string   `json:"sha256"`
+	Name         string   `json:"name"`
+	Version      string   `json:"version"`
+	Description  string   `json:"description"`
+	Permissions  []string `json:"permissions"`
+	Dependencies []string `json:"dependencies"`
+	Hosts        []string `json:"hosts"`
+	Path         string   `json:"path"`
+	SHA256       string   `json:"sha256"`
 }
 
 func (m *Manager) catalogBase() string {
@@ -110,6 +111,10 @@ func (m *Manager) Install(ctx context.Context, name string, update bool) (string
 	if err != nil {
 		return "", err
 	}
+	return m.installFrom(ctx, name, update, catalog)
+}
+
+func (m *Manager) installFrom(ctx context.Context, name string, update bool, catalog []CatalogEntry) (string, error) {
 	var entry *CatalogEntry
 	for i := range catalog {
 		if catalog[i].Name == name {
@@ -150,11 +155,14 @@ func (m *Manager) Install(ctx context.Context, name string, update bool) (string
 	if err == nil {
 		err = h.Validate()
 	}
-	if err == nil && (!sameSet(h.Permissions, entry.Permissions) || h.Version != entry.Version) {
+	if err == nil && (!sameSet(h.Dependencies, entry.Dependencies) || !sameSet(h.Permissions, entry.Permissions) || h.Version != entry.Version) {
 		err = errors.New("its header disagrees with the index")
 	}
 	if err != nil {
 		return "", fmt.Errorf("%s was rejected: %w", name, err)
+	}
+	if err := m.checkDependencies(h); err != nil {
+		return "", err
 	}
 	path := filepath.Join(m.Root, name+".lua")
 	if have {

@@ -322,6 +322,8 @@ func (s *settingsScreen) chat() {
 		func() bool { return a.visual.ColorNicks }, func(on bool) { a.visual.ColorNicks = on; a.applyVisual() })
 	s.toggle("Status symbol before nicks", "Put ~ & @ % or + in front of a name to show its channel status.",
 		func() bool { return a.visual.ShowModes }, func(on bool) { a.visual.ShowModes = on; a.applyVisual() })
+	s.toggle("Expand event bursts", "In Classic, show separate lines for consecutive joins, parts and quits.",
+		func() bool { return a.visual.ExpandEvents }, func(on bool) { a.visual.ExpandEvents = on; a.render() })
 	s.toggle("Show join/part/quit lines", "Turn this off in busy channels to keep the chat quiet. /events does the same.",
 		func() bool { return !a.visual.HideEvents }, func(on bool) { a.visual.HideEvents = !on; a.applyVisual() })
 	s.toggle("Show who is typing", "Show \"alice is typing...\" above the input box when the server supports it.",
@@ -343,6 +345,9 @@ func (s *settingsScreen) chat() {
 
 func (s *settingsScreen) layout() {
 	a := s.a
+	if a.classic() {
+		s.button("Classic status bar…", "Choose visible fields or a preset.", func() { s.suspend(a.statusDialog) })
+	}
 	s.toggle("Show buffer list", "The list of networks and channels on the left. Ctrl+B toggles it.",
 		func() bool { return a.showBuffers }, func(on bool) { a.showBuffers = on; a.relayout() })
 	s.toggle("Show nick list", "The list of people in the channel on the right. Ctrl+U toggles it.",
@@ -362,6 +367,18 @@ func (s *settingsScreen) layout() {
 	width("Nick list width", "Columns for the nick list, from 10 to 60. Press Enter to apply.", 1)
 	s.toggle("Number buffers", "Show a number beside each buffer so you can jump with Alt+1 to 9.",
 		func() bool { return a.visual.ShowNumbers }, func(on bool) { a.visual.ShowNumbers = on; a.relayout() })
+	if a.classic() {
+		s.button("Catch up channels…", "Choose which channels appear in Catch up across all networks.", func() { s.suspend(a.catchUpFilterDialog) })
+		s.toggle("Enable Catch up", "Show unread buffers and mentions together in /catchup. Saved lines remain available when off.",
+			func() bool { return a.visual.CatchUp }, func(on bool) {
+				a.visual.CatchUp = on
+				if !on && (a.chrome.panel.kind == panelUnread || a.chrome.panel.kind == panelMentions) {
+					a.chrome.panel = classicPanel{}
+					a.relayout()
+				}
+				a.render()
+			})
+	}
 	s.toggle("Show Mentions window", "A buffer that gathers every mention from all networks.",
 		func() bool { return !a.visual.HideMentions }, func(on bool) { a.setHideMentions(!on); a.applyVisual() })
 	s.toggle("Show Scripts buffer", "The buffer where Lua scripts are listed and managed.",

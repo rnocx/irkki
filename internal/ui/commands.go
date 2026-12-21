@@ -53,7 +53,7 @@ func parseCommand(text, current string) (inputCommand, error) {
 		}
 	}
 	switch name {
-	case "list", "buffer", "hide", "close", "move", "ignore", "unignore", "quiet", "events", "typing", "script", "mute", "hideevents", "save", "search":
+	case "catchup", "saved", "find", "netstatus", "reconnect", "list", "buffer", "hide", "close", "move", "ignore", "unignore", "quiet", "events", "typing", "script", "mute", "hideevents", "save", "search":
 	case "share", "paste":
 	case "join":
 		fields := strings.Fields(rest)
@@ -119,6 +119,9 @@ Ctrl/Cmd+K jumps to the next unread buffer.`
 // send takes a line the user entered. Scripts see it first: /script, commands a
 // script registered, and plain chat for the input handlers, which answer later.
 func (v *view) send(text string) {
+	if v.holdDraft(text) {
+		return
+	}
 	if strings.TrimSpace(text) == "" {
 		return
 	}
@@ -208,6 +211,33 @@ func (v *view) sendNow(text string) {
 	origin := v.target
 	complete := func() { v.finishInput(origin, text) }
 	switch cmd.Name {
+	case "catchup", "saved", "find":
+		if cmd.Name == "catchup" && cmd.Text != "" && !strings.EqualFold(cmd.Text, "filter") {
+			dialog.ShowInformation("Catch up", "Usage: /catchup [filter]", v.w)
+			return
+		}
+		complete()
+		switch cmd.Name {
+		case "catchup":
+			if cmd.Text != "" {
+				v.catchSettingsDialog()
+			} else {
+				v.openReview("Unread", "", false)
+			}
+		case "saved":
+			v.openReview("Saved", "", false)
+		case "find":
+			v.openReview("Search", cmd.Text, false)
+		}
+		return
+	case "netstatus":
+		complete()
+		v.networkStatus()
+		return
+	case "reconnect":
+		complete()
+		v.retryNow()
+		return
 	case "version":
 		info := version.Get().String()
 		if cmd.Text == "" {
@@ -295,9 +325,14 @@ func (v *view) sendNow(text string) {
 			return
 		}
 		complete()
-		v.hideEvents = !show
-		v.app.Preferences().SetBool("hideEvents", v.hideEvents)
-		v.renderLines()
+		mode := eventsHidden
+		if show {
+			mode = eventsGrouped
+			if v.individualEvents {
+				mode = eventsIndividual
+			}
+		}
+		v.setEventMode(mode)
 		if show {
 			v.append(origin, "Join/part/quit lines shown")
 		} else {

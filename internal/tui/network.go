@@ -42,6 +42,10 @@ func (a *app) connectNetwork(p core.Profile, password, totp string, focus bool) 
 		n = &network{}
 		a.networks = append(a.networks, n)
 	}
+	if n.status == "connected" {
+		n.diagnostics.End(n.irc, nil)
+	}
+	n.diagnostics.Dial()
 	a.pauseChildren(n)
 	if n.cancel != nil {
 		n.cancel()
@@ -55,6 +59,11 @@ func (a *app) connectNetwork(p core.Profile, password, totp string, focus bool) 
 	}
 	n.irc = nil
 	n.relay = nil
+	if a.classic() && n.status == "connected" {
+		n.recovery.Begin(time.Now())
+	}
+	n.recovery.RetryAt = time.Time{}
+	n.recovery.RetryPaused = false
 	a.suspendConnectionBuffers(n)
 	n.profile = p
 	n.secret = password
@@ -100,7 +109,7 @@ func (a *app) connectNetwork(p core.Profile, password, totp string, focus bool) 
 	ctx, cancel := context.WithCancel(parentContext)
 	n.ctx = ctx
 	n.cancel = cancel
-	if focus {
+	if focus && !n.recovery.Active {
 		a.selectBuffer(selection{n, "Server"})
 	}
 	a.render()
@@ -165,9 +174,13 @@ func (a *app) connectNetwork(p core.Profile, password, totp string, focus bool) 
 					}
 				}
 				n.status = "connected"
+				n.diagnostics.Connected(nil)
 				n.connectionError = ""
 				a.announceConnected(n)
 				a.restoreConnectionBuffers(n)
+				if n.retry.Attempts > 0 || !n.recovery.Lost.IsZero() {
+					a.emit("reconnected", map[string]any{"network": n.profile.Name})
+				}
 				n.retry.Reset()
 			})
 			events := make(chan relay.Event, 128)
@@ -278,6 +291,9 @@ func (a *app) connectNetwork(p core.Profile, password, totp string, focus bool) 
 							}
 
 						}
+					}
+					if event.Netsplit {
+						a.emit("netsplit", map[string]any{"network": n.profile.Name})
 					}
 					if event.History != nil {
 						a.historyBatch(n, event.History)

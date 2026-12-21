@@ -10,6 +10,7 @@ import (
 func TestSidebarsResizeCollapseAndRestore(t *testing.T) {
 	v := featureView(t)
 	serverLine(t, v, ":alex JOIN #go")
+	v.memberButton.OnTapped()
 	left, right := v.bufferPanel.Size().Width, v.nickPanel.Size().Width
 	v.bufferDivider.Dragged(&fyne.DragEvent{Dragged: fyne.Delta{DX: 70}})
 	v.bufferDivider.DragEnd()

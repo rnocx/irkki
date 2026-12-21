@@ -137,6 +137,7 @@ func (v *view) typingChanged(text string) {
 	if v.input.silent {
 		return
 	}
+	v.trackDraft(text)
 	buffer := v.typingBuffer()
 	if buffer == "" {
 		v.emitTyping(v.typingSender.Stop())

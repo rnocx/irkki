@@ -3,8 +3,8 @@ package tui
 import (
 	"strconv"
 
-	"github.com/rnocx/irkki/internal/appearance"
 	"github.com/gdamore/tcell/v2"
+	"github.com/rnocx/irkki/internal/appearance"
 )
 
 type scrollIndicator int
@@ -77,7 +77,7 @@ func (a *app) scrollIndicatorRect() (int, int, int, int, bool) {
 
 func (a *app) drawScrollIndicator(screen tcell.Screen) {
 	_, label, color, ok := a.scrollIndicatorDetails()
-	if !ok || a.pages.HasPage("dialog") {
+	if !ok || a.pages.HasPage("dialog") || a.studio.open && a.studio.big {
 		return
 	}
 	x, y, w, _, ok := a.scrollIndicatorRect()

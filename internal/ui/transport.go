@@ -27,8 +27,9 @@ func (v *view) stopConnectionChildren() {
 	for _, n := range v.workspace.networks {
 		if n.view.bouncerParent == v || n.view.relayOwner == v {
 			child := n.view
+			child.beginRecovery()
 			if child.relayOwner != v {
-				child.disconnect()
+				child.disconnectSession(true)
 			}
 			child.generation++
 			child.ready = false

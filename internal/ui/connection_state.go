@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 
@@ -9,17 +10,19 @@ import (
 )
 
 func (v *view) suspendConnectionBuffers() {
-	if v.target != "Server" {
-		v.resumeBuffer = v.target
-		v.selectConnectionBuffer("Server")
-	}
-	for _, ch := range v.channels {
-		if !slices.Contains(v.offlineChannels, ch) {
-			v.offlineChannels = append(v.offlineChannels, ch)
+	if !v.recovery.Active {
+		if v.target != "Server" {
+			v.resumeBuffer = v.target
+			v.selectConnectionBuffer("Server")
 		}
+		for _, ch := range v.channels {
+			if !slices.Contains(v.offlineChannels, ch) {
+				v.offlineChannels = append(v.offlineChannels, ch)
+			}
+		}
+		v.channels = []string{"Server"}
+		v.topics = map[string]string{}
 	}
-	v.channels = []string{"Server"}
-	v.topics = map[string]string{}
 	v.typing = nil
 	v.typingSender.Stop()
 	if v.typingTimer != nil {
@@ -113,8 +116,24 @@ func (v *view) refreshConnectionBanner() {
 			views = append(views, n.view)
 		}
 	}
+	online := 0
+	for _, other := range views {
+		if other.ready {
+			online++
+		}
+	}
+	if v.recovery.Active && v.canRetryNow() {
+		v.recoveryAction.Show()
+	} else {
+		v.recoveryAction.Hide()
+	}
+	v.networkButton.SetText(fmt.Sprintf("%d/%d online", online, len(views)))
 	lines := []string{}
 	for _, other := range views {
+		if other.ready && !other.recovery.Lost.IsZero() {
+			lines = append(lines, scripthost.Clean(other.profile.Name+" · "+other.recoverySummary()))
+			continue
+		}
 		if other.ready || other.connectionStatus == "" {
 			continue
 		}

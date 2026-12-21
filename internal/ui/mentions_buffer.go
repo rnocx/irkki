@@ -23,9 +23,13 @@ type networkMention struct {
 // paneRows lists the pane rows the network list shows, top to bottom.
 func (s *workspace) paneRows() []string {
 	var rows []string
+	if s.catchUp.enabled {
+		rows = append(rows, "catchup")
+	}
 	if s.mentionsRow {
 		rows = append(rows, "mentions")
 	}
+	rows = append(rows, "saved")
 	if s.scriptsRow && s.scripting.mgr != nil {
 		rows = append(rows, "scripts")
 	}
@@ -46,6 +50,7 @@ func (s *workspace) openPane(kind string) {
 	s.closePane()
 	s.pane = kind
 	v := s.active.view
+	v.clearReviewBack()
 	s.activate(v)
 	v.scroll.Hide()
 	v.empty.Hide()
@@ -76,9 +81,15 @@ func (s *workspace) closePane() {
 		return
 	}
 	s.pane = ""
+	review := s.review
+	s.review = nil
 	for _, n := range s.networks {
 		v := n.view
 		changed := false
+		if review != nil && review.host == v {
+			v.transcript.Remove(review.body)
+			changed = true
+		}
 		if v.mentionsPane != nil && v.mentionsPane.Visible() {
 			v.mentionsPane.Hide()
 			changed = true
@@ -157,11 +168,26 @@ func (s *workspace) refreshMentions() {
 // paintPaneHeader sets the title and locks the composer, so nothing typed
 // here lands in the buffer that was open before.
 func (v *view) paintPaneHeader(kind string) {
+	v.draftReview.Hide()
+	v.windowAction.Hide()
 	title, hint := "Mentions", "Highlights from all networks · pick one to jump to it"
+	switch kind {
+	case "catchup":
+		title, hint = "Catch up", "Unread conversations and mentions"
+	case "saved":
+		title, hint = "Saved", "Bookmarks in this session"
+	case "find":
+		title, hint = "Search", "Loaded messages"
+	}
 	if kind == "scripts" {
-		title, hint = "Scripts", "Lua scripts · pick one, then use the buttons below"
+		title, hint = "Scripts", "Lua scripts"
 	}
 	if w := v.workspace.windowForPane(kind); w != nil {
+		if w.action != "" {
+			v.windowAction.SetText(w.action)
+			v.windowAction.OnTapped = func() { v.workspace.runOwned(w.script, w.command) }
+			v.windowAction.Show()
+		}
 		title, hint = w.title, "Written by the "+w.script+" script · read-only · /close closes it"
 	}
 	v.title.Text = title
@@ -171,7 +197,8 @@ func (v *view) paintPaneHeader(kind string) {
 		v.topicArea.Objects = []fyne.CanvasObject{v.subtitle}
 		v.topicArea.Refresh()
 	}
-	v.input.SetPlaceHolder(title + " is read-only. Pick a buffer to chat.")
+	v.layoutPanels()
+	v.input.SetPlaceHolder("Pick a conversation to chat.")
 	v.input.Disable()
 	v.sendButton.Disable()
 }

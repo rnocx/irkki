@@ -80,7 +80,7 @@ func (l *ircRowLayout) columns() (float32, float32) {
 	if l.timestamp != nil {
 		if stampWidth.size != activeFontSize {
 			stampWidth.size = activeFontSize
-			stampWidth.width = fyne.MeasureText("00:00:00", activeFontSize, fyne.TextStyle{Monospace: true}).Width + 12
+			stampWidth.width = fyne.MeasureText("00:00", activeFontSize, fyne.TextStyle{Monospace: true}).Width + 12
 		}
 		stamp = stampWidth.width
 	}

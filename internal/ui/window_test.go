@@ -57,6 +57,10 @@ func TestMembersAndCollapsiblePanels(t *testing.T) {
 		}
 		v.event(irc.Event{Message: m})
 	}
+	if v.nickPanel.Visible() || !v.memberButton.Visible() || v.memberButton.Text != "Members · 3" {
+		t.Fatal("expected collapsed member panel and channel header count")
+	}
+	v.memberButton.OnTapped()
 	if len(v.members) != 3 || !v.nickPanel.Visible() || v.memberTitle.Text != "Members · 3" {
 		t.Fatal("missing member panel")
 	}

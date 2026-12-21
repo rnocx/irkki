@@ -20,7 +20,7 @@ type customTheme = appearance.CustomTheme
 var defaultPalette = appearance.DefaultPalette
 var activePalette = defaultPalette
 var activeFont fyne.Resource
-var activeFontSize float32 = 13
+var activeFontSize float32 = 12
 var foreground color.Color = defaultPalette.Foreground
 
 func parseHex(s string) (color.NRGBA, error)          { return appearance.ParseHex(s) }
@@ -79,9 +79,9 @@ func (v *view) loadAppearance() {
 	if selected.Name == "" {
 		selected = defaultPalette
 	}
-	size := float32(p.FloatWithFallback("fontSize", 13))
+	size := float32(p.FloatWithFallback("fontSize", 12))
 	if size < 10 || size > 24 {
-		size = 13
+		size = 12
 	}
 	v.fontPath = p.String("fontPath")
 	var font fyne.Resource

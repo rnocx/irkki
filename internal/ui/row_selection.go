@@ -7,7 +7,7 @@ import (
 )
 
 // Row selection: press on a message and drag across others to select whole
-// lines, then copy with the system shortcut or the right-click menu. Nothing
+// lines, then copy with the system shortcut. Nothing
 // is swapped under the mouse, so the transcript never shifts while you move.
 
 func (v *view) beginRowSelection(anchor *messageBox) {

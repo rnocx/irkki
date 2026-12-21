@@ -36,6 +36,16 @@ func (a *app) updatePrompt() {
 		a.input.SetLabel("> ")
 		return
 	}
+	if s := a.selected; a.classic() && s.n != nil && s.name != "Server" {
+		if s.n.recovery.Active {
+			a.input.SetLabel("Draft only ❯ ")
+			return
+		}
+		if a.view(s).heldDraft {
+			a.input.SetLabel("Review draft ❯ ")
+			return
+		}
+	}
 	nick := ""
 	if n := a.selected.n; n != nil {
 		nick = n.ownNick(a.selected.name)
@@ -48,7 +58,16 @@ func (a *app) updatePrompt() {
 	}
 	// Input labels interpret tview markup too; a nickname is always literal.
 	if a.classic() {
-		a.input.SetLabel(tview.Escape("[" + clean(nick) + "] "))
+		if a.splitSelection.n != nil && a.selected.n != nil {
+			dest := strings.ReplaceAll(a.mentionSource(a.selected.n, a.selected.name), " / ", "/")
+			limit := max(8, a.chrome.columns/2)
+			if cellWidth(nick)+3+cellWidth(dest) <= limit {
+				nick += " → " + dest
+			} else {
+				nick = fitCells(dest, limit)
+			}
+		}
+		a.input.SetLabel(tview.Escape(clean(nick) + " ❯ "))
 		return
 	}
 	a.input.SetLabel(tview.Escape("[" + clean(nick) + "] > "))
@@ -91,6 +110,8 @@ func (a *app) drawChatSelection(screen tcell.Screen) {
 		}
 	}
 	a.chatFrame = f
+	a.drawCursor(screen, f)
+	a.drawSaved(screen, f)
 }
 func (s *chatSelection) bounds() (int, int) {
 	first, last := s.start.y*s.frame.w+s.start.x, s.end.y*s.frame.w+s.end.x
@@ -147,7 +168,33 @@ func (a *app) chatMouse(e *tcell.EventMouse, action tview.MouseAction) (*tcell.E
 		return e, action
 	}
 	x, y := e.Position()
-	if action == tview.MouseLeftDown && a.splitSelection.n != nil && a.inInactiveSplit(x, y) {
+	if a.classic() && a.connectionBannerRows > 0 && a.connectionBanner.InRect(x, y) {
+		if action == tview.MouseLeftDown {
+			_, top, _, _ := a.connectionBanner.GetRect()
+			if i := y - top; i >= 0 && i < len(a.bannerNetworks) {
+				a.showNetworkStatus(a.bannerNetworks[i])
+			}
+		}
+		return nil, action
+	}
+	if a.classic() && a.studio.open && a.studio.pane != nil && a.studio.pane.InRect(x, y) {
+		if a.studioMouse(x, y, action) {
+			return nil, action
+		}
+		return e, action
+	}
+	if action == tview.MouseLeftDown && a.classic() && a.classicClick(x, y) {
+		return nil, action
+	}
+	if action == tview.MouseLeftDown && a.classic() && a.channelSelected() {
+		left, top, width, _ := a.chrome.topic.GetRect()
+		count := a.nickToggle(width)
+		if count != "" && y == top && x >= left+width-1-cellWidth(count) && x < left+width {
+			a.toggleNicks()
+			return nil, action
+		}
+	}
+	if action == tview.MouseLeftDown && !a.studio.open && a.splitSelection.n != nil && a.inInactiveSplit(x, y) {
 		if isMentions(a.splitSelection) {
 			return a.mentionsSplitMouse(e, action)
 		}
@@ -159,6 +206,7 @@ func (a *app) chatMouse(e *tcell.EventMouse, action tview.MouseAction) (*tcell.E
 	}
 	if action == tview.MouseLeftDown && a.scrollIndicatorClicked(x, y) {
 		if a.selected.n != nil {
+			a.chrome.cursor = ""
 			a.view(a.selected).Hold = false
 			a.chat.ScrollToEnd()
 			a.render()
@@ -216,6 +264,9 @@ func (a *app) chatMouse(e *tcell.EventMouse, action tview.MouseAction) (*tcell.E
 						return nil, action
 					}
 					a.clearChatSelection()
+					if a.clickRow(s.start.x, s.start.y) {
+						return nil, action
+					}
 					a.render()
 				}
 			}
@@ -224,6 +275,7 @@ func (a *app) chatMouse(e *tcell.EventMouse, action tview.MouseAction) (*tcell.E
 	case tview.MouseScrollUp, tview.MouseScrollDown:
 		a.clearChatSelection()
 		if inside && a.selected.n != nil {
+			a.chrome.cursor = ""
 			a.view(a.selected).Hold = true
 			a.updateScrollIndicator()
 		}
@@ -339,6 +391,10 @@ func (a *app) copyChat() {
 	if text == "" {
 		return
 	}
+	a.copyTerminalText(text, "Chat text copied")
+}
+
+func (a *app) copyTerminalText(text, success string) {
 	// OSC 52 reaches the user's terminal, including over SSH. Acceptance is a
 	// terminal preference, so never claim it succeeded without a local helper.
 	if a.screen != nil {
@@ -352,7 +408,7 @@ func (a *app) copyChat() {
 			copyLocal = localClipboard
 		}
 		if err := copyLocal(a.ctx, text); err == nil {
-			a.post(func() { a.message("Chat text copied") })
+			a.post(func() { a.message(success) })
 		}
 	}()
 }

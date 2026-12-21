@@ -36,23 +36,29 @@ Every slash command, and which frontend has it. In Irkki's terminal client,
 | `/unignore [nick or mask]` | stop ignoring a nickname or mask | Both |
 | `/events [on\|off]` | show or hide join/part/quit lines, or toggle with no argument | Both |
 | `/mentionwin [on\|off]` | show or hide the Mentions window (not shown when a highmon buffer exists) | Terminal |
-| `/script [list\|available\|upgrade\|install\|update\|load\|unload\|reload\|enable\|disable\|autoload\|unautoload\|revoke] [name]` | open the Scripts list, or manage a Lua script (enable = autoload and load; revoke forgets approved permissions, available refreshes the online list, install, update and upgrade fetch official scripts) | Both |
+| `/script [list\|available\|upgrade\|install\|update\|load\|unload\|reload\|enable\|disable\|autoload\|unautoload\|revoke\|view\|edit\|events\|settings] [name]` | manage Lua scripts, edit source and inspect events in Classic and desktop | Both |
 | `/debug [on\|off\|state]` | trace unread/mention handling to a local file for troubleshooting | Terminal |
+| `/catchup [filter]` | browse unread buffers and mentions or choose channels | Both |
+| `/saved` | open saved lines | Both |
+| `/find [words]` | find text in the current buffer | Both |
+| `/status` | customize the Classic status bar | Terminal |
 | `/search [from:nick] [in:#channel] [net:network] words` | search the saved chat history across your networks | Both |
 | `/typing [show\|send] [on\|off]` | show who is typing, and choose whether others see when you are (sending is off by default) | Both |
 | `/notify [off\|desktop\|terminal\|bell\|test]` | alert on mentions and private messages: a desktop notification, a terminal notification (works over SSH) or the bell | Terminal |
 | `/mute [on\|off]` | keep this buffer quiet: no alerts or unread count, mentions still show | Both |
 | `/hideevents [on\|off]` | hide join/part/quit lines in this buffer only | Both |
-| `/quiet` | toggle quiet channel events | Desktop |
+| `/quiet` | limit membership events to recent speakers or turn the filter off | Desktop |
 | `/cap [offered]` | list negotiated IRCv3 capabilities (offered: what the server advertised) | Both |
 | `/history` | load older messages | Both |
 | `/networks` | manage Injected/soju networks or refresh bouncer networks | Both |
+| `/layout` | open the Classic buffer layout manager | Terminal |
 | `/split [horizontal\|vertical] [buffer]` | show another buffer in a resizable split | Terminal |
 | `/focus [mentions]` | focus the other split buffer or global Mentions | Terminal |
 | `/unsplit` | close the secondary buffer pane | Terminal |
 | `/connect` | shortcut for /settings connections (Ctrl+N) | Terminal |
 | `/disconnect` | disconnect this network | Terminal |
-| `/reconnect` | reconnect this network | Terminal |
+| `/netstatus` | inspect latency, IRCv3 capabilities, connection events, reports and recovery controls | Both |
+| `/reconnect` | reconnect this network | Both |
 | `/settings [appearance\|chat\|layout\|notifications\|keys\|connections\|sharing\|history\|classic]` | open settings, or jump straight to a section | Both |
 | `/save` | save profiles, layout, theme, and other configuration | Both |
 | `/theme` | shortcut for /settings appearance | Terminal |

@@ -91,10 +91,15 @@ type CommandContext struct{ Network, Buffer string }
 // script's own errors are reported through Report; the returned error is for
 // commands that could not be started.
 func (m *Manager) RunCommand(name, args string, c CommandContext) error {
+	return m.RunOwnedCommand("", name, args, c)
+}
+
+// RunOwnedCommand prevents a queued UI action from invoking another script.
+func (m *Manager) RunOwnedCommand(owner, name, args string, c CommandContext) error {
 	m.cmu.RLock()
 	e, ok := m.cmds[name]
 	m.cmu.RUnlock()
-	if !ok {
+	if !ok || owner != "" && owner != e.info.Script {
 		return fmt.Errorf("no script command %s", name)
 	}
 	if e.owner.Disabled() {
@@ -111,6 +116,7 @@ func (m *Manager) RunCommand(name, args string, c CommandContext) error {
 		ctx.RawSetString("argv", argv)
 		return []lua.LValue{lua.LString(args), ctx}
 	})
+	m.trace(e.owner, name, err)
 	if err != nil && err != errNotRunning {
 		return nil // already reported by the script's error path
 	}

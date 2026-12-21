@@ -234,6 +234,10 @@ func (a *app) finishScriptView(code scripthost.Code, err error) {
 		a.render()
 		return
 	}
+	if a.classic() {
+		a.previewScript(code)
+		return
+	}
 	a.scriptCode, a.scriptCodeTop, a.scriptCodeLeft = &code, 0, 0
 	a.openScripts()
 	a.render()

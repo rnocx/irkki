@@ -17,13 +17,13 @@ func (a *app) resizePanel(e *tcell.EventMouse, action tview.MouseAction, x int) 
 	switch action {
 	case tview.MouseLeftDown:
 		a.resizing = -1
-		if a.showBuffers {
+		if a.buffersVisible() {
 			tx, _, tw, _ := a.tree.GetRect()
 			if edge := tx + tw; x == edge-1 || x == edge {
 				a.resizing = 0
 			}
 		}
-		if a.resizing < 0 && a.showNicks && a.channelSelected() {
+		if a.resizing < 0 && a.nicksVisible() && a.channelSelected() {
 			nx, _, _, _ := a.nicks.GetRect()
 			if x == nx-1 || x == nx {
 				a.resizing = 1

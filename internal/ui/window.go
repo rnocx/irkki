@@ -26,6 +26,7 @@ import (
 // All view state belongs to Fyne's UI goroutine. Workers only hand back results
 // through fyne.Do. Each connection has a generation to reject stale callbacks.
 type view struct {
+	diagnostics       core.Diagnostics
 	scriptNotice      *statusNotice // a script's message on the status line
 	typing            *core.Typing  // who is typing, per buffer
 	typingSender      core.TypingSender
@@ -65,6 +66,14 @@ type view struct {
 	ignoreRules       []string
 	quietEvents       bool
 	hideEvents        bool // hide join/part/quit lines
+	individualEvents  bool
+	hasGroups         bool
+	groupsOpen        bool
+	eventControls     *fyne.Container
+	eventSelect       *widget.Select
+	allEvents         *widget.Button
+	foldedTail        *widget.Button
+	tailStart         int
 	discoveryEcho     discoveryOrigin
 	selAnchor         *messageBox // row a drag started on
 	selRows           []*messageBox
@@ -113,6 +122,15 @@ type view struct {
 	notifications, timestamps        bool
 	highlightWords                   []string
 	roster                           *irc.Roster
+	memberButton, networkButton      *widget.Button
+	back                             *widget.Button
+	scriptButton, windowAction       *widget.Button
+	recoveryAction                   *widget.Button
+	heading                          *fyne.Container
+	recovery                         core.Recovery
+	heldDrafts                       map[string]bool
+	draftReview                      *fyne.Container
+	draftDestination                 *widget.Label
 	memberList                       *widget.List
 	memberTitle                      *canvas.Text
 	memberHint                       *widget.Label
@@ -188,8 +206,9 @@ func makeView(a fyne.App, host fyne.Window) *view {
 	v.lastSpoke = map[string]time.Time{}
 	_ = json.Unmarshal([]byte(a.Preferences().String("connections")), &v.profiles)
 	v.ignoreRules = strings.FieldsFunc(a.Preferences().String("ignoreRules"), func(r rune) bool { return r == ',' || r == '\n' })
-	v.quietEvents = a.Preferences().BoolWithFallback("quietEvents", true)
+	v.quietEvents = a.Preferences().Bool("quietEvents")
 	v.hideEvents = a.Preferences().BoolWithFallback("hideEvents", false)
+	v.individualEvents = a.Preferences().Bool("individualEvents")
 	v.colorNicklist = a.Preferences().BoolWithFallback("colorNicklist", true)
 	v.groupNicks = a.Preferences().BoolWithFallback("groupNicks", true)
 	v.adaptiveState = &adaptiveState{}
@@ -207,7 +226,8 @@ func makeView(a fyne.App, host fyne.Window) *view {
 		v.showModes = v.showModes || cfg.Theme.ShowModes
 	}
 	v.buffersCollapsed = p.Bool("buffersCollapsed")
-	v.nicksCollapsed = p.Bool("nicksCollapsed")
+	v.nicksCollapsed = p.BoolWithFallback("nicksCollapsed", true)
+	v.heldDrafts = map[string]bool{}
 	v.bufferWidth = savedPanelWidth(p.FloatWithFallback("bufferWidth", 210))
 	v.nickWidth = savedPanelWidth(p.FloatWithFallback("nickWidth", 168))
 	v.roster = irc.NewRoster()
@@ -278,8 +298,22 @@ func makeView(a fyne.App, host fyne.Window) *view {
 	v.connectionBanner.Wrapping = fyne.TextWrapWord
 	v.connectionBanner.TextStyle.Bold = true
 	v.connectionBanner.Hide()
-	heading := container.NewBorder(nil, nil, inset(v.title, 2), nil, v.topicArea)
-	header := horizontalInset(heading, 14, 0)
+	v.initEventControls()
+	v.memberButton = flatButton("Members", v.toggleNicks)
+	v.memberButton.Hide()
+	v.networkButton = flatButton("Networks", v.networkStatus)
+	v.scriptButton = flatButton("", func() {
+		if v.workspace != nil {
+			v.workspace.scriptCommand("/script events")
+		}
+	})
+	v.scriptButton.Hide()
+	v.windowAction = flatButton("", func() {})
+	v.windowAction.Hide()
+	v.back = flatButton("", nil)
+	v.back.Hide()
+	v.heading = container.NewBorder(nil, nil, horizontalInset(v.title, 6, 2), container.NewHBox(v.back, v.windowAction, iconButton(theme.SearchIcon(), v.toggleSearch), v.allEvents, v.memberButton), v.topicArea)
+	header := horizontalInset(v.heading, 14, 0)
 	v.memberTitle = v.chromeLabel("Members", 12, muted, false)
 	v.memberHint = widget.NewLabel("Waiting for member list…")
 	v.memberHint.Wrapping = fyne.TextWrapWord
@@ -302,7 +336,14 @@ func makeView(a fyne.App, host fyne.Window) *view {
 	v.mentionsEmpty.Hide()
 	transcript := container.NewStack(v.scroll, v.empty, v.mentionsPane, container.NewCenter(v.mentionsEmpty))
 	v.transcript = transcript
-	main := container.NewBorder(container.NewVBox(v.connectionBanner, header, v.searchBar, v.olderButton, widget.NewSeparator()), container.NewVBox(v.newMessages, composeArea), nil, nil, horizontalInset(transcript, 16, 8))
+	v.draftDestination = widget.NewLabel("")
+	v.draftDestination.Truncation = fyne.TextTruncateEllipsis
+	v.draftReview = container.NewBorder(nil, nil, nil, container.NewHBox(flatButton("Keep editing", v.keepEditing), flatButton("Send now", v.sendReviewed)), v.draftDestination)
+	v.draftReview.Hide()
+	v.recoveryAction = flatButton("Reconnect", v.retryNow)
+	v.recoveryAction.Hide()
+	actions := container.NewHBox(v.recoveryAction, v.networkButton, v.scriptButton, v.eventControls)
+	main := container.NewBorder(container.NewVBox(container.NewBorder(nil, nil, nil, actions, v.connectionBanner), header, v.searchBar, v.olderButton, widget.NewSeparator()), container.NewVBox(v.newMessages, v.draftReview, composeArea), nil, nil, horizontalInset(transcript, 16, 8))
 
 	v.main = main
 	v.bufferDivider = newPanelDivider(v, false)
@@ -329,6 +370,7 @@ func makeView(a fyne.App, host fyne.Window) *view {
 	return v
 }
 func (v *view) updateComposer() {
+	v.refreshDraftReview()
 	v.updateHistoryButton()
 	v.emptyTitle.Text = "Not connected"
 	v.emptyHint.Text = "Connect to a network to begin."
@@ -349,6 +391,18 @@ func (v *view) updateComposer() {
 	v.emptyTitle.Refresh()
 	v.emptyHint.Refresh()
 
+	if v.workspace != nil && v.workspace.paneShowing(v) {
+		v.input.Disable()
+		v.sendButton.Disable()
+		return
+	}
+	if v.recovery.Active && v.target != "Server" {
+		v.sendButton.SetIcon(theme.DocumentIcon())
+		v.sendButton.SetText("Keep draft")
+	} else if v.sendButton.Text != "" {
+		v.sendButton.SetText("")
+		v.sendButton.SetIcon(theme.MailSendIcon())
+	}
 	v.input.Enable()
 	v.sendButton.Enable()
 	if remote, ok := v.client.(*relayCommands); ok {
@@ -361,6 +415,9 @@ func (v *view) updateComposer() {
 
 	if !v.ready {
 		v.input.SetPlaceHolder("Offline · draft a message or use /help")
+		if v.recovery.Active && v.target != "Server" {
+			v.input.SetPlaceHolder("Draft only · " + v.target)
+		}
 	} else if v.target == "Server" {
 		v.input.SetPlaceHolder("/join #channel · /query nickname · /help")
 	} else if isChannel(v.target) && !v.roster.Has(v.target) {
@@ -370,7 +427,8 @@ func (v *view) updateComposer() {
 	}
 
 }
-func (v *view) disconnect() {
+func (v *view) disconnect() { v.disconnectSession(false) }
+func (v *view) disconnectSession(recovering bool) {
 	v.closeSojuNetworksDialog()
 	if v.tunnelTestCancel != nil {
 		v.tunnelTestCancel()
@@ -382,6 +440,12 @@ func (v *view) disconnect() {
 	if v.relayOwner != nil && !v.relayOwner.disconnecting {
 		v.relayOwner.disconnect()
 		return
+	}
+	if !recovering {
+		v.recovery = core.Recovery{}
+	}
+	if v.ready || v.client != nil {
+		v.diagnostics.End(v.diagnosticIRC(), nil)
 	}
 	v.disconnecting = true
 	defer func() { v.disconnecting = false }()
@@ -452,7 +516,12 @@ func (v *view) handleEvent(e irc.Event) {
 		v.receiveHistory(e.History)
 		return
 	}
+	if e.Netsplit {
+		v.emitScript("netsplit")
+		return
+	}
 	m := e.Message
+	v.awayEvent(m)
 	if v.typingMessage(m) {
 		return
 	}
@@ -482,6 +551,7 @@ func (v *view) handleEvent(e irc.Event) {
 	v.updateComposer()
 	if m.Command == "001" {
 		v.ready = true
+		v.diagnostics.Connected(v.diagnosticIRC())
 		v.connectionError = ""
 		v.restoreConnectionBuffers()
 		v.emitScript("connect")
@@ -499,6 +569,7 @@ func (v *view) handleEvent(e irc.Event) {
 		}
 		v.updateComposer()
 		v.registeredTimeline()
+		v.finishRecovery()
 		if !v.bouncerControl {
 			v.autojoin()
 		}
@@ -606,6 +677,9 @@ func (v *view) perform(fn func(chatClient) error, success func()) {
 	c, gen := v.client, v.generation
 	go func() {
 		err := fn(c)
+		if err == nil && success == nil {
+			return
+		}
 		fyne.Do(func() {
 			if gen != v.generation {
 				return
@@ -630,6 +704,9 @@ func (v *view) performChat(fn func(chatClient) error, success, failure func()) {
 	c, gen := v.client, v.generation
 	go func() {
 		err := fn(c)
+		if err == nil && success == nil {
+			return
+		}
 		fyne.Do(func() {
 			if gen != v.generation {
 				return

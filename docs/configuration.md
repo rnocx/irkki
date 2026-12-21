@@ -21,13 +21,27 @@ Delete `history.db` at any time to wipe it. Both clients share the file.
 
 `/theme` offers 19 built-in palettes, including Irkki High Contrast, Everforest Dark, Rosé Pine Dawn, and **Terminal** (below). It also imports Ghostty theme files (up to 20 custom themes, 64 KiB each). Nickname colors switch on and off separately for chat and the nicklist. Rank headings keep their colors either way.
 
-In terminal appearance settings, turn off **Use terminal background** to use the selected palette’s background. This is useful when the palette and your terminal use different light or dark backgrounds.
+Irkki uses the theme background by default. Enable **Use terminal background** in **Appearance** for transparency or wallpaper. Font and opacity belong to your terminal emulator.
 
 The **Terminal** theme uses your terminal's own colors. When Irkki starts it asks the terminal for its foreground, background and 16 palette colors (the standard OSC 10, 11 and 4 queries, which Ghostty, kitty, iTerm2, GNOME Terminal and other VTE terminals, Konsole and PuTTY can answer) and builds the theme from them. The background is left to the terminal, so transparency stays. Colors are read once at startup, so restart Irkki after changing the terminal's color scheme. If the terminal doesn't answer, for example inside some multiplexers, the theme falls back to Irkki's stock colors and says so. Set `IRKKI_NO_TERMQUERY=1` to skip the query. The graphical client doesn't have this theme.
 
-By default Irkki uses your terminal's own background, so wallpaper and transparency show through. Untick **Use terminal background** to use the theme's background instead. Font and opacity belong to your terminal emulator.
+The terminal starts in **Classic WeeChat/irssi look** with a 19-column buffer list and a 16-column nicklist in channels. Click the nick count in the topic bar or press `Ctrl+U` to toggle members. The last two rows hold the activity bar and input. For example, `09:10 [3 libera/#go] Act: 5! alice 4 7` marks a highlight in buffer 5 and unread traffic in 4 and 7. Click the activity number, use `/go 5` or press `Alt+5` to jump there.
 
-Tick **Classic WeeChat/irssi look** for a flatter layout in the terminal UI: borderless panes divided by `│`, a topic bar above the chat, a flat numbered buffer list, a nicklist without headings, `HH:MM:SS  nick │ text` chat lines with a right-aligned nick column, an infobar like `[09:10] [me] [3:libera/#go] [Act: 1!,4,5!,7]` (the numbers match `/go N` and `Alt+N` / `Option+N`, and `!` marks highlights) and a one-row input. It applies immediately, needs no restart and can be switched off again. The setting is `classic_layout` in `[theme]`. It's off by default, and the graphical client ignores it.
+**Catch up** is off by default and shared with desktop. On desktop choose **Settings → Chat → Catch up channels** or type `/catchup filter`. In Classic select **Enable Catch up** in `/settings layout` or set `catch_up = true` in `[theme]` to enable `/catchup` and show the unread buffer count in the status bar. Turning it off leaves activity numbers, the Mentions window and `/saved` available. The star count appears when you have bookmarks.
+
+Use `/catchup filter` to choose channels by network. The choices persist across restarts. In `[theme]`, `catch_up_mode` accepts `"only"` or `"exclude"`. Omitting it includes all buffers. Each entry in `catch_up_channels` stores the connection profile ID and backend buffer name. The picker supplies these values for you.
+
+**Saved buffer layouts** are managed with `/layout`. Each `[[buffer_layouts]]` entry in `config.toml` records the layout name, connection profile IDs, buffer names, pane order, orientation and proportions. It contains no messages or drafts. Reopen a layout manually after connecting. With **Make active split pane larger** enabled, the active share follows focus. The `focus_split` shortcut defaults to `F4` and can be changed in `/keybinds`.
+
+Below 100 columns, Classic shortens timestamps to hours and minutes and caps the buffer list at 16 columns and nicklist at 13. Below 80 columns it hides the nicklist, and below 60 it hides the buffer list too. Use `Ctrl+U` or `Ctrl+B` to reveal a hidden panel temporarily. Widening the terminal restores your usual settings.
+
+Open `/status`, click the clock or choose **Classic status bar** in `/settings layout`. **Classic** shows the clock, destination and activity. **Minimal** drops the clock. **Detailed** adds your nick, observed channel mode flags, member count and measured IRC keepalive latency when available. Choose individual fields and select **Save** to keep them. The destination stays visible. In `[theme]`, the default is `status_fields = "clock,destination,activity"`. Optional fields are `nick`, `modes`, `members` and `latency`.
+
+On desktop, **IRC events** defaults to **Grouped** for runs of two or more joins, parts and quits. **Individual** shows each line. **Hidden** hides all three kinds and keeps mode changes visible. These are desktop preferences. `/events off` hides the lines and `/events on` restores the previous visible mode. A channel’s `/hideevents on` still takes precedence.
+
+The desktop **Quiet** filter is off by default. Enable it with `/quiet` to skip new membership events from people who have not spoken recently. Existing explicit quiet settings are preserved. Events skipped by the filter never enter scrollback.
+
+Classic groups three or more consecutive joins, parts and quits into one line. Click the summary to expand it or the first event to collapse it. Enable **Expand event bursts** in `/settings chat` to see each event separately. In `/settings appearance`, turn off **Classic WeeChat/irssi look** for the bordered layout. Saved settings take precedence over defaults. The corresponding TOML options are `expand_events` and `classic_layout` in `[theme]`.
 
 ![Classic layout](screenshots/tui-classic.svg)
 
@@ -56,6 +70,19 @@ Irkki reads the file each time you open an upload or paste dialog, so a hand edi
 ## Key bindings
 
 `/keybinds` edits every binding. Separate alternatives with commas, like `Ctrl+P, F3`, and leave a field blank to disable an action. The defaults appear in the [README](../README.md#first-five-minutes) and the [usage guide](usage.md#navigation).
+
+## Classic and desktop script controls
+
+Use `/script settings` to show or hide script status items and assign F7, F8
+or F9 to Events or a loaded Lua command. Each key has one assignment. Built-in
+key bindings take priority. The top-level `hide_script_status` flag defaults to
+false. The `script_keys` table maps `events` or a script name and its command
+to a key or `off`. For example, place these lines above the first TOML section.
+
+```toml
+hide_script_status = false
+script_keys = { events = "F8", "hello /hello" = "F7" }
+```
 
 ## Layout
 
@@ -125,7 +152,7 @@ nick_suffix = ">"
 show_modes = true
 ```
 
-`nick_prefix` and `nick_suffix` wrap the name, up to four characters each. `show_modes` puts the person's highest status symbol first, so an owner reads `<~alex>` and an operator `<@alex>`. `show_modes` is also a checkbox under Chat in the desktop settings and in the terminal client's appearance form, and they stay in step. The terminal client keeps its usual `<nick>` brackets when neither prefix nor suffix is set, so `show_modes` alone gives `<@alex>` there and `@alex` in the desktop client. In the terminal client a muted buffer also shows `· muted` after its name in the buffer list, and the key changes apply after a restart.
+`nick_prefix` and `nick_suffix` wrap the name, up to four characters each. `show_modes` puts the person's highest status symbol first, so an owner reads `<~alex>` and an operator `<@alex>`. `show_modes` is also a checkbox under Chat in the desktop settings and in the terminal client's appearance form, and they stay in step. Both clients use `<nick>` brackets when neither prefix nor suffix is set, so `show_modes` alone gives `<@alex>`. In the terminal client a muted buffer also shows `· muted` after its name in the buffer list, and the key changes apply after a restart.
 
 Click the cogwheel and choose **Open config file** to edit `config.toml` in your text editor. The desktop client checks the file every couple of seconds and applies a saved change to highlight words, the nick style and the theme without a restart. A file with a syntax error is ignored until it parses again, and a notice appears in the status line. Connections are read at startup, so changes to `[[profiles]]` need a restart.
 

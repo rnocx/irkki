@@ -26,9 +26,53 @@ The comment block at the top is the header. `name` must match the file name.
 /hello Ada
 ```
 
-`/script` opens a list of every script. In the terminal client it is the **Scripts** buffer: move with the arrow keys, press `Enter` to load or unload the highlighted one, `r` to reload it and `a` to put it in autoload. In the desktop client it is a window: select a script and use the **Load**, **Reload** and **Autoload** buttons. Anything in `scripts/autoload/` loads on every start; `a` moves the file there for you (and back again), or you can drop it in yourself.
+In Classic or on desktop, type `/script` and select **hello** under **Local**. Choose
+**Autoload** if you want it to start with Irkki. Both clients use `scripts/autoload/`.
 
-`/script reload hello` (or `r` in the list) picks up edits. Errors show in the status bar and in the Server buffer, with the script name and line number. After three errors in a row Irkki stops the script, and the Scripts list shows it as `stopped`.
+### Try a change in Classic or on desktop
+
+Open `/script edit hello` and append the following code to the command above.
+
+```lua
+local reconnects = 0
+local log = irkki.window("Connections")
+
+local function refresh()
+  irkki.status("Reconnects " .. reconnects)
+end
+
+irkki.command("/resetcount", {summary = "reset reconnect count"}, function()
+  reconnects = 0
+  log:clear()
+  refresh()
+end)
+log:button("Reset count", "/resetcount")
+
+irkki.on("reconnected", function(ev)
+  reconnects = reconnects + 1
+  log:print("Back on " .. ev.network)
+  refresh()
+end)
+refresh()
+```
+
+1. Choose **Try event** (Ctrl+T in Classic), select `reconnected` and run the draft.
+   Look for `Back on sample`. The trial uses disposable storage and a fake
+   connection. It captures output locally and has no granted permissions.
+2. Choose **Apply & reload** (Ctrl+S in Classic). Look for **Reconnects 0** in the Classic status bar or beside the desktop online count.
+   A real automatic IRC reconnect increments the counter. Click the counter
+   to see Events or open **hello/Connections** and choose **Reset count**. On desktop the action appears in the script window header.
+3. In `/script settings`, assign a free key to `hello /resetcount`. It runs
+   the command with no arguments. You can also hide script status items here.
+
+**Revert** resets your draft to the last saved text. After a successful
+apply, **Previous** puts the preceding source in the editor for review.
+Apply again to restore it. Closing the dock or pane keeps one draft in memory until
+you exit. An external edit requires reopening the file before you can apply.
+
+For changes made outside Irkki, run `/script reload hello`. Open
+`/script events` to inspect errors. Three consecutive callback failures
+stop a script. Fix it and reload to resume.
 
 ## 3. React to a trigger
 

@@ -19,6 +19,7 @@ const (
 
 type scriptWindow struct {
 	key, script, title string
+	action, command    string
 	lines              []string
 	body               *widget.List
 	host               *view // the network whose chat area holds the body

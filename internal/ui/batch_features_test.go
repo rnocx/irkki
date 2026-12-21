@@ -74,6 +74,7 @@ func TestIgnoreAndQuietEventsKeepRosterCorrect(t *testing.T) {
 	if !found {
 		t.Fatal("ignore broke channel membership")
 	}
+	v.quietEvents = true
 	serverLine(t, v, ":new!u@h JOIN #go")
 	if len(v.history["#go"]) != baseline {
 		t.Fatal("quiet join was logged")

@@ -1,10 +1,10 @@
 package tui
 
 import (
-	"github.com/rnocx/irkki/internal/core"
-	"github.com/rnocx/irkki/internal/relay"
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
+	"github.com/rnocx/irkki/internal/core"
+	"github.com/rnocx/irkki/internal/relay"
 	"sort"
 	"strconv"
 	"strings"
@@ -12,7 +12,10 @@ import (
 )
 
 type bufferView struct {
+	expanded                map[string]bool
+	visited                 uint64
 	LocallyRead             bool
+	heldDraft               bool
 	Read                    core.ReadSync
 	Draft, Scratch, Divider string
 	Inputs                  []string
@@ -39,7 +42,25 @@ func entryKey(e core.Entry) string {
 	return e.At.String() + "|" + e.Text
 }
 func (a *app) selectBuffer(s selection) {
+	if a.classic() && isScripts(s) && a.scripts != nil {
+		a.showStudio("Local")
+		return
+	}
+	if a.chrome.panel.kind != panelClosed {
+		a.chrome.panel = classicPanel{}
+		a.relayout()
+	}
 	a.clearChatSelection()
+	// Keep each pane in place when a jump targets the visible split.
+	if a.classic() && s.n != nil && s == a.splitSelection && s != a.selected && !isMentions(s) {
+		if a.selected.n == nil || isVirtual(a.selected) && !isMentions(a.selected) {
+			a.splitSelection = selection{}
+		} else {
+			a.splitSelection = a.selected
+		}
+		a.splitActive = !a.splitActive
+		a.relayout()
+	}
 	a.completion = nil
 	a.completionRequest++
 	a.completionBusy = false
@@ -53,11 +74,14 @@ func (a *app) selectBuffer(s selection) {
 		v.Divider = ""
 	}
 	if a.selected.n != nil && a.selected != s {
+		a.chrome.visited++
+		a.view(a.selected).visited = a.chrome.visited
 		a.previous = a.selected
 	}
 	a.typingStop()
 	changed := a.selected != s
 	switched := s.n != nil && !isVirtual(s) && !isWindow(s) && (a.selected.n != s.n)
+	a.chrome.cursor = ""
 	a.selected = s
 	if switched {
 		a.networkMessage(s.n.statusText())
@@ -180,6 +204,10 @@ func (a *app) reveal(s selection) {
 // Up/Down and Enter are enough; digits 1-9 jump to the first rows, and typing
 // letters is an optional shortcut that moves to the next matching name.
 func (a *app) switcher() {
+	if a.classic() {
+		a.bufferPicker()
+		return
+	}
 	type row struct {
 		s               selection
 		label, detail   string
@@ -531,8 +559,12 @@ func (a *app) workflowCommand(text string) bool {
 		return false
 	}
 	n := a.selected.n
+	if text == "/netstatus" {
+		a.networkStatus()
+		return true
+	}
 	if text == "/reconnect" {
-		if n == nil {
+		if n == nil || isVirtual(a.selected) {
 			return true
 		}
 		a.reconnect(n)
@@ -782,6 +814,7 @@ func (a *app) sentTo(destination selection, generation int) {
 		return
 	}
 	a.clearChatSelection()
+	a.chrome.cursor = ""
 	v := a.view(destination)
 	v.Hold = false
 	v.Row, v.Column = 0, 0

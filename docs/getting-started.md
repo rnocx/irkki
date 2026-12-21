@@ -10,7 +10,26 @@ Go 1.26 or newer is the only requirement. Check it with `go version` before inst
 
 ## Choose an interface
 
-`irkki` starts the terminal client when run in a terminal. Desktop-enabled builds open the GUI when launched without a terminal, and Windows desktop builds also detect a double-click launch with a new console. `irkki --tui` and `irkki --gui` explicitly choose an interface. On macOS, double-click `Irkki.app` from the desktop release archive; Finder can open a bare executable through Terminal, where Irkki keeps the terminal default. Terminal-only release archives and `CGO_ENABLED=0` builds print an error for `--gui`. `scripts/install.sh` and `scripts/install.ps1` build a desktop-enabled binary and add a launcher. Everything below describes the terminal client.
+`irkki` starts the terminal client when run in a terminal. Desktop-enabled builds open the GUI when launched without a terminal, and Windows desktop builds also detect a double-click launch with a new console. `irkki --tui` and `irkki --gui` explicitly choose an interface. On macOS, double-click `Irkki.app` from the desktop release archive; Finder can open a bare executable through Terminal, where Irkki keeps the terminal default. Terminal-only release archives and `CGO_ENABLED=0` builds print an error for `--gui`. `scripts/install.sh` and `scripts/install.ps1` build a desktop-enabled binary and add a launcher.
+
+### Run the Linux AppImage
+
+Download the `.AppImage` for your architecture (`amd64` or `arm64`) from the [releases page](https://github.com/rnocx/irkki/releases). In a terminal, go to the folder where you saved it and substitute its filename for `Irkki.AppImage` in both commands.
+
+```sh
+chmod +x ./Irkki.AppImage
+./Irkki.AppImage --gui
+```
+
+`--gui` opens the desktop window. Running the AppImage from a terminal with no arguments opens the terminal client. Launching the executable AppImage from a graphical file manager opens the desktop window.
+
+If the AppImage reports a FUSE error, run it in extract-and-run mode.
+
+```sh
+APPIMAGE_EXTRACT_AND_RUN=1 ./Irkki.AppImage --gui
+```
+
+The rest of this guide describes the terminal client.
 
 ## Connect
 
@@ -26,17 +45,25 @@ Profiles and shared appearance settings are stored in `config.toml`. See the [co
 
 ## The screen
 
-The left pane is a tree of networks and their buffers. Unread counts sit in brackets, and a `!` marks a mention. Enter on a network folds it. The middle pane is the chat, where each line has a local `[HH:MM:SS]` timestamp and a divider marks the first unread message. On the right, the nicklist groups people by rank. Your composer sits at the bottom and shows `[nick] >`.
+Classic opens with numbered buffers on the left, chat in the middle and a channel nicklist on the right. A `!` marks highlights and a divider marks new messages. Click the nick count to toggle the list, or click a nick for **Address**, **Query**, **WHOIS** and **Find lines**. On narrow terminals the side panels make room for chat.
 
-`Ctrl+B` and `Ctrl+U` hide the side panels. `Tab` cycles focus, and `Shift+Tab` jumps straight to the buffer tree.
+Optionally, turn on **Enable Catch up** in `/settings layout`, then click **Catch up** or enter `/catchup` to review unread buffers and mentions from all your networks. Click a timestamp to bookmark a line for this session, then use `/saved` to find it again.
+
+The last two rows hold the status bar and the prompt. There is no shortcut footer. Click the clock or use `/status` to choose which details to show. Press `Ctrl+F` to find a message, then Enter to select it. Press `q` to quote it or Escape to resume live chat. See [Classic terminal controls](usage.md#classic-terminal-controls) for more.
+
+`Ctrl+B` and `Ctrl+U` toggle the side panels. `Tab` cycles focus.
 
 ## Switching buffers
 
-`Ctrl+P` opens a fuzzy search across every buffer on every network.
+`Ctrl+P` opens the buffer switcher. Type a name or number and press Enter. Highlights, unread buffers and recent conversations appear first before you start typing.
 
 ![Quick switcher](screenshots/tui-switch.svg)
 
-`Alt+1` to `Alt+9` jump straight to a buffer by number (press `Esc` and then the digit if your terminal doesn't send Alt), and `Alt+Left` / `Alt+Right` (or `F5` / `F6`) step through them. Turn on **Number buffers** in `/settings layout` to show the numbers in the sidebar. `Ctrl+G` jumps to the next unread buffer and `Ctrl+Y` to the next mention. The **Mentions** buffer collects every highlight in one place.
+`Alt+1` to `Alt+9` jump straight to a buffer by number (press `Esc` and then the digit if your terminal doesn't send Alt), and `Alt+Left` / `Alt+Right` (or `F5` / `F6`) step through them. `Ctrl+G` jumps to the next unread buffer and `Ctrl+Y` to the next mention. The **Mentions** buffer collects every highlight in one place.
+
+## Watching two conversations
+
+Enter `/layout`, select two buffers and choose **Apply**. Press `F4` to move between them. The prompt shows where your next message will go. Give the view a name and choose **Save** to [reuse the layout](usage.md#saved-buffer-layouts) later.
 
 ## Settings
 

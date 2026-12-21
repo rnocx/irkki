@@ -20,6 +20,7 @@ const Version = "1"
 
 // Events a script may subscribe to.
 var events = map[string]bool{
+	"reconnecting": true, "reconnected": true, "history_restored": true, "away_changed": true, "netsplit": true, "layout_changed": true, "shutdown": true,
 	"message": true, "input": true,
 	"join": true, "part": true, "quit": true,
 	"connect": true, "disconnect": true, "buffer": true,
@@ -76,6 +77,7 @@ type Script struct {
 	lineTokens float64
 	lineTokenT time.Time
 
+	status   atomic.Pointer[string]
 	dead     atomic.Bool // unloaded
 	disabled atomic.Bool // too many failures
 
@@ -275,6 +277,17 @@ func (s *Script) allowSend() bool {
 func (s *Script) api() *lua.LTable {
 	L := s.L
 	h := L.NewTable()
+	h.RawSetString("status", L.NewFunction(func(L *lua.LState) int {
+		text := checkText(L, 1)
+		if len(text) > 64 {
+			L.ArgError(1, "status exceeds 64 bytes")
+		}
+		s.status.Store(&text)
+		if host, ok := s.host.(interface{ StatusChanged() }); ok {
+			host.StatusChanged()
+		}
+		return 0
+	}))
 	h.RawSetString("version", lua.LString(Version))
 	h.RawSetString("sysinfo", L.NewFunction(s.apiSysinfo))
 	h.RawSetString("nowplaying", L.NewFunction(s.apiNowPlaying))

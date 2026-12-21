@@ -58,8 +58,10 @@ func (v *view) dialRelay(ctx context.Context, gen, sessionID int, dial relay.Con
 			adapter := v.newRelayCommands(true)
 			v.client = adapter
 			v.ready = true
+			v.diagnostics.Connected(nil)
 			v.connectionError = ""
 			v.restoreConnectionBuffers()
+			v.finishRecovery()
 			v.retry.Reset()
 			v.setConnectionStatus(v.profile.Name + " · synchronizing relay")
 			v.updateComposer()
@@ -153,8 +155,10 @@ func (v *view) relayGroup(b relay.Buffer) *view {
 	// counting from the old position.
 	child.connectionContext = v.connectionContext
 	child.ready = true
+	child.diagnostics.Connected(nil)
 	child.connectionError = ""
 	child.restoreConnectionBuffers()
+	child.finishRecovery()
 	child.nick = b.Local["nick"]
 	child.status.SetText(server)
 	v.relayState.groups[key] = child

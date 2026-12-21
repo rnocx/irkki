@@ -17,6 +17,7 @@ type chatEntry struct {
 	completeBack func()
 	shift        bool
 	history      func(int)
+	escape       func()
 	shortcut     func(fyne.Shortcut) bool
 	paste        func(string) bool
 	silent       bool // text set by Irkki, not typed: OnChanged handlers should ignore it
@@ -29,6 +30,15 @@ func (e *chatEntry) TypedKey(k *fyne.KeyEvent) {
 		return
 	}
 	switch k.Name {
+	case fyne.KeyEscape:
+		if e.escape != nil {
+			e.escape()
+			return
+		}
+	case fyne.KeyF7, fyne.KeyF8, fyne.KeyF9:
+		if e.shortcut != nil && e.shortcut(&desktop.CustomShortcut{KeyName: k.Name}) {
+			return
+		}
 	case fyne.KeyTab:
 		if e.complete != nil {
 			if e.shift && e.completeBack != nil {

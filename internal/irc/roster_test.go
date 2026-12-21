@@ -102,3 +102,17 @@ func membershipOnly(members []Member) []Member {
 	}
 	return members
 }
+
+func TestObservedChannelFlags(t *testing.T) {
+	r := NewRoster()
+	for _, line := range []string{":me!me@s JOIN #test", ":s 324 me #test +ntk secret", ":op MODE #test -n+i"} {
+		m, err := Parse(line)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Apply(m, "me")
+	}
+	if got := r.ChannelFlags("#test"); got != "+ti" {
+		t.Fatalf("channel flags = %q", got)
+	}
+}

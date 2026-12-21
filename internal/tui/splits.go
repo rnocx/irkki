@@ -5,9 +5,23 @@ import (
 	"strings"
 	"time"
 
-	"github.com/rnocx/irkki/internal/core"
 	"github.com/rivo/tview"
+	"github.com/rnocx/irkki/internal/appearance"
+	"github.com/rnocx/irkki/internal/core"
 )
+
+func (a *app) splitControls(w int) string {
+	if w < 18 {
+		return ""
+	}
+	if isMentions(a.splitSelection) {
+		return "×"
+	}
+	if w >= 34 {
+		return "Change  Focus  ×"
+	}
+	return "Focus  ×"
+}
 
 func (a *app) splitCommand(text string) bool {
 	fields := strings.Fields(text)
@@ -15,18 +29,30 @@ func (a *app) splitCommand(text string) bool {
 		return false
 	}
 	switch fields[0] {
+	case "/layout":
+		if a.classic() {
+			a.bufferLayoutDialog()
+		} else {
+			a.message("Buffer layouts require Classic")
+		}
+		return true
 	case "/split":
+		if len(fields) == 1 && a.classic() {
+			a.bufferLayoutDialog()
+			return true
+		}
 		if len(fields) > 3 {
 			a.message("Usage: /split [horizontal|vertical] [buffer]")
 			return true
 		}
+		horizontal := a.splitHorizontal
 		bufferName := ""
 		if len(fields) > 1 {
 			switch fields[1] {
 			case "horizontal":
-				a.splitHorizontal = true
+				horizontal = true
 			case "vertical":
-				a.splitHorizontal = false
+				horizontal = false
 			default:
 				bufferName = fields[1]
 			}
@@ -43,14 +69,16 @@ func (a *app) splitCommand(text string) bool {
 		} else {
 			target, ok = a.nextSplitSelection()
 		}
-		if !ok {
+		if !ok || (a.classic() && target == a.selected) {
 			a.message("Choose another buffer with /split [buffer]")
 			return true
 		}
 		if a.splitSelection.n == nil {
-			a.splitActive = false
+			a.splitActive = a.classic()
 		}
+		a.splitHorizontal = horizontal
 		a.splitSelection = target
+		a.emitLayout()
 		a.relayout()
 		a.render()
 		a.saveLayout()
@@ -86,6 +114,7 @@ func (a *app) splitCommand(text string) bool {
 		}
 		a.splitSelection = selection{}
 		a.splitActive = false
+		a.emitLayout()
 		a.relayout()
 		a.render()
 		return true
@@ -94,10 +123,14 @@ func (a *app) splitCommand(text string) bool {
 }
 
 // focusSplit makes the inactive pane active without changing either pane's
-// physical location. The chat widgets are swapped as logical roles only; the
-// existing flex keeps each buffer where the user saw it.
+// physical location. Classic uses the same path as selecting a visible buffer
+// from the tree. The bordered layout swaps the two chat widgets in place.
 func (a *app) focusSplit() {
 	if a.splitSelection.n == nil || isMentions(a.splitSelection) {
+		return
+	}
+	if a.classic() {
+		a.jumpTo(a.splitSelection)
 		return
 	}
 	current := a.selected
@@ -188,7 +221,7 @@ func (a *app) renderSplit() {
 	lines := make([]string, 0, len(b.Entries))
 	hideEvents := a.eventsHidden(a.splitSelection)
 	var previous time.Time
-	for _, e := range b.Entries {
+	for _, e := range a.displayEntries(b.Entries, "", hideEvents) {
 		if hideEvents && e.Kind.Hideable() {
 			continue
 		}
@@ -198,7 +231,21 @@ func (a *app) renderSplit() {
 		previous = e.At
 		lines = append(lines, a.entryText(e))
 	}
-	title := tview.Escape(clean(n.displayName() + " / " + n.bufferPath(b.Name)))
+	label := n.displayName() + " / " + n.bufferPath(b.Name)
+	if a.classic() {
+		if a.badgeShown(n, b) {
+			unread, highlights := a.badgeCounts(n, b)
+			badge := strconv.Itoa(unread)
+			if highlights > 0 {
+				badge += "!"
+			}
+			label = badge + " " + label
+		}
+		if b.Topic != "" {
+			label += "  " + appearance.Plain(b.Topic)
+		}
+	}
+	title := tview.Escape(clean(label))
 	a.splitChat.SetTitle(" " + title + " ")
 	a.splitChat.SetText(strings.Join(lines, "\n"))
 	a.splitChat.ScrollToEnd()

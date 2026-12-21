@@ -104,6 +104,9 @@ func (a *app) typingTicker() {
 		case <-a.ctx.Done():
 			return
 		case <-t.C:
+			if a.retryWatch.Load() {
+				a.post(func() { a.refreshConnectionBanner() })
+			}
 			if !a.typingWatch.Load() {
 				continue
 			}
@@ -146,6 +149,13 @@ func (a *app) typingBuffer() string {
 func (a *app) typingChanged() {
 	if a.typingQuiet {
 		return
+	}
+	if s := a.selected; s.n != nil && !isVirtual(s) && s.name != "Server" {
+		if s.n.recovery.Active {
+			a.view(s).heldDraft = plainDraft(a.input.GetText())
+		} else if a.input.GetText() == "" {
+			a.view(s).heldDraft = false
+		}
 	}
 	if a.typingNet != nil && a.typingNet != a.selected.n {
 		a.sendTyping(a.typingNet, a.typingSender.Stop())

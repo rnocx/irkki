@@ -11,6 +11,7 @@ import (
 	"net"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/rnocx/irkki/internal/otr"
@@ -69,15 +70,23 @@ type Config struct {
 	OTRAccount string
 }
 type Event struct {
-	Message Message
-	History *HistoryBatch
-	Err     error
-	Status  string
+	Message  Message
+	Netsplit bool
+	History  *HistoryBatch
+	Err      error
+	Status   string
 	// StatusPeer is the person a status line is about, when it belongs in their
 	// conversation rather than the Server buffer. OTR notices use it.
 	StatusPeer string
 }
+
+// Latency returns the latest keepalive round trip, or zero before the first reply.
+func (c *Client) Latency() time.Duration { return time.Duration(c.latency.Load()) }
+
 type Client struct {
+	pings                                pingWindow
+	lastReply                            atomic.Int64
+	latency                              atomic.Int64
 	otrWireMu                            sync.Mutex
 	otrWireAt                            time.Time
 	otrWireEvery                         time.Duration
@@ -287,6 +296,7 @@ func (c *Client) Run(ctx context.Context, events chan<- Event) {
 	}
 	registered := make(chan struct{})
 	ready := false
+	var sent atomic.Pointer[time.Time]
 	pingToken := fmt.Sprintf("irkki-%d", time.Now().UnixNano())
 	go func() {
 		select {
@@ -313,6 +323,10 @@ func (c *Client) Run(ctx context.Context, events chan<- Event) {
 					continue
 				}
 				lastPing = now
+				stamp := time.Now()
+				if sent.Swap(&stamp) != nil {
+					c.pings.add(PingSample{At: stamp, Missed: true})
+				}
 				if err := c.write("PING :" + pingToken); err != nil {
 					c.Close()
 					return
@@ -330,6 +344,7 @@ func (c *Client) Run(ctx context.Context, events chan<- Event) {
 			}
 			continue
 		}
+		c.lastReply.Store(time.Now().UnixNano())
 		delete(m.Tags, otr.LockTag) // only our own OTR layer may say a line was encrypted
 		if ready {
 			_ = c.conn.SetReadDeadline(time.Now().Add(timeout))
@@ -339,6 +354,12 @@ func (c *Client) Run(ctx context.Context, events chan<- Event) {
 			return
 		}
 		if m.Command == "PONG" && len(m.Params) > 0 && m.Params[len(m.Params)-1] == pingToken {
+			if start := sent.Swap(nil); start != nil {
+				now := time.Now()
+				rtt := now.Sub(*start)
+				c.latency.Store(int64(rtt))
+				c.pings.add(PingSample{At: now, RTT: rtt})
+			}
 			continue
 		}
 		if m.Command == "PING" && len(m.Params) > 0 {
@@ -379,6 +400,9 @@ func (c *Client) Run(ctx context.Context, events chan<- Event) {
 			emit(Event{Err: err})
 			return
 		} else if handled {
+			if m.Command == "BATCH" && len(m.Params) >= 2 && strings.HasPrefix(m.Params[0], "+") && m.Params[1] == "netsplit" && m.Tags["batch"] == "" && !emit(Event{Netsplit: true}) {
+				return
+			}
 			if history != nil && !emit(Event{History: history}) {
 				return
 			}
@@ -450,6 +474,9 @@ func (c *Client) Run(ctx context.Context, events chan<- Event) {
 	}
 	if ctx.Err() == nil {
 		err := scanner.Err()
+		if timeout, ok := err.(net.Error); ok && timeout.Timeout() && sent.Swap(nil) != nil {
+			c.pings.add(PingSample{At: time.Now(), Missed: true})
+		}
 		if err == nil {
 			err = errors.New("server closed the connection")
 		}

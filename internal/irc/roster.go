@@ -25,6 +25,7 @@ type membership struct {
 	info  UserInfo
 }
 type channelMembers struct {
+	flags   string
 	users   map[string]*membership
 	loading bool
 	removed map[string]bool
@@ -263,13 +264,19 @@ func (r *Roster) Apply(m Message, self string) {
 				c.users[r.key(p[0])].info = old.info
 			}
 		}
-	case "MODE":
+	case "MODE", "324":
+		if m.Command == "324" && len(p) >= 3 {
+			p = p[1:]
+		}
 		if len(p) < 2 {
 			return
 		}
 		c := r.channels[r.key(p[0])]
 		if c == nil {
 			return
+		}
+		if m.Command == "324" {
+			c.flags = ""
 		}
 		adding := true
 		arg := 2
@@ -283,6 +290,13 @@ func (r *Roster) Apply(m Message, self string) {
 				continue
 			}
 			prefix := strings.IndexByte(r.prefixModes, mode) >= 0
+			if !prefix && strings.IndexByte(r.channelModes[3], mode) >= 0 {
+				if adding && strings.IndexByte(c.flags, mode) < 0 {
+					c.flags += string(mode)
+				} else if !adding {
+					c.flags = strings.ReplaceAll(c.flags, string(mode), "")
+				}
+			}
 			consumes := prefix || strings.IndexByte(r.channelModes[0]+r.channelModes[1], mode) >= 0 || (adding && strings.IndexByte(r.channelModes[2], mode) >= 0)
 			if !consumes {
 				continue
@@ -406,4 +420,12 @@ func (r *Roster) ReplaceMembers(channel string, members []Member) {
 			u.info = member.UserInfo
 		}
 	}
+}
+
+// ChannelFlags reports observed argument-free modes, never channel keys.
+func (r *Roster) ChannelFlags(name string) string {
+	if c := r.channels[r.key(name)]; c != nil && c.flags != "" {
+		return "+" + c.flags
+	}
+	return ""
 }

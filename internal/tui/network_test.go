@@ -3,9 +3,9 @@ package tui
 import (
 	"bufio"
 	"fmt"
-	"github.com/rnocx/irkki/internal/core"
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
+	"github.com/rnocx/irkki/internal/core"
 	"net"
 	"strings"
 	"sync"
@@ -89,7 +89,7 @@ func TestTerminalConnectJoinAndSend(t *testing.T) {
 			if strings.Contains(strings.Join(b.Lines, "\n"), "hello from server") {
 				a.selected = selection{n, "#go"}
 				a.render()
-				if !strings.Contains(a.nicks.GetText(true), "@ owner") {
+				if !strings.Contains(a.nicks.GetText(true), "@owner") {
 					t.Error("nicklist missing highest mode")
 				}
 				a.send("hello back")

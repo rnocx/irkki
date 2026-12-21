@@ -91,6 +91,18 @@ func (s *Script) apiWindow(L *lua.LState) int {
 			w.WindowPrint(name, title, text)
 		}
 	}))
+	h.RawSetString("button", method(func(L *lua.LState) {
+		label, command := checkText(L, 2), L.CheckString(3)
+		info, ok := s.mgr.Command(command)
+		if !ok || info.Script != name || len(label) > 32 || label == "" {
+			L.RaiseError("expected a short label and this script's registered /command")
+		}
+		if host, ok := w.(interface {
+			WindowButton(string, string, string, string)
+		}); ok {
+			host.WindowButton(name, title, label, command)
+		}
+	}))
 	h.RawSetString("clear", method(func(*lua.LState) { w.WindowClear(name, title) }))
 	h.RawSetString("show", method(func(*lua.LState) { w.WindowShow(name, title) }))
 	h.RawSetString("close", method(func(*lua.LState) {

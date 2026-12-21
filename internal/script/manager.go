@@ -22,6 +22,8 @@ type Manager struct {
 	Report func(script, msg string)
 	// Host connects scripts to the frontend. Set it before loading scripts.
 	Host Host
+	// Trace reports completed callbacks without their arguments. Set before loading.
+	Trace func(name, event string, err error)
 	// Resolve looks up a host for irkki.http. Nil uses the system resolver.
 	Resolve func(ctx context.Context, host string) ([]netip.Addr, error)
 	// CatalogBase is where the official scripts are published. Empty uses the
@@ -92,6 +94,9 @@ func (m *Manager) loadLocked(name string) error {
 	}
 	if m.needsApproval(src.header) {
 		return &ApprovalError{Header: src.header}
+	}
+	if err := m.checkDependencies(src.header); err != nil {
+		return err
 	}
 	s := newScript(src, m)
 	if err := s.run(); err != nil {
@@ -335,7 +340,7 @@ func (m *Manager) logDir(name string) string  { return filepath.Join(m.Root, "lo
 
 // Close unloads everything.
 func (m *Manager) Close() {
-	m.closeOnce.Do(func() { close(m.done) })
+	m.closeOnce.Do(func() { close(m.done); m.notify(emitJob{event: "shutdown"}) })
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, n := range append([]string(nil), m.order...) {

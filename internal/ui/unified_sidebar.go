@@ -115,6 +115,14 @@ func (s *workspace) unseenMentions() int {
 
 // openRow is what clicking a pane row does.
 func (s *workspace) openRow(kind string) {
+	if kind == "catchup" {
+		s.active.view.openReview("Unread", "", false)
+		return
+	}
+	if kind == "saved" {
+		s.active.view.openReview("Saved", "", false)
+		return
+	}
 	if kind == "scripts" {
 		s.showScripts()
 		return
@@ -157,6 +165,9 @@ func (s *workspace) toggleGroup(v *view) {
 	s.refreshTree()
 }
 func (s *workspace) refreshTree() {
+	if s.review != nil && s.review.query == nil && !s.syncing {
+		s.review.refresh()
+	}
 	s.selectionChanged()
 	if !s.unified || s.active == nil || s.syncing {
 		return
@@ -315,6 +326,16 @@ func (r *sidebarItem) set(entry sidebarEntry) {
 		if isWindowPane(entry.pane) {
 			label = v.workspace.windowLabel(entry.pane)
 		}
+		if entry.pane == "catchup" {
+			label = "Catch up"
+			unseen = v.workspace.catchCount()
+			if unseen > 0 {
+				label += fmt.Sprintf(" · %d", unseen)
+			}
+		}
+		if entry.pane == "saved" {
+			label = "Saved"
+		}
 		if entry.pane == "mentions" {
 			label, unseen = "Mentions", v.workspace.unseenMentions()
 			if unseen > 0 {
@@ -391,6 +412,7 @@ func (r *sidebarItem) set(entry sidebarEntry) {
 }
 func (v *view) toggleBuffers() {
 	value := !v.buffersCollapsed
+	v.workspace.emitScript("layout_changed", map[string]any{"network": v.profile.Name, "buffer": v.target, "members": !v.nicksCollapsed, "networks": !value, "split": "", "horizontal": false})
 	if v.workspace != nil {
 		for _, n := range v.workspace.networks {
 			n.view.buffersCollapsed = value
@@ -403,6 +425,7 @@ func (v *view) toggleBuffers() {
 }
 func (v *view) toggleNicks() {
 	value := !v.nicksCollapsed
+	v.workspace.emitScript("layout_changed", map[string]any{"network": v.profile.Name, "buffer": v.target, "members": !value, "networks": !v.buffersCollapsed, "split": "", "horizontal": false})
 	if v.workspace != nil {
 		for _, n := range v.workspace.networks {
 			n.view.nicksCollapsed = value

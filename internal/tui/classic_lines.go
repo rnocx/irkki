@@ -4,6 +4,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
 
 	"github.com/rnocx/irkki/internal/appearance"
@@ -80,7 +81,6 @@ func mentionSource(text string) (source, rest string, ok bool) {
 }
 
 const (
-	classicClock    = 8  // HH:MM:SS
 	classicNickMin  = 3  // wide enough for the "-->" marker
 	classicNickMax  = 16 // longer nicks are cut with a "+"
 	classicSepWidth = 3  // " │ "
@@ -118,10 +118,13 @@ func (a *app) prepareRows(entries []core.Entry, view *tview.TextView) {
 	}
 	_, _, width, _ := view.GetInnerRect()
 	a.rowWidth = width
+	if a.narrow(100) {
+		a.rowNickWidth = min(10, a.rowNickWidth)
+	}
 	// In a narrow pane the nick column may take at most a third of what is
 	// left after the clock and the bar, so the text keeps room.
 	if width >= 20 {
-		a.rowNickWidth = min(a.rowNickWidth, max(classicNickMin, (width-classicClock-1-classicSepWidth)/3))
+		a.rowNickWidth = min(a.rowNickWidth, max(classicNickMin, (width-len(a.clockFormat())-1-classicSepWidth)/3))
 	}
 }
 
@@ -133,9 +136,16 @@ func (a *app) classicEntry(e core.Entry) string {
 	if at.IsZero() {
 		at = time.Now()
 	}
+	bg := a.backgroundColor()
+	if e.Highlight && p.Kind != lineEvent {
+		bg = tc(a.palette.Selection)
+		if a.visual.Theme == "Irkki" {
+			bg = tcell.NewHexColor(0x322535)
+		}
+	}
 	dim := a.dimColor()
 	dimTag := "[" + dim.String() + "::BUILDSR]"
-	stamp := dimTag + at.Local().Format("15:04:05") + "[-:-:BUILDSR]"
+	stamp := dimTag + at.Local().Format(a.clockFormat()) + "[-:-:BUILDSR]"
 	var label, color, body string
 	flags := "BUILDSR"
 	switch p.Kind {
@@ -145,7 +155,7 @@ func (a *app) classicEntry(e core.Entry) string {
 		if a.visual.ColorChat {
 			color = a.nickColor(p.Nick).String()
 		}
-		body = a.lockGlyph(e.Lock) + a.formatted(p.Body)
+		body = a.lockGlyph(e.Lock) + a.formattedOn(p.Body, bg)
 	case lineEvent:
 		label = p.Marker
 		color = dim.String()
@@ -156,7 +166,7 @@ func (a *app) classicEntry(e core.Entry) string {
 	default:
 		label = p.Marker
 		color = dim.String()
-		body = a.formatted(p.Body)
+		body = a.formattedOn(p.Body, bg)
 	}
 	if e.Highlight && p.Kind != lineEvent {
 		color = tc(appearance.Readable(a.palette.ANSI[1], a.palette)).String()
@@ -167,7 +177,7 @@ func (a *app) classicEntry(e core.Entry) string {
 	}
 	pad := strings.Repeat(" ", max(0, a.rowNickWidth-cellWidth(label)))
 	head := stamp + " " + pad + "[" + color + "::" + flags + "]" + tview.Escape(clean(label)) + "[-:-:BUILDSR] " + dimTag + "│[-:-:BUILDSR] "
-	indent := strings.Repeat(" ", classicClock+1+a.rowNickWidth+classicSepWidth)
+	indent := strings.Repeat(" ", len(a.clockFormat())+1+a.rowNickWidth+classicSepWidth)
 	avail := a.rowWidth - len(indent)
 	if a.rowWidth < 20 || avail < 10 {
 		return head + body
@@ -181,6 +191,11 @@ func (a *app) classicEntry(e core.Entry) string {
 			lines[i] = head + lines[i]
 		} else {
 			lines[i] = indent + lines[i]
+		}
+		if e.Highlight && p.Kind != lineEvent {
+			fill := "[:" + bg.String() + "]"
+			padding := strings.Repeat(" ", max(0, a.rowWidth-cellWidth(lines[i])))
+			lines[i] = fill + strings.ReplaceAll(lines[i], "[-:-:BUILDSR]", "[-:-:BUILDSR]"+fill) + fill + padding + "[-:-:BUILDSR]"
 		}
 	}
 	return strings.Join(lines, "\n")

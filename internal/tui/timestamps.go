@@ -1,9 +1,9 @@
 package tui
 
 import (
+	"github.com/rivo/tview"
 	"github.com/rnocx/irkki/internal/appearance"
 	"github.com/rnocx/irkki/internal/core"
-	"github.com/rivo/tview"
 	"strings"
 	"time"
 )
@@ -52,5 +52,9 @@ func (a *app) highlightRow(row string) string {
 
 // dayLine is the date-change separator shown between entries of different days.
 func (a *app) dayLine(at time.Time) string {
-	return "[" + tc(appearance.Readable(a.palette.ANSI[8], a.palette)).String() + "::BUILDSR]" + tview.Escape("──── "+core.DayLabel(at)+" ────") + "[-:-:BUILDSR]"
+	label := "──── " + core.DayLabel(at) + " ────"
+	if a.classic() && a.rowWidth > 0 {
+		label = fitCells(label, a.rowWidth)
+	}
+	return "[" + tc(appearance.Readable(a.palette.ANSI[8], a.palette)).String() + "::BUILDSR]" + tview.Escape(label) + "[-:-:BUILDSR]"
 }

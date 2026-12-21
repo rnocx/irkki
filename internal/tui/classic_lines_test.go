@@ -158,7 +158,7 @@ func TestClassicWrappedLinesHangUnderTheText(t *testing.T) {
 		return utf8.RuneCountInString(line[:i])
 	}
 	text := column(grid[start], "this is a deliberately")
-	cont := column(grid[start+1], "to wrap")
+	cont := column(grid[start+1], "across more")
 	if text < 0 || cont < 0 || text != cont {
 		t.Fatalf("continuation starts at column %d, text at %d\n%s\n%s", cont, text, grid[start], grid[start+1])
 	}

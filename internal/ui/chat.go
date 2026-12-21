@@ -25,10 +25,11 @@ const mentionLimit = 300
 
 type chatLine struct {
 	ID                             uint64
+	groupOpen                      bool // Expansion belongs to the first retained line in a group.
 	At                             time.Time
 	Author, Text                   string
 	Account, MessageID             string
-	Highlight, Action              bool
+	Highlight, Action, Saved       bool
 	Historical, ServerTime, Unread bool
 	Kind                           core.EventKind
 	Lock                           otr.Lock // the padlock shown beside the nick
@@ -141,7 +142,12 @@ func (v *view) addLine(target string, line chatLine, incoming bool) {
 	}
 	evicted := len(v.history[target]) >= historyLimit
 	firstLine := len(v.history[target]) == 0
-	lines := append(v.history[target], line)
+	old := v.history[target]
+	rebuildHead := evicted && (old[0].Kind.Hideable() || v.divider != 0 || v.recoveredID(target) != 0 || core.DayChanged(old[0].At, old[1].At))
+	if evicted && old[0].groupOpen && v.eventEnd(old, 0, v.recoveredID(target)) > 1 {
+		old[1].groupOpen = true
+	}
+	lines := append(old, line)
 	if len(lines) > historyLimit {
 		lines = lines[len(lines)-historyLimit:]
 	}
@@ -166,10 +172,19 @@ func (v *view) addLine(target string, line chatLine, incoming bool) {
 	}
 	if target == v.target {
 		hideEvent := (v.hideEvents || v.profile.BufferFlag(v.roster, target, core.FlagHideEvents)) && line.Kind.Hideable()
+		// A busy channel may receive hundreds of consecutive membership
+		// events. Update just the summary while the end of the feed is folded.
+		tail := v.foldedTail
+		v.foldedTail = nil
 		switch {
+		case tail != nil && !evicted && len(old) >= v.tailStart+2 && !hideEvent && line.Kind.Hideable() && !line.Highlight && !core.DayChanged(old[len(old)-1].At, line.At):
+			tail.SetText(eventSummary(lines[v.tailStart:]))
+			v.foldedTail = tail
 		case hideEvent && !evicted && !firstLine && v.search.Text == "":
 			// Hidden line, nothing evicted: the feed looks the same.
-		case hideEvent || v.search.Text != "" || (evicted && v.divider != 0):
+		case hideEvent || v.search.Text != "" || rebuildHead ||
+			!firstLine && (core.DayChanged(old[len(old)-1].At, line.At) ||
+				!v.individualEvents && line.Kind.Hideable() && old[len(old)-1].Kind.Hideable()):
 			v.renderLines()
 		default:
 			offset := v.scroll.Offset
@@ -246,10 +261,16 @@ func (v *view) renderLines() {
 	offset := v.scroll.Offset
 	objects := make([]fyne.CanvasObject, 0, len(v.history[v.target])+1)
 	count := 0
+	recoveredID := v.recoveredID(v.target)
 	query := strings.ToLower(v.search.Text)
 	hideHere := v.profile.BufferFlag(v.roster, v.target, core.FlagHideEvents)
 	var prevAt time.Time
-	for _, line := range v.history[v.target] {
+	lines := v.history[v.target]
+	group := query == "" && !v.individualEvents && !v.hideEvents && !hideHere
+	v.foldedTail = nil
+	groups, expanded := 0, 0
+	for i := 0; i < len(lines); i++ {
+		line := lines[i]
 		if query != "" && !strings.Contains(strings.ToLower(line.Author+" "+plainIRC(line.Text)), query) {
 			continue
 		}
@@ -263,18 +284,40 @@ func (v *view) renderLines() {
 			objects = append(objects, horizontalInset(container.NewBorder(nil, nil, newRule(), newRule(), day), 0, 4))
 		}
 		prevAt = line.At
+		if recoveredID != 0 && line.ID == recoveredID && query == "" {
+			marker := canvas.NewText("Recovered history", accent)
+			marker.TextSize = 11
+			objects = append(objects, container.NewBorder(nil, nil, nil, marker, newRule()))
+		}
 		if line.ID == v.divider && query == "" {
 			marker := canvas.NewText("New messages", accent)
 			marker.TextSize = 11
 			marker.TextStyle.Bold = true
 			objects = append(objects, horizontalInset(container.NewBorder(nil, nil, nil, horizontalInset(marker, 8, 2), newRule()), 0, 4))
 		}
-		objects = append(objects, v.cachedMessageRow(line))
-		count++
+		end := i + 1
+		if group && line.Kind.Hideable() {
+			end = v.eventEnd(lines, i, recoveredID)
+		}
+		if end-i >= 2 {
+			groups++
+			objects = append(objects, v.groupRow(lines[i:end], i))
+			if !line.groupOpen {
+				i = end - 1
+				continue
+			}
+			expanded++
+		}
+		for _, item := range lines[i:end] {
+			objects = append(objects, v.cachedMessageRow(item))
+			count++
+		}
+		i = end - 1
 	}
 	// Publish once: Add/RemoveAll each trigger layout, making a rebuild quadratic.
 	v.clearRowSelection()
 	v.feed.Objects = objects
+	v.updateGroupButton(groups, expanded)
 	if len(v.history[v.target]) == 0 {
 		v.empty.Show()
 	} else {
@@ -289,6 +332,7 @@ func (v *view) render() {
 		v.paintPaneHeader(v.workspace.pane)
 		return
 	}
+	v.windowAction.Hide()
 	v.title.Text = v.target
 	if !isChannel(v.target) && v.workspace != nil && v.workspace.unified && v.profile.Name != "" {
 		v.title.Text = v.profile.Name + " / " + v.target
@@ -424,29 +468,27 @@ func (m *messageBox) copyText() string {
 		b.WriteString("* " + line.Author + " " + text)
 	default:
 		name := m.view.nickText(line.Author)
-		if m.view.nickPrefix == "" && m.view.nickSuffix == "" {
-			name = "<" + name + ">" // copied text keeps the usual IRC look
-		}
 		b.WriteString(name + " " + text)
 	}
 	return b.String()
 }
 
 func (m *messageBox) CreateRenderer() fyne.WidgetRenderer { return widget.NewSimpleRenderer(m.shell) }
-func (m *messageBox) TappedSecondary(e *fyne.PointEvent) {
-	var items []*fyne.MenuItem
-	if len(m.view.selRows) > 0 {
-		items = append(items, fyne.NewMenuItem("Copy selected lines", func() { m.view.w.Clipboard().SetContent(m.view.selectedRowsText()) }))
-	}
-	items = append(items, fyne.NewMenuItem("Copy message", func() { m.view.w.Clipboard().SetContent(plainIRC(m.line.Text)) }))
+func (m *messageBox) DoubleTapped(*fyne.PointEvent) {
 	if m.selectText != nil {
-		items = append(items, fyne.NewMenuItem("Select text", m.selectText))
+		m.selectText()
 	}
-	if link := linkPattern.FindString(m.line.Text); link != "" {
-		items = append(items, fyne.NewMenuItem("Copy link", func() { m.view.w.Clipboard().SetContent(strings.TrimRight(link, ".,!?;:)]}")) }))
-	}
-	widget.ShowPopUpMenuAtPosition(fyne.NewMenu("Message", items...), m.view.w.Canvas(), e.AbsolutePosition)
 }
+
+type lineStamp struct {
+	widget.BaseWidget
+	label  *canvas.Text
+	toggle func()
+}
+
+func (t *lineStamp) CreateRenderer() fyne.WidgetRenderer { return widget.NewSimpleRenderer(t.label) }
+func (t *lineStamp) Tapped(*fyne.PointEvent)             { t.toggle() }
+
 func (v *view) messageRow(line chatLine) fyne.CanvasObject {
 	var author fyne.CanvasObject
 	label := v.nickText(line.Author)
@@ -461,12 +503,23 @@ func (v *view) messageRow(line chatLine) fyne.CanvasObject {
 		author = textLabel("--", 13, muted, false)
 	} else {
 		tag := v.nickTag(line.Author, label)
+		if v.workspace != nil {
+			tag.find = func() { v.openReview("Search", "from:"+line.Author, false) }
+		}
 		tag.compact = true
 		author = tag
 	}
 	var stamp fyne.CanvasObject
 	if v.timestamps {
-		stamp = textLabel(line.At.Format("15:04:05"), 13, muted, false)
+		ref := mentionRef{Buffer: v.target, ID: line.ID}
+		label := textLabel(line.At.Format("15:04"), 13, muted, false)
+		if line.Saved {
+			label.Color = accent
+			label.TextStyle.Bold = true
+		}
+		t := &lineStamp{label: label, toggle: func() { v.toggleSaved(ref) }}
+		t.ExtendBaseWidget(t)
+		stamp = t
 	}
 	if tag, ok := author.(*nickTag); ok {
 		tag.text.Alignment = fyne.TextAlignTrailing
@@ -527,6 +580,7 @@ type nickTag struct {
 	prefixText  *canvas.Text
 	text        *canvas.Text
 	fontSize    float32
+	find        func()
 	action      func(string, fyne.Position)
 }
 
@@ -538,7 +592,13 @@ func (n *nickTag) set(nick, label string) {
 	n.text.TextSize = activeFontSize
 	n.Refresh()
 }
-func (n *nickTag) Tapped(e *fyne.PointEvent)           { n.action(n.nick, e.AbsolutePosition) }
+func (n *nickTag) Tapped(e *fyne.PointEvent) {
+	if n.find != nil {
+		n.find()
+		return
+	}
+	n.action(n.nick, e.AbsolutePosition)
+}
 func (n *nickTag) TappedSecondary(e *fyne.PointEvent)  { n.action(n.nick, e.AbsolutePosition) }
 func (n *nickTag) CreateRenderer() fyne.WidgetRenderer { return &nickRenderer{tag: n} }
 

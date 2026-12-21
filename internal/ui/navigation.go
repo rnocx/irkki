@@ -13,6 +13,7 @@ import (
 )
 
 func (v *view) selectBuffer(target string) {
+	v.clearReviewBack()
 	if v.workspace != nil {
 		v.workspace.closePane()
 	}
@@ -280,6 +281,14 @@ func (v *view) findLine(ref mentionRef) (chatLine, bool) {
 	return chatLine{}, false
 }
 func (v *view) toggleSearch() {
+	if v.workspace != nil {
+		if v.workspace.pane == "find" {
+			v.workspace.closePane()
+		} else {
+			v.openReview("Search", "", false)
+		}
+		return
+	}
 	if v.searchBar.Visible() {
 		v.search.SetText("")
 		v.searchBar.Hide()
@@ -331,5 +340,6 @@ func (v *view) installShortcuts() {
 			v.w.Canvas().AddShortcut(shortcut, func(fyne.Shortcut) { fn() })
 		}
 	}
+	v.installScriptKeys()
 	v.installViewMenu(keys)
 }

@@ -11,15 +11,30 @@ import (
 // Config is Irkki's shared, human-editable configuration. Secrets are kept in
 // the OS keyring, or in an encrypted file, and are deliberately not represented here.
 type Config struct {
-	Version           int              `toml:"version,omitempty"`
-	BindHost          string           `toml:"bind_host,omitempty"`
-	CredentialStore   string           `toml:"credential_store,omitempty"` // auto, keychain or file
-	HighlightKeywords []string         `toml:"highlight_keywords,omitempty"`
-	IgnoreRules       []string         `toml:"ignore_rules,omitempty"` // terminal client
-	Profiles          []Profile        `toml:"profiles"`
-	Theme             ThemeSettings    `toml:"theme"`
-	Sharing           *SharingSettings `toml:"sharing,omitempty"`
-	History           *HistorySettings `toml:"history,omitempty"`
+	Version           int               `toml:"version,omitempty"`
+	BindHost          string            `toml:"bind_host,omitempty"`
+	CredentialStore   string            `toml:"credential_store,omitempty"` // auto, keychain or file
+	HighlightKeywords []string          `toml:"highlight_keywords,omitempty"`
+	IgnoreRules       []string          `toml:"ignore_rules,omitempty"` // terminal client
+	ScriptKeys        map[string]string `toml:"script_keys,omitempty"`
+	HideScriptStatus  bool              `toml:"hide_script_status,omitempty"`
+	BufferLayouts     []BufferLayout    `toml:"buffer_layouts,omitempty"`
+	Profiles          []Profile         `toml:"profiles"`
+	Theme             ThemeSettings     `toml:"theme"`
+	Sharing           *SharingSettings  `toml:"sharing,omitempty"`
+	History           *HistorySettings  `toml:"history,omitempty"`
+}
+
+// BufferLayout stores destinations and geometry only. Drafts remain in memory.
+type BufferLayout struct {
+	Name         string `toml:"name"`
+	Profile      string `toml:"profile"`
+	Buffer       string `toml:"buffer"`
+	OtherProfile string `toml:"other_profile,omitempty"`
+	OtherBuffer  string `toml:"other_buffer,omitempty"`
+	Horizontal   bool   `toml:"horizontal,omitempty"`
+	OtherPercent int    `toml:"other_percent,omitempty"`
+	ActiveSecond bool   `toml:"active_second,omitempty"`
 }
 
 // SharingSettings holds the default hosts for file uploads and encrypted
@@ -32,29 +47,40 @@ type SharingSettings struct {
 	PrivateBinServer string `toml:"privatebin_server,omitempty"` // base URL of a PrivateBin install
 }
 
+// CatchUpChannel identifies a channel by the connection and the backend buffer name.
+type CatchUpChannel struct {
+	Profile string `toml:"profile"`
+	Buffer  string `toml:"buffer"`
+}
+
 type ThemeSettings struct {
-	Name            string        `toml:"name,omitempty"`
-	ThemeBackground bool          `toml:"theme_background"`
-	ColorNicks      bool          `toml:"color_nicks"`
-	ColorChat       bool          `toml:"color_chat"`
-	HideBuffers     bool          `toml:"hide_buffers"`
-	HideNicks       bool          `toml:"hide_nicks"`
-	HideEvents      bool          `toml:"hide_events"`
-	HideMentions    bool          `toml:"hide_mentions"`
-	HideScripts     bool          `toml:"hide_scripts"`
-	ShowNumbers     bool          `toml:"show_numbers"`
-	ShowTyping      bool          `toml:"show_typing"`
-	SendTyping      bool          `toml:"send_typing"`
-	Notify          string        `toml:"notify,omitempty"`      // off, desktop, terminal or bell
-	NickPrefix      string        `toml:"nick_prefix,omitempty"` // text before a nick in chat, such as "<" (config file only)
-	NickSuffix      string        `toml:"nick_suffix,omitempty"` // text after a nick in chat, such as ">" (config file only)
-	ShowModes       bool          `toml:"show_modes,omitempty"`  // put the nick's highest status symbol before it, such as ~ or @
-	SplitHorizontal bool          `toml:"split_horizontal"`
-	SplitRatio      int           `toml:"split_ratio"`
-	SplitActivePane bool          `toml:"split_active_pane"`
-	ClassicLayout   bool          `toml:"classic_layout"`
-	Widths          [2]int        `toml:"widths,omitempty"`
-	CustomThemes    []CustomTheme `toml:"custom_themes,omitempty"`
+	Name            string           `toml:"name,omitempty"`
+	ThemeBackground bool             `toml:"theme_background"`
+	ColorNicks      bool             `toml:"color_nicks"`
+	ColorChat       bool             `toml:"color_chat"`
+	HideBuffers     bool             `toml:"hide_buffers"`
+	HideNicks       bool             `toml:"hide_nicks"`
+	HideEvents      bool             `toml:"hide_events"`
+	CatchUpMode     string           `toml:"catch_up_mode,omitempty"`
+	CatchUpChannels []CatchUpChannel `toml:"catch_up_channels,omitempty"`
+	CatchUp         bool             `toml:"catch_up,omitempty"`
+	StatusFields    string           `toml:"status_fields,omitempty"`
+	ExpandEvents    bool             `toml:"expand_events,omitempty"`
+	HideMentions    bool             `toml:"hide_mentions"`
+	HideScripts     bool             `toml:"hide_scripts"`
+	ShowNumbers     bool             `toml:"show_numbers"`
+	ShowTyping      bool             `toml:"show_typing"`
+	SendTyping      bool             `toml:"send_typing"`
+	Notify          string           `toml:"notify,omitempty"`      // off, desktop, terminal or bell
+	NickPrefix      string           `toml:"nick_prefix,omitempty"` // text before a nick in chat, such as "<" (config file only)
+	NickSuffix      string           `toml:"nick_suffix,omitempty"` // text after a nick in chat, such as ">" (config file only)
+	ShowModes       bool             `toml:"show_modes,omitempty"`  // put the nick's highest status symbol before it, such as ~ or @
+	SplitHorizontal bool             `toml:"split_horizontal"`
+	SplitRatio      int              `toml:"split_ratio"`
+	SplitActivePane bool             `toml:"split_active_pane"`
+	ClassicLayout   bool             `toml:"classic_layout"`
+	Widths          [2]int           `toml:"widths,omitempty"`
+	CustomThemes    []CustomTheme    `toml:"custom_themes,omitempty"`
 }
 
 type CustomTheme struct {
@@ -83,13 +109,10 @@ func LoadConfig() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	data, err := os.ReadFile(path)
+	cfg, err := loadConfigAt(path)
 	if err == nil {
-		var cfg Config
-		_, err = toml.Decode(string(data), &cfg)
-		mergeState(&cfg, path)
 		migrateSessionProfiles(cfg.Profiles)
-		return cfg, err
+		return cfg, nil
 	}
 	if !errors.Is(err, os.ErrNotExist) {
 		return Config{}, err
@@ -100,10 +123,12 @@ func LoadConfig() (Config, error) {
 	}
 	profiles, err := loadJSONProfiles(legacy)
 	if err != nil {
-		return Config{}, err
+		return cfg, err
 	}
 	migrateSessionProfiles(profiles)
-	return Config{Version: 1, Profiles: profiles}, nil
+	cfg.Version = 1
+	cfg.Profiles = profiles
+	return cfg, nil
 }
 
 // migrateSessionProfiles moves profiles saved for the removed Injected session
@@ -159,11 +184,12 @@ func UpdateConfig(update func(*Config) error) error {
 }
 
 func loadConfigAt(path string) (Config, error) {
+	// Decode over the defaults so an explicit false survives later saves.
+	cfg := Config{Theme: ThemeSettings{ClassicLayout: true, ThemeBackground: true, ColorChat: true, ColorNicks: true, ShowTyping: true}}
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return Config{}, err
+		return cfg, err
 	}
-	var cfg Config
 	_, err = toml.Decode(string(data), &cfg)
 	mergeState(&cfg, path)
 	return cfg, err

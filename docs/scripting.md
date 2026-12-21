@@ -1,13 +1,8 @@
-# Scripting (proposal)
+# Lua scripting reference
 
-See [Writing your first script](writing-scripts.md) for a short guide.
-
-Status: all four steps of the implementation order are built. Open questions
-remain at the end.
-
-Irkki scripts are Lua files that react to chat events, rewrite or hide lines,
-add slash commands, and keep their own state. This page fixes the design before
-any code is written.
+See [Writing your first script](writing-scripts.md) for a working example.
+Irkki scripts can react to IRC events, filter chat lines, register commands,
+publish status items and keep their own state.
 
 ## Goals
 
@@ -150,12 +145,25 @@ irkki.on(event, function(ev) ... end)
 | `join`, `part`, `quit` | `network`, `buffer`, `nick`, `reason` | none |
 | `connect`, `disconnect` | `network` | none |
 | `buffer` | `network`, `buffer` (the selected buffer changed) | none |
+| `reconnecting` | `network`, `attempt`, `delay` in seconds when a retry is scheduled | none |
+| `reconnected` | `network` after successful IRC registration or relay reconnection on retry | none |
+| `history_restored` | `network`, `buffer`, `count` per target in a restored IRC history batch | none |
+| `netsplit` | `network` at the start of a top-level IRCv3 netsplit batch | none |
+| `away_changed` | `network`, `nick`, `away` from AWAY or local replies 305 and 306 | none |
+| `layout_changed` | `buffer`, `split` (empty for one pane), `horizontal` on applying a layout, opening or closing a split | none |
+| `shutdown` | empty table before the Lua manager unloads scripts | none |
+
+Both clients supply retry, history, netsplit, away and layout notifications.
+Desktop sidebar toggles set `network`, `buffer`, `members` and `networks`, with
+an empty `split` and `horizontal` set to false. Both clients can use `shutdown` for final local storage writes.
+It runs once on orderly manager close. Avoid relying on UI output or sends
+during shutdown.
 
 `input` is not run for slash commands. Those go to the command handlers below.
 A string returned from `input` that starts with a single `/` is sent as literal
 text, never run as a command.
 
-Where events come from in the first release:
+Event delivery depends on the connection and client.
 
 - `message` runs for live lines on direct IRC, soju, WeeChat relay and Injected
   connections. It does not run for replayed history or for lines older than a
@@ -166,7 +174,7 @@ Where events come from in the first release:
   or rewritten, because the pending-send bookkeeping matches them by text. Lines
   you send are only seen by `message` when the server echoes them.
 - `message` handlers run on the connection's reader goroutine, `input` handlers
-  on a worker, and the other events from a queue. A slow handler delays that
+  on a worker, and notifications from a queue except for shutdown. A slow handler delays that
   line or send by at most its time limit and never freezes drawing.
 
 Several scripts can handle the same event. Handlers run in load order. A
@@ -279,6 +287,18 @@ window is reached through `w:show()` or a command the script provides; type
 `/close` to remove the one on screen. The terminal client lists windows below
 Scripts and `Ctrl+W` or `/close` removes one.
 
+### Classic and desktop status and window actions
+
+`irkki.status("Links 3")` publishes one single-line label per script, up to 64
+bytes. Pass an empty string to remove it. Classic displays it when space
+allows. Desktop shows script status beside the online count. Clicking it opens Events. Users can hide all script labels.
+
+`w:button("Clear links", "/clearlinks")` adds a clickable action to the
+Classic status bar or desktop window header while that script window is active. Register the command first
+with `irkki.command`. The command must belong to this script. The label is
+limited to 32 bytes and a second call replaces the action. Other clients can
+still use the slash command.
+
 ### Permissioned
 
 ```lua
@@ -330,16 +350,33 @@ body}` with lowercase header names. Anything the policy refuses arrives as
 
 ## Managing scripts
 
-In the desktop client `/script` (or `/script list`) opens a **Scripts** window
-with the same list: state, autoload, version, what each script needs and its
-description. Select a row, then **Load** or **Unload**, **Reload**, **Autoload**
+On desktop, **View → Scripts**, `/script` or `/script list` opens the **Scripts** pane.
+**Local** lists installed scripts. **Browse** shows catalog entries and updates.
+Use **Editor** for local changes, **Events** to inspect callbacks and **Settings**
+for status labels and keys. Select a row, then **Load** or **Unload**, **Reload**, **Autoload**
 or **Stop autoloading**, and **Revoke approval**. **Refresh** rereads the folder.
 The buttons grey out while an operation runs, and the result appears under them.
 The commands below work in both clients. A script that needs approval opens an
 **Allow script?** window that lists everything it asks for, with **Cancel**
 focused, so pressing Enter alone grants nothing.
 
-In the terminal client `/script` (or `/script list`) opens the **Scripts** buffer, a read-only list of
+In **Classic**, `/script` opens a dock beneath the current chat. The
+[controls and keys](usage.md#scripts-in-classic) work alongside the nicklist.
+The editor operates on a local Lua file or a folder script’s `init.lua`.
+Edit a folder’s `script.toml` separately. Apply checks syntax, metadata,
+dependencies, approvals and changes on disk before writing. It starts the
+script even when it was off. If initialization fails, Irkki attempts to
+restore the file and restart the previously running version. Side effects
+already performed by a live script cannot be reversed.
+
+Events keeps the last 200 callback and management records in memory.
+It records event and script names without copying message or command
+arguments. Script errors and trial output can contain script-provided text.
+Try event runs a fresh copy of the draft with sample fields, temporary
+storage and no live connection. It reports the last output or status.
+It cannot reproduce permissioned operations or the current session’s state.
+
+In the **bordered terminal** layout `/script` (or `/script list`) opens the **Scripts** buffer, a read-only list of
 every script with its state, whether it autoloads, its version, what it needs
 and its description. A row shows `loaded`, `off`, `needs ok` (asks for
 something you haven't approved), `stopped` (three errors in a row) or `error`.
@@ -360,7 +397,11 @@ same actions exist as commands:
 
 | Command | What it does |
 |---|---|
-| `/script`, `/script list` | open the Scripts buffer (terminal) or window (desktop). It lists your local scripts and the official ones online, marked Local or Online, and fetches the online list when it is older than ten minutes |
+| `/script`, `/script list` | open the Classic dock, bordered buffer or desktop pane. Classic and desktop open Local immediately and fetch the catalog when you open Browse if its cache is older than ten minutes |
+| `/script edit name` | edit installed Lua in Classic and on desktop |
+| `/script events` | inspect callbacks and errors in Classic and on desktop |
+| `/script settings` | change status visibility and key assignments in Classic and on desktop |
+| `/script view name` | view installed or verified catalog source |
 | `/script available` | open the list after fetching the official scripts from [irkki-scripts](https://github.com/rnocx/irkki-scripts) again |
 | `/script upgrade` | update every installed official script that has a newer version |
 | `/script install name` | download an official script into the scripts folder. It is checked against the published SHA-256 and is not loaded or approved |
@@ -373,7 +414,7 @@ same actions exist as commands:
 | `/script enable name`, `/script disable name` | autoload and load / unautoload and unload |
 | `/script revoke name` | forget the approved permissions and unload the script |
 
-In the terminal list, the flag column follows WeeChat: `i` installed, `a` autoloads, `r` running, `N` a newer version is online. Enter on an Online script installs it, `U` updates the selected script (or all, when it has no update), and `r` fetches the online list again. The desktop window has Install, Update, Update all and Refresh buttons.
+In the bordered terminal list, the flag column follows WeeChat: `i` installed, `a` autoloads, `r` running, `N` a newer version is online. Enter on an Online script installs it, `U` updates the selected script (or all, when it has no update), and `r` fetches the online list again. The desktop window has Install, Update, Update all and Refresh buttons.
 
 The index and the scripts come from the same repository over HTTPS, so the checksum catches a damaged or swapped download, not a compromised repository. Read what a script asks for in the approval prompt, as with any script.
 
@@ -387,32 +428,20 @@ buffer with the script name and line number.
 
 ## Distribution
 
-First version: drop a file into the scripts folder. There is no install command,
-no registry, and no automatic update. Fetching code from the network and running
-it needs a checksum or a signature scheme first, and that is its own design.
+Install a local file or use the official catalog. A script may declare
+`dependencies = ["history-utils"]` in its header or folder metadata. The
+catalog entry must list the same names in its JSON `dependencies` array.
+Dependencies require installed scripts by name. They do not share Lua
+states, grant permissions or determine startup order.
 
-## Implementation order
+Browse in Classic and on desktop lists missing dependencies in installation order before
+confirmation. Irkki checks each download against the reviewed index.
+A missing entry or dependency cycle stops planning. If a download fails,
+earlier successful installations remain on disk. New scripts stay off.
+With the direct install and update commands, install missing dependencies
+individually first.
 
-1. Engine, sandbox and `/script` management. Load, unload, errors, limits.
-2. Events and actions, including the `message` and `input` filters and the
-   threading rules.
-3. Script commands, with their own dispatch path and `/help` and completion
-   entries.
-4. Permissions, `irkki.log`, `irkki.http` and the approval prompt, including
-   the per-host `net` allowlist.
-
-Each step ships with tests: sandbox escapes (`os`, `io`, `load`, `require`,
-string-built globals), runaway loops, timer and handler caps, filter ordering,
-and a check that script commands don't collide with the registry.
-
-`TestEveryRegisteredTUICommandIsRecognized` and `docs/commands.md` only cover the
-static command registry, so script commands get a separate test and a separate
-section in `/help` rather than being added to it.
-
-## Open questions
-
-- Whether `message` handlers should be able to see lines the user has ignored.
-- How much of `irkki.buffers()` to expose (names only, or unread counts too).
+## System information
 
 `irkki.sysinfo(fn)` collects a one-line system summary asynchronously on macOS,
 Linux and Windows. The callback runs under the normal handler limits. Only one

@@ -1,9 +1,9 @@
 package tui
 
 import (
+	"github.com/rivo/tview"
 	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/relay"
-	"github.com/rivo/tview"
 	"strconv"
 )
 
@@ -112,10 +112,15 @@ func (a *app) bufferNode(n *network, b *core.Buffer) *tview.TreeNode {
 	if n.profile.BufferFlag(n.state.Roster, b.Name, core.FlagMute) {
 		label += " · muted"
 	}
+	if a.classic() {
+		label = "  " + label
+	}
 	flagged := 0
 	if a.badgeShown(n, b) {
 		unread, highlights := a.badgeCounts(n, b)
-		label += badge(unread, highlights)
+		if !a.classic() {
+			label += badge(unread, highlights)
+		}
 		flagged = highlights
 	}
 	return a.flagNode(a.styleNode(tview.NewTreeNode(label).SetReference(selection{n, b.Name})), flagged)

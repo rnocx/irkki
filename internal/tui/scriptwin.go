@@ -63,6 +63,7 @@ func (a *app) openWindow(name string) *core.Buffer {
 // dropWindow removes a window. If it is on screen, the view moves back to where
 // the user was, or to the first network.
 func (a *app) dropWindow(name string) {
+	delete(a.studio.buttons, name)
 	st := a.windowsNet.state
 	fold := st.Roster.Fold(name)
 	for i, b := range st.Buffers {

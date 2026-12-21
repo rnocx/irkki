@@ -39,6 +39,7 @@ func (a *app) startScripts() {
 func (a *app) startScriptsIn(dir string) {
 	a.scripts = script.NewManager(dir, a.scriptReport)
 	a.scripts.Host = scriptHost{a}
+	a.scripts.Trace = a.traceScript
 	a.scriptIn = make(chan func(), 64)
 	a.scriptOut = make(chan func(), 256)
 	a.scriptUI = make(chan func(), 256)
@@ -49,7 +50,7 @@ func (a *app) startScriptsIn(dir string) {
 	a.scriptBusy = true
 	a.scriptIn <- func() {
 		a.scripts.LoadEnabled()
-		a.scriptResult(func() { a.scriptBusy = false; a.render() })
+		a.scriptResult(func() { a.scriptBusy = false; a.refreshStudio(); a.render() })
 	}
 }
 
@@ -92,7 +93,13 @@ func (a *app) scriptUIWorker() {
 		case <-a.ctx.Done():
 			return
 		case fn := <-a.scriptUI:
-			a.post(fn)
+			// Coalesce bursts of callback traces and window output into one frame.
+			a.post(func() {
+				fn()
+				for range len(a.scriptUI) {
+					(<-a.scriptUI)()
+				}
+			})
 		}
 	}
 }
@@ -349,6 +356,9 @@ func (a *app) scriptReport(name, msg string) {
 	}
 	line := label + " " + strings.TrimSpace(msg)
 	a.scriptPost(func() {
+		if a.studio.open && a.studio.tab == "Local" {
+			a.refreshStudio()
+		}
 		a.message(line)
 		if a.selected.n != nil && a.selected.n.state != nil {
 			a.selected.n.state.Buffer("Server").Append(line)
@@ -369,10 +379,16 @@ func (a *app) scriptCommand(text string) bool {
 		a.message("Scripting is unavailable: no config folder")
 		return true
 	}
+	if a.classic() && a.studioCommand(strings.Fields(text)) {
+		return true
+	}
 	if cmd.Open {
 		a.openScripts()
+		if a.classic() && cmd.Verb == "available" {
+			a.showStudio("Browse")
+		}
 		if cmd.Verb == "" {
-			if a.scriptBusy || !a.scripts.OnlineStale() {
+			if a.classic() || a.scriptBusy || !a.scripts.OnlineStale() {
 				return true
 			}
 			cmd.Verb = "available"
@@ -389,7 +405,7 @@ func (a *app) scriptCommand(text string) bool {
 	}
 	a.scriptRowsCache = a.scriptRows()
 	a.scriptBusy = true
-	if verb == "view" {
+	if verb == "view" && !a.classic() {
 		a.openScripts()
 	}
 	select {
@@ -418,6 +434,8 @@ func (a *app) scriptCommand(text string) bool {
 
 func (a *app) finishScriptCommand(verb, name, text, note string, err error) bool {
 	a.refreshScriptContext()
+	a.recordScript(name, verb, err)
+	a.refreshStudio()
 	if isScripts(a.selected) {
 		a.render()
 	}
@@ -456,7 +474,8 @@ func (a *app) scriptRunCommand(text string) bool {
 	if a.selected.n != nil && core.WeeChatOwnsCommand(a.selected.n.profile.Backend, name) {
 		return false
 	}
-	if _, ok := a.scripts.Command(name); !ok {
+	info, ok := a.scripts.Command(name)
+	if !ok {
 		return false
 	}
 	ctx := script.CommandContext{}
@@ -469,7 +488,7 @@ func (a *app) scriptRunCommand(text string) bool {
 	}
 	args := strings.TrimSpace(rest)
 	job := func() {
-		if err := a.scripts.RunCommand(name, args, ctx); err != nil {
+		if err := a.scripts.RunOwnedCommand(info.Script, name, args, ctx); err != nil {
 			a.post(func() { a.message(name + ": " + err.Error()) })
 		}
 	}

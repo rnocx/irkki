@@ -6,11 +6,26 @@ Open Connections with `Ctrl+N`. Profiles live in [config.toml](configuration.md#
 
 Enter `host:port`, a nickname and, if you have one, an account username and password. With a password set, Irkki authenticates over SASL PLAIN. If SASL fails the connection stops, and Irkki won't join unauthenticated. Autojoin channels and the reconnect choice are stored in the profile, and Irkki rejoins up to 20 saved channels.
 
+## Network diagnostics
+
+Type `/netstatus` or select the online network count. In Classic, use **Network** and **View** to pick a connection and a page. Tab moves between controls. Enter opens a list and the arrow keys move through it. On desktop, use the network selector and the tabs. **Refresh** takes a new snapshot.
+
+- **Overview** shows the server, transport, nickname, joined or cached channel count, uptime or time offline, successful reconnects, last server reply and history support. Direct IRC reports the negotiated TLS version when available. Reconnects count successful registrations after the first in the current network session.
+- **Capabilities** lists the IRCv3 features negotiated with the server and describes what they do. When offline, it shows the last available list.
+- **Server log** shows up to 40 recent connection and recovery events along with keepalive results. Choose **Server** for the original server buffer.
+- **Report** previews the text that **Copy report** puts on the clipboard. Review the hostname and port before sharing. The report includes connection status, transport, channel and reconnect counts, last reply age, history support, latency statistics and recognized capability names. It omits network labels, nicknames, channel names, IP addresses, credentials, URL paths and queries, raw errors, logs and chat. Copying in Classic depends on terminal or local clipboard support.
+
+### Reading latency
+
+Classic shows a sparkline and desktop draws a graph of the last 12 completed IRC keepalive checks, oldest first. Heights are relative to the highest round trip in that sample. A missed reply appears as `×` in Classic and a break in the graph on desktop. **High latency** means the latest reply took at least one second. A slow reply alone does not trigger a reconnect.
+
+**Last reply** measures time since any parsed IRC server message. Latency measures the round trip of Irkki’s own keepalive. A dash means no current measurement is available. While disconnected, the graph can still show the last connection’s samples. A successful reconnect starts a new sample window. Relay services may manage history themselves and do not expose the upstream IRC connection’s ping samples or capabilities.
+
 ## Connection loss and reconnecting
 
 When an IRC, bouncer, relay, or SSH connection drops, both clients put a notice at the top of the main window with the failure and the retry status. It stays up with the network sidebar collapsed, and while you read another network.
 
-Channel and query buffers disappear until the network is back. Only its Server buffer stays. Membership, nicklists, topics, and typing indicators are cleared, while drafts and bounded history stay in memory and return after a successful connection. Losing a bouncer control connection takes its child networks offline too.
+After an unexpected drop, Classic and the desktop client keep channel and query buffers open with cached messages and unsent drafts. Live membership and typing indicators clear. Use `/netstatus` to check for recovered messages or possible gaps. See the [desktop recovery controls](usage.md#desktop-connection-recovery) and [Classic recovery controls](usage.md#connection-recovery-in-classic). Losing a bouncer control connection takes its child networks offline too.
 
 With **Reconnect after connection loss** on, Irkki retries after 1, 2, 4, 8, 16, then 32 seconds, and stays at 32 for every later attempt. A rejected login stops the retries. `/disconnect` cancels a pending retry and `/reconnect` starts a fresh connection.
 

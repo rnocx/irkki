@@ -4,11 +4,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/gdamore/tcell/v2"
+	"github.com/rivo/tview"
 	"github.com/rnocx/irkki/internal/appearance"
 	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/otr"
-	"github.com/gdamore/tcell/v2"
-	"github.com/rivo/tview"
 	"hash/fnv"
 	"image/color"
 	"io"
@@ -18,12 +18,17 @@ import (
 )
 
 type visualSettings struct {
-	ThemeBackground        bool // Opt in: terminal background is the default, including older settings.
+	ThemeBackground        bool // Use the palette background instead of the terminal background.
 	Theme                  string
 	Custom                 []appearance.CustomTheme
 	ColorNicks, ColorChat  bool
 	Widths                 [2]int // buffer and nick list columns; zero means default
 	HideBuffers, HideNicks bool
+	CatchUpMode            string
+	CatchUpChannels        []core.CatchUpChannel
+	CatchUp                bool
+	StatusFields           string
+	ExpandEvents           bool // Show each event separately in Classic.
 	HideEvents             bool // hide join/part/quit lines
 	HideMentions           bool // hide the virtual Mentions window
 	HideScripts            bool // hide the virtual Scripts buffer from the buffer list
@@ -44,12 +49,25 @@ func visualPath() (string, error) {
 	dir, e := os.UserConfigDir()
 	return filepath.Join(dir, "irkki", "terminal-appearance.json"), e
 }
+func defaultVisual() visualSettings {
+	return visualSettings{
+		Theme: "Irkki", ThemeBackground: true, ColorNicks: true,
+		ColorChat: true, ShowTyping: true, ClassicLayout: true,
+	}
+}
+
 func (a *app) loadVisual() {
-	a.visual = visualSettings{Theme: "Irkki", ColorNicks: true, ColorChat: true, ShowTyping: true}
-	if cfg, e := core.LoadConfig(); e == nil {
+	a.visual = defaultVisual()
+	cfg, err := core.LoadConfig()
+	if err == nil {
+		a.bufferLayouts = cfg.BufferLayouts
+		if cfg.ScriptKeys != nil {
+			a.studio.keys = cfg.ScriptKeys
+		}
+		a.studio.hidden = cfg.HideScriptStatus
 		a.visual.IgnoreRules = append([]string(nil), cfg.IgnoreRules...)
 	}
-	if cfg, e := core.LoadConfig(); e == nil && cfg.Theme.Name != "" {
+	if err == nil && cfg.Theme.Name != "" {
 		t := cfg.Theme
 		a.visual.Theme = t.Name
 		a.visual.ThemeBackground = t.ThemeBackground
@@ -58,6 +76,11 @@ func (a *app) loadVisual() {
 		a.visual.HideBuffers = t.HideBuffers
 		a.visual.HideNicks = t.HideNicks
 		a.visual.HideEvents = t.HideEvents
+		a.visual.CatchUp = t.CatchUp
+		a.visual.CatchUpMode = t.CatchUpMode
+		a.visual.CatchUpChannels = t.CatchUpChannels
+		a.visual.StatusFields = t.StatusFields
+		a.visual.ExpandEvents = t.ExpandEvents
 		a.visual.HideMentions = t.HideMentions
 		a.visual.HideScripts = t.HideScripts
 		a.visual.ShowNumbers = t.ShowNumbers
@@ -70,7 +93,6 @@ func (a *app) loadVisual() {
 		a.visual.SplitActivePane = t.SplitActivePane
 		a.visual.ClassicLayout = t.ClassicLayout
 		a.visual.Widths = t.Widths
-		a.visual.HighlightKeywords = append([]string(nil), cfg.HighlightKeywords...)
 		for _, custom := range t.CustomThemes {
 			a.visual.Custom = append(a.visual.Custom, appearance.CustomTheme{Name: custom.Name, Text: custom.Text})
 		}
@@ -79,7 +101,7 @@ func (a *app) loadVisual() {
 			json.Unmarshal(data, &a.visual)
 		}
 	}
-	if cfg, e := core.LoadConfig(); e == nil && cfg.HighlightKeywords != nil {
+	if err == nil && cfg.HighlightKeywords != nil {
 		a.visual.HighlightKeywords = append([]string(nil), cfg.HighlightKeywords...)
 	}
 	for i := range a.widths {
@@ -105,6 +127,15 @@ func (a *app) applyVisual() {
 	if !ok {
 		p = appearance.DefaultPalette
 	}
+	if a.classic() && p == appearance.DefaultPalette {
+		p.Background = color.NRGBA{16, 21, 29, 255}
+		p.Foreground = color.NRGBA{225, 232, 239, 255}
+		p.Accent = color.NRGBA{121, 227, 194, 255}
+		p.Selection = color.NRGBA{37, 68, 76, 255}
+		p.ANSI[1] = color.NRGBA{255, 157, 175, 255}
+		p.ANSI[3] = color.NRGBA{246, 203, 130, 255}
+		p.ANSI[8] = color.NRGBA{146, 166, 185, 255}
+	}
 	a.palette = p
 	if a.visual.Theme == appearance.TerminalTheme && !appearance.TerminalDetected() && a.persist {
 		a.message("This terminal didn't report its colors, so the Terminal theme is using stock ones.")
@@ -116,6 +147,11 @@ func (a *app) applyVisual() {
 	}
 	for _, box := range boxes {
 		box.SetBackgroundColor(a.backgroundColor()).SetBorderColor(a.accentColor()).SetTitleColor(tc(p.Foreground))
+	}
+	if a.classic() && a.visual.ThemeBackground && p.Name == "Irkki" {
+		side := tcell.NewHexColor(0x141c26)
+		a.tree.SetBackgroundColor(side)
+		a.nicks.SetBackgroundColor(side)
 	}
 	a.chat.SetTextColor(tc(p.Foreground))
 	a.nicks.SetTextColor(tc(p.Foreground))
@@ -136,7 +172,8 @@ func (a *app) saveVisual() {
 			Name: a.visual.Theme, ThemeBackground: a.visual.ThemeBackground,
 			ColorNicks: a.visual.ColorNicks, ColorChat: a.visual.ColorChat,
 			HideBuffers: a.visual.HideBuffers, HideNicks: a.visual.HideNicks,
-			HideEvents: a.visual.HideEvents, HideMentions: a.visual.HideMentions, HideScripts: a.visual.HideScripts,
+			CatchUp: a.visual.CatchUp, CatchUpMode: a.visual.CatchUpMode, CatchUpChannels: a.visual.CatchUpChannels,
+			StatusFields: a.visual.StatusFields, ExpandEvents: a.visual.ExpandEvents, HideEvents: a.visual.HideEvents, HideMentions: a.visual.HideMentions, HideScripts: a.visual.HideScripts,
 			ShowNumbers: a.visual.ShowNumbers, ShowTyping: a.visual.ShowTyping,
 			SendTyping: a.visual.SendTyping, Notify: a.visual.Notify, NickPrefix: a.visual.NickPrefix, NickSuffix: a.visual.NickSuffix, ShowModes: a.visual.ShowModes, SplitHorizontal: a.visual.SplitHorizontal,
 			SplitRatio: a.visual.SplitRatio, SplitActivePane: a.visual.SplitActivePane, ClassicLayout: a.visual.ClassicLayout,
@@ -185,7 +222,6 @@ func (a *app) appearanceDialog() {
 		a.visual.ThemeBackground = !background.IsChecked()
 		a.dismiss()
 		a.setClassic(classic.IsChecked())
-		a.applyVisual()
 		a.saveVisual()
 	}).AddButton("Import", func() {
 		if err := a.importTheme(path.GetText()); err != nil {
@@ -203,6 +239,9 @@ func (a *app) nickColor(nick string) tcell.Color {
 	return tc(appearance.Readable(a.palette.ANSI[slots[int(h.Sum32())%len(slots)]], a.palette))
 }
 func (a *app) formatted(text string) string {
+	return a.formattedOn(text, a.backgroundColor())
+}
+func (a *app) formattedOn(text string, background tcell.Color) string {
 	var out strings.Builder
 	for _, span := range appearance.Parse(text) {
 		s := span.Style
@@ -226,7 +265,7 @@ func (a *app) formatted(text string) string {
 			flags += "r"
 		}
 		fg := tc(appearance.Color(s.FG, a.palette.Foreground, a.palette))
-		bg := a.backgroundColor()
+		bg := background
 		if s.BG != "" && s.BG != "i99" {
 			bg = tc(appearance.Color(s.BG, a.palette.Background, a.palette))
 		}

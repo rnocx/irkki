@@ -12,6 +12,10 @@
 
 version = 1
 
+# Shared Classic and desktop scripting controls. Change these with /script settings.
+# hide_script_status = false
+# script_keys = { events = "F8", "hello /hello" = "F7" }
+
 # Where saved passwords live: "auto" uses the OS keychain when it works and the
 # encrypted file credentials.enc when it does not; "keychain" or "file" force one.
 # credential_store = "auto"
@@ -26,14 +30,23 @@ highlight_keywords = []
 
 [theme]
 name = "Irkki"
-theme_background = false
+theme_background = true
 # WeeChat/irssi-style layout in the terminal UI.
-classic_layout = false
+classic_layout = true
+# Show Catch up in the Classic status bar and the unified desktop sidebar.
+catch_up = false
+# Choose channels with /catchup filter. Omit the mode to show all buffers.
+# catch_up_mode = "only" # "only" or "exclude"
+# catch_up_channels = [{ profile = "libera", buffer = "#go" }, { profile = "libera", buffer = "#linux" }]
+# Customize with /status. Optional fields include nick, modes, members and latency.
+status_fields = "clock,destination,activity"
 color_nicks = true
 color_chat = true
 hide_buffers = false
 hide_nicks = false
 hide_events = false
+# Show each join, part and quit separately in Classic.
+expand_events = false
 hide_mentions = false
 hide_scripts = false
 show_numbers = false
@@ -42,7 +55,7 @@ send_typing = false
 split_horizontal = false
 split_ratio = 50
 split_active_pane = false
-widths = [23, 20]
+widths = [19, 16]
 custom_themes = []
 
 # Default hosts for file uploads and encrypted pastes. Leave a value out, or

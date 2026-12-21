@@ -16,6 +16,8 @@ type networkTab struct {
 	item *container.TabItem
 }
 type workspace struct {
+	catchUp              catchSettings
+	review               *reviewPane
 	scripting            scriptState
 	keychain             credentials.Store
 	vault                *credentials.Vault
@@ -28,7 +30,7 @@ type workspace struct {
 	closed               bool
 	unified              bool
 	flatNetworks         bool   // list a connection's networks beside it, not under it
-	pane                 string // "mentions", "scripts" or "": what takes over the chat area of the active view
+	pane                 string // Global pane covering the active transcript.
 	scriptsRow           bool   // show a Scripts row in the network list
 	mentionsRow          bool   // show a Mentions row at the top of the network list
 	collapsed            map[string]bool
@@ -44,6 +46,9 @@ type workspace struct {
 func newWorkspace(a fyne.App) *workspace {
 	first := newView(a)
 	s := &workspace{app: a, w: first.w, unified: a.Preferences().BoolWithFallback("unifiedSidebar", true), flatNetworks: a.Preferences().Bool("flatNetworkList"), mentionsRow: a.Preferences().BoolWithFallback("mentionsInList", true), scriptsRow: a.Preferences().BoolWithFallback("scriptsInList", true), collapsed: map[string]bool{}, adaptive: &adaptiveState{}}
+	if cfg, err := core.LoadConfig(); err == nil {
+		s.loadCatchUp(cfg.Theme)
+	}
 	_ = json.Unmarshal([]byte(a.Preferences().String("collapsedNetworks")), &s.collapsed)
 	if s.collapsed == nil {
 		s.collapsed = map[string]bool{}
@@ -114,6 +119,7 @@ func (s *workspace) attach(v *view) *networkTab {
 		s.tabs.Append(s.add)
 	}
 	s.active = network
+	s.refreshScriptStatus()
 	return network
 }
 func (s *workspace) connect(p connectionProfile, password string, source *view) {
@@ -215,6 +221,9 @@ func (v *view) transcriptVisible() bool {
 }
 
 func (s *workspace) activate(v *view) {
+	if s.review != nil && s.review.host != v {
+		s.closePane()
+	}
 	if !s.switching && s.active != nil && s.active.view == v && v.viewMenu != nil && s.w.MainMenu() == v.viewMenu {
 		if (s.unified && s.w.Content() == v.frame) || (!s.unified && s.w.Content() == s.tabs && s.tabs.Selected() == s.active.item) {
 			s.w.Canvas().Focus(v.input)

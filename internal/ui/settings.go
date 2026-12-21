@@ -228,8 +228,8 @@ func (v *view) showSettings() {
 	ignored.SetText(strings.Join(v.ignoreRules, ", "))
 	quiet := widget.NewCheck("Quiet join/part/quit/nick events (recent speakers only)", nil)
 	quiet.SetChecked(v.quietEvents)
-	showEvents := widget.NewCheck("Show join/part/quit lines", nil)
-	showEvents.SetChecked(!v.hideEvents)
+	eventMode := widget.NewSelect(eventModes, nil)
+	eventMode.SetSelected(v.eventMode())
 	showModes := widget.NewCheck("Show a nick's highest status (~ @ % +) before the name in chat", nil)
 	showModes.SetChecked(v.showModes)
 	showTyping := widget.NewCheck("Show who is typing", nil)
@@ -248,7 +248,7 @@ func (v *view) showSettings() {
 	groupNicks.SetChecked(v.groupNicks)
 	colorNicks := widget.NewCheck("Color nicknames in the nicklist", nil)
 	colorNicks.SetChecked(v.colorNicklist)
-	chat := container.NewVBox(unified, flatNetworks, mentionsRow, scriptsRow, groupNicks, colorNicks, widget.NewForm(widget.NewFormItem("Ignored nicks / masks", ignored)), showEvents, quiet, showModes, showTyping, sendTyping, widget.NewForm(widget.NewFormItem("Highlight words", highlights)), notify, stamps, widget.NewLabel("History and drafts remain in this session.\nAlerts apply outside the current view."))
+	chat := container.NewVBox(unified, flatNetworks, mentionsRow, scriptsRow, flatButton("Catch up channels", v.catchSettingsDialog), groupNicks, colorNicks, widget.NewForm(widget.NewFormItem("Ignored nicks / masks", ignored)), widget.NewForm(widget.NewFormItem("IRC events", eventMode)), quiet, showModes, showTyping, sendTyping, widget.NewForm(widget.NewFormItem("Highlight words", highlights)), notify, stamps, widget.NewLabel("History and drafts remain in this session.\nAlerts apply outside the current view."))
 	keys, saveKeys := v.keybindingPanel()
 	sharing, readSharing := v.sharingPanel()
 	tabs := container.NewAppTabs(container.NewTabItem("Appearance", appearance), container.NewTabItem("Chat", chat), container.NewTabItem("Sharing", sharing), container.NewTabItem("Keybindings", keys))
@@ -286,8 +286,9 @@ func (v *view) showSettings() {
 		v.quietEvents = quiet.Checked
 		v.showModes = showModes.Checked
 		v.app.Preferences().SetBool("showModes", v.showModes)
-		v.hideEvents = !showEvents.Checked
-		v.app.Preferences().SetBool("hideEvents", v.hideEvents)
+		if v.eventMode() != eventMode.Selected {
+			v.setEventMode(eventMode.Selected)
+		}
 		v.setTypingPrefs(showTyping.Checked, sendTyping.Checked)
 		v.app.Preferences().SetString("ignoreRules", strings.Join(v.ignoreRules, ","))
 		v.app.Preferences().SetBool("quietEvents", v.quietEvents)
@@ -352,7 +353,7 @@ func (v *view) showSettings() {
 				other.highlightWords = append([]string(nil), v.highlightWords...)
 				other.ignoreRules = append([]string(nil), v.ignoreRules...)
 				other.quietEvents = v.quietEvents
-				other.hideEvents = v.hideEvents
+
 				other.showModes = v.showModes
 				other.notifications = v.notifications
 				other.timestamps = v.timestamps

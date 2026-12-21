@@ -7,6 +7,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/gdamore/tcell/v2"
+	"github.com/rivo/tview"
 	"github.com/rnocx/irkki/internal/appearance"
 	"github.com/rnocx/irkki/internal/command"
 	"github.com/rnocx/irkki/internal/completion"
@@ -18,8 +20,6 @@ import (
 	"github.com/rnocx/irkki/internal/script"
 	"github.com/rnocx/irkki/internal/scripthost"
 	"github.com/rnocx/irkki/internal/termquery"
-	"github.com/gdamore/tcell/v2"
-	"github.com/rivo/tview"
 	"os"
 	"runtime"
 	"strconv"
@@ -30,10 +30,12 @@ import (
 )
 
 type network struct {
+	diagnostics       core.Diagnostics
 	monitors          map[string]bool
 	metadata          map[string]relay.Buffer
 	secret            string
 	retry             core.Reconnector
+	recovery          core.Recovery
 	status            string
 	connectionError   string
 	offlineBuffers    []*core.Buffer
@@ -79,6 +81,9 @@ type app struct {
 	redrawTimer                    *time.Timer
 	chatCache                      *transcriptCache
 	credentialStorePending         bool
+	bannerNetworks                 []*network
+	retryWatch                     atomic.Bool
+	studio                         scriptStudio
 	scriptBusy                     bool
 	scriptRowsCache                []scriptRow
 	scripts                        *script.Manager                // Lua scripts; nil when there is no config folder
@@ -136,6 +141,7 @@ type app struct {
 	scriptCode                     *scripthost.Code // the code on screen in the Scripts buffer, when one is being read
 	scriptCodeTop, scriptCodeLeft  int
 	selected                       selection
+	bufferLayouts                  []core.BufferLayout
 	splitSelection                 selection
 	splitActive                    bool
 	splitHorizontal                bool
@@ -185,7 +191,9 @@ func Run() error {
 }
 func newApp() *app {
 	ctx, cancel := context.WithCancel(context.Background())
-	a := &app{keys: keybind.Defaults(true), ui: tview.NewApplication(), keychain: credentials.OS{}, dismissed: map[string]bool{}, ctx: ctx, cancel: cancel, showBuffers: true, showNicks: true, widths: [2]int{23, 20}, splitRatio: 50, resizing: -1}
+	a := &app{studio: scriptStudio{keys: map[string]string{"events": "F8"}}, keys: keybind.Defaults(true), ui: tview.NewApplication(), keychain: credentials.OS{}, dismissed: map[string]bool{}, ctx: ctx, cancel: cancel, showBuffers: true, showNicks: true,
+		visual: defaultVisual(), widths: [2]int{19, 16}, splitRatio: 50, resizing: -1,
+	}
 	a.mentions = &network{profile: core.Profile{ID: globalMentionsID, Name: "Mentions"}, state: core.NewState("")}
 	a.scriptsNet = &network{profile: core.Profile{ID: globalScriptsID, Name: scriptsName}, state: core.NewState("")}
 	a.windowsNet = &network{profile: core.Profile{ID: globalWindowsID, Name: "Windows"}, state: core.NewState(""), views: map[string]*bufferView{}}
@@ -209,6 +217,9 @@ func newApp() *app {
 	a.input.SetDoneFunc(func(key tcell.Key) {
 		if key == tcell.KeyEnter {
 			text := a.input.GetText()
+			if a.holdOfflineDraft(text) {
+				return
+			}
 			a.recordInput(text)
 			a.typingSender.Sent()
 			a.input.SetText("")
@@ -238,6 +249,7 @@ func newApp() *app {
 		return e
 	})
 	a.layout = tview.NewFlex()
+	a.layout.SetDrawFunc(a.fitClassic)
 	a.relayout()
 	a.composerRow = tview.NewFlex().AddItem(a.input, 0, 1, true).AddItem(a.fileButton, 8, 0, false)
 	a.root = tview.NewFlex().SetDirection(tview.FlexRow)
@@ -255,6 +267,17 @@ func newApp() *app {
 	a.ui.SetInputCapture(func(e *tcell.EventKey) *tcell.EventKey {
 		if a.pages.HasPage("dialog") {
 			return e
+		}
+		if a.classic() && a.scripts != nil {
+			if a.studioKey(e) {
+				return nil
+			}
+			if a.studio.open && (a.ui.GetFocus() == a.studio.editor || a.ui.GetFocus() == a.studio.preview) {
+				return e
+			}
+		}
+		if a.classic() && a.classicKey(e) {
+			return nil
 		}
 		if a.scriptsKey(e) {
 			return nil
@@ -299,16 +322,21 @@ func newApp() *app {
 			a.connectionDialog()
 			return nil
 		case "buffers":
-			a.showBuffers = !a.showBuffers
+			a.toggleBuffers()
 			a.relayout()
 			return nil
 		case "nicks":
 			if !a.channelSelected() {
 				return nil
 			}
-			a.showNicks = !a.showNicks
-			a.relayout()
+			a.toggleNicks()
 			return nil
+		case "focus_split":
+			if a.splitSelection.n != nil {
+				a.focusSplit()
+				return nil
+			}
+			return e
 		case "switcher":
 			a.switcher()
 			return nil
@@ -367,7 +395,11 @@ func newApp() *app {
 				a.completeDirection(true)
 				return nil
 			}
-			a.ui.SetFocus(a.tree)
+			if a.buffersVisible() {
+				a.ui.SetFocus(a.tree)
+			} else {
+				a.ui.SetFocus(a.chat)
+			}
 			return nil
 		case tcell.KeyTab:
 			if a.ui.GetFocus() == a.input && a.input.GetText() != "" {
@@ -377,11 +409,15 @@ func newApp() *app {
 			focus := a.ui.GetFocus()
 			switch focus {
 			case a.input:
-				a.ui.SetFocus(a.tree)
+				if a.buffersVisible() {
+					a.ui.SetFocus(a.tree)
+				} else {
+					a.ui.SetFocus(a.chat)
+				}
 			case a.tree:
 				a.ui.SetFocus(a.chat)
 			case a.chat:
-				if a.showNicks && a.channelSelected() {
+				if a.nicksVisible() && a.channelSelected() {
 					a.ui.SetFocus(a.nicks)
 				} else {
 					a.ui.SetFocus(a.fileButton)
@@ -411,7 +447,7 @@ func newApp() *app {
 		}
 		return true
 	})
-	a.visual = visualSettings{Theme: "Irkki", ColorNicks: true, ColorChat: true, ShowTyping: true}
+
 	a.input.SetChangedFunc(a.typingChanged)
 	a.applyVisual()
 	return a
@@ -450,7 +486,7 @@ func (a *app) relayout() {
 	} else {
 		a.layout.AddItem(a.chat, 0, 1, false)
 	}
-	if a.showNicks && a.channelSelected() {
+	if a.nicksVisible() && a.channelSelected() {
 		a.layout.AddItem(a.nicks, a.widths[1], 0, false)
 	}
 }
@@ -535,6 +571,11 @@ func (a *app) render() {
 	if a.posting {
 		return
 	}
+	if s := a.splitSelection; a.classic() && s.n != nil && !isVirtual(s) && (!a.selectionExists(s) || s.n.closed.Has(s.n.state.Roster, s.name)) {
+		a.splitSelection = selection{}
+		a.splitActive = false
+		a.relayout()
+	}
 	a.refreshConnectionBanner()
 	a.refreshScriptContext()
 	a.syncMonitors()
@@ -545,7 +586,7 @@ func (a *app) render() {
 			break
 		}
 	}
-	if visible != (a.showNicks && a.channelSelected()) {
+	if visible != (a.nicksVisible() && a.channelSelected()) {
 		a.clearChatSelection()
 		a.relayout()
 		if !a.channelSelected() && a.ui.GetFocus() == a.nicks {
@@ -572,7 +613,10 @@ func (a *app) render() {
 	}
 	if a.mentionsWindowFor() {
 		count := a.unreadMentions()
-		label := mentionsName + badge(count, count)
+		label := mentionsName
+		if !a.classic() {
+			label += badge(count, count)
+		}
 		node := a.flagNode(a.styleNode(tview.NewTreeNode(label).SetReference(a.mentionsSelection())), count)
 		root.AddChild(node)
 	}
@@ -625,10 +669,19 @@ func (a *app) render() {
 			return true
 		})
 	}
+	if a.classic() && !a.tree.HasFocus() {
+		for _, row := range root.GetChildren() {
+			if sel, ok := nodeSelection(row); ok && sel == a.selected {
+				current = row
+				break
+			}
+		}
+	}
 	if current == nil && len(root.GetChildren()) > 0 {
 		current = root.GetChildren()[0]
 	}
 	a.tree.SetCurrentNode(current)
+	a.refreshPanel()
 	if isMentions(a.selected) {
 		a.renderMentions()
 		return
@@ -664,6 +717,9 @@ func (a *app) render() {
 		}
 	}
 	transcript := a.transcriptText(b, v)
+	if a.chrome.cursor != "" && a.chatCache.position(a.chrome.cursor) < 0 {
+		a.chrome.cursor = ""
+	}
 	title := n.displayName() + " / " + n.bufferPath(b.Name)
 	if !a.channelSelected() && b.Name != "Server" {
 		if info, ok := n.state.Roster.Info(b.Name); ok && info.OnlineKnown {
@@ -675,7 +731,11 @@ func (a *app) render() {
 		}
 	}
 	if b.Topic != "" && a.channelSelected() {
-		title += ": " + appearance.Plain(b.Topic)
+		if a.classic() && a.splitSelection.n == nil && !n.grouped() {
+			title = n.bufferLabel(b.Name) + "  " + appearance.Plain(b.Topic)
+		} else {
+			title += ": " + appearance.Plain(b.Topic)
+		}
 	}
 	a.chatTitle = " " + tview.Escape(clean(title)) + " "
 	a.updateScrollIndicator()
@@ -693,6 +753,8 @@ func (a *app) render() {
 	a.rendered = a.selected
 	a.renderSplit()
 	members := n.state.Roster.Members(b.Name)
+	a.chrome.memberCount = len(members)
+	a.chrome.names = a.chrome.names[:0]
 	var text strings.Builder
 	counts := map[int]int{}
 	for i, p := range []string{"~", "&", "@", "%", "+", ""} {
@@ -722,6 +784,7 @@ func (a *app) render() {
 			gap := " "
 			if a.classic() {
 				gap = ""
+				a.chrome.names = append(a.chrome.names, m.Nick)
 			}
 			text.WriteString("[" + rank.String() + "]" + tview.Escape(cmp.Or(p, " ")) + gap + "[" + nickColor.String() + "]" + tview.Escape(clean(m.Nick)) + "[-]\n")
 		}
@@ -813,7 +876,7 @@ func (a *app) dispatch(text string) {
 	if a.typingCommand(text) || a.capCommand(text) || a.notifyCommand(text) || a.ignoreCommand(text) || a.bufferFlagCommand(text) {
 		return
 	}
-	if a.settingsCommand(text) || a.searchCommand(text) || a.mentionsCommand(text) || a.debugCommand(text) || a.scriptCommand(text) {
+	if a.classicCommand(text) || a.settingsCommand(text) || a.searchCommand(text) || a.mentionsCommand(text) || a.debugCommand(text) || a.scriptCommand(text) {
 		return
 	}
 	if isScripts(a.selected) && !strings.HasPrefix(text, "/") {
@@ -933,27 +996,7 @@ func (a *app) dispatch(text string) {
 	}
 
 	if text == "/disconnect" {
-		a.saveSettingsNow()
-		a.removeChildren(n)
-		n.status = "disconnected"
-		a.emit("disconnect", map[string]any{"network": n.profile.Name})
-		n.secret = ""
-		if n.cancel != nil {
-			n.cancel()
-		}
-		if n.irc != nil {
-			n.irc.Close()
-			n.irc = nil
-		}
-		if n.relay != nil {
-			a.restoreFSet(n)
-			n.relay.Close()
-			n.relay = nil
-		}
-		n.generation++
-		a.suspendConnectionBuffers(n)
-		a.message("Disconnected")
-		a.render()
+		a.disconnectNetwork(n)
 		return
 	}
 	if n.relay != nil {
@@ -1075,14 +1118,44 @@ func (a *app) dispatch(text string) {
 
 // Backend metadata is authoritative for opaque relay/Injected buffer names.
 func (a *app) channelSelected() bool {
-	if a.selected.n == nil {
+	return a.selected.isChannel()
+}
+
+func (s selection) isChannel() bool {
+	if s.n == nil {
 		return false
 	}
-	switch a.selected.n.metadata[a.selected.name].Local["type"] {
+	switch s.n.metadata[s.name].Local["type"] {
 	case "channel":
 		return true
 	case "private", "server":
 		return false
 	}
-	return a.selected.name != "" && strings.ContainsAny(a.selected.name[:1], "#&!+")
+	return s.name != "" && strings.ContainsAny(s.name[:1], "#&!+")
+}
+
+func (a *app) disconnectNetwork(n *network) {
+	n.diagnostics.End(n.irc, nil)
+	a.saveSettingsNow()
+	a.removeChildren(n)
+	n.recovery = core.Recovery{}
+	n.status = "disconnected"
+	a.emit("disconnect", map[string]any{"network": n.profile.Name})
+	n.secret = ""
+	if n.cancel != nil {
+		n.cancel()
+	}
+	if n.irc != nil {
+		n.irc.Close()
+		n.irc = nil
+	}
+	if n.relay != nil {
+		a.restoreFSet(n)
+		n.relay.Close()
+		n.relay = nil
+	}
+	n.generation++
+	a.suspendConnectionBuffers(n)
+	a.message("Disconnected")
+	a.render()
 }

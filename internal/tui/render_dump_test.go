@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gdamore/tcell/v2"
 	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/irc"
-	"github.com/gdamore/tcell/v2"
 )
 
 // Opt in with IRKKI_RENDER_DIR=<dir>: writes a text grid and a coloured HTML
@@ -164,9 +164,7 @@ func TestRenderDump(t *testing.T) {
 	for _, mode := range []string{"off", "on"} {
 		for _, size := range [][2]int{{120, 36}, {80, 24}} {
 			a := renderFixture(t)
-			if mode == "on" {
-				a.setClassic(true)
-			}
+			a.setClassic(mode == "on")
 			s := renderTo(a, size[0], size[1])
 			name := fmt.Sprintf("%s-%s-%dx%d", label, mode, size[0], size[1])
 			os.WriteFile(filepath.Join(dir, name+".txt"), []byte(screenGrid(s)), 0o644)
@@ -198,9 +196,7 @@ func TestRenderDump(t *testing.T) {
 	for _, mode := range []string{"off", "on"} {
 		for _, horizontal := range []bool{false, true} {
 			a := renderFixture(t)
-			if mode == "on" {
-				a.setClassic(true)
-			}
+			a.setClassic(mode == "on")
 			a.splitSelection = selection{a.networks[0], "#linux"}
 			a.splitHorizontal = horizontal
 			a.splitRatio = 50
@@ -220,9 +216,7 @@ func TestRenderDump(t *testing.T) {
 	// The Appearance dialog, where the toggle lives.
 	for _, mode := range []string{"off", "on"} {
 		a := renderFixture(t)
-		if mode == "on" {
-			a.setClassic(true)
-		}
+		a.setClassic(mode == "on")
 		a.appearanceDialog()
 		s := renderTo(a, 120, 36)
 		name := fmt.Sprintf("%s-%s-appearance", label, mode)

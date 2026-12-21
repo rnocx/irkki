@@ -47,6 +47,7 @@ func (m *Manager) chain(event, text string, fields func(text string) map[string]
 			ret, err := s.callWith(h, func(L *lua.LState) []lua.LValue {
 				return []lua.LValue{eventTable(L, fields(cur))}
 			})
+			m.trace(s, event, err)
 			if err != nil {
 				continue
 			}
@@ -130,13 +131,30 @@ func (m *Manager) emitLoop() {
 		case <-m.done:
 			return
 		case job := <-m.queue:
-			for _, s := range m.snapshot() {
-				for _, h := range s.Handlers(job.event) {
-					s.callWith(h, func(L *lua.LState) []lua.LValue {
-						return []lua.LValue{eventTable(L, job.fields)}
-					})
-				}
-			}
+			m.notify(job)
 		}
 	}
+}
+
+func (m *Manager) notify(job emitJob) {
+	for _, s := range m.snapshot() {
+		for _, h := range s.Handlers(job.event) {
+			_, err := s.callWith(h, func(L *lua.LState) []lua.LValue { return []lua.LValue{eventTable(L, job.fields)} })
+			m.trace(s, job.event, err)
+		}
+	}
+}
+
+func (m *Manager) trace(s *Script, event string, err error) {
+	if m.Trace != nil {
+		m.Trace(s.Header.Name, event, err)
+	}
+}
+
+// Status returns the latest short label published by this script.
+func (s *Script) Status() string {
+	if v := s.status.Load(); v != nil && !s.Disabled() {
+		return *v
+	}
+	return ""
 }

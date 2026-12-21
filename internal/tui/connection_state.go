@@ -9,30 +9,45 @@ import (
 )
 
 // Suspend conversations without closing them on the server or losing drafts.
-// Only the Server buffer remains navigable until a new session is registered.
+// Classic keeps cached conversations visible during recovery.
 func (a *app) suspendConnectionBuffers(n *network) {
 	if n.state == nil {
 		return
 	}
-	if a.selected.n == n && a.selected.name != "Server" {
-		n.resumeBuffer = a.selected.name
-		a.selectBuffer(selection{n, "Server"})
-	}
-	if a.splitSelection.n == n && a.splitSelection.name != "Server" {
-		n.resumeSplitBuffer = a.splitSelection.name
-		a.splitSelection.name = "Server"
-	}
-	if a.previous.n == n {
-		a.previous = selection{}
-	}
-	server := n.state.Buffer("Server")
-	for _, b := range n.state.Buffers {
-		if b != server {
-			n.offlineBuffers = append(n.offlineBuffers, b)
-			b.Topic = ""
+	if a.classic() && n.recovery.Active {
+		for _, b := range n.state.Buffers {
+			if b.Name == "Server" {
+				continue
+			}
+			n.recovery.Track(n.state.Roster.Fold(b.Name), b)
+			s := selection{n, b.Name}
+			v := a.view(s)
+			if a.selected == s {
+				v.Draft = a.input.GetText()
+			}
+			v.heldDraft = plainDraft(v.Draft)
 		}
+	} else {
+		if a.selected.n == n && a.selected.name != "Server" {
+			n.resumeBuffer = a.selected.name
+			a.selectBuffer(selection{n, "Server"})
+		}
+		if a.splitSelection.n == n && a.splitSelection.name != "Server" {
+			n.resumeSplitBuffer = a.splitSelection.name
+			a.splitSelection.name = "Server"
+		}
+		if a.previous.n == n {
+			a.previous = selection{}
+		}
+		server := n.state.Buffer("Server")
+		for _, b := range n.state.Buffers {
+			if b != server {
+				n.offlineBuffers = append(n.offlineBuffers, b)
+				b.Topic = ""
+			}
+		}
+		n.state.Buffers = []*core.Buffer{server}
 	}
-	n.state.Buffers = []*core.Buffer{server}
 	n.state.Roster = irc.NewRoster()
 	n.groups = map[string]relay.Group{}
 	n.metadata = map[string]relay.Buffer{}
@@ -94,16 +109,30 @@ func (a *app) restoreConnectionBuffers(n *network) {
 		}
 	}
 	n.resumeSplitBuffer = ""
+	a.finishRecovery(n)
 }
 
 func (a *app) refreshConnectionBanner() {
 	lines := []string{}
+	a.bannerNetworks = nil
+	watching := false
 	for _, n := range a.networks {
+		watching = watching || !n.recovery.RetryAt.IsZero()
+		if a.classic() && n.status == "connected" && !n.recovery.Lost.IsZero() {
+			if summary := recoverySummary(n); summary != "" {
+				a.bannerNetworks = append(a.bannerNetworks, n)
+				lines = append(lines, clean(n.displayName()+" · "+summary+" · Details"))
+			}
+			continue
+		}
 		if n.status == "" || n.status == "connected" {
 			continue
 		}
 		// Put the state first so it survives a narrow window or a long name.
-		text := n.status + " · " + n.displayName()
+		text := retryStatus(n) + " · " + n.displayName()
+		if a.classic() {
+			text += " · Details"
+		}
 		if n.connectionError != "" {
 			if n.status != "disconnected" {
 				text = "Disconnected · " + text
@@ -114,8 +143,10 @@ func (a *app) refreshConnectionBanner() {
 			}
 			text += " · " + string(reason)
 		}
+		a.bannerNetworks = append(a.bannerNetworks, n)
 		lines = append(lines, clean(text))
 	}
+	a.retryWatch.Store(watching)
 	if len(lines) > 3 {
 		lines = lines[:3]
 	}

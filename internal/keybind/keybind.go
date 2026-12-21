@@ -115,6 +115,8 @@ func DefaultsForOS(terminal bool, goos string) Bindings {
 				"connections":  {"Ctrl+N"},
 				"buffers":      {"Ctrl+B", "Cmd+B"},
 				"nicks":        {"Ctrl+U", "Cmd+U"},
+				"find":         {"Ctrl+F"},
+				"focus_split":  {"F4"},
 				"switcher":     {"Ctrl+P", "Cmd+P"},
 				"close":        {"Ctrl+W"},
 				"unread":       {"Ctrl+G", "Option+A", "Cmd+G"},
@@ -131,6 +133,8 @@ func DefaultsForOS(terminal bool, goos string) Bindings {
 			"connections":  {"Ctrl+N"},
 			"buffers":      {"Ctrl+B", "Alt+B"},
 			"nicks":        {"Ctrl+U"},
+			"find":         {"Ctrl+F"},
+			"focus_split":  {"F4"},
 			"switcher":     {"Ctrl+P"},
 			"close":        {"Ctrl+W"},
 			"unread":       {"Ctrl+G", "Alt+A"},
@@ -225,6 +229,16 @@ func Decode(data []byte, terminal bool) (Bindings, error) {
 		var overrides Bindings
 		if err := json.Unmarshal(data, &overrides); err != nil {
 			return nil, err
+		}
+		// Do not invalidate an older custom keymap that already used F4.
+		if _, configured := overrides["focus_split"]; terminal && !configured {
+			for _, keys := range overrides {
+				for _, key := range keys {
+					if strings.EqualFold(strings.TrimSpace(key), "F4") {
+						b["focus_split"] = nil
+					}
+				}
+			}
 		}
 		for k, v := range overrides {
 			b[k] = v

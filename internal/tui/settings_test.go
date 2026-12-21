@@ -37,7 +37,7 @@ func TestSetWidthValidatesAndRemembersLayout(t *testing.T) {
 	defer a.cancel()
 	a.setWidth("buffers", "5")
 	a.setWidth("nicks", "x")
-	if a.widths != [2]int{23, 20} {
+	if a.widths != [2]int{19, 16} {
 		t.Fatalf("invalid width applied: %v", a.widths)
 	}
 	a.setWidth("buffers", "30")

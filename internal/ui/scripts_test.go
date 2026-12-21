@@ -1257,7 +1257,7 @@ func TestNickStyleAndConfigReload(t *testing.T) {
 	s, v, _, _ := scriptFixture(t, nil)
 	v.roster.Apply(irc.Message{Command: "005", Params: []string{"me", "PREFIX=(qaohv)~&@%+"}}, "me")
 	v.roster.ReplaceMembers("#go", []irc.Member{{Nick: "alex", Prefix: "@+"}, {Nick: "kim"}})
-	if got := v.nickText("alex"); got != "alex" {
+	if got := v.nickText("alex"); got != "<alex>" {
 		t.Fatalf("default style changed: %q", got)
 	}
 	path, _ := core.ConfigPath()

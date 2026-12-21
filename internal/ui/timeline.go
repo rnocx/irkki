@@ -225,6 +225,9 @@ func (v *view) requestHistory(target string, before bool) {
 	v.timeline.initialized[key] = true
 	v.updateHistoryButton()
 	limit := min(100, historyLimit-len(v.history[target]))
+	if !before {
+		limit = 100
+	}
 	gen := v.generation
 	// Read markers precede the query on the same socket, including DM targets.
 	v.protocolOperationResult(func(c chatClient) error {
@@ -236,6 +239,7 @@ func (v *view) requestHistory(target string, before bool) {
 		if err != nil {
 			delete(v.timeline.pending, key)
 			delete(v.timeline.initialized, key)
+			v.historyFailed(key)
 			v.updateHistoryButton()
 		}
 	})
@@ -249,6 +253,7 @@ func (v *view) requestHistory(target string, before bool) {
 				if request, ok := v.timeline.pending[key]; ok && request.started == started {
 					delete(v.timeline.pending, key)
 					delete(v.timeline.initialized, key)
+					v.historyFailed(key)
 					v.updateHistoryButton()
 					v.append("Server", "History request timed out for "+target)
 				}
@@ -360,6 +365,7 @@ func (v *view) timelineMessage(m irc.Message) bool {
 			if matches {
 				delete(v.timeline.pending, key)
 				delete(v.timeline.initialized, key)
+				v.historyFailed(key)
 			}
 		}
 		v.updateHistoryButton()
@@ -456,6 +462,7 @@ func (v *view) receiveHistory(batch *irc.HistoryBatch) {
 		wasBottom := v.atBottom()
 		offset := v.scroll.Offset
 		oldHeight := v.feed.MinSize().Height
+		previous := v.nextID
 		merged := append([]chatLine(nil), v.history[target]...)
 		ids := map[string]bool{}
 		counts := map[string]int{}
@@ -496,6 +503,12 @@ func (v *view) receiveHistory(batch *irc.HistoryBatch) {
 			}
 		}
 		v.history[target] = merged
+		if !request.before {
+			v.recovered(target, merged, previous, len(incoming) >= 100 && !batch.Exhausted)
+		}
+		if v.nextID > previous {
+			v.workspace.emitScript("history_restored", map[string]any{"network": v.profile.Name, "buffer": target, "count": int(v.nextID - previous)})
+		}
 		v.recountUnread(target)
 		if v.target == target {
 			v.renderLines()

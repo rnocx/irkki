@@ -72,6 +72,13 @@ func TestIRCHeartbeatDetectsSilentConnection(t *testing.T) {
 				case e := <-events:
 					t.Fatal("heartbeat leaked as chat or failed", e)
 				case <-time.After(25 * time.Millisecond):
+					stats := c.LinkStats()
+					if stats.LastReply.IsZero() || len(stats.Samples) == 0 || stats.Samples[0].Missed {
+						t.Fatal("missing reply sample", stats)
+					}
+					if c.Latency() <= 0 {
+						t.Fatal("missing heartbeat latency")
+					}
 				}
 				cancel()
 			} else {
@@ -79,6 +86,10 @@ func TestIRCHeartbeatDetectsSilentConnection(t *testing.T) {
 				case e := <-events:
 					if e.Err == nil {
 						t.Fatal("missing idle timeout", e)
+					}
+					stats := c.LinkStats()
+					if len(stats.Samples) == 0 || !stats.Samples[0].Missed {
+						t.Fatal("missing timeout sample", stats)
 					}
 				case <-ctx.Done():
 					t.Fatal("silent connection never timed out")

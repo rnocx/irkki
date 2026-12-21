@@ -6,10 +6,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rnocx/irkki/internal/appearance"
-	"github.com/rnocx/irkki/internal/relay"
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
+	"github.com/rnocx/irkki/internal/appearance"
+	"github.com/rnocx/irkki/internal/core"
+	"github.com/rnocx/irkki/internal/relay"
 )
 
 func TestClassicLayoutSettingRoundTrips(t *testing.T) {
@@ -18,16 +19,18 @@ func TestClassicLayoutSettingRoundTrips(t *testing.T) {
 	a := newApp()
 	defer a.cancel()
 	a.persist = true
-	if a.classic() {
-		t.Fatal("classic layout must default to off")
+	a.loadVisual()
+	if !a.classic() || !a.showNicks {
+		t.Fatal("expected Classic with visible nicklist by default")
 	}
-	a.setClassic(true)
+	a.visual.CatchUp = true
+	a.visual.StatusFields = "destination,activity"
 	a.saveVisual()
 	b := newApp()
 	defer b.cancel()
 	b.persist = true
 	b.loadVisual()
-	if !b.classic() {
+	if !b.classic() || !b.visual.CatchUp || b.visual.StatusFields != "destination,activity" {
 		t.Fatal("classic layout was not restored")
 	}
 	b.setClassic(false)
@@ -42,6 +45,7 @@ func TestClassicLayoutSettingRoundTrips(t *testing.T) {
 
 func TestClassicChromeHasNoBordersAndTogglesBack(t *testing.T) {
 	a := renderFixture(t)
+	a.setClassic(false)
 	// The first render marks the open buffer read; settle that before comparing.
 	renderTo(a, 120, 36).Fini()
 	off := screenGrid(renderTo(a, 120, 36))
@@ -59,7 +63,7 @@ func TestClassicChromeHasNoBordersAndTogglesBack(t *testing.T) {
 		t.Fatal("classic layout has no pane separators")
 	}
 	first := strings.SplitN(on, "\n", 2)[0]
-	if !strings.Contains(first, "libera / #go") {
+	if !strings.Contains(first, "#go  Irkki:") {
 		t.Fatalf("title bar missing from the first row: %q", first)
 	}
 	a.setClassic(false)
@@ -184,7 +188,7 @@ func TestClassicBufferListIsFlatAndNumbersMatchJumping(t *testing.T) {
 	a.setClassic(true)
 	s := renderTo(a, 120, 36)
 	defer s.Fini()
-	left := chatColumnRows(screenGrid(s), 22)
+	left := chatColumnRows(screenGrid(s), 19)
 	for _, glyph := range []string{"▾", "▸", "├", "└", "·", "connected"} {
 		for _, row := range left[:8] {
 			if strings.Contains(row, glyph) {
@@ -265,8 +269,8 @@ func TestClassicInfobarListsActivityByJumpNumber(t *testing.T) {
 	a := renderFixture(t)
 	a.setClassic(true)
 	renderTo(a, 120, 36).Fini()
-	got := a.infoLine(false)
-	if got != "[09:10] [me] [3:libera/#go] [Act: 1!,4,5!,7]" {
+	got := a.infoLine()
+	if got != "09:10  [3 libera/#go]" || !strings.Contains(a.activityText(), "5! alice") {
 		t.Fatalf("infobar = %q", got)
 	}
 	// Every number it lists must open a buffer that really has activity.
@@ -283,7 +287,7 @@ func TestClassicInfobarListsActivityByJumpNumber(t *testing.T) {
 	// Reading the buffer clears it from the list.
 	a.jumpNumber(4)
 	renderTo(a, 120, 36).Fini()
-	if got := a.infoLine(false); strings.Contains(got, "4,") || !strings.Contains(got, "[4:libera/#linux]") {
+	if got := a.infoLine(); strings.Contains(a.activityText(), "4 ") || !strings.Contains(got, "[4 libera/#linux]") {
 		t.Fatalf("after jumping to 4: %q", got)
 	}
 }
@@ -292,10 +296,11 @@ func TestClassicInfobarShowsNoActivityWhenQuietAndEscapesBrackets(t *testing.T) 
 	a, n := workflowFixture(t)
 	a.setClassic(true)
 	n.state.Nick = "me[x]"
-	if got := a.infoLine(false); strings.Contains(got, "Act:") {
+	if got := a.activityText(); got != "" {
 		t.Fatalf("no activity but %q", got)
 	}
-	if got := a.infoLine(true); !strings.Contains(got, "[x[]") {
+	a.updatePrompt()
+	if got := a.input.GetLabel(); !strings.Contains(got, "[x[]") {
 		t.Fatalf("a bracket in a nick must be escaped for the markup: %q", got)
 	}
 }
@@ -308,11 +313,11 @@ func TestClassicBottomRowsAreInfobarAndInput(t *testing.T) {
 	defer s.Fini()
 	rows := strings.Split(strings.TrimRight(screenGrid(s), "\n"), "\n")
 	n := len(rows)
-	if !strings.Contains(rows[n-2], "[3:libera/#go]") {
+	if !strings.Contains(rows[n-2], "[3 libera/#go]") {
 		t.Fatalf("infobar missing: %q", rows[n-2])
 	}
-	if !strings.HasPrefix(rows[n-1], "[me] ") || strings.Contains(rows[n-1], ">") || strings.ContainsAny(rows[n-1], "║╔╚") {
-		t.Fatalf("input should be an unboxed %q prompt: %q", "[me] ", rows[n-1])
+	if !strings.HasPrefix(rows[n-1], "me ❯ ") || strings.Contains(rows[n-1], ">") || strings.ContainsAny(rows[n-1], "║╔╚") {
+		t.Fatalf("input should be an unboxed %q prompt: %q", "me ❯ ", rows[n-1])
 	}
 	a.setClassic(false)
 	s2 := renderTo(a, 120, 36)
@@ -427,5 +432,42 @@ func TestTerminalThemeLeavesTheBackgroundToTheTerminal(t *testing.T) {
 	a.applyVisual()
 	if got := a.palette.Name; got != appearance.TerminalTheme {
 		t.Errorf("palette = %q", got)
+	}
+}
+
+func TestClassicChannelHeaderTogglesNicklist(t *testing.T) {
+	a := renderFixture(t)
+	for _, open := range []bool{true, false, true} {
+		screen := renderTo(a, 112, 24)
+		grid := screenGrid(screen)
+		screen.Fini()
+		x, y, w, _ := a.chrome.topic.GetRect()
+		if !strings.Contains(grid, "8 nicks") || strings.Contains(grid, "~founder") != open {
+			t.Fatalf("unexpected nicklist (open=%v): %s", open, grid)
+		}
+		if open && w != 75 || !open && w != 92 {
+			t.Fatalf("chat width %d", w)
+		}
+		e := tcell.NewEventMouse(x+w-3, y, tcell.Button1, 0)
+		a.chatMouse(e, tview.MouseLeftDown)
+	}
+}
+
+func TestClassicEventBurstsPreserveReadBoundary(t *testing.T) {
+	a := newApp()
+	defer a.cancel()
+	entries := []core.Entry{
+		{ID: "1", Kind: core.EventJoin}, {ID: "2", Kind: core.EventQuit}, {ID: "3", Kind: core.EventJoin},
+	}
+	folded := a.displayEntries(entries, "", false)
+	if len(folded) != 1 || folded[0].Text != "+ 2 joins, 1 quit" || entries[0].Kind != core.EventJoin {
+		t.Fatalf("unexpected event summary: %+v", folded)
+	}
+	if len(a.displayEntries(entries, "2", false)) != 3 {
+		t.Fatal("folded over unread divider")
+	}
+	a.visual.ExpandEvents = true
+	if len(a.displayEntries(entries, "", false)) != 3 {
+		t.Fatal("could not expand events")
 	}
 }

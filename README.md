@@ -11,9 +11,9 @@ Irkki is an IRC client for the terminal and desktop. Keep channels, private mess
 - **One workspace for every network.** Browse a shared buffer tree with unread and mention counts. Jump to a channel or private message with the fuzzy switcher on `Ctrl+P`.
 - **Direct IRC and bouncers.** Connect to IRC, discover networks on soju and ZNC, or use WeeChat Relay. Supported IRCv3 capabilities include SASL, server-time, chat history, and read markers.
 - **Searchable history.** Irkki saves chat from direct IRC networks to a local SQLite file, and `/search` finds it again by words, nick, channel or network. Turn it off with `[history] enabled = false`.
-- **A terminal layout you can tune.** Split the chat pane, switch to the classic WeeChat/irssi layout, use the terminal palette, or import a Ghostty theme.
+- **A terminal layout you can tune.** Classic opens with numbered buffers and a channel nicklist. Enable **Catch up** in `/settings layout` to review unread buffers and mentions together. Use `/catchup filter` to include or exclude channels by network. Click a timestamp to bookmark a line and return to it with `/saved`. Click a nickname for private messages, WHOIS and author search. Customize the status bar with `/status`. Save a channel pair with `/layout` and switch focus with `F4`. You can also switch to a bordered layout, use the terminal palette, or import a Ghostty theme.
 - **Connection and sharing controls.** Use TLS by default, add an SSH tunnel when needed, and store passwords in the OS keychain or an encrypted file. The paste guard lets you review long or multi-line text, with an encrypted PrivateBin option. File uploads require confirmation.
-- **Lua scripting.** React to chat events and add your own slash commands. See the [Lua scripting guide](docs/writing-scripts.md).
+- **Lua scripting.** React to IRC events and add slash commands. In Classic and on desktop, open `/script` to browse scripts, edit Lua, try sample events and inspect callbacks. See the [Lua scripting guide](docs/writing-scripts.md).
 
 ## Screenshots
 
@@ -43,6 +43,8 @@ irkki --version
 
 The binaries are not code-signed. If macOS refuses to open one you downloaded in a browser, run `xattr -d com.apple.quarantine irkki` once.
 
+**Linux AppImage.** Pass `--gui` to the AppImage to open the desktop window from a terminal. See [running the Linux AppImage](docs/getting-started.md#run-the-linux-appimage) for the commands.
+
 **With Go.** You need Go 1.26 or newer. Check the active toolchain before building:
 
 ```sh
@@ -67,14 +69,23 @@ Press `Ctrl+N`, type a server such as `irc.libera.chat:6697` and a nickname, the
 | Key | Action |
 | --- | --- |
 | `Ctrl+N` | Connections |
-| `Ctrl+P` | Quick switcher |
+| `Ctrl+P` | Switch by buffer name or number |
+| `Ctrl+F` | Find in the open buffer in Classic or on desktop |
+| `Page Up` | Select a message in Classic scrollback. Press `q` to quote or `Esc` to return live |
 | `Alt+1` to `Alt+9` (`Option+1`–`9` on macOS) | Jump to buffer by number (`Esc` then the digit works without Alt/Option) |
 | `Alt+Left` / `Alt+Right` (`Option+Left` / `Option+Right` on macOS) | Previous / next buffer (`F5` / `F6` work everywhere) |
 | `Ctrl+G` / `Ctrl+Y` | Next unread / next mention |
 | `Ctrl+B` / `Ctrl+U` | Toggle buffers / nicklist |
 | `Ctrl+W` | Close buffer |
 | `F2` | Settings |
+| `F4` | Switch split panes in the terminal |
 | `Ctrl+Q` | Quit |
+
+On desktop, click a timestamp to bookmark a line or a nickname to search by author. Open `/saved` to revisit bookmarks. Use `/catchup filter` to enable [Catch up and channel filters](docs/usage.md#desktop-chat-and-search).
+
+Desktop groups consecutive joins, parts and quits by default. Click a summary to expand it or use **IRC events** to show individual lines or hide them. Click **Members** in the channel header to open the initially hidden list. Click the online count or type `/netstatus` to check connections and review recovered messages. [Desktop recovery](docs/usage.md#desktop-connection-recovery) keeps drafts for you to review before sending.
+
+In Classic and on desktop, open [network diagnostics](docs/connections.md#network-diagnostics) with `/netstatus`. Compare recent ping times, inspect negotiated IRCv3 features and copy a diagnostic report for troubleshooting.
 
 ## Docs
 

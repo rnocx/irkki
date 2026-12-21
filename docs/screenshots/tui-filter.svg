@@ -1,0 +1,312 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1032" height="456" viewBox="0 0 1032 456" font-family="Menlo,Consolas,monospace" font-size="14" xml:space="preserve">
+<title>Irkki Classic filter</title>
+<rect width="100%" height="100%" fill="#141c26"/>
+<rect x="30" y="12" width="72" height="18" fill="#10151d"/>
+<text x="30" y="26" fill="#ff9daf" font-weight="bold" textLength="72" lengthAdjust="spacingAndGlyphs">Mentions</text>
+<rect x="183" y="12" width="9" height="18" fill="#10151d"/>
+<text x="183" y="26" fill="#92a6b9" textLength="9" lengthAdjust="spacingAndGlyphs">│</text>
+<rect x="192" y="12" width="531" height="18" fill="#203544"/>
+<text x="192" y="26" fill="#e1e8ef" textLength="531" lengthAdjust="spacingAndGlyphs"> #go  Go meetup | Night ride at 19:30 from South station   </text>
+<rect x="723" y="12" width="135" height="18" fill="#203544"/>
+<text x="723" y="26" fill="#79e3c2" textLength="135" lengthAdjust="spacingAndGlyphs">Find  8 nicks −</text>
+<rect x="858" y="12" width="9" height="18" fill="#203544"/>
+<rect x="867" y="12" width="9" height="18" fill="#10151d"/>
+<text x="867" y="26" fill="#92a6b9" textLength="9" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="876" y="26" fill="#ff8fb1" textLength="9" lengthAdjust="spacingAndGlyphs">~</text>
+<text x="885" y="26" fill="#f6cb82" textLength="63" lengthAdjust="spacingAndGlyphs">founder</text>
+<rect x="30" y="30" width="54" height="18" fill="#10151d"/>
+<text x="30" y="44" fill="#79e3c2" font-weight="bold" textLength="54" lengthAdjust="spacingAndGlyphs">libera</text>
+<rect x="183" y="30" width="81" height="18" fill="#10151d"/>
+<text x="183" y="44" fill="#92a6b9" textLength="81" lengthAdjust="spacingAndGlyphs">│09:01:00</text>
+<rect x="264" y="30" width="9" height="18" fill="#10151d"/>
+<rect x="273" y="30" width="63" height="18" fill="#10151d"/>
+<text x="273" y="44" fill="#f6cb82" textLength="63" lengthAdjust="spacingAndGlyphs">founder</text>
+<rect x="336" y="30" width="9" height="18" fill="#10151d"/>
+<rect x="345" y="30" width="9" height="18" fill="#10151d"/>
+<text x="345" y="44" fill="#92a6b9" textLength="9" lengthAdjust="spacingAndGlyphs">│</text>
+<rect x="354" y="30" width="351" height="18" fill="#10151d"/>
+<text x="354" y="44" fill="#e1e8ef" textLength="351" lengthAdjust="spacingAndGlyphs"> Anyone up for a ride after the meetup?</text>
+<rect x="705" y="30" width="162" height="18" fill="#10151d"/>
+<rect x="867" y="30" width="9" height="18" fill="#10151d"/>
+<text x="867" y="44" fill="#92a6b9" textLength="9" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="876" y="44" fill="#8ab4ff" textLength="54" lengthAdjust="spacingAndGlyphs">&amp;admin</text>
+<rect x="30" y="48" width="45" height="18" fill="#25444c"/>
+<text x="30" y="62" fill="#e1e8ef" textLength="45" lengthAdjust="spacingAndGlyphs">  #go</text>
+<rect x="183" y="48" width="81" height="18" fill="#10151d"/>
+<text x="183" y="62" fill="#92a6b9" textLength="81" lengthAdjust="spacingAndGlyphs">│09:01:07</text>
+<rect x="264" y="48" width="27" height="18" fill="#10151d"/>
+<rect x="291" y="48" width="45" height="18" fill="#10151d"/>
+<text x="291" y="62" fill="#f6cb82" textLength="45" lengthAdjust="spacingAndGlyphs">plain</text>
+<rect x="336" y="48" width="9" height="18" fill="#10151d"/>
+<rect x="345" y="48" width="9" height="18" fill="#10151d"/>
+<text x="345" y="62" fill="#92a6b9" textLength="9" lengthAdjust="spacingAndGlyphs">│</text>
+<rect x="354" y="48" width="198" height="18" fill="#10151d"/>
+<text x="354" y="62" fill="#e1e8ef" textLength="198" lengthAdjust="spacingAndGlyphs"> How far are we going?</text>
+<rect x="552" y="48" width="315" height="18" fill="#10151d"/>
+<rect x="867" y="48" width="9" height="18" fill="#10151d"/>
+<text x="867" y="62" fill="#92a6b9" textLength="9" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="876" y="62" fill="#b5e48c" textLength="9" lengthAdjust="spacingAndGlyphs">@</text>
+<text x="885" y="62" fill="#d6a4ff" textLength="45" lengthAdjust="spacingAndGlyphs">ronny</text>
+<rect x="30" y="66" width="72" height="18" fill="#10151d"/>
+<text x="30" y="80" fill="#e1e8ef" textLength="72" lengthAdjust="spacingAndGlyphs">  #linux</text>
+<rect x="183" y="66" width="45" height="18" fill="#10151d"/>
+<text x="183" y="80" fill="#92a6b9" textLength="45" lengthAdjust="spacingAndGlyphs">│09:0</text>
+<rect x="228" y="66" width="207" height="18" fill="#10151d"/>
+<text x="228" y="80" fill="#79e3c2" textLength="207" lengthAdjust="spacingAndGlyphs">╔══════════════════════</text>
+<rect x="435" y="66" width="171" height="18" fill="#10151d"/>
+<text x="435" y="80" fill="#e1e8ef" textLength="171" lengthAdjust="spacingAndGlyphs"> Catch up channels </text>
+<rect x="606" y="66" width="198" height="18" fill="#10151d"/>
+<text x="606" y="80" fill="#79e3c2" textLength="198" lengthAdjust="spacingAndGlyphs">═════════════════════╗</text>
+<rect x="804" y="66" width="63" height="18" fill="#10151d"/>
+<rect x="867" y="66" width="9" height="18" fill="#10151d"/>
+<text x="867" y="80" fill="#92a6b9" textLength="9" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="876" y="80" fill="#6ee7c0" textLength="9" lengthAdjust="spacingAndGlyphs">%</text>
+<text x="885" y="80" fill="#7de3e0" textLength="54" lengthAdjust="spacingAndGlyphs">halfop</text>
+<rect x="30" y="84" width="63" height="18" fill="#10151d"/>
+<text x="30" y="98" fill="#ff9daf" font-weight="bold" textLength="63" lengthAdjust="spacingAndGlyphs">  alice</text>
+<rect x="183" y="84" width="45" height="18" fill="#10151d"/>
+<text x="183" y="98" fill="#92a6b9" textLength="45" lengthAdjust="spacingAndGlyphs">│09:0</text>
+<rect x="228" y="84" width="9" height="18" fill="#10151d"/>
+<text x="228" y="98" fill="#79e3c2" textLength="9" lengthAdjust="spacingAndGlyphs">║</text>
+<rect x="237" y="84" width="558" height="18" fill="#10151d"/>
+<rect x="795" y="84" width="9" height="18" fill="#10151d"/>
+<text x="795" y="98" fill="#79e3c2" textLength="9" lengthAdjust="spacingAndGlyphs">║</text>
+<rect x="804" y="84" width="63" height="18" fill="#10151d"/>
+<rect x="867" y="84" width="9" height="18" fill="#10151d"/>
+<text x="867" y="98" fill="#92a6b9" textLength="9" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="876" y="98" fill="#ffc77a" textLength="9" lengthAdjust="spacingAndGlyphs">+</text>
+<text x="885" y="98" fill="#d6a4ff" textLength="54" lengthAdjust="spacingAndGlyphs">voiced</text>
+<rect x="30" y="102" width="54" height="18" fill="#10151d"/>
+<text x="30" y="116" fill="#e1e8ef" textLength="54" lengthAdjust="spacingAndGlyphs">  #irc</text>
+<rect x="183" y="102" width="45" height="18" fill="#10151d"/>
+<text x="183" y="116" fill="#92a6b9" textLength="45" lengthAdjust="spacingAndGlyphs">│09:0</text>
+<rect x="228" y="102" width="9" height="18" fill="#10151d"/>
+<text x="228" y="116" fill="#79e3c2" textLength="9" lengthAdjust="spacingAndGlyphs">║</text>
+<rect x="237" y="102" width="9" height="18" fill="#10151d"/>
+<rect x="246" y="102" width="45" height="18" fill="#10151d"/>
+<text x="246" y="116" fill="#79e3c2" textLength="45" lengthAdjust="spacingAndGlyphs">Show </text>
+<rect x="291" y="102" width="9" height="18" fill="#10151d"/>
+<rect x="300" y="102" width="144" height="18" fill="#79e3c2"/>
+<text x="300" y="116" fill="#10151d" textLength="144" lengthAdjust="spacingAndGlyphs">Only selected   </text>
+<rect x="444" y="102" width="351" height="18" fill="#10151d"/>
+<rect x="795" y="102" width="9" height="18" fill="#10151d"/>
+<text x="795" y="116" fill="#79e3c2" textLength="9" lengthAdjust="spacingAndGlyphs">║</text>
+<rect x="804" y="102" width="63" height="18" fill="#10151d"/>
+<rect x="867" y="102" width="9" height="18" fill="#10151d"/>
+<text x="867" y="116" fill="#92a6b9" textLength="9" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="885" y="116" fill="#d6a4ff" textLength="18" lengthAdjust="spacingAndGlyphs">me</text>
+<rect x="30" y="120" width="36" height="18" fill="#10151d"/>
+<text x="30" y="134" fill="#79e3c2" font-weight="bold" textLength="36" lengthAdjust="spacingAndGlyphs">oftc</text>
+<rect x="183" y="120" width="45" height="18" fill="#10151d"/>
+<text x="183" y="134" fill="#92a6b9" textLength="45" lengthAdjust="spacingAndGlyphs">│09:0</text>
+<rect x="228" y="120" width="9" height="18" fill="#10151d"/>
+<text x="228" y="134" fill="#79e3c2" textLength="9" lengthAdjust="spacingAndGlyphs">║</text>
+<rect x="237" y="120" width="558" height="18" fill="#10151d"/>
+<rect x="795" y="120" width="9" height="18" fill="#10151d"/>
+<text x="795" y="134" fill="#79e3c2" textLength="9" lengthAdjust="spacingAndGlyphs">║</text>
+<rect x="804" y="120" width="63" height="18" fill="#10151d"/>
+<rect x="867" y="120" width="9" height="18" fill="#10151d"/>
+<text x="867" y="134" fill="#92a6b9" textLength="9" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="885" y="134" fill="#f6cb82" textLength="45" lengthAdjust="spacingAndGlyphs">plain</text>
+<rect x="30" y="138" width="81" height="18" fill="#10151d"/>
+<text x="30" y="152" fill="#e1e8ef" textLength="81" lengthAdjust="spacingAndGlyphs">  #debian</text>
+<rect x="183" y="138" width="45" height="18" fill="#10151d"/>
+<text x="183" y="152" fill="#92a6b9" textLength="45" lengthAdjust="spacingAndGlyphs">│09:0</text>
+<rect x="228" y="138" width="9" height="18" fill="#10151d"/>
+<text x="228" y="152" fill="#79e3c2" textLength="9" lengthAdjust="spacingAndGlyphs">║</text>
+<rect x="237" y="138" width="63" height="18" fill="#10151d"/>
+<rect x="300" y="138" width="126" height="18" fill="#25444c"/>
+<text x="300" y="152" fill="#e1e8ef" textLength="126" lengthAdjust="spacingAndGlyphs">✓ libera / #go</text>
+<rect x="426" y="138" width="369" height="18" fill="#10151d"/>
+<rect x="795" y="138" width="9" height="18" fill="#10151d"/>
+<text x="795" y="152" fill="#79e3c2" textLength="9" lengthAdjust="spacingAndGlyphs">║</text>
+<rect x="804" y="138" width="63" height="18" fill="#10151d"/>
+<rect x="867" y="138" width="9" height="18" fill="#10151d"/>
+<text x="867" y="152" fill="#92a6b9" textLength="9" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="885" y="152" fill="#ff8fb1" textLength="108" lengthAdjust="spacingAndGlyphs">日本語ニック</text>
+<rect x="30" y="156" width="54" height="18" fill="#10151d"/>
+<text x="30" y="170" fill="#e1e8ef" textLength="54" lengthAdjust="spacingAndGlyphs">  #irc</text>
+<rect x="183" y="156" width="45" height="18" fill="#10151d"/>
+<text x="183" y="170" fill="#92a6b9" textLength="45" lengthAdjust="spacingAndGlyphs">│09:0</text>
+<rect x="228" y="156" width="9" height="18" fill="#10151d"/>
+<text x="228" y="170" fill="#79e3c2" textLength="9" lengthAdjust="spacingAndGlyphs">║</text>
+<rect x="237" y="156" width="558" height="18" fill="#10151d"/>
+<rect x="795" y="156" width="9" height="18" fill="#10151d"/>
+<text x="795" y="170" fill="#79e3c2" textLength="9" lengthAdjust="spacingAndGlyphs">║</text>
+<rect x="804" y="156" width="63" height="18" fill="#10151d"/>
+<rect x="867" y="156" width="9" height="18" fill="#10151d"/>
+<text x="867" y="170" fill="#92a6b9" textLength="9" lengthAdjust="spacingAndGlyphs">│</text>
+<rect x="183" y="174" width="45" height="18" fill="#10151d"/>
+<text x="183" y="188" fill="#92a6b9" textLength="45" lengthAdjust="spacingAndGlyphs">│09:0</text>
+<rect x="228" y="174" width="9" height="18" fill="#10151d"/>
+<text x="228" y="188" fill="#79e3c2" textLength="9" lengthAdjust="spacingAndGlyphs">║</text>
+<rect x="237" y="174" width="63" height="18" fill="#10151d"/>
+<rect x="300" y="174" width="153" height="18" fill="#25444c"/>
+<text x="300" y="188" fill="#e1e8ef" textLength="153" lengthAdjust="spacingAndGlyphs">· libera / #linux</text>
+<rect x="453" y="174" width="342" height="18" fill="#10151d"/>
+<rect x="795" y="174" width="9" height="18" fill="#10151d"/>
+<text x="795" y="188" fill="#79e3c2" textLength="9" lengthAdjust="spacingAndGlyphs">║</text>
+<rect x="804" y="174" width="63" height="18" fill="#10151d"/>
+<rect x="867" y="174" width="9" height="18" fill="#10151d"/>
+<text x="867" y="188" fill="#92a6b9" textLength="9" lengthAdjust="spacingAndGlyphs">│</text>
+<rect x="183" y="192" width="45" height="18" fill="#10151d"/>
+<text x="183" y="206" fill="#92a6b9" textLength="45" lengthAdjust="spacingAndGlyphs">│09:0</text>
+<rect x="228" y="192" width="9" height="18" fill="#10151d"/>
+<text x="228" y="206" fill="#79e3c2" textLength="9" lengthAdjust="spacingAndGlyphs">║</text>
+<rect x="237" y="192" width="558" height="18" fill="#10151d"/>
+<rect x="795" y="192" width="9" height="18" fill="#10151d"/>
+<text x="795" y="206" fill="#79e3c2" textLength="9" lengthAdjust="spacingAndGlyphs">║</text>
+<rect x="804" y="192" width="63" height="18" fill="#10151d"/>
+<rect x="867" y="192" width="9" height="18" fill="#10151d"/>
+<text x="867" y="206" fill="#92a6b9" textLength="9" lengthAdjust="spacingAndGlyphs">│</text>
+<rect x="183" y="210" width="45" height="18" fill="#10151d"/>
+<text x="183" y="224" fill="#92a6b9" textLength="45" lengthAdjust="spacingAndGlyphs">│09:0</text>
+<rect x="228" y="210" width="9" height="18" fill="#10151d"/>
+<text x="228" y="224" fill="#79e3c2" textLength="9" lengthAdjust="spacingAndGlyphs">║</text>
+<rect x="237" y="210" width="63" height="18" fill="#10151d"/>
+<rect x="300" y="210" width="135" height="18" fill="#25444c"/>
+<text x="300" y="224" fill="#e1e8ef" textLength="135" lengthAdjust="spacingAndGlyphs">✓ libera / #irc</text>
+<rect x="435" y="210" width="360" height="18" fill="#10151d"/>
+<rect x="795" y="210" width="9" height="18" fill="#10151d"/>
+<text x="795" y="224" fill="#79e3c2" textLength="9" lengthAdjust="spacingAndGlyphs">║</text>
+<rect x="804" y="210" width="63" height="18" fill="#10151d"/>
+<rect x="867" y="210" width="9" height="18" fill="#10151d"/>
+<text x="867" y="224" fill="#92a6b9" textLength="9" lengthAdjust="spacingAndGlyphs">│</text>
+<rect x="183" y="228" width="45" height="18" fill="#10151d"/>
+<text x="183" y="242" fill="#92a6b9" textLength="45" lengthAdjust="spacingAndGlyphs">│09:0</text>
+<rect x="228" y="228" width="9" height="18" fill="#10151d"/>
+<text x="228" y="242" fill="#79e3c2" textLength="9" lengthAdjust="spacingAndGlyphs">║</text>
+<rect x="237" y="228" width="558" height="18" fill="#10151d"/>
+<rect x="795" y="228" width="9" height="18" fill="#10151d"/>
+<text x="795" y="242" fill="#79e3c2" textLength="9" lengthAdjust="spacingAndGlyphs">║</text>
+<rect x="804" y="228" width="63" height="18" fill="#10151d"/>
+<rect x="867" y="228" width="9" height="18" fill="#10151d"/>
+<text x="867" y="242" fill="#92a6b9" textLength="9" lengthAdjust="spacingAndGlyphs">│</text>
+<rect x="183" y="246" width="45" height="18" fill="#10151d"/>
+<text x="183" y="260" fill="#92a6b9" textLength="45" lengthAdjust="spacingAndGlyphs">│09:0</text>
+<rect x="228" y="246" width="9" height="18" fill="#10151d"/>
+<text x="228" y="260" fill="#79e3c2" textLength="9" lengthAdjust="spacingAndGlyphs">║</text>
+<rect x="237" y="246" width="63" height="18" fill="#10151d"/>
+<rect x="300" y="246" width="144" height="18" fill="#25444c"/>
+<text x="300" y="260" fill="#e1e8ef" textLength="144" lengthAdjust="spacingAndGlyphs">· oftc / #debian</text>
+<rect x="444" y="246" width="351" height="18" fill="#10151d"/>
+<rect x="795" y="246" width="9" height="18" fill="#10151d"/>
+<text x="795" y="260" fill="#79e3c2" textLength="9" lengthAdjust="spacingAndGlyphs">║</text>
+<rect x="804" y="246" width="63" height="18" fill="#10151d"/>
+<rect x="867" y="246" width="9" height="18" fill="#10151d"/>
+<text x="867" y="260" fill="#92a6b9" textLength="9" lengthAdjust="spacingAndGlyphs">│</text>
+<rect x="183" y="264" width="45" height="18" fill="#10151d"/>
+<text x="183" y="278" fill="#92a6b9" textLength="45" lengthAdjust="spacingAndGlyphs">│09:0</text>
+<rect x="228" y="264" width="9" height="18" fill="#10151d"/>
+<text x="228" y="278" fill="#79e3c2" textLength="9" lengthAdjust="spacingAndGlyphs">║</text>
+<rect x="237" y="264" width="558" height="18" fill="#10151d"/>
+<rect x="795" y="264" width="9" height="18" fill="#10151d"/>
+<text x="795" y="278" fill="#79e3c2" textLength="9" lengthAdjust="spacingAndGlyphs">║</text>
+<rect x="804" y="264" width="63" height="18" fill="#10151d"/>
+<rect x="867" y="264" width="9" height="18" fill="#10151d"/>
+<text x="867" y="278" fill="#92a6b9" textLength="9" lengthAdjust="spacingAndGlyphs">│</text>
+<rect x="183" y="282" width="9" height="18" fill="#10151d"/>
+<text x="183" y="296" fill="#92a6b9" textLength="9" lengthAdjust="spacingAndGlyphs">│</text>
+<rect x="192" y="282" width="36" height="18" fill="#10151d"/>
+<text x="192" y="296" fill="#ffc77a" textLength="36" lengthAdjust="spacingAndGlyphs">────</text>
+<rect x="228" y="282" width="9" height="18" fill="#10151d"/>
+<text x="228" y="296" fill="#79e3c2" textLength="9" lengthAdjust="spacingAndGlyphs">║</text>
+<rect x="237" y="282" width="63" height="18" fill="#10151d"/>
+<rect x="300" y="282" width="117" height="18" fill="#25444c"/>
+<text x="300" y="296" fill="#e1e8ef" textLength="117" lengthAdjust="spacingAndGlyphs">✓ oftc / #irc</text>
+<rect x="417" y="282" width="378" height="18" fill="#10151d"/>
+<rect x="795" y="282" width="9" height="18" fill="#10151d"/>
+<text x="795" y="296" fill="#79e3c2" textLength="9" lengthAdjust="spacingAndGlyphs">║</text>
+<rect x="804" y="282" width="63" height="18" fill="#10151d"/>
+<text x="804" y="296" fill="#ffc77a" textLength="63" lengthAdjust="spacingAndGlyphs">───────</text>
+<rect x="867" y="282" width="9" height="18" fill="#10151d"/>
+<text x="867" y="296" fill="#92a6b9" textLength="9" lengthAdjust="spacingAndGlyphs">│</text>
+<rect x="183" y="300" width="9" height="18" fill="#10151d"/>
+<text x="183" y="314" fill="#92a6b9" textLength="9" lengthAdjust="spacingAndGlyphs">│</text>
+<rect x="192" y="300" width="36" height="18" fill="#322535"/>
+<text x="192" y="314" fill="#92a6b9" textLength="36" lengthAdjust="spacingAndGlyphs">09:0</text>
+<rect x="228" y="300" width="9" height="18" fill="#10151d"/>
+<text x="228" y="314" fill="#79e3c2" textLength="9" lengthAdjust="spacingAndGlyphs">║</text>
+<rect x="237" y="300" width="558" height="18" fill="#10151d"/>
+<rect x="795" y="300" width="9" height="18" fill="#10151d"/>
+<text x="795" y="314" fill="#79e3c2" textLength="9" lengthAdjust="spacingAndGlyphs">║</text>
+<rect x="804" y="300" width="63" height="18" fill="#322535"/>
+<rect x="867" y="300" width="9" height="18" fill="#10151d"/>
+<text x="867" y="314" fill="#92a6b9" textLength="9" lengthAdjust="spacingAndGlyphs">│</text>
+<rect x="183" y="318" width="45" height="18" fill="#10151d"/>
+<text x="183" y="332" fill="#92a6b9" textLength="45" lengthAdjust="spacingAndGlyphs">│09:0</text>
+<rect x="228" y="318" width="9" height="18" fill="#10151d"/>
+<text x="228" y="332" fill="#79e3c2" textLength="9" lengthAdjust="spacingAndGlyphs">║</text>
+<rect x="237" y="318" width="9" height="18" fill="#10151d"/>
+<rect x="246" y="318" width="18" height="18" fill="#25444c"/>
+<rect x="264" y="318" width="36" height="18" fill="#25444c"/>
+<text x="264" y="332" fill="#e1e8ef" textLength="36" lengthAdjust="spacingAndGlyphs">Save</text>
+<rect x="300" y="318" width="18" height="18" fill="#25444c"/>
+<rect x="318" y="318" width="9" height="18" fill="#10151d"/>
+<rect x="327" y="318" width="18" height="18" fill="#25444c"/>
+<rect x="345" y="318" width="54" height="18" fill="#25444c"/>
+<text x="345" y="332" fill="#e1e8ef" textLength="54" lengthAdjust="spacingAndGlyphs">Cancel</text>
+<rect x="399" y="318" width="18" height="18" fill="#25444c"/>
+<rect x="417" y="318" width="378" height="18" fill="#10151d"/>
+<rect x="795" y="318" width="9" height="18" fill="#10151d"/>
+<text x="795" y="332" fill="#79e3c2" textLength="9" lengthAdjust="spacingAndGlyphs">║</text>
+<rect x="804" y="318" width="63" height="18" fill="#10151d"/>
+<rect x="867" y="318" width="9" height="18" fill="#10151d"/>
+<text x="867" y="332" fill="#92a6b9" textLength="9" lengthAdjust="spacingAndGlyphs">│</text>
+<rect x="183" y="336" width="9" height="18" fill="#10151d"/>
+<text x="183" y="350" fill="#92a6b9" textLength="9" lengthAdjust="spacingAndGlyphs">│</text>
+<rect x="192" y="336" width="36" height="18" fill="#10151d"/>
+<rect x="228" y="336" width="9" height="18" fill="#10151d"/>
+<text x="228" y="350" fill="#79e3c2" textLength="9" lengthAdjust="spacingAndGlyphs">║</text>
+<rect x="237" y="336" width="558" height="18" fill="#10151d"/>
+<rect x="795" y="336" width="9" height="18" fill="#10151d"/>
+<text x="795" y="350" fill="#79e3c2" textLength="9" lengthAdjust="spacingAndGlyphs">║</text>
+<rect x="804" y="336" width="63" height="18" fill="#10151d"/>
+<rect x="867" y="336" width="9" height="18" fill="#10151d"/>
+<text x="867" y="350" fill="#92a6b9" textLength="9" lengthAdjust="spacingAndGlyphs">│</text>
+<rect x="183" y="354" width="9" height="18" fill="#10151d"/>
+<text x="183" y="368" fill="#92a6b9" textLength="9" lengthAdjust="spacingAndGlyphs">│</text>
+<rect x="192" y="354" width="36" height="18" fill="#10151d"/>
+<rect x="228" y="354" width="9" height="18" fill="#10151d"/>
+<text x="228" y="368" fill="#79e3c2" textLength="9" lengthAdjust="spacingAndGlyphs">║</text>
+<rect x="237" y="354" width="558" height="18" fill="#10151d"/>
+<rect x="795" y="354" width="9" height="18" fill="#10151d"/>
+<text x="795" y="368" fill="#79e3c2" textLength="9" lengthAdjust="spacingAndGlyphs">║</text>
+<rect x="804" y="354" width="63" height="18" fill="#10151d"/>
+<rect x="867" y="354" width="9" height="18" fill="#10151d"/>
+<text x="867" y="368" fill="#92a6b9" textLength="9" lengthAdjust="spacingAndGlyphs">│</text>
+<rect x="183" y="372" width="9" height="18" fill="#10151d"/>
+<text x="183" y="386" fill="#92a6b9" textLength="9" lengthAdjust="spacingAndGlyphs">│</text>
+<rect x="192" y="372" width="36" height="18" fill="#10151d"/>
+<rect x="228" y="372" width="576" height="18" fill="#10151d"/>
+<text x="228" y="386" fill="#79e3c2" textLength="576" lengthAdjust="spacingAndGlyphs">╚══════════════════════════════════════════════════════════════╝</text>
+<rect x="804" y="372" width="63" height="18" fill="#10151d"/>
+<rect x="867" y="372" width="9" height="18" fill="#10151d"/>
+<text x="867" y="386" fill="#92a6b9" textLength="9" lengthAdjust="spacingAndGlyphs">│</text>
+<rect x="183" y="390" width="9" height="18" fill="#10151d"/>
+<text x="183" y="404" fill="#92a6b9" textLength="9" lengthAdjust="spacingAndGlyphs">│</text>
+<rect x="192" y="390" width="675" height="18" fill="#10151d"/>
+<rect x="867" y="390" width="9" height="18" fill="#10151d"/>
+<text x="867" y="404" fill="#92a6b9" textLength="9" lengthAdjust="spacingAndGlyphs">│</text>
+<rect x="12" y="408" width="684" height="18" fill="#203544"/>
+<text x="12" y="422" fill="#e1e8ef" textLength="684" lengthAdjust="spacingAndGlyphs"> 09:10  [3 libera/#go]                                                      </text>
+<rect x="696" y="408" width="90" height="18" fill="#203544"/>
+<text x="696" y="422" fill="#ffc77a" textLength="90" lengthAdjust="spacingAndGlyphs">Catch up 0</text>
+<rect x="786" y="408" width="18" height="18" fill="#203544"/>
+<rect x="804" y="408" width="27" height="18" fill="#203544"/>
+<text x="804" y="422" fill="#ffc77a" textLength="27" lengthAdjust="spacingAndGlyphs">★ 0</text>
+<rect x="831" y="408" width="9" height="18" fill="#203544"/>
+<rect x="840" y="408" width="45" height="18" fill="#203544"/>
+<text x="840" y="422" fill="#79e3c2" textLength="45" lengthAdjust="spacingAndGlyphs">Act: </text>
+<rect x="885" y="408" width="72" height="18" fill="#203544"/>
+<text x="885" y="422" fill="#ff8fb1" font-weight="bold" textLength="72" lengthAdjust="spacingAndGlyphs">5! alice</text>
+<rect x="957" y="408" width="54" height="18" fill="#203544"/>
+<text x="957" y="422" fill="#79e3c2" textLength="54" lengthAdjust="spacingAndGlyphs">  4  8</text>
+<rect x="1011" y="408" width="9" height="18" fill="#203544"/>
+<rect x="12" y="426" width="45" height="18" fill="#10151d"/>
+<text x="12" y="440" fill="#79e3c2" textLength="45" lengthAdjust="spacingAndGlyphs">me ❯ </text>
+<rect x="57" y="426" width="909" height="18" fill="#10151d"/>
+<rect x="966" y="426" width="36" height="18" fill="#10151d"/>
+<text x="966" y="440" fill="#79e3c2" textLength="36" lengthAdjust="spacingAndGlyphs">File</text>
+<rect x="1002" y="426" width="18" height="18" fill="#10151d"/>
+</svg>

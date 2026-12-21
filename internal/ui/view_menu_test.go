@@ -19,7 +19,7 @@ func TestViewMenuTracksActiveNetworkAndShortcuts(t *testing.T) {
 	if first.title.Text != "#go" {
 		t.Fatalf("channel title = %q", first.title.Text)
 	}
-	if !first.showNetworks.Checked || !first.showMembers.Checked {
+	if !first.showNetworks.Checked || first.showMembers.Checked {
 		t.Fatal("visible panels were not checked")
 	}
 

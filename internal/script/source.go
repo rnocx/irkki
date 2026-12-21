@@ -26,27 +26,8 @@ type Source struct {
 // index hash first, so what you read is what /script install would keep. It can
 // go to the network, so call it off the UI goroutine.
 func (m *Manager) Source(ctx context.Context, name string) (Source, error) {
-	if !ValidName(name) {
-		return Source{}, fmt.Errorf("invalid script name %q", name)
-	}
-	if src, err := find(m.Root, name); err == nil {
-		f, err := os.Open(src.entry)
-		if err != nil {
-			return Source{}, err
-		}
-		defer f.Close()
-		data, err := io.ReadAll(io.LimitReader(f, maxScriptSize+1))
-		if err != nil {
-			return Source{}, err
-		}
-		out := Source{Name: name, Version: src.header.Version, Path: src.entry, Folder: src.dir != ""}
-		if len(data) > maxScriptSize {
-			data, out.Truncated = data[:maxScriptSize], true
-		}
-		out.Text = string(data)
-		return out, nil
-	} else if exists(m.Root, name) || exists(filepath.Join(m.Root, AutoloadDir), name) {
-		return Source{}, err
+	if src, err := m.LocalSource(name); err == nil || !ValidName(name) || exists(m.Root, name) || exists(filepath.Join(m.Root, AutoloadDir), name) {
+		return src, err
 	}
 	m.omu.Lock()
 	online := append([]CatalogEntry(nil), m.online...)
@@ -80,4 +61,30 @@ func pick(list []CatalogEntry, name string) *CatalogEntry {
 		}
 	}
 	return nil
+}
+
+// LocalSource reads the installed entry point without contacting the catalog.
+func (m *Manager) LocalSource(name string) (Source, error) {
+	if !ValidName(name) {
+		return Source{}, fmt.Errorf("invalid script name %q", name)
+	}
+	if src, err := find(m.Root, name); err == nil {
+		f, err := os.Open(src.entry)
+		if err != nil {
+			return Source{}, err
+		}
+		defer f.Close()
+		data, err := io.ReadAll(io.LimitReader(f, maxScriptSize+1))
+		if err != nil {
+			return Source{}, err
+		}
+		out := Source{Name: name, Version: src.header.Version, Path: src.entry, Folder: src.dir != ""}
+		if len(data) > maxScriptSize {
+			data, out.Truncated = data[:maxScriptSize], true
+		}
+		out.Text = string(data)
+		return out, nil
+	} else {
+		return Source{}, err
+	}
 }

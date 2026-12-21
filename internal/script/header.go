@@ -15,12 +15,13 @@ import (
 
 // Header is the metadata a script declares about itself.
 type Header struct {
-	Name        string   `toml:"name"`
-	Version     string   `toml:"version"`
-	Author      string   `toml:"author"`
-	Description string   `toml:"description"`
-	Permissions []string `toml:"permissions"`
-	Hosts       []string `toml:"hosts"`
+	Name         string   `toml:"name"`
+	Version      string   `toml:"version"`
+	Author       string   `toml:"author"`
+	Description  string   `toml:"description"`
+	Permissions  []string `toml:"permissions"`
+	Dependencies []string `toml:"dependencies"`
+	Hosts        []string `toml:"hosts"`
 }
 
 // Known permissions. exec is deliberately absent.
@@ -70,6 +71,13 @@ const AutoloadDir = "autoload"
 func (h *Header) Validate() error {
 	if !ValidName(h.Name) {
 		return fmt.Errorf("invalid script name %q", h.Name)
+	}
+	deps := map[string]bool{}
+	for _, d := range h.Dependencies {
+		if !ValidName(d) || d == h.Name || deps[d] {
+			return fmt.Errorf("invalid dependency %q", d)
+		}
+		deps[d] = true
 	}
 	seen := map[string]bool{}
 	for _, p := range h.Permissions {

@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -17,14 +18,27 @@ func (a *app) classic() bool { return a.visual.ClassicLayout }
 // setClassic switches the layout at runtime. Everything that depends on it is
 // rebuilt here, so toggling never needs a restart.
 func (a *app) setClassic(on bool) {
+	a.chrome.cursor = ""
+	a.chrome.panel.kind = panelClosed
+	if !on && a.studio.open {
+		a.hideStudio()
+	}
 	a.visual.ClassicLayout = on
 	a.relayout()
-	a.updatePrompt()
+	a.applyVisual()
 }
 
 // classicChrome holds the pieces that replace pane borders: thin separators
 // and one-row title bars. They are created once and reused by every relayout.
 type classicChrome struct {
+	panel                       classicPanel
+	saved                       []lineRef
+	memberCount, columns, findX int
+	revealBuffers, revealNicks  bool
+	names                       []string
+	hits                        []barHit
+	cursor                      string
+	visited                     uint64
 	sepTree, sepNicks, sepSplit *tview.Box
 	topic, splitTopic           *tview.Box
 	info                        *tview.Box
@@ -40,6 +54,7 @@ func (a *app) applyBorders() {
 	if a.splitChat != nil {
 		a.splitChat.Box.SetBorder(border)
 	}
+	a.nicks.SetWrap(border)
 	a.tree.SetGraphics(border)
 	a.input.Box.SetBorder(border)
 }
@@ -73,6 +88,7 @@ func (a *app) buildRoot() {
 
 // activityItem is one buffer with something unread, as the infobar lists it.
 type activityItem struct {
+	target    selection
 	number    int
 	highlight bool
 }
@@ -87,80 +103,100 @@ func (a *app) activity() []activityItem {
 		}
 		if isMentions(s) {
 			if n := a.unreadMentions(); n > 0 && a.mentionsWindowFor() {
-				items = append(items, activityItem{i + 1, true})
+				items = append(items, activityItem{target: s, number: i + 1, highlight: true})
 			}
 			continue
 		}
 		b := s.n.state.Buffer(s.name)
 		if a.badgeShown(s.n, b) {
-			items = append(items, activityItem{i + 1, b.Highlights > 0})
+			items = append(items, activityItem{target: s, number: i + 1, highlight: b.Highlights > 0})
 		}
 	}
 	return items
 }
 
-// infoLine is the text of the classic status bar: the time, who you are, the
-// buffer you are in and which others have activity. Highlighted buffers come
-// last and are marked, so they stand out even without colour.
-func (a *app) infoLine(styled bool) string {
-	nick := ""
-	where := "-"
-	number := 0
-	if n := a.selected.n; n != nil {
-		nick = n.ownNick(a.selected.name)
-		if nick == "" {
-			nick = n.profile.Nick
+// Show the first highlighted destination by name. Mentions aggregates the
+// same traffic, so it only needs a slot if no source buffer is visible.
+func (a *app) activityText() string {
+	items := a.activity()
+	if len(items) == 0 {
+		return ""
+	}
+	hasSourceHighlight := false
+	for _, item := range items {
+		if item.highlight && !isMentions(item.target) {
+			hasSourceHighlight = true
+			break
 		}
-		if isMentions(a.selected) {
-			where = mentionsName
-		} else {
-			where = n.displayName() + "/" + n.bufferLabel(a.selected.name)
-			if a.selected.name == "Server" {
-				where = n.displayName()
+	}
+	offset := 5
+	var labels []string
+	for _, highlight := range []bool{true, false} {
+		for _, item := range items {
+			if item.highlight != highlight {
+				continue
 			}
+			sel := item.target
+			if isMentions(sel) && hasSourceHighlight {
+				continue
+			}
+			label := strconv.Itoa(item.number)
+			if highlight {
+				label += "!"
+			}
+			if len(labels) == 0 && !a.narrow(60) {
+				label += " " + clean(sel.n.bufferLabel(sel.name))
+			}
+			label = tview.Escape(label)
+			if highlight {
+				label = "[" + a.rankColor(1).String() + "::b]" + label + "[-::B]"
+			}
+			a.addHit(offset, label, func() { a.jumpTo(sel) })
+			offset += cellWidth(label) + 2
+			labels = append(labels, label)
+		}
+	}
+	return "Act: " + strings.Join(labels, "  ")
+}
+
+func (a *app) infoLine() string {
+	where := "offline"
+	if n := a.selected.n; n != nil {
+		where = n.displayName()
+		if isVirtual(a.selected) {
+			where = a.selected.name
+		} else if a.selected.name != "Server" {
+			where += "/" + n.bufferLabel(a.selected.name)
 		}
 		for i, s := range a.jumpList() {
 			if s == a.selected {
-				number = i + 1
+				where = strconv.Itoa(i+1) + " " + where
+				break
 			}
 		}
 	}
-	if nick == "" {
-		nick = "offline"
+	return a.statusText(where)
+}
+
+func (a *app) toggleNicks() {
+	if a.narrow(80) {
+		a.chrome.revealNicks = !a.chrome.revealNicks
+	} else {
+		a.showNicks = !a.showNicks
 	}
-	bracket := func(text string) string { return "[" + clean(text) + "]" }
-	if number > 0 {
-		where = strconv.Itoa(number) + ":" + where
+	a.relayout()
+	a.render()
+}
+
+func (a *app) nickToggle(width int) string {
+	if !a.channelSelected() || width < 24 {
+		return ""
 	}
-	parts := []string{"[" + a.clock().Format("15:04") + "]", bracket(nick), bracket(where)}
-	text := strings.Join(parts, " ")
-	activity := a.activity()
-	if styled {
-		text = tview.Escape(text)
+	sign := "+"
+	if a.nicksVisible() {
+		sign = "−"
 	}
-	if len(activity) == 0 {
-		return text
-	}
-	// Buffers are listed by number. Highlighted ones carry a "!" and, where
-	// colour is available, stand out in the theme's alert colour.
-	alert := "[" + tc(appearance.Readable(a.palette.ANSI[1], a.palette)).String() + "::b]"
-	normal := "[" + tc(a.palette.Foreground).String() + "::BUILDSR]"
-	shown := make([]string, 0, len(activity))
-	for _, item := range activity {
-		label := strconv.Itoa(item.number)
-		if item.highlight {
-			label += "!"
-			if styled {
-				label = alert + label + normal
-			}
-		}
-		shown = append(shown, label)
-	}
-	open := "[Act: "
-	if styled {
-		open = tview.Escape(open)
-	}
-	return text + " " + open + strings.Join(shown, ",") + "]"
+	return strconv.Itoa(a.chrome.memberCount) + " nicks " + sign
 }
 
 // networkStyle marks a network's own row in the flat buffer list, where there
@@ -205,7 +241,7 @@ func (a *app) classicParts() *classicChrome {
 		c.sepTree, c.sepNicks, c.sepSplit = a.newSeparator(), a.newSeparator(), a.newSeparator()
 		c.topic = a.newTitleBar(func() string { return a.chat.GetTitle() })
 		c.splitTopic = a.newTitleBar(func() string { return a.splitChat.GetTitle() })
-		c.info = a.newTitleBar(func() string { return a.infoLine(true) }, a.statusFollow)
+		c.info = a.newTitleBar(a.infoLine, a.statusFollow)
 	}
 	return c
 }
@@ -237,12 +273,100 @@ func (a *app) newTitleBar(title func() string, follow ...func() string) *tview.B
 	b := tview.NewBox()
 	b.SetDrawFunc(func(screen tcell.Screen, x, y, w, h int) (int, int, int, int) {
 		style := a.selectedStyle()
+		if a.palette.Name == "Irkki" {
+			style = style.Background(tcell.NewHexColor(0x203544))
+		}
 		for col := x; col < x+w; col++ {
 			screen.SetContent(col, y, ' ', nil, style)
 		}
 		avail := max(0, w-2)
 		left := strings.TrimSpace(title())
+		var right string
+		switch b {
+		case a.chrome.topic:
+			a.chrome.findX = 0
+			right = a.nickToggle(w)
+			if a.transcript() != nil && cellWidth(right)+6 <= avail/2 && avail >= 16 {
+				right = strings.TrimSpace("Find  " + right)
+				a.chrome.findX = x + w - 1 - cellWidth(right)
+			}
+		case a.chrome.splitTopic:
+			right = a.splitControls(w)
+		case a.chrome.info:
+			a.chrome.hits = nil
+			if i := a.transcript().position(a.chrome.cursor); i >= 0 {
+				right = a.scrollActions(i)
+			} else if a.transcript() != nil && a.chatSelection == nil && a.view(a.selected).Hold {
+				right = "↓ Back to live"
+				a.addHit(0, right, a.live)
+			} else if a.field("activity") {
+				right = a.activityText()
+			}
+		}
+		if right != "" && avail >= 16 {
+			rightW := min(cellWidth(right), avail/2)
+			if b == a.chrome.info {
+				if a.chrome.cursor != "" || right == "↓ Back to live" {
+					rightW = min(cellWidth(right), avail-5)
+				}
+				for i := range a.chrome.hits {
+					hit := &a.chrome.hits[i]
+					hit.start += x + w - 1 - rightW
+					hit.end = min(x+w-1, hit.end+x+w-1-rightW)
+				}
+			}
+			tview.Print(screen, right, x+w-1-rightW, y, rightW, tview.AlignLeft, a.accentColor())
+			avail -= rightW + 1
+		}
 		leftW := tview.TaggedStringWidth(left)
+		if b == a.chrome.info && a.chrome.cursor == "" && avail >= 20 {
+			if a.visual.CatchUp || len(a.chrome.saved) > 0 {
+				saved := "★ " + strconv.Itoa(len(a.chrome.saved))
+				start := x + 1 + avail - cellWidth(saved)
+				tview.Print(screen, saved, start, y, cellWidth(saved), tview.AlignLeft, a.rankColor(3))
+				a.addHit(start, saved, func() { a.showPanel(panelSaved, "") })
+				avail -= cellWidth(saved) + 2
+			}
+			if a.visual.CatchUp {
+				count := 0
+				for _, s := range a.jumpList() {
+					if a.catchUpIncludes(s) && a.badgeShown(s.n, s.n.state.Buffer(s.name)) {
+						count++
+					}
+				}
+				unread := "Catch up " + strconv.Itoa(count)
+				if avail < leftW+cellWidth(unread)+2 {
+					unread = "New " + strconv.Itoa(count)
+				}
+				start := x + 1 + avail - cellWidth(unread)
+				tview.Print(screen, unread, start, y, cellWidth(unread), tview.AlignLeft, a.rankColor(3))
+				a.addHit(start, unread, func() { a.showPanel(panelUnread, "") })
+				avail -= cellWidth(unread) + 1
+			}
+		}
+		if b == a.chrome.info && a.chrome.cursor == "" && avail >= leftW+10 {
+			if len(a.networks) > 0 && avail >= leftW+24 {
+				online := 0
+				for _, n := range a.networks {
+					if n.status == "connected" {
+						online++
+					}
+				}
+				label := fmt.Sprintf("%d/%d online", online, len(a.networks))
+				start := x + 1 + avail - len(label)
+				tview.Print(screen, label, start, y, len(label), tview.AlignLeft, a.accentColor())
+				a.addHit(start, label, a.networkStatus)
+				avail -= len(label) + 2
+			}
+			const layouts = "Layouts"
+			start := x + 1 + avail - len(layouts)
+			tview.Print(screen, layouts, start, y, len(layouts), tview.AlignLeft, a.accentColor())
+			a.addHit(start, layouts, a.bufferLayoutDialog)
+			avail -= len(layouts) + 2
+		}
+		if b == a.chrome.info && a.chrome.cursor == "" && a.scripts != nil {
+			avail = a.drawScriptStatus(screen, x, y, avail, leftW)
+		}
 		var extra string
 		if len(follow) > 0 {
 			extra = follow[0]()
@@ -276,16 +400,40 @@ func (a *app) statusFollow() string {
 
 // pane stacks a title bar over a chat view.
 func (a *app) pane(bar *tview.Box, chat tview.Primitive) *tview.Flex {
-	return tview.NewFlex().SetDirection(tview.FlexRow).AddItem(bar, 1, 0, false).AddItem(chat, 0, 1, false)
+	pane := tview.NewFlex().SetDirection(tview.FlexRow).AddItem(bar, 1, 0, false).AddItem(chat, 0, 1, false)
+	p := &a.chrome.panel
+	if chat == a.chat && p.kind != panelClosed {
+		p.box.SetBackgroundColor(a.backgroundColor())
+		pane.AddItem(p.box, 2, 0, false)
+		pane.SetDrawFunc(func(_ tcell.Screen, x, y, w, h int) (int, int, int, int) {
+			height := min(7, max(2, len(p.rows)+1))
+			if p.kind == panelNick {
+				height = 2
+				if w < 37 {
+					height = 3
+				}
+			}
+			pane.ResizeItem(p.box, min(height, max(1, h-2)), 0)
+			return x, y, w, h
+		})
+	}
+	return pane
 }
 
 // classicLayout arranges the panes with thin separators instead of borders.
 func (a *app) classicLayout() {
 	c := a.classicParts()
-	if a.showBuffers {
-		a.layout.AddItem(a.tree, a.widths[0], 0, false).AddItem(c.sepTree, 1, 0, false)
+	if a.buffersVisible() {
+		a.layout.AddItem(a.tree, a.panelWidth(0), 0, false).AddItem(c.sepTree, 1, 0, false)
 	}
-	if a.splitSelection.n != nil {
+	if a.studio.open {
+		center := tview.NewFlex().SetDirection(tview.FlexRow)
+		if !a.studio.big {
+			center.AddItem(a.pane(c.topic, a.chat), 0, 46, false)
+		}
+		center.AddItem(a.studioPane(), 0, 54, false)
+		a.layout.AddItem(center, 0, 1, false)
+	} else if a.splitSelection.n != nil {
 		chats := tview.NewFlex()
 		if a.splitHorizontal {
 			chats.SetDirection(tview.FlexRow)
@@ -314,8 +462,8 @@ func (a *app) classicLayout() {
 	} else {
 		a.layout.AddItem(a.pane(c.topic, a.chat), 0, 1, false)
 	}
-	if a.showNicks && a.channelSelected() {
-		a.layout.AddItem(c.sepNicks, 1, 0, false).AddItem(a.nicks, a.widths[1], 0, false)
+	if a.nicksVisible() && a.channelSelected() {
+		a.layout.AddItem(c.sepNicks, 1, 0, false).AddItem(a.nicks, a.panelWidth(1), 0, false)
 	}
 }
 
@@ -341,4 +489,116 @@ func (a *app) rewrapIfResized() {
 	if a.viewsResized() {
 		go a.post(a.render)
 	}
+}
+
+// Paint the count at the right edge even when a long buffer name is clipped.
+func (a *app) drawClassicRow(screen tcell.Screen, node *tview.TreeNode, y, number, gutter int) {
+	x, _, width, _ := a.tree.GetRect()
+	style := node.GetTextStyle().Background(a.tree.GetBackgroundColor())
+	if node == a.tree.GetCurrentNode() {
+		style = node.GetSelectedTextStyle()
+	}
+	fg, _, attrs := style.Decompose()
+	for col := x; col < x+width; col++ {
+		screen.SetContent(col, y, ' ', nil, style)
+	}
+
+	if number > 0 {
+		tview.Print(screen, strconv.Itoa(number), x, y, gutter-1, tview.AlignRight, a.dimColor())
+	}
+	labelWidth := width - gutter
+	if sel, ok := node.GetReference().(selection); ok {
+		unread, highlights := 0, 0
+		if isMentions(sel) {
+			unread = a.unreadMentions()
+			highlights = unread
+		} else if !isVirtual(sel) {
+			b := sel.n.state.Buffer(sel.name)
+			if a.badgeShown(sel.n, b) {
+				unread, highlights = a.badgeCounts(sel.n, b)
+			}
+		}
+		if sel == a.splitSelection && sel != a.selected {
+			tview.Print(screen, "▸", x+gutter, y, 1, tview.AlignLeft, a.accentColor())
+			gutter++
+			labelWidth--
+		}
+		if sel != a.selected && !isVirtual(sel) {
+			if v := sel.n.views[sel.n.state.Roster.Fold(sel.name)]; v != nil && v.Draft != "" {
+				labelWidth -= 2
+				tview.Print(screen, "✎", x+width-2, y, 1, tview.AlignLeft, a.rankColor(3))
+			}
+		}
+		if unread > 0 {
+			badge := strconv.Itoa(unread)
+			color := a.rankColor(3)
+			if highlights > 0 {
+				badge += "!"
+				color = a.rankColor(1)
+			}
+			labelWidth -= len(badge) + 2
+			tview.Print(screen, badge, x+gutter+labelWidth+1, y, len(badge), tview.AlignLeft, color)
+		}
+	}
+	if labelWidth > 0 {
+		text := node.GetText()
+		if attrs&tcell.AttrBold != 0 {
+			text = "[::b]" + text
+		}
+		tview.Print(screen, text, x+gutter, y, labelWidth, tview.AlignLeft, fg)
+	}
+}
+
+func (a *app) narrow(cols int) bool {
+	return a.classic() && a.chrome.columns > 0 && a.chrome.columns < cols
+}
+func (a *app) buffersVisible() bool {
+	if a.narrow(60) {
+		return a.chrome.revealBuffers
+	}
+	return a.showBuffers
+}
+func (a *app) nicksVisible() bool {
+	if a.narrow(80) {
+		return a.chrome.revealNicks
+	}
+	return a.showNicks
+}
+func (a *app) toggleBuffers() {
+	if a.narrow(60) {
+		a.chrome.revealBuffers = !a.chrome.revealBuffers
+	} else {
+		a.showBuffers = !a.showBuffers
+	}
+}
+func (a *app) panelWidth(i int) int {
+	w := a.widths[i]
+	if a.narrow(100) {
+		w = min(w, 16-3*i)
+	}
+	if a.chrome.columns > 0 {
+		w = min(w, max(1, a.chrome.columns/3))
+	}
+	return w
+}
+
+// Refit before Flex measures its children. Temporary reveals never change saved widths or visibility.
+func (a *app) fitClassic(_ tcell.Screen, x, y, w, h int) (int, int, int, int) {
+	c := &a.chrome
+	if c.columns != w {
+		c.columns = w
+		c.revealBuffers, c.revealNicks = false, false
+		if a.classic() {
+			a.layout.Clear()
+			a.classicLayout()
+			a.chatCache = nil
+		}
+	}
+	return x, y, w, h
+}
+func (a *app) clockFormat() string {
+	if a.narrow(100) {
+		return "15:04"
+	}
+	return "15:04:05"
 }
