@@ -99,6 +99,10 @@ type App struct {
 	prompt        *promptState
 	dlg           *dialogState
 	scripts       scriptState
+	catchUp       catchSettings
+	catchTab      int
+	catchList     widget.List
+	catchBtn      catchButtons
 	flash         string // a short script notice for the footer
 	flashAt       time.Time
 	transfer      *transferJob // running upload

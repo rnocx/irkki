@@ -88,6 +88,7 @@ func (a *App) applyConfig(cfg core.Config) {
 	a.showBuffers, a.showNicks, a.showEvents = !t.HideBuffers, !t.HideNicks, !t.HideEvents
 	a.colorNicks = t.ColorNicks
 	a.notifyMode = normalizeNotify(t.Notify)
+	a.loadCatchUp(t)
 	a.linkPreviews = cfg.Desktop == nil || !cfg.Desktop.HidePreviews
 	if d := cfg.Desktop; d != nil {
 		if d.Font != "" {

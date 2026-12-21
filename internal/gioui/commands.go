@@ -303,6 +303,8 @@ func (a *App) runCommand(inv command.Invocation) {
 			return
 		}
 		a.do(n, func(c session.Client) error { return c.Tool(action) })
+	case "/catchup":
+		a.catchupCommand(fields)
 	case "/script":
 		a.scriptCommand("/script " + rest)
 	case "/paste":

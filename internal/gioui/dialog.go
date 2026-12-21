@@ -27,6 +27,8 @@ type dialogState struct {
 	progress     float32
 	showProgress bool
 	width        unit.Dp
+	scrollRows   bool // rows scroll inside a fixed-height area, for long lists
+	rowList      widget.List
 	tall         bool // a taller preview area, for source code
 	// image, when set, is drawn under the paragraphs, scaled down to fit.
 	image   image.Image
@@ -140,9 +142,19 @@ func (a *App) layoutDialog(gtx layout.Context) {
 			items = append(items, spacer(0, 10), a.previewBox(d))
 		}
 		items = append(items, spacer(0, 12))
-		for _, r := range d.rows {
-			r := r
-			items = append(items, a.dialogRow(r))
+		if d.scrollRows {
+			items = append(items, func(gtx layout.Context) layout.Dimensions {
+				gtx.Constraints.Max.Y = min(gtx.Constraints.Max.Y, gtx.Dp(300))
+				d.rowList.Axis = layout.Vertical
+				return material.List(a.th, &d.rowList).Layout(gtx, len(d.rows), func(gtx layout.Context, i int) layout.Dimensions {
+					return a.dialogRow(d.rows[i])(gtx)
+				})
+			})
+		} else {
+			for _, r := range d.rows {
+				r := r
+				items = append(items, a.dialogRow(r))
+			}
 		}
 		if d.showProgress {
 			items = append(items, func(gtx layout.Context) layout.Dimensions {

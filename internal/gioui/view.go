@@ -85,11 +85,15 @@ type sbRow struct {
 	net              *network
 	name, key        string
 	header, mentions bool // mentions: the global Mentions entry
+	catchup          bool // the Catch up entry
 	unread, hl       int
 }
 
 func (a *App) sidebarRows() []sbRow {
 	rows := []sbRow{{key: "mentions", mentions: true, hl: a.totalMentions()}}
+	if a.catchUp.enabled {
+		rows = append(rows, sbRow{key: "catchup", mentions: true, catchup: true, unread: a.catchCount()})
+	}
 	for _, n := range a.sidebarNetworks() {
 		rows = append(rows, sbRow{net: n, key: "net:" + n.ID, header: true})
 		if n.collapsed {
@@ -198,13 +202,17 @@ func (a *App) layoutSidebarRow(gtx layout.Context, r sbRow) layout.Dimensions {
 	btn := a.click(r.key)
 	selected := false
 	switch {
+	case r.catchup:
+		selected = a.sel.net == nil && a.sel.name == catchupView
 	case r.mentions:
-		selected = a.sel.net == nil
+		selected = a.sel.net == nil && a.sel.name != catchupView
 	case !r.header:
 		selected = a.sel.net == r.net && r.net.State.Roster.Same(r.name, a.sel.name)
 	}
 	if btn.Clicked(gtx) {
 		switch {
+		case r.catchup:
+			a.selectBuffer(nil, catchupView)
 		case r.mentions:
 			a.selectBuffer(nil, "")
 		case r.header:
@@ -262,6 +270,8 @@ func (a *App) layoutSidebarRow(gtx layout.Context, r sbRow) layout.Dimensions {
 					}),
 					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 						switch {
+						case r.catchup:
+							return oneLine(a.sans(14, fg, "Catch up")).Layout(gtx)
 						case r.mentions:
 							return oneLine(a.sans(14, fg, "Mentions")).Layout(gtx)
 						case r.header:
@@ -328,6 +338,9 @@ func (a *App) layoutTyping(gtx layout.Context) layout.Dimensions {
 func (a *App) bufferTitle() (title, sub string) {
 	n, b := a.currentBuffer()
 	if n == nil {
+		if a.sel.name == catchupView {
+			return "Catch up", "Unread buffers and mentions, together"
+		}
 		return "Mentions", "Lines that mention you, from every network"
 	}
 	switch {
@@ -388,6 +401,9 @@ func (a *App) visibleEntries(v *bufView, b *core.Buffer, quiet bool) []int {
 
 func (a *App) layoutTranscript(gtx layout.Context) layout.Dimensions {
 	if a.sel.net == nil {
+		if a.sel.name == catchupView {
+			return a.layoutCatchUp(gtx)
+		}
 		return a.layoutMentions(gtx)
 	}
 	n, b := a.currentBuffer()
@@ -580,6 +596,8 @@ func (a *App) layoutLine(gtx layout.Context, e core.Entry, source string, nickCo
 func (a *App) inputHint() string {
 	n, _ := a.currentBuffer()
 	switch {
+	case n == nil && a.sel.name == catchupView:
+		return "Catch up is read-only"
 	case n == nil:
 		return "Mentions are read-only"
 	case a.sel.name == "Server":
