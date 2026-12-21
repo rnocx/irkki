@@ -256,7 +256,8 @@ func (n *Network) SetFlag(buffer, flag string, on bool) {
 // order.
 func (n *Network) Move(buffer string, pos int) {
 	order := n.Buffers()
-	n.Profile.BufferOrder = core.MoveTo(order, buffer, pos+1, 1, n.State.Roster.Same)
+	// MoveTo counts from 1 with Server as the first slot.
+	n.Profile.BufferOrder = core.MoveTo(order, buffer, pos+2, 1, n.State.Roster.Same)
 	n.saveLater()
 }
 

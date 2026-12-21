@@ -163,6 +163,7 @@ type App struct {
 	hideRows      struct{ mentions, catchup, saved, scripts bool }
 	saves         saveQueue // ordered writes to config.toml
 	title         string    // the window title last set
+	drag          *bufDrag  // a buffer row being dragged
 	tabNet        *network  // the network the tabbed sidebar has open
 	plainChat     bool      // draw IRC colour and style codes as plain text
 	previewer     previewer // nil means internal/preview

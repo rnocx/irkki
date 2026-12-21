@@ -115,6 +115,7 @@ type sbRow struct {
 	empty            bool   // the hint shown when no network is connected
 	window           string // a script window: its key
 	unread, hl       int
+	pos, count       int // a buffer's place among its network's listed buffers, Server not counted
 }
 
 func (a *App) sidebarRows() []sbRow {
@@ -142,13 +143,14 @@ func (a *App) sidebarRows() []sbRow {
 		if a.sidebarTabs && n != open || !a.sidebarTabs && n.collapsed {
 			continue
 		}
-		for _, name := range n.Buffers() {
+		names := n.Buffers()
+		for i, name := range names {
 			b := n.State.Buffer(name)
 			unread, hl := bufferCounts(b)
 			if n.Muted(name) {
 				unread = 0 // a muted buffer shows mentions only
 			}
-			rows = append(rows, sbRow{net: n, name: name, key: "buf:" + n.ID + "\x00" + n.State.Roster.Fold(name), unread: unread, hl: hl})
+			rows = append(rows, sbRow{net: n, name: name, key: "buf:" + n.ID + "\x00" + n.State.Roster.Fold(name), unread: unread, hl: hl, pos: i - 1, count: len(names) - 1})
 		}
 	}
 	return rows
@@ -306,6 +308,10 @@ func (a *App) layoutSidebarRow(gtx layout.Context, r sbRow) layout.Dimensions {
 	}
 	draw := func(gtx layout.Context) layout.Dimensions {
 		return a.layoutSidebarRowBody(gtx, r, btn, selected)
+	}
+	if !r.header && !r.mentions && r.net != nil && r.name != "Server" {
+		plain := draw
+		draw = func(gtx layout.Context) layout.Dimensions { return a.dragRow(gtx, r, plain) }
 	}
 	if onRight == nil {
 		return draw(gtx)
