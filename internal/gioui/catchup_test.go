@@ -15,6 +15,7 @@ func TestCatchUpListsUnreadAndMentionsWithFilter(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	a := demoApp(t)
 	a.mgr.Persist = true
+	a.catchUp = catchSettings{}
 	a.mgr.Lock()
 	defer a.mgr.Unlock()
 	a.submit("/catchup") // off: asks to turn it on
