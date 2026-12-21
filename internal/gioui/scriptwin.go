@@ -58,7 +58,6 @@ func (a *App) openWindow(script, title string) *scriptWindow {
 	}
 	w := &scriptWindow{key: key, script: script, title: title}
 	w.list.Axis = layout.Vertical
-	w.list.ScrollToEnd = true
 	a.scripts.windows = append(a.scripts.windows, w)
 	return w
 }
@@ -173,12 +172,18 @@ func (a *App) layoutWindow(gtx layout.Context) layout.Dimensions {
 				if w.action == "" {
 					return layout.Dimensions{}
 				}
-				return layout.Inset{Bottom: 8}.Layout(gtx, a.button(&w.btn, w.action, true))
+				gtx.Constraints.Min.X = 0
+				return layout.Inset{Bottom: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return layout.W.Layout(gtx, a.button(&w.btn, w.action, true))
+				})
 			}),
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 				if len(w.lines) == 0 {
 					return layout.Center.Layout(gtx, a.sans(14, a.col.Muted, "Nothing written yet.").Layout)
 				}
+				// Short windows read from the top; once they overflow they follow the newest line.
+				p := w.list.Position
+				w.list.ScrollToEnd = p.First > 0 || p.Count > 0 && p.Count < len(w.lines)
 				return material.List(a.th, &w.list).Layout(gtx, len(w.lines), func(gtx layout.Context, i int) layout.Dimensions {
 					return a.mono(chatSize, a.col.Fg, w.lines[i]).Layout(gtx)
 				})

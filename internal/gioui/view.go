@@ -772,6 +772,10 @@ func (a *App) layoutNicklist(gtx layout.Context) layout.Dimensions {
 	gtx.Constraints = layout.Exact(image.Pt(w, gtx.Constraints.Max.Y))
 	fill(gtx, a.col.Panel, gtx.Constraints.Max)
 	n, _ := a.currentBuffer()
+	if n == nil {
+		// A click earlier in this frame moved the selection off a channel.
+		return layout.Dimensions{Size: gtx.Constraints.Max}
+	}
 	members := n.State.Roster.Members(a.sel.name)
 	rows := groupedNickRows(members)
 	layout.Flex{Axis: layout.Vertical}.Layout(gtx,

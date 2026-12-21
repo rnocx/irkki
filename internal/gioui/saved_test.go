@@ -2,7 +2,14 @@
 
 package gioui
 
-import "testing"
+import (
+	"image"
+	"testing"
+
+	"gioui.org/layout"
+	"gioui.org/op"
+	"gioui.org/unit"
+)
 
 func TestSavedLinesBookmarkListAndJump(t *testing.T) {
 	a := demoApp(t)
@@ -20,6 +27,7 @@ func TestSavedLinesBookmarkListAndJump(t *testing.T) {
 	if n == nil {
 		t.Fatal("demo has no busy buffer")
 	}
+	a.saved = nil
 	e := n.State.Buffer(buffer).Entries[2]
 	if a.isSaved(n, buffer, e) || len(a.savedRows()) != 0 {
 		t.Fatal("nothing should start saved")
@@ -46,5 +54,22 @@ func TestSavedLinesBookmarkListAndJump(t *testing.T) {
 	a.toggleSaved(n, buffer, e)
 	if len(a.savedRows()) != 0 || a.flash != "Removed from Saved" {
 		t.Error("not removed")
+	}
+}
+
+// Opening a list view from the sidebar changes the selection in the middle of
+// a frame; the member list, laid out afterwards, must cope.
+func TestNicklistSurvivesSelectionLeavingTheChannelMidFrame(t *testing.T) {
+	a := demoApp(t)
+	a.mgr.Lock()
+	defer a.mgr.Unlock()
+	a.showNicks = true
+	for _, name := range []string{savedView, catchupView, ""} {
+		n, _ := a.currentBuffer()
+		if n == nil {
+			a.selectBuffer(a.networks()[0], "#irkki")
+		}
+		a.sel = selection{nil, name} // what a sidebar click does before the nicklist is drawn
+		a.layoutNicklist(layout.Context{Ops: new(op.Ops), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Constraints: layout.Exact(image.Pt(200, 300))})
 	}
 }

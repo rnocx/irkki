@@ -247,6 +247,8 @@ func (a *App) runCommand(inv command.Invocation) {
 		default:
 			a.do(n, func(c session.Client) error { return c.SetTopic(channel, rest) })
 		}
+	case "/buffer":
+		a.openBufferManager(n)
 	case "/netstatus":
 		a.netstatus()
 	case "/cap":

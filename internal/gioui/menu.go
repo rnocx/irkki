@@ -139,3 +139,49 @@ func (a *App) openNickMenu(n *network, nick string) {
 	}
 	a.openMenu(nick, items)
 }
+
+// openBufferManager is /buffer: every buffer of the network on screen, with
+// its place in the order, so hidden ones can be shown again.
+func (a *App) openBufferManager(n *network) {
+	if n == nil {
+		a.localNotice("Select a network first.")
+		return
+	}
+	var all []string
+	for _, b := range n.State.Buffers {
+		if b.Name != "Server" && !n.Closed.Has(n.State.Roster, b.Name) {
+			all = append(all, b.Name)
+		}
+	}
+	all = orderBuffers(all, n.Profile.BufferOrder, n.State.Roster.Fold)
+	if len(all) == 0 {
+		a.localNotice("No buffers yet.")
+		return
+	}
+	items := make([]menuItem, len(all))
+	for i, name := range all {
+		name, pos := name, i
+		label := name
+		if n.IsHidden(name) {
+			label += "  [hidden]"
+		}
+		items[i] = menuItem{label: label, run: func() {
+			toggle := "Hide (stay joined)"
+			if n.IsHidden(name) {
+				toggle = "Show"
+			}
+			a.openMenu(name, []menuItem{
+				{label: "Move up", run: func() { n.Move(name, max(0, pos-1)); a.openBufferManager(n) }},
+				{label: "Move down", run: func() { n.Move(name, pos+1); a.openBufferManager(n) }},
+				{label: toggle, rule: true, run: func() {
+					n.SetHidden(name, !n.IsHidden(name))
+					if !n.IsHidden(name) {
+						a.selectBuffer(n, name)
+					}
+				}},
+				{label: "Close buffer", run: func() { n.CloseBuffer(name) }},
+			})
+		}}
+	}
+	a.openMenu("Buffers · order is saved", items)
+}

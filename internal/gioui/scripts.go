@@ -522,6 +522,11 @@ func (a *App) scriptCommand(text string) {
 				a.openScripts("Events")
 				return
 			}
+		case "settings":
+			if len(fields) == 2 {
+				a.openScripts("Settings")
+				return
+			}
 		}
 	}
 	switch {

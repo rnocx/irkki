@@ -126,6 +126,18 @@ func (a *App) loadDemo() {
 		a.startScriptsIn(dir)
 	}
 	a.searcher = a.demoSearch
+	// Two bookmarks and a script window, for the Saved and window views.
+	if es := libera.State.Buffer("#irkki").Entries; len(es) > 4 {
+		a.saved = map[string]struct{}{
+			savedKey(libera, "#irkki", es[1]): {},
+			savedKey(libera, "#irkki", es[4]): {},
+		}
+	}
+	w := a.openWindow("linkgrab", "Links")
+	w.action, w.command = "Clear list", "/linkgrab clear"
+	for _, l := range []string{"10:02  https://go.dev/blog/go1.26  (from Emma in #irkki)", "10:07  https://gioui.org/doc/learn  (from Jonas in #irkki)", "10:15  https://example.org/changelog  (from alex in #development)"} {
+		a.printWindow(w, l)
+	}
 	a.selectBuffer(libera, "#irkki")
 }
 

@@ -33,24 +33,38 @@ func (a *App) netstatus() {
 		a.localNotice("No networks yet. Press Ctrl+N to connect.")
 		return
 	}
-	var out []string
-	var report string
 	current, _ := a.currentBuffer()
-	for _, n := range nets {
-		s := a.snapshot(n)
-		name := scripthost.Clean(n.Label())
-		out = append(out, "== "+name+" · "+s.Status, s.Overview(), "", "Latency: "+s.PingSummary())
-		if spark := s.Sparkline(); spark != "" {
-			out = append(out, spark)
-		}
-		out = append(out, "", "Capabilities", s.CapabilityText(), "", "Recent events", s.ServerLog(), "")
-		if n == current || report == "" {
-			report = s.Report()
-		}
+	if current == nil {
+		current = nets[0]
 	}
-	a.showNotice("Network status", strings.TrimRight(strings.Join(out, "\n"), "\n"))
+	// One line per network, then the details of the one you are looking at.
+	var out []string
+	for i, n := range nets {
+		if i == 10 {
+			out = append(out, fmt.Sprintf("… and %d more", len(nets)-i))
+			break
+		}
+		s := a.snapshot(n)
+		line := fmt.Sprintf("%d  %s · %s", i+1, scripthost.Clean(n.Label()), s.Status)
+		if n.Ready {
+			line += " · " + s.Latency
+		}
+		if n == current {
+			line = "> " + line
+		} else {
+			line = "  " + line
+		}
+		out = append(out, line)
+	}
+	s := a.snapshot(current)
+	out = append(out, "", "== "+scripthost.Clean(current.Label()), s.Overview(), "", "Latency: "+s.PingSummary())
+	if spark := s.Sparkline(); spark != "" {
+		out = append(out, spark)
+	}
+	out = append(out, "", "Capabilities", s.CapabilityText(), "", "Recent events", s.ServerLog())
+	a.showNotice("Network status", strings.Join(out, "\n"))
 	a.notice.mono = true
-	a.notice.copyText = report
+	a.notice.copyText = s.Report()
 }
 
 // capCommand is /cap [offered].

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 
 	"gioui.org/io/key"
@@ -161,7 +162,7 @@ func keyLabel(name string) string {
 
 // openKeybindings shows the shortcut editor.
 func (a *App) openKeybindings() {
-	names := keybind.Defaults(false).Names()
+	names := orderedKeyNames(keybind.Defaults(false).Names())
 	rows := make([]*dlgRow, len(names))
 	for i, name := range names {
 		rows[i] = textRow(keyLabel(name), "", false, strings.Join(a.keys[name], ", "))
@@ -202,3 +203,21 @@ func (a *App) openKeybindings() {
 }
 
 func jsonIndent(v any) ([]byte, error) { return json.MarshalIndent(v, "", "  ") }
+
+// orderedKeyNames puts the actions in a sensible order: the named ones first,
+// then the numbered buffer shortcuts.
+func orderedKeyNames(all []string) []string {
+	first := []string{"switcher", "search", "unread", "previous", "next", "mentions", "buffers", "nicks", "connections", "settings", "close"}
+	var out []string
+	for _, n := range first {
+		if slices.Contains(all, n) {
+			out = append(out, n)
+		}
+	}
+	for _, n := range all {
+		if !slices.Contains(first, n) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
