@@ -84,3 +84,33 @@ func TestClampScrollback(t *testing.T) {
 		t.Error("desktop value is not clamped")
 	}
 }
+
+func TestAddRejectsDuplicateIDsAndSkipsScanWithoutOne(t *testing.T) {
+	s := NewState("me")
+	s.Scrollback = 20000
+	b := s.Buffer("#a")
+	base := time.Unix(1_700_000_000, 0)
+	for i := 0; i < 5000; i++ {
+		b.Add(Entry{ID: fmt.Sprint("id", i), Text: "x", At: base.Add(time.Duration(i) * time.Second)})
+	}
+	if b.Add(Entry{ID: "id0", Text: "again", At: base}) || b.Add(Entry{ID: "id4999", Text: "again", At: base}) {
+		t.Fatal("a repeated id was added")
+	}
+	if !b.Add(Entry{Text: "x", At: base}) || !b.Add(Entry{Text: "x", At: base}) {
+		t.Fatal("lines without an id are never duplicates")
+	}
+}
+
+func BenchmarkAddAtLargeScrollback(b *testing.B) {
+	s := NewState("me")
+	s.Scrollback = 100000
+	buf := s.Buffer("#a")
+	at := time.Unix(1_700_000_000, 0)
+	for i := 0; i < 100000; i++ {
+		buf.Add(Entry{Text: "line", At: at.Add(time.Duration(i) * time.Second)})
+	}
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		buf.Add(Entry{Text: "line", At: at.Add(time.Duration(100000+i) * time.Second)})
+	}
+}

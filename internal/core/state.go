@@ -113,9 +113,15 @@ func (b *Buffer) Add(e Entry) bool {
 	if e.At.IsZero() {
 		e.At = time.Now()
 	}
-	for _, old := range b.Entries {
-		if e.ID != "" && old.ID == e.ID {
-			return false
+	// A duplicate is almost always a recent line (a replayed batch), so look
+	// from the newest end, and not at all for a line without an id: scanning a
+	// 100,000-line buffer for every received line cost more than the rest of
+	// the ingest.
+	if e.ID != "" {
+		for i := len(b.Entries) - 1; i >= 0; i-- {
+			if b.Entries[i].ID == e.ID {
+				return false
+			}
 		}
 	}
 	wanted := e.Unread
