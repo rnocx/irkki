@@ -192,6 +192,9 @@ func (a *App) loadDemo() {
 		}}
 	}
 	a.selectBuffer(libera, "#irkki")
+	if v := os.Getenv("IRKKI_GIO_DEMO_CONNECTIONS"); v != "" {
+		a.demoConnections(v)
+	}
 	if name := os.Getenv("IRKKI_GIO_DEMO_BUFFER"); name != "" {
 		a.selectBuffer(libera, name) // for screenshots of a particular buffer
 	}
@@ -317,3 +320,36 @@ func (demoOTRClient) OTRControl(peer, op, _ string) ([]string, error) {
 	return []string{"demo: " + op + " with " + peer}, nil
 }
 func (demoOTRClient) OTRLock(string) otr.Lock { return otr.LockVerified }
+
+// demoConnections opens the Connections window on a spread of states, for
+// screenshots. what is "1" for the first profile, "new" for a new connection,
+// or a profile id. IRKKI_GIO_DEMO_CONNTAB (0-4) picks the tab and
+// IRKKI_GIO_DEMO_FILTER fills the filter.
+func (a *App) demoConnections(what string) {
+	efnet := a.netOf(a.mgr.Network("demo-efnet"))
+	efnet.ShowRetry(12*time.Second, 3, false)
+	rizon := a.netOf(a.mgr.Add(core.Profile{ID: "demo-rizon", Name: "Rizon", Address: "irc.rizon.net:6697", Nick: "alex", Reconnect: true}))
+	rizon.ShowRetry(0, 5, true)
+	a.mgr.Add(core.Profile{ID: "demo-relay-laptop", Name: "Laptop relay", Address: "wss://relay.lan:9001/api", Nick: "alex", Backend: "weechat", RememberPassword: true})
+	a.mgr.Add(core.Profile{ID: "demo-znc", Name: "Work ZNC", Address: "znc.example.org:6697", Nick: "alex_w", Bouncer: "znc", SASLUser: "alex", ConnectOnStart: true})
+	switch what {
+	case "1":
+		a.openConnect("")
+		a.selectConn("demo-libera")
+	case "new":
+		a.openConnect("")
+		a.newConn()
+	default:
+		a.openConnect(what)
+	}
+	if t := os.Getenv("IRKKI_GIO_DEMO_CONNTAB"); t != "" {
+		a.connect.tab = int(t[0] - '0')
+	}
+	if q := os.Getenv("IRKKI_GIO_DEMO_FILTER"); q != "" {
+		a.connect.filter.SetText(q)
+	}
+	if os.Getenv("IRKKI_GIO_DEMO_CONNERR") != "" {
+		a.connect.form.nick.SetText("bad nick")
+		a.connect.form.port.SetText("99999")
+	}
+}
