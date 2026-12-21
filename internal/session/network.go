@@ -81,6 +81,8 @@ type Network struct {
 	relayS *relayState
 	// Diag records connection events and link statistics for /netstatus.
 	Diag core.Diagnostics
+	// List is the channel list being gathered by /list, or the last one.
+	List *ChannelList
 	disco  *discovery
 }
 
@@ -120,6 +122,7 @@ func (m *Manager) Add(p core.Profile) *Network {
 // reset prepares the network for a new session. Buffers and transcripts stay,
 // so a reconnect keeps what was on screen; the roster starts over.
 func (n *Network) reset(p core.Profile) {
+	n.List = nil
 	n.Profile = p
 	if n.State == nil {
 		n.State = core.NewState(p.Nick)

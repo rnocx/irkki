@@ -108,6 +108,7 @@ type App struct {
 	saved         map[string]struct{}
 	keys          keybind.Bindings
 	menu          *menuState
+	browser       browserState
 	savedList     widget.List
 	flash         string // a short script notice for the footer
 	flashAt       time.Time

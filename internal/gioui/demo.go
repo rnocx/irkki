@@ -4,6 +4,7 @@ package gioui
 
 import (
 	"context"
+	"fmt"
 	"image"
 	"image/color"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"github.com/rnocx/irkki/internal/irc"
 	"github.com/rnocx/irkki/internal/otr"
 	"github.com/rnocx/irkki/internal/preview"
+	"github.com/rnocx/irkki/internal/session"
 )
 
 // loadDemo fills the window with two fake networks, for screenshots and for
@@ -126,6 +128,13 @@ func (a *App) loadDemo() {
 		a.startScriptsIn(dir)
 	}
 	a.searcher = a.demoSearch
+	libera.List = &session.ChannelList{Entries: map[string]session.ListedChannel{}}
+	for i, c := range []struct {
+		name, topic string
+		users       int
+	}{{"#linux", "Linux discussion", 1840}, {"#python", "Python programming", 1522}, {"#go-nuts", "Go language and tools", 410}, {"##rust", "Rust language", 640}, {"#libera", "Libera.Chat support", 970}, {"#debian", "Debian support", 380}, {"#gioui", "Gio immediate-mode GUI", 64}, {"#irkki", "Already joined", 12}} {
+		libera.List.Entries[fmt.Sprint(i)] = session.ListedChannel{Name: c.name, Topic: c.topic, Users: c.users}
+	}
 	// Two bookmarks and a script window, for the Saved and window views.
 	if es := libera.State.Buffer("#irkki").Entries; len(es) > 4 {
 		a.saved = map[string]struct{}{

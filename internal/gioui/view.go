@@ -65,6 +65,8 @@ func (a *App) layoutRoot(gtx layout.Context) layout.Dimensions {
 		a.layoutPrompt(gtx)
 	case a.menu != nil:
 		a.layoutMenu(gtx)
+	case a.browser.open:
+		a.layoutBrowser(gtx)
 	case a.dlg != nil:
 		a.layoutDialog(gtx)
 	case a.scripts.ui.open:

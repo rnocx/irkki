@@ -32,6 +32,9 @@ func (n *Network) handleIRC(gen int, e irc.Event) {
 	if m.Command == "" {
 		return
 	}
+	if n.listMessage(m) {
+		return
+	}
 	if n.bouncerMessage(m) || n.presenceMessage(m) || n.typingMessage(m) {
 		return
 	}

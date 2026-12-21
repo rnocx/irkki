@@ -179,7 +179,7 @@ func (a *App) frame(gtx layout.Context) layout.Dimensions {
 }
 
 func (a *App) overlayOpen() bool {
-	return a.switcher.open || a.connect.open || a.notice != nil || a.prompt != nil || a.dlg != nil || a.menu != nil || a.settings.open || a.search.open
+	return a.switcher.open || a.connect.open || a.notice != nil || a.prompt != nil || a.dlg != nil || a.menu != nil || a.browser.open || a.settings.open || a.search.open
 }
 
 // handleInput consumes editor events of the message box.

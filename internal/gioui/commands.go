@@ -232,7 +232,7 @@ func (a *App) runCommand(inv command.Invocation) {
 	case "/whois":
 		a.do(n, func(c session.Client) error { return c.Whois(fields[0]) })
 	case "/list":
-		a.do(n, func(c session.Client) error { return c.List() })
+		a.openBrowser(n, rest)
 	case "/topic":
 		if n == nil || !isChannel(a.sel.name) {
 			a.localNotice("Select a channel first.")
