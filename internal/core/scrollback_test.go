@@ -114,3 +114,42 @@ func BenchmarkAddAtLargeScrollback(b *testing.B) {
 		buf.Add(Entry{Text: "line", At: at.Add(time.Duration(100000+i) * time.Second)})
 	}
 }
+
+func TestIDIndexSurvivesTrimReplaceAndExternalClear(t *testing.T) {
+	s := NewState("me")
+	s.Scrollback = 100
+	b := s.Buffer("#a")
+	base := time.Unix(1_700_000_000, 0)
+	add := func(i int) bool {
+		return b.Add(Entry{ID: fmt.Sprint("m", i), Text: "x", At: base.Add(time.Duration(i) * time.Second)})
+	}
+	for i := 0; i < 250; i++ {
+		add(i)
+	}
+	if add(249) || add(150) {
+		t.Fatal("a retained id was added again")
+	}
+	if !add(0) {
+		t.Fatal("an id that was trimmed away is new again") // m0 is long gone
+	}
+	// Replace swaps the id; the old one is free, the new one is taken.
+	if !b.Replace("m249", Entry{ID: "real", Text: "y", At: base.Add(249 * time.Second)}) {
+		t.Fatal("replace failed")
+	}
+	if b.Add(Entry{ID: "real", At: base}) || !b.Add(Entry{ID: "m249", At: base.Add(300 * time.Second)}) {
+		t.Fatal("replace did not move the id")
+	}
+	// Code outside the package may clear the transcript.
+	b.Entries, b.Lines = nil, nil
+	if !add(200) || add(200) {
+		t.Fatal("index was not rebuilt after an external clear")
+	}
+	// Lowering the limit forgets the dropped ids too.
+	for i := 300; i < 400; i++ {
+		add(i)
+	}
+	s.SetScrollback(100)
+	if !add(200) {
+		t.Fatal("m200 should have been trimmed and be new again")
+	}
+}

@@ -25,6 +25,10 @@ type Buffer struct {
 	// (a hotlist can cover lines older than the retained history).
 	extraUnread, extraHighlights int
 	owner                        *State
+	// ids counts the entries per id so Add can reject a duplicate without
+	// scanning; idsN is len(Entries) when it was last in step.
+	ids  map[string]int32
+	idsN int
 }
 
 // DefaultScrollback is how many entries a buffer keeps unless the frontend
@@ -113,16 +117,11 @@ func (b *Buffer) Add(e Entry) bool {
 	if e.At.IsZero() {
 		e.At = time.Now()
 	}
-	// A duplicate is almost always a recent line (a replayed batch), so look
-	// from the newest end, and not at all for a line without an id: scanning a
-	// 100,000-line buffer for every received line cost more than the rest of
-	// the ingest.
-	if e.ID != "" {
-		for i := len(b.Entries) - 1; i >= 0; i-- {
-			if b.Entries[i].ID == e.ID {
-				return false
-			}
-		}
+	// A line without an id is never a duplicate, and the others are looked up
+	// in an index: scanning a 100,000-line buffer for every received line cost
+	// more than the rest of the ingest.
+	if e.ID != "" && b.hasID(e.ID) {
+		return false
 	}
 	wanted := e.Unread
 	if !e.At.After(b.ReadAt) && !e.Live {
@@ -133,6 +132,10 @@ func (b *Buffer) Add(e Entry) bool {
 	}
 	inOrder := len(b.Entries) == 0 || !e.At.Before(b.Entries[len(b.Entries)-1].At)
 	b.Entries = append(b.Entries, e)
+	if b.idsN == len(b.Entries)-1 && b.ids != nil {
+		b.noteID(e.ID, 1)
+		b.idsN++
+	}
 	if !inOrder {
 		b.rebuild()
 		b.alert(e)
@@ -160,13 +163,20 @@ func (b *Buffer) trim() {
 		return
 	}
 	b.Dropped += drop
+	synced := b.ids != nil && b.idsN == len(b.Entries)
 	for _, old := range b.Entries[:drop] {
+		if synced {
+			b.noteID(old.ID, -1)
+		}
 		if old.Unread {
 			b.Unread--
 			if old.Highlight {
 				b.Highlights--
 			}
 		}
+	}
+	if synced {
+		b.idsN -= drop
 	}
 	if drop > limit {
 		b.Entries = append([]Entry(nil), b.Entries[drop:]...)
@@ -209,7 +219,36 @@ func (b *Buffer) rebuild() {
 	for _, e := range b.Entries {
 		b.Lines = append(b.Lines, e.Text)
 	}
+	b.ids = nil // the order or the ids changed; the index is rebuilt on demand
 	b.recount()
+}
+
+// hasID reports whether an entry with this id is in the buffer. The index is
+// built on first use and again whenever the entries were changed behind its
+// back (code outside this file clears Entries directly), which shows as a
+// different length.
+func (b *Buffer) hasID(id string) bool {
+	if b.ids == nil || b.idsN != len(b.Entries) {
+		b.ids = make(map[string]int32, len(b.Entries))
+		for _, e := range b.Entries {
+			if e.ID != "" {
+				b.ids[e.ID]++
+			}
+		}
+		b.idsN = len(b.Entries)
+	}
+	return b.ids[id] > 0
+}
+
+func (b *Buffer) noteID(id string, delta int32) {
+	if id == "" {
+		return
+	}
+	if b.ids[id]+delta <= 0 {
+		delete(b.ids, id)
+		return
+	}
+	b.ids[id] += delta
 }
 
 func (b *Buffer) recount() {
