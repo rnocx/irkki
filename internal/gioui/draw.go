@@ -228,8 +228,21 @@ func (a *App) formRow(label string, w layout.Widget) layout.Widget {
 	}
 }
 
+// stop records an editor as a Tab stop of the overlay being drawn. A row whose
+// widgets Gio lays out out of visual order (a Flex draws its Rigid children
+// first) calls stop itself, in the right order, before drawing them.
+func (a *App) stop(e *widget.Editor) {
+	for _, s := range a.stops {
+		if s == any(e) {
+			return
+		}
+	}
+	a.stops = append(a.stops, e)
+}
+
 func (a *App) field(e *widget.Editor, hint string) layout.Widget {
 	return func(gtx layout.Context) layout.Dimensions {
+		a.stop(e)
 		return background(gtx, mix(a.col.Bg, a.col.Fg, .07), 8, func(gtx layout.Context) layout.Dimensions {
 			return layout.Inset{Left: 10, Right: 10, Top: 7, Bottom: 7}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				ed := material.Editor(a.th, e, hint)

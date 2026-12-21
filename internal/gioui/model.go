@@ -126,24 +126,25 @@ type App struct {
 	selects  map[string]*widget.Selectable
 	collapse map[*network]*widget.Clickable
 
-	switcher        switcherState
-	connect         connectDialog
-	notice          *noticeState
-	help            widget.Clickable
-	plus            widget.Clickable
-	send            widget.Clickable
-	draftSend       widget.Clickable
-	draftEdit       widget.Clickable
-	recoverDetail   widget.Clickable
-	recoverClose    widget.Clickable
-	attach          widget.Clickable
-	scrim, panelTag struct{ _ byte }
-	rootTag         struct{ _ byte }
-	mouse           image.Point // last pointer position in window pixels
-	ctxTaken        bool        // a right click was handled this frame
-	focusTag        any
-	mentionList     widget.List
-	mentions        []mentionLine
+	switcher         switcherState
+	connect          connectDialog
+	notice           *noticeState
+	help             widget.Clickable
+	plus             widget.Clickable
+	send             widget.Clickable
+	draftSend        widget.Clickable
+	draftEdit        widget.Clickable
+	recoverDetail    widget.Clickable
+	recoverClose     widget.Clickable
+	attach           widget.Clickable
+	scrim, panelTag  struct{ _ byte }
+	rootTag          struct{ _ byte }
+	mouse            image.Point // last pointer position in window pixels
+	ctxTaken         bool        // a right click was handled this frame
+	focusTag         any
+	stops, lastStops []any // editors of the open overlay in drawing order, this frame and the last (Tab stops)
+	mentionList      widget.List
+	mentions         []mentionLine
 
 	store         credentials.Store
 	vault         *credentials.Vault

@@ -705,6 +705,7 @@ func (a *App) chips(btns []widget.Clickable, labels []string, sel int) layout.Wi
 // area is a multi-line field of a fixed height.
 func (a *App) area(e *widget.Editor, hint string, h unit.Dp) layout.Widget {
 	return func(gtx layout.Context) layout.Dimensions {
+		a.stop(e)
 		return background(gtx, mix(a.col.Bg, a.col.Fg, .07), 8, func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Min.Y = gtx.Dp(h)
 			return layout.Inset{Left: 10, Right: 10, Top: 7, Bottom: 7}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -764,6 +765,8 @@ func (a *App) generalItems(r connRow) []layout.Widget {
 		}
 	} else {
 		serverRow = func(gtx layout.Context) layout.Dimensions {
+			a.stop(&f.server) // the port is drawn first, Tab goes server, then port
+			a.stop(&f.port)
 			return layout.Flex{}.Layout(gtx,
 				layout.Flexed(1, server),
 				layout.Rigid(spacer(14, 0)),

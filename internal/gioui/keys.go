@@ -56,6 +56,11 @@ func (a *App) handleKeys(gtx layout.Context) {
 			filters = append(filters, key.Filter{Name: key.NameUpArrow}, key.Filter{Name: key.NameDownArrow})
 		}
 	}
+	if overlay && !a.switcher.open {
+		// Tab walks the fields of the overlay; without this filter it would
+		// go to whatever Gio finds next, buttons and rows included.
+		filters = append(filters, key.Filter{Name: key.NameTab, Optional: key.ModShift})
+	}
 	if a.switcher.open {
 		filters = append(filters,
 			key.Filter{Focus: &a.switcher.ed, Name: key.NameUpArrow},
@@ -150,6 +155,9 @@ func (a *App) dispatchKey(gtx layout.Context, ke key.Event, sc []shortcut, overl
 		}
 	}
 	if overlay {
+		if ke.Name == key.NameTab && !a.switcher.open && ke.Modifiers&^key.ModShift == 0 {
+			a.tabStop(gtx, ke.Modifiers.Contain(key.ModShift))
+		}
 		return
 	}
 	switch ke.Name {
@@ -172,6 +180,36 @@ func (a *App) dispatchKey(gtx layout.Context, ke key.Event, sc []shortcut, overl
 				v.list.ScrollBy(0.8)
 			}
 		}
+	}
+}
+
+// tabStop moves the keyboard focus to the next (or previous) editor of the open
+// overlay, in the order they are drawn, and wraps around at the ends. With the
+// focus on something that is not an editor it goes to the first (or last).
+func (a *App) tabStop(gtx layout.Context, back bool) {
+	n := len(a.lastStops)
+	if n == 0 {
+		return
+	}
+	cur := -1
+	for i, t := range a.lastStops {
+		if gtx.Focused(t) {
+			cur = i
+		}
+	}
+	next := 0
+	switch {
+	case cur < 0 && back:
+		next = n - 1
+	case cur < 0:
+	case back:
+		next = (cur + n - 1) % n
+	default:
+		next = (cur + 1) % n
+	}
+	a.focusTag = a.lastStops[next]
+	if ed, ok := a.focusTag.(*widget.Editor); ok && ed.SingleLine {
+		ed.SetCaret(ed.Len(), 0) // arriving by Tab selects the whole value
 	}
 }
 

@@ -72,6 +72,7 @@ func (a *App) layoutRoot(gtx layout.Context) layout.Dimensions {
 			}),
 		)
 	}
+	a.lastStops, a.stops = a.stops, a.lastStops[:0]
 	mgtx := gtx
 	if a.overlayOpen() {
 		// Nothing under an overlay may take keys or clicks.
