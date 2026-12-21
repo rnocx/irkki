@@ -78,12 +78,14 @@ type bufView struct {
 	visible     []int
 	fits        bool
 	visFor      visKey
+	dropped     int    // core.Buffer.Dropped when visible was last built
 	jumpKey     string // scroll to this line on the next frame
 	rows        *rowSel
 }
 
 type visKey struct {
 	n          int
+	dropped    int
 	first      time.Time
 	hideEvents bool
 	grouped    bool

@@ -66,18 +66,23 @@ func (v *bufView) rowSelection() *rowSel {
 }
 
 // bounds returns the first and last selected visible rows, or ok=false.
-func (s *rowSel) bounds(keyAt func(int) string, n int) (lo, hi int, ok bool) {
+//
+// keyAt hashes a line, which is too slow to do for every row of a 100,000-line
+// buffer each frame, so stampOf (the line's time as rowKey writes it) is
+// compared first and only a row with the anchor's or head's time is hashed.
+func (s *rowSel) bounds(keyAt func(int) string, stampOf func(int) int64, n int) (lo, hi int, ok bool) {
 	if !s.active {
 		return 0, 0, false
 	}
 	lo, hi = -1, -1
 	a, h := -1, -1
+	as, hs := keyStamp(s.anchor), keyStamp(s.head)
 	for i := 0; i < n && (a < 0 || h < 0); i++ {
-		k := keyAt(i)
-		if a < 0 && k == s.anchor {
+		st := stampOf(i)
+		if a < 0 && st == as && keyAt(i) == s.anchor {
 			a = i
 		}
-		if h < 0 && k == s.head {
+		if h < 0 && st == hs && keyAt(i) == s.head {
 			h = i
 		}
 	}
@@ -128,7 +133,7 @@ func (a *App) rowHooks(v *bufView, b *core.Buffer, idx []int) func(i int) *rowHo
 		delete(s.drawn, k)
 	}
 	keyAt := func(i int) string { return rowKey(b.Entries[idx[i]]) }
-	lo, hi, on := s.bounds(keyAt, len(idx))
+	lo, hi, on := s.bounds(keyAt, func(i int) int64 { return stampKey(b.Entries[idx[i]]) }, len(idx))
 	if s.active && !on {
 		s.clear() // the lines are gone (cleared buffer)
 	}
@@ -241,7 +246,7 @@ func (a *App) selectedLines() string {
 	v := n.view(a.sel.name)
 	s := v.rowSelection()
 	idx := a.visibleEntries(v, b, n.Quiet(a.sel.name))
-	lo, hi, ok := s.bounds(func(i int) string { return rowKey(b.Entries[idx[i]]) }, len(idx))
+	lo, hi, ok := s.bounds(func(i int) string { return rowKey(b.Entries[idx[i]]) }, func(i int) int64 { return stampKey(b.Entries[idx[i]]) }, len(idx))
 	if !ok {
 		return ""
 	}

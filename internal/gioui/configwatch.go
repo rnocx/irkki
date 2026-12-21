@@ -108,6 +108,7 @@ func (a *App) reloadConfig(cfg core.Config) {
 		cfg.Desktop = &core.DesktopSettings{}
 	}
 	a.mgr.Prefs = prefsOf(cfg)
+	a.applyScrollback(a.mgr.Prefs.Scrollback)
 	a.applyConfig(cfg)
 	a.loadKeybindings()
 	for _, note := range a.startupNotes {

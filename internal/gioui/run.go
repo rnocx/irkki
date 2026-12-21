@@ -271,6 +271,7 @@ func prefsOf(cfg core.Config) session.Prefs {
 		HighlightWords: append([]string(nil), cfg.HighlightKeywords...),
 		IgnoreRules:    append([]string(nil), cfg.IgnoreRules...),
 		ShowTyping:     true,
+		Scrollback:     core.DesktopScrollback(cfg.Desktop),
 	}
 	if cfg.Theme.Name != "" {
 		p.ShowTyping, p.SendTyping = cfg.Theme.ShowTyping, cfg.Theme.SendTyping

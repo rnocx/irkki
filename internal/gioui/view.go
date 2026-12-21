@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -491,13 +492,14 @@ func (a *App) layoutHeader(gtx layout.Context) layout.Dimensions {
 func (a *App) visibleEntries(v *bufView, b *core.Buffer, quiet bool) []int {
 	hide := !a.showEvents || quiet
 	grouped := !hide && !a.individualEvents
-	key := visKey{n: len(b.Entries), hideEvents: hide, grouped: grouped}
+	key := visKey{n: len(b.Entries), dropped: b.Dropped, hideEvents: hide, grouped: grouped}
 	if len(b.Entries) > 0 {
 		key.first = b.Entries[0].At
 	}
 	if v.visible != nil && v.visFor == key {
 		return v.visible
 	}
+	v.keepPlace(b)
 	v.visible = v.visible[:0]
 	for i, e := range b.Entries {
 		if hide && e.Kind.Hideable() {
@@ -1022,4 +1024,28 @@ func (a *App) nickLabel(l line, source string) string {
 		}
 	}
 	return nickAffix(l.Nick, a.nickPrefix, a.nickSuffix, mode)
+}
+
+// keepPlace runs before the visible rows are rebuilt. When trimming dropped
+// entries from the top of the buffer, a reader who scrolled up would see the
+// text move by one row for each dropped line, because the list position is a
+// row number. It moves the position up by the rows that went (the old visible
+// list holds indexes into the old Entries, so the rows below the cut are the
+// ones that were dropped).
+func (v *bufView) keepPlace(b *core.Buffer) {
+	gone := b.Dropped - v.dropped
+	v.dropped = b.Dropped
+	if gone <= 0 || len(v.visible) == 0 {
+		return
+	}
+	rows := sort.SearchInts(v.visible, gone)
+	p := &v.list.Position
+	if !p.BeforeEnd || rows == 0 {
+		return // following the newest line, or nothing visible was dropped
+	}
+	if p.First < rows {
+		p.First, p.Offset = 0, 0
+		return
+	}
+	p.First -= rows
 }

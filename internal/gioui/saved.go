@@ -4,6 +4,7 @@ package gioui
 
 import (
 	"sort"
+	"strings"
 	"time"
 
 	"gioui.org/layout"
@@ -58,10 +59,19 @@ func (a *App) savedRows() []savedRow {
 	if len(a.saved) == 0 {
 		return nil
 	}
+	// Hashing every line of every buffer is too slow at large scrollback, so
+	// only lines with the time of some bookmark are hashed.
+	stamps := make(map[int64]struct{}, len(a.saved))
+	for k := range a.saved {
+		stamps[keyStamp(k[strings.LastIndexByte(k, 0)+1:])] = struct{}{}
+	}
 	var rows []savedRow
 	for _, n := range a.networks() {
 		for _, b := range n.State.Buffers {
 			for _, e := range b.Entries {
+				if _, maybe := stamps[stampKey(e)]; !maybe {
+					continue
+				}
 				if a.isSaved(n, b.Name, e) {
 					rows = append(rows, savedRow{n, b.Name, e})
 				}

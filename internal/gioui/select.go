@@ -23,7 +23,20 @@ const maxSelectables = 4000
 func rowKey(e core.Entry) string {
 	h := fnv.New64a()
 	_, _ = h.Write([]byte(e.Text))
-	return strconv.FormatInt(e.At.UnixNano(), 36) + ":" + strconv.FormatUint(h.Sum64(), 36)
+	return strconv.FormatInt(stampKey(e), 36) + ":" + strconv.FormatUint(h.Sum64(), 36)
+}
+
+// stampKey is the time part of rowKey: a cheap way to rule most lines out
+// before hashing their text.
+func stampKey(e core.Entry) int64 { return e.At.UnixNano() }
+
+// keyStamp is the stampKey of the line a rowKey names.
+func keyStamp(key string) int64 {
+	if i := strings.IndexByte(key, ':'); i >= 0 {
+		key = key[:i]
+	}
+	n, _ := strconv.ParseInt(key, 36, 64)
+	return n
 }
 
 // selectable returns the selection state of one transcript row.

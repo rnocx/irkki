@@ -21,7 +21,8 @@ type searchRow struct {
 	at    time.Time
 	net   *network
 	name  string
-	index int // entry index in the buffer, for find-in-buffer
+	entry core.Entry // the line, for find-in-buffer; opened by key, not position, because lines can be trimmed or folded
+	found bool       // entry is set (a find-in-buffer row)
 }
 
 // searchState is the search overlay: /search over the saved log and Ctrl+F
@@ -78,14 +79,14 @@ func (a *App) runFind() {
 		s.status = "Type words to find in " + a.bufferLabel()
 		return
 	}
-	for i, e := range b.Entries {
+	for _, e := range b.Entries {
 		plain := strings.ToLower(formatPlain(e, ""))
 		match := true
 		for _, w := range words {
 			match = match && strings.Contains(plain, w)
 		}
 		if match {
-			s.rows = append(s.rows, searchRow{text: formatPlain(e, ""), at: e.At, net: n, name: a.sel.name, index: i})
+			s.rows = append(s.rows, searchRow{text: formatPlain(e, ""), at: e.At, net: n, name: a.sel.name, entry: e, found: true})
 		}
 	}
 	s.status = fmt.Sprintf("%d match(es) in %s", len(s.rows), a.bufferLabel())
@@ -154,12 +155,13 @@ func (a *App) openSearchRow(r searchRow) {
 		return
 	}
 	a.selectBuffer(r.net, r.name)
-	if !a.search.history && r.index >= 0 {
+	if !a.search.history && r.found {
+		// applyJump finds the row by key on the next frame, so a trimmed
+		// buffer, a folded join/part run or hidden events cannot misplace it.
 		v := r.net.view(r.name)
-		v.list.ScrollToEnd = false
 		v.fits = false
-		v.list.Position.First, v.list.Position.Offset = max(0, r.index-3), 0
 		v.visFor = visKey{}
+		v.jumpKey = rowKey(r.entry)
 	}
 }
 

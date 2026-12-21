@@ -3,6 +3,8 @@
 package gioui
 
 import (
+	"fmt"
+	"strconv"
 	"strings"
 
 	"gioui.org/font"
@@ -29,6 +31,7 @@ type settingsState struct {
 	tab        int
 	tabBtn     [6]widget.Clickable
 	nickPre    widget.Editor
+	scroll     widget.Editor
 	nickSuf    widget.Editor
 	imageBtn   widget.Clickable
 	desktopBtn widget.Clickable
@@ -46,12 +49,13 @@ type settingsState struct {
 	themes     []string
 	catalog    map[string]appearance.Palette
 	// Current values.
-	theme   string
-	font    string
-	size    int
-	notify  string
-	history bool
-	note    string
+	theme     string
+	font      string
+	size      int
+	notify    string
+	history   bool
+	scrollBad bool
+	note      string
 }
 
 // openSettings shows the overlay on a section (a prefix of its name, or "").
@@ -65,6 +69,8 @@ func (a *App) openSettings(section string) {
 		e.SingleLine, e.MaxLen = true, 4
 	}
 	s.nickPre.SetText(a.nickPrefix)
+	s.scroll.SingleLine, s.scroll.MaxLen = true, 6
+	s.scroll.SetText(strconv.Itoa(a.scrollbackNow()))
 	s.nickSuf.SetText(a.nickSuffix)
 	s.catalog = appearance.Catalog(a.customThemes)
 	s.themes = appearance.Names(s.catalog)
@@ -493,6 +499,7 @@ func (a *App) settingsLayout(gtx layout.Context) layout.Dimensions {
 			})
 		},
 		a.nickAffixes,
+		a.scrollbackRow,
 		spacer(0, 6),
 		func(gtx layout.Context) layout.Dimensions {
 			if a.settings.keysBtn.Clicked(gtx) {
@@ -659,5 +666,68 @@ func (a *App) scrolled(gtx layout.Context, list *widget.List, items []layout.Wid
 	gtx.Constraints.Max.Y = max(gtx.Constraints.Max.Y-gtx.Dp(reserve), gtx.Dp(120))
 	return material.List(a.th, list).Layout(gtx, len(items), func(gtx layout.Context, i int) layout.Dimensions {
 		return items[i](gtx)
+	})
+}
+
+// scrollbackNow is the per-buffer line limit in effect.
+func (a *App) scrollbackNow() int {
+	if a.mgr.Prefs.Scrollback > 0 {
+		return a.mgr.Prefs.Scrollback
+	}
+	return core.DefaultDesktopScrollback
+}
+
+// applyScrollback sets the per-buffer limit, trims buffers that hold more and
+// forgets the cached row lists. Caller holds the manager lock.
+func (a *App) applyScrollback(n int) {
+	a.mgr.SetScrollback(n)
+	for _, net := range a.networks() {
+		for _, v := range net.views {
+			v.visFor = visKey{}
+		}
+	}
+}
+
+// scrollbackRow edits scrollback_lines: how many lines each buffer keeps.
+// A value outside the range is not applied and the note says why.
+func (a *App) scrollbackRow(gtx layout.Context) layout.Dimensions {
+	s := &a.settings
+	for {
+		ev, ok := s.scroll.Update(gtx)
+		if !ok {
+			break
+		}
+		if _, ok := ev.(widget.ChangeEvent); !ok {
+			continue
+		}
+		n, err := strconv.Atoi(strings.TrimSpace(s.scroll.Text()))
+		if err != nil || n < core.MinScrollback || n > core.MaxScrollback {
+			s.scrollBad = true
+			continue
+		}
+		s.scrollBad = false
+		if n != a.scrollbackNow() {
+			a.applyScrollback(n)
+			a.saveDesktop(func(d *core.DesktopSettings) { d.ScrollbackLines = n })
+		}
+	}
+	note := fmt.Sprintf("Lines kept per buffer, %d to %d. Lowering it drops the oldest lines now; more lines use more memory.", core.MinScrollback, core.MaxScrollback)
+	col := a.col.Muted
+	if s.scrollBad {
+		note, col = fmt.Sprintf("Enter a whole number from %d to %d; the current limit stays.", core.MinScrollback, core.MaxScrollback), a.col.Badge
+	}
+	return layout.Inset{Bottom: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+					layout.Rigid(a.sans(13, a.col.Fg, "Scrollback: lines kept per buffer").Layout),
+					layout.Rigid(spacer(8, 0)),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						return fixedWidth(gtx, gtx.Dp(90), a.field(&s.scroll, "10000"))
+					}),
+				)
+			}),
+			layout.Rigid(a.sans(12, col, note).Layout),
+		)
 	})
 }
