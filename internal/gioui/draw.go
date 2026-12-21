@@ -15,6 +15,8 @@ import (
 	"gioui.org/text"
 	"gioui.org/unit"
 	"gioui.org/widget/material"
+
+	"github.com/rnocx/irkki/internal/appearance"
 )
 
 // Mono glyphs are 0.6em wide in every bundled face.
@@ -124,4 +126,28 @@ func (a *App) badge(gtx layout.Context, n int, mention bool) layout.Dimensions {
 			return oneLine(a.bold(11, fg, s)).Layout(gtx)
 		})
 	})
+}
+
+// swatch paints a small preview of a palette: its background with the accent
+// and a few ANSI colours on top.
+func swatch(gtx layout.Context, p appearance.Palette) layout.Dimensions {
+	size := image.Pt(gtx.Dp(54), gtx.Dp(18))
+	fillRound(gtx, p.Background, size, gtx.Dp(4))
+	strokeRound(gtx, p.ANSI[8], size, gtx.Dp(4), 1)
+	for i, c := range []color.NRGBA{p.Accent, p.ANSI[1], p.ANSI[2], p.ANSI[4]} {
+		x := gtx.Dp(5) + i*gtx.Dp(12)
+		func() {
+			defer op.Offset(image.Pt(x, gtx.Dp(5))).Push(gtx.Ops).Pop()
+			fillRound(gtx, c, image.Pt(gtx.Dp(8), gtx.Dp(8)), gtx.Dp(4))
+		}()
+	}
+	return layout.Dimensions{Size: size}
+}
+
+func itoa(n int) string { return strconv.Itoa(n) }
+
+// rightAlign puts w at the right edge of the available width.
+func rightAlign(gtx layout.Context, w layout.Widget) layout.Dimensions {
+	gtx.Constraints.Min.X = gtx.Constraints.Max.X
+	return layout.E.Layout(gtx, w)
 }

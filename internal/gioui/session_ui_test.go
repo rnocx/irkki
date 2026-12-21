@@ -133,3 +133,74 @@ func TestFocusKeepsBackgroundLinesUnread(t *testing.T) {
 		t.Errorf("focus did not read it: %d", b.Unread)
 	}
 }
+
+func TestSearchOverlayRunsInjectedSearcherAndFindsInBuffer(t *testing.T) {
+	a := demoApp(t)
+	a.mgr.Lock()
+	n := a.networks()[0]
+	a.selectBuffer(n, "#irkki")
+	a.openSearch(false, "")
+	a.search.ed.SetText("mint accent")
+	a.runFind()
+	if len(a.search.rows) != 1 || !strings.Contains(a.search.rows[0].text, "Ari") {
+		t.Fatalf("find in buffer: %+v", a.search.rows)
+	}
+	a.openSearchRow(a.search.rows[0])
+	if a.search.open || a.sel.name != "#irkki" {
+		t.Errorf("opening a hit: open=%v sel=%q", a.search.open, a.sel.name)
+	}
+	a.openSearch(true, "")
+	a.mgr.Unlock()
+	a.mgr.Lock()
+	a.search.ed.SetText("from:Kai in:#irkki desktop")
+	a.runHistorySearch(a.search.ed.Text())
+	a.mgr.Unlock()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		a.mgr.Lock()
+		done := !a.search.busy
+		a.mgr.Unlock()
+		if done {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	a.mgr.Lock()
+	defer a.mgr.Unlock()
+	if len(a.search.rows) != 1 || !strings.Contains(a.search.rows[0].text, "<Kai>") || a.search.rows[0].net == nil {
+		t.Errorf("history search rows: %+v status=%q", a.search.rows, a.search.status)
+	}
+	a.runHistorySearch("")
+	if !strings.Contains(a.search.status, "Usage") {
+		t.Errorf("empty search should explain itself: %q", a.search.status)
+	}
+}
+
+func TestSettingsApplyThemeFontAndLayout(t *testing.T) {
+	a := demoApp(t)
+	a.mgr.Lock()
+	defer a.mgr.Unlock()
+	oldFace, oldSize := monoTypeface, chatSize
+	defer func() { monoTypeface, chatSize = oldFace, oldSize }()
+	before := a.col.Bg
+	a.changeTheme("Dracula")
+	if a.col.Bg == before || a.themeName != "Dracula" {
+		t.Errorf("theme not applied: %v %q", a.col.Bg, a.themeName)
+	}
+	a.changeFont("Fira Code", 16)
+	if monoTypeface != "Fira Code" || chatSize != 16 {
+		t.Errorf("font: %q %v", monoTypeface, chatSize)
+	}
+	a.changeFont("Not A Font", 99) // unknown faces and absurd sizes are ignored
+	if monoTypeface != "Fira Code" || chatSize != 16 {
+		t.Errorf("bad font accepted: %q %v", monoTypeface, chatSize)
+	}
+	a.applyConfig(core.Config{Theme: core.ThemeSettings{Name: "Irkki", HideNicks: true, HideEvents: true, ColorNicks: true, FontSize: 12}})
+	if a.showNicks || a.showEvents || !a.showBuffers || chatSize != 12 {
+		t.Errorf("config not applied: nicks=%v events=%v buffers=%v size=%v", a.showNicks, a.showEvents, a.showBuffers, chatSize)
+	}
+	a.openSettings("notif")
+	if a.settings.tab != 2 || !a.overlayOpen() {
+		t.Errorf("settings tab = %d", a.settings.tab)
+	}
+}

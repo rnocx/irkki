@@ -1,0 +1,75 @@
+//go:build cgo && !ci
+
+package gioui
+
+import (
+	"hash/fnv"
+	"io"
+	"strconv"
+	"strings"
+
+	"gioui.org/io/clipboard"
+	"gioui.org/layout"
+	"gioui.org/widget"
+
+	"github.com/rnocx/irkki/internal/core"
+)
+
+// maxSelectables bounds the per-row selection state kept for rows that have
+// scrolled away; dropping it only forgets which text was selected.
+const maxSelectables = 4000
+
+// rowKey identifies a transcript line across frames, whatever its index.
+func rowKey(e core.Entry) string {
+	h := fnv.New64a()
+	_, _ = h.Write([]byte(e.Text))
+	return strconv.FormatInt(e.At.UnixNano(), 36) + ":" + strconv.FormatUint(h.Sum64(), 36)
+}
+
+// selectable returns the selection state of one transcript row.
+func (a *App) selectable(key string) *widget.Selectable {
+	if s, ok := a.selects[key]; ok {
+		return s
+	}
+	if len(a.selects) >= maxSelectables {
+		a.selects = map[string]*widget.Selectable{}
+	}
+	s := new(widget.Selectable)
+	a.selects[key] = s
+	return s
+}
+
+// bufferText is the plain transcript of the current buffer, one line each.
+func (a *App) bufferText() string {
+	n, b := a.currentBuffer()
+	if n == nil {
+		var out []string
+		for _, m := range a.mentions {
+			out = append(out, formatPlain(m.entry, m.buffer))
+		}
+		return strings.Join(out, "\n")
+	}
+	out := make([]string, 0, len(b.Entries))
+	for _, e := range b.Entries {
+		out = append(out, formatPlain(e, ""))
+	}
+	return strings.Join(out, "\n")
+}
+
+func formatPlain(e core.Entry, source string) string {
+	l := splitEntry(e)
+	s := l.Time + " "
+	if l.Nick != "" {
+		s += l.Nick + " "
+	}
+	body := stripFormatting(l.Body)
+	if source != "" {
+		body = "[" + source + "] " + body
+	}
+	return s + body
+}
+
+// copyBuffer puts the whole transcript of the buffer on the clipboard.
+func (a *App) copyBuffer(gtx layout.Context) {
+	gtx.Execute(clipboard.WriteCmd{Type: "application/text", Data: io.NopCloser(strings.NewReader(a.bufferText()))})
+}

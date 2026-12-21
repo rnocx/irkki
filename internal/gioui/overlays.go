@@ -116,7 +116,7 @@ func (a *App) layoutNotice(gtx layout.Context) {
 			layout.Rigid(body.Layout),
 			layout.Rigid(spacer(0, 16)),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return layout.E.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return rightAlign(gtx, func(gtx layout.Context) layout.Dimensions {
 					return layout.Flex{}.Layout(gtx,
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 							if n.copyText == "" {

@@ -22,7 +22,7 @@ import (
 var fontFiles embed.FS
 
 // monoTypeface is the bundled monospace face used for the transcript.
-const monoTypeface = "JetBrains Mono"
+var monoTypeface font.Typeface = "JetBrains Mono"
 
 // colors is the dark mint palette, derived from appearance.DefaultPalette so
 // it stays in step with the terminal client's default theme.
@@ -97,7 +97,7 @@ func newTheme(c colors) (*material.Theme, error) {
 func bundledName(file string) (string, bool) {
 	switch file {
 	case "JetBrainsMono-Regular.ttf":
-		return monoTypeface, true
+		return "JetBrains Mono", true
 	case "IosevkaTerm-Regular.ttf":
 		return "Iosevka Term", true
 	case "FiraCode-Regular.ttf":

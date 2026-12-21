@@ -5,6 +5,7 @@ package gioui
 import (
 	"fmt"
 	"image"
+	"strconv"
 	"strings"
 	"time"
 
@@ -18,12 +19,15 @@ import (
 	"gioui.org/widget/material"
 
 	"github.com/rnocx/irkki/internal/core"
+	"github.com/rnocx/irkki/internal/openurl"
 )
+
+// chatSize is the transcript font size in sp; settings change it.
+var chatSize = float32(14)
 
 const (
 	sidebarWidth  = unit.Dp(216)
 	nicklistWidth = unit.Dp(176)
-	chatSize      = float32(14)
 )
 
 // layoutRoot draws the three panes and any overlay on top.
@@ -47,10 +51,19 @@ func (a *App) layoutRoot(gtx layout.Context) layout.Dimensions {
 			}),
 		)
 	}
-	dims := main(gtx)
+	mgtx := gtx
+	if a.overlayOpen() {
+		// Nothing under an overlay may take keys or clicks.
+		mgtx = gtx.Disabled()
+	}
+	dims := main(mgtx)
 	switch {
 	case a.prompt != nil:
 		a.layoutPrompt(gtx)
+	case a.settings.open:
+		a.layoutSettings(gtx)
+	case a.search.open:
+		a.layoutSearch(gtx)
 	case a.notice != nil:
 		a.layoutNotice(gtx)
 	case a.connect.open:
@@ -72,7 +85,7 @@ type sbRow struct {
 
 func (a *App) sidebarRows() []sbRow {
 	rows := []sbRow{{key: "mentions", mentions: true, hl: a.totalMentions()}}
-	for _, n := range a.networks() {
+	for _, n := range a.sidebarNetworks() {
 		rows = append(rows, sbRow{net: n, key: "net:" + n.ID, header: true})
 		if n.collapsed {
 			continue
@@ -87,6 +100,23 @@ func (a *App) sidebarRows() []sbRow {
 		}
 	}
 	return rows
+}
+
+// sidebarNetworks lists top-level networks, each followed by the networks
+// that hang off it (bouncer upstreams, relay servers).
+func (a *App) sidebarNetworks() []*network {
+	var out []*network
+	for _, n := range a.networks() {
+		if n.Parent == nil {
+			out = append(out, n)
+			for _, c := range a.networks() {
+				if c.Parent == n.Network {
+					out = append(out, c)
+				}
+			}
+		}
+	}
+	return out
 }
 
 func (a *App) layoutSidebar(gtx layout.Context) layout.Dimensions {
@@ -183,7 +213,12 @@ func (a *App) layoutSidebarRow(gtx layout.Context, r sbRow) layout.Dimensions {
 		}
 		row := func(gtx layout.Context) layout.Dimensions {
 			left := pad
-			if !r.header && !r.mentions {
+			switch {
+			case r.header && r.net.Parent != nil:
+				left = 22
+			case !r.header && !r.mentions && r.net.Parent != nil:
+				left = 34
+			case !r.header && !r.mentions:
 				left = 22
 			}
 			return layout.Inset{Left: left, Right: 8, Top: 5, Bottom: 5}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -217,7 +252,11 @@ func (a *App) layoutSidebarRow(gtx layout.Context, r sbRow) layout.Dimensions {
 						case r.mentions:
 							return oneLine(a.sans(14, fg, "Mentions")).Layout(gtx)
 						case r.header:
-							return oneLine(a.bold(14, a.col.Fg, r.net.Label())).Layout(gtx)
+							label := r.net.Label()
+							if r.net.Parent != nil {
+								label = strings.TrimPrefix(label, r.net.Parent.Label()+" / ")
+							}
+							return oneLine(a.bold(14, a.col.Fg, label)).Layout(gtx)
 						case bold:
 							return oneLine(a.bold(14, a.col.Fg, r.name)).Layout(gtx)
 						}
@@ -419,7 +458,9 @@ func (a *App) layoutLine(gtx layout.Context, e core.Entry, source string, nickCo
 	bodyCol := a.col.Fg
 	switch l.Kind {
 	case lineChat, lineAction:
-		nickCol = a.col.nick(l.NickColor)
+		if a.colorNicks {
+			nickCol = a.col.nick(l.NickColor)
+		}
 		if l.Kind == lineAction {
 			bodyCol = nickCol
 		}
@@ -435,6 +476,11 @@ func (a *App) layoutLine(gtx layout.Context, e core.Entry, source string, nickCo
 	if source != "" {
 		body = "[" + source + "] " + body
 	}
+	links := openurl.Find(body)
+	if len(links) > 2 {
+		links = links[:2]
+	}
+	key := rowKey(e)
 	row := func(gtx layout.Context) layout.Dimensions {
 		return layout.Inset{Top: 1, Bottom: 1, Left: 2, Right: 2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Alignment: layout.Start}.Layout(gtx,
@@ -450,9 +496,40 @@ func (a *App) layoutLine(gtx layout.Context, e core.Entry, source string, nickCo
 				}),
 				layout.Rigid(spacer(14, 0)),
 				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+					// Each row is its own selectable text: click and drag to
+					// select, Ctrl/Cmd+C to copy.
 					lbl := a.mono(chatSize, bodyCol, body)
 					lbl.Alignment = text.Start
+					lbl.State = a.selectable(key)
+					lbl.SelectionColor = mix(a.col.Selection, a.col.Accent, .3)
 					return lbl.Layout(gtx)
+				}),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					if len(links) == 0 {
+						return layout.Dimensions{}
+					}
+					children := make([]layout.FlexChild, len(links))
+					for i, link := range links {
+						link := link
+						btn := a.click("link:" + key + strconv.Itoa(i))
+						if btn.Clicked(gtx) {
+							go func() { _ = openurl.Open(link) }()
+						}
+						children[i] = layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							return layout.Inset{Left: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+								return btn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+									bg := a.col.Hover
+									if btn.Hovered() {
+										bg = a.col.Selection
+									}
+									return background(gtx, bg, 8, func(gtx layout.Context) layout.Dimensions {
+										return layout.Inset{Left: 8, Right: 8, Top: 1, Bottom: 1}.Layout(gtx, oneLine(a.sans(12, a.col.Accent, "open "+openurl.Short(link, 28))).Layout)
+									})
+								})
+							})
+						})
+					}
+					return layout.Flex{}.Layout(gtx, children...)
 				}),
 			)
 		})

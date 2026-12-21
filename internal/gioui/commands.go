@@ -235,6 +235,18 @@ func (a *App) runCommand(inv command.Invocation) {
 		default:
 			a.do(n, func(c session.Client) error { return c.SetTopic(channel, rest) })
 		}
+	case "/settings", "/theme":
+		section := rest
+		if inv.Name == "/theme" {
+			section = "appearance"
+		}
+		a.openSettings(section)
+	case "/search":
+		a.openSearch(true, rest)
+	case "/find":
+		a.openSearch(false, "")
+		a.search.ed.SetText(rest)
+		a.runFind()
 	case "/mute", "/hideevents":
 		a.bufferFlagCommand(inv.Name[1:], rest)
 	case "/hide":

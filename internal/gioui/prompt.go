@@ -116,7 +116,7 @@ func (a *App) layoutPrompt(gtx layout.Context) {
 			}
 			return layout.Inset{Bottom: 10}.Layout(gtx, a.sans(13, a.col.ANSI[1], p.err).Layout)
 		}, func(gtx layout.Context) layout.Dimensions {
-			return layout.E.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return rightAlign(gtx, func(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{}.Layout(gtx,
 					layout.Rigid(a.button(&p.cancel, "Cancel", false)),
 					layout.Rigid(spacer(8, 0)),

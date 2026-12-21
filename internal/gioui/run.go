@@ -77,6 +77,7 @@ func New(opts Options) (*App, error) {
 		return nil, fmt.Errorf("cannot read configuration: %w", err)
 	}
 	a.mgr.Prefs = prefsOf(cfg)
+	a.applyConfig(cfg)
 	a.addSavedProfiles(cfg.Profiles)
 	if len(a.networks()) == 0 {
 		a.openConnect("")
@@ -92,8 +93,9 @@ func newApp() (*App, error) {
 	a := &App{
 		wrap:        map[*session.Network]*network{},
 		col:         newColors(pal),
-		showBuffers: true, showNicks: true, showEvents: true,
-		clicks: map[string]*widget.Clickable{},
+		showBuffers: true, showNicks: true, showEvents: true, colorNicks: true,
+		clicks:  map[string]*widget.Clickable{},
+		selects: map[string]*widget.Selectable{},
 	}
 	th, err := newTheme(a.col)
 	if err != nil {
@@ -137,6 +139,10 @@ func (a *App) loop() error {
 // frame is one pass over input, then drawing. Caller holds a.mgr.
 func (a *App) frame(gtx layout.Context) layout.Dimensions {
 	a.handleKeys(gtx)
+	if a.copyNext {
+		a.copyNext = false
+		a.copyBuffer(gtx)
+	}
 	a.handleInput(gtx)
 	switch {
 	case a.focusTag != nil:
@@ -161,7 +167,7 @@ func (a *App) frame(gtx layout.Context) layout.Dimensions {
 }
 
 func (a *App) overlayOpen() bool {
-	return a.switcher.open || a.connect.open || a.notice != nil || a.prompt != nil
+	return a.switcher.open || a.connect.open || a.notice != nil || a.prompt != nil || a.settings.open || a.search.open
 }
 
 // handleInput consumes editor events of the message box.

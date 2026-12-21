@@ -3,9 +3,12 @@
 package gioui
 
 import (
+	"sort"
+	"strings"
 	"time"
 
 	"github.com/rnocx/irkki/internal/core"
+	"github.com/rnocx/irkki/internal/history"
 	"github.com/rnocx/irkki/internal/irc"
 )
 
@@ -56,6 +59,7 @@ func (a *App) loadDemo() {
 		{46, 20, "alex", "Small padding, one heading row, then the names.", false, false},
 		{46, 33, "Iris", "Much better use of space.", false, false},
 		{46, 46, "Mira", "I'll try it with my other theme next.", false, false},
+		{46, 52, "Kai", "Notes are at https://irkki.example.org/docs/desktop-client if anyone wants them.", false, false},
 		{46, 59, "Emma", "alex: This is the direction I was hoping for.", true, true},
 		{47, 12, "alex", "Great. Let's keep polishing this version.", true, false},
 		{47, 25, "Theo", "Compact where it matters.", true, false},
@@ -99,5 +103,86 @@ func (a *App) loadDemo() {
 	libera.State.Roster.ReplaceMembers("#irkki", members)
 	libera.State.Roster.ReplaceMembers("#development", members[:6])
 	libera.LastSpoke["emma"] = now
+	libera.State.Roster.Apply(irc.Message{Command: "AWAY", Prefix: "Kai!k@h", Params: []string{"lunch"}}, "alex")
+	a.loadDemoBouncers(at, nil)
+	a.searcher = a.demoSearch
 	a.selectBuffer(libera, "#irkki")
+}
+
+type demoMsg = struct {
+	min, sec int
+	nick     string
+	text     string
+	unread   bool
+	hl       bool
+}
+
+// loadDemoBouncers adds a soju account with two networks and a WeeChat relay
+// grouped by server, the way the real session layer lays them out.
+func (a *App) loadDemoBouncers(at func(int, int) time.Time, _ any) {
+	child := func(parent *network, id, name, state string, ready bool) *network {
+		p := core.Profile{ID: parent.ID + "/" + id, ParentID: parent.ID, Name: parent.Profile.Name + " / " + name, Nick: "alex"}
+		c := a.netOf(a.mgr.Add(p))
+		c.Parent = parent.Network
+		c.State.Nick = "alex"
+		c.UpstreamState, c.Ready = state, ready
+		c.Status = "alex · upstream " + state
+		c.State.Roster.Apply(irc.Message{Command: "005", Params: []string{"alex", "PREFIX=(qaohv)~&@%+", "supported"}}, "alex")
+		return c
+	}
+	line := func(n *network, buffer string, min, sec int, nick, text string, unread bool) {
+		n.State.Buffer(buffer).Add(core.Entry{Text: "<" + nick + "> " + text, At: at(min, sec), Unread: unread})
+	}
+	soju := a.netOf(a.mgr.Add(core.Profile{ID: "demo-soju", Name: "Home soju", Address: "bouncer.home:6697", Nick: "alex", Bouncer: "soju"}))
+	soju.Ready, soju.Status = true, "alex · bouncer connected"
+	soju.Notice("Server", "Bouncer network: Libera · connected")
+	soju.Notice("Server", "Bouncer network: Hackint · connected")
+	soju.Notice("Server", "Bouncer network: Rizon · disconnected")
+	lib := child(soju, "soju/1", "Libera", "connected", true)
+	lib.State.Buffer("#golang").Topic = "The Go programming language"
+	line(lib, "#golang", 30, 0, "gopher", "generics landed in so many places by now", false)
+	line(lib, "#golang", 31, 0, "ada", "alex: the iterator proposal is worth reading", true)
+	lib.State.Buffer("#golang").Entries[1].Highlight = true
+	hk := child(soju, "soju/2", "Hackint", "connected", true)
+	line(hk, "#c-base", 20, 0, "mate", "club mate restock in progress", true)
+	rz := child(soju, "soju/3", "Rizon", "disconnected", false)
+	rz.Notice("Server", "Upstream disconnected; the bouncer is retrying")
+
+	relayRoot := a.netOf(a.mgr.Add(core.Profile{ID: "demo-relay", Name: "WeeChat relay", Address: "wss://weechat.home:9001/api", Nick: "alex", Backend: "weechat"}))
+	relayRoot.Ready, relayRoot.Status = true, "alex · relay API 0.4.0"
+	relayRoot.Notice("Server", "Connected to WeeChat relay")
+	oftc := child(relayRoot, "relay/irc:oftc", "oftc", "connected", true)
+	line(oftc, "#debian-devel", 15, 0, "dpkg", "uploads to unstable are open again", true)
+	line(oftc, "#debian-devel", 16, 0, "zeha", "thanks for the heads up", false)
+	oftc.State.Buffer("#debian-devel").Topic = "Debian development"
+	oftc.State.Roster.ReplaceMembers("#debian-devel", []irc.Member{{Nick: "dpkg", Prefix: "@"}, {Nick: "zeha"}, {Nick: "alex"}})
+	pm := child(relayRoot, "relay/irc:libera", "libera", "connected", true)
+	line(pm, "NickServ", 5, 0, "NickServ", "You are now identified for alex.", false)
+}
+
+// demoSearch stands in for the saved log: it greps what the demo holds.
+func (a *App) demoSearch(spec core.SearchSpec, _ []core.SearchNet) ([]core.SearchHit, error) {
+	var hits []core.SearchHit
+	for _, n := range a.networks() {
+		for _, b := range n.State.Buffers {
+			for _, e := range b.Entries {
+				l := splitEntry(e)
+				if l.Nick == "" || (spec.From != "" && !strings.EqualFold(spec.From, l.Nick)) {
+					continue
+				}
+				if spec.In != "" && !strings.EqualFold(spec.In, b.Name) {
+					continue
+				}
+				if spec.Text != "" && !strings.Contains(strings.ToLower(l.Body), strings.ToLower(spec.Text)) {
+					continue
+				}
+				hits = append(hits, core.SearchHit{Net: n.Profile.Name, Record: history.Record{Buffer: b.Name, At: e.At, Author: l.Nick, Text: l.Body}})
+			}
+		}
+	}
+	sort.SliceStable(hits, func(i, j int) bool { return hits[i].Record.At.After(hits[j].Record.At) })
+	if len(hits) > core.SearchLimit {
+		hits = hits[:core.SearchLimit]
+	}
+	return hits, nil
 }

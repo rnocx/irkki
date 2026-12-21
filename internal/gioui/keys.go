@@ -31,10 +31,10 @@ func (a *App) shortcuts() []shortcut {
 		{key.NameF6, 0, func(a *App) { a.step(1) }},
 		{key.NameLeftArrow, key.ModAlt, func(a *App) { a.step(-1) }},
 		{key.NameRightArrow, key.ModAlt, func(a *App) { a.step(1) }},
-		{key.NameF2, 0, func(a *App) {
-			a.showNotice("Settings", "Settings are not yet available in the Gio client.\nEdit config.toml for now.")
-		}},
+		{"F", key.ModShortcut, func(a *App) { a.openSearch(false, "") }},
+		{key.NameF2, 0, func(a *App) { a.openSettings("") }},
 	}
+	list = append(list, shortcut{"C", key.ModShortcut | key.ModShift, func(a *App) { a.copyNext = true }})
 	for i := 1; i <= 9; i++ {
 		i := i
 		list = append(list, shortcut{key.Name(string(rune('0' + i))), key.ModAlt, func(a *App) {
@@ -89,6 +89,10 @@ func (a *App) dispatchKey(gtx layout.Context, ke key.Event, sc []shortcut, overl
 		switch {
 		case a.prompt != nil:
 			a.closePrompt(true)
+		case a.settings.open:
+			a.closeSettings()
+		case a.search.open:
+			a.closeSearch()
 		case a.notice != nil:
 			a.notice = nil
 			a.wantFocus = true

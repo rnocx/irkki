@@ -11,6 +11,8 @@ import (
 	"gioui.org/widget"
 	"gioui.org/widget/material"
 
+	"github.com/rnocx/irkki/internal/appearance"
+
 	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/credentials"
 	"github.com/rnocx/irkki/internal/session"
@@ -67,10 +69,12 @@ type App struct {
 	input     widget.Editor
 	comp      completer
 	wantFocus bool
+	copyNext  bool // copy the transcript on the next frame
 
 	sidebar  widget.List
 	nicklist widget.List
 	clicks   map[string]*widget.Clickable
+	selects  map[string]*widget.Selectable
 	collapse map[*network]*widget.Clickable
 
 	switcher        switcherState
@@ -84,10 +88,16 @@ type App struct {
 	mentionList     widget.List
 	mentions        []mentionLine
 
-	store    credentials.Store
-	vault    *credentials.Vault
-	storeErr error
-	prompt   *promptState
+	store        credentials.Store
+	vault        *credentials.Vault
+	storeErr     error
+	prompt       *promptState
+	settings     settingsState
+	search       searchState
+	searcher     searchFunc
+	customThemes []appearance.CustomTheme
+	themeName    string
+	colorNicks   bool
 
 	demo bool
 }

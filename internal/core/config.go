@@ -81,6 +81,10 @@ type ThemeSettings struct {
 	ClassicLayout   bool             `toml:"classic_layout"`
 	Widths          [2]int           `toml:"widths,omitempty"`
 	CustomThemes    []CustomTheme    `toml:"custom_themes,omitempty"`
+	// Font and FontSize are used by the desktop client only; the terminal client
+	// ignores them.
+	Font     string `toml:"font,omitempty"`
+	FontSize int    `toml:"font_size,omitempty"`
 }
 
 type CustomTheme struct {
