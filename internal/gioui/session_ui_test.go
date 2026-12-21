@@ -276,3 +276,91 @@ func TestConnectSavedUnlocksVaultFirst(t *testing.T) {
 	t.Cleanup(func() { a.mgr.Lock(); a.disconnect(n); a.mgr.Unlock() })
 	waitFor(t, a, "dial with the stored password", func() bool { return n.Secret == "stored-secret" })
 }
+
+func TestAlertsHonourModeFocusAndAway(t *testing.T) {
+	srv := newFakeServer(t)
+	a, err := newApp()
+	if err != nil {
+		t.Fatal(err)
+	}
+	type alert struct{ mode, title, body string }
+	var got []alert
+	a.notifier = func(mode, title, body string) { got = append(got, alert{mode, title, body}) }
+	p := core.Profile{ID: "t2", Name: "Test", Address: srv.ln.Addr().String(), Nick: "tester", DisableTLS: true, Channels: []string{"#go"}}
+	a.mgr.Lock()
+	a.connectProfile(p, "")
+	n := a.networks()[0]
+	a.mgr.Unlock()
+	t.Cleanup(func() { a.mgr.Lock(); a.disconnect(n); a.mgr.Unlock() })
+	waitFor(t, a, "autojoin", func() bool { return len(n.State.Roster.Members("#go")) == 3 })
+	count := func() int { a.mgr.Lock(); defer a.mgr.Unlock(); return len(got) }
+	ping := func(text string) {
+		srv.send(":bob!b@h PRIVMSG #go :" + text)
+		waitFor(t, a, text, func() bool {
+			for _, e := range n.State.Buffer("#go").Entries {
+				if strings.Contains(e.Text, text) {
+					return true
+				}
+			}
+			return false
+		})
+	}
+
+	// Off by default: nothing.
+	a.mgr.Lock()
+	a.selectBuffer(n, "Server")
+	a.mgr.Unlock()
+	ping("tester: first")
+	if count() != 0 {
+		t.Fatalf("alert while off: %v", got)
+	}
+	// Desktop mode alerts for a mention in a buffer that is not on screen.
+	a.mgr.Lock()
+	a.notifyMode = "desktop"
+	n.lastAlert = time.Time{}
+	a.mgr.Unlock()
+	ping("tester: second")
+	if count() != 1 || got[0].mode != "desktop" || !strings.Contains(got[0].title, "#go") || !strings.Contains(got[0].body, "second") {
+		t.Fatalf("alerts: %+v", got)
+	}
+	// Plain chatter is not a mention.
+	a.mgr.Lock()
+	n.lastAlert = time.Time{}
+	a.mgr.Unlock()
+	ping("just chatting")
+	if count() != 1 {
+		t.Fatalf("chatter alerted: %+v", got)
+	}
+	// The focused, visible buffer never alerts...
+	a.mgr.Lock()
+	a.selectBuffer(n, "#go")
+	n.lastAlert = time.Time{}
+	a.mgr.Unlock()
+	ping("tester: visible")
+	if count() != 1 {
+		t.Fatalf("alerted for the buffer on screen: %+v", got)
+	}
+	// ...but once the window loses focus it does.
+	a.mgr.Lock()
+	a.mgr.SetFocused(false)
+	n.lastAlert = time.Time{}
+	a.mgr.Unlock()
+	ping("tester: unfocused")
+	if count() != 2 {
+		t.Fatalf("no alert for an unfocused window: %+v", got)
+	}
+
+	// /away and back.
+	a.mgr.Lock()
+	a.mgr.SetFocused(true)
+	a.submit("/away gone fishing")
+	a.mgr.Unlock()
+	waitFor(t, a, "AWAY", func() bool { return srv.received("AWAY :gone fishing") })
+	a.mgr.Lock()
+	a.submit("/away")
+	a.mgr.Unlock()
+	waitFor(t, a, "back", func() bool { return srv.count("AWAY") == 2 })
+	if !srv.received("AWAY") {
+		t.Error("no AWAY sent")
+	}
+}

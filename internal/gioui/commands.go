@@ -296,6 +296,19 @@ func (a *App) runCommand(inv command.Invocation) {
 			return
 		}
 		a.do(n, func(c session.Client) error { return c.Tool(action) })
+	case "/away":
+		// Not in the shared registry: scripts may already define /away, and
+		// the registry reserves its names against them.
+		a.do(n, func(c session.Client) error { return c.Away(strings.TrimSpace(rest)) })
+		if n != nil && n.Client != nil && n.Ready {
+			if strings.TrimSpace(rest) == "" {
+				a.localNotice("You are no longer marked away.")
+			} else {
+				a.localNotice("Marked away: " + strings.TrimSpace(rest))
+			}
+		}
+	case "/notify":
+		a.notifyCommand(fields)
 	default:
 		if spec, ok := command.Lookup(inv.Name); ok && spec.Where&command.GUI != 0 {
 			a.localNotice(fmt.Sprintf("%s is not yet available in the Gio client.", inv.Name))

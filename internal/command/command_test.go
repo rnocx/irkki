@@ -29,8 +29,8 @@ func TestHelpAndNamesFollowFrontend(t *testing.T) {
 	if !strings.Contains(gui, "/ignore") || !strings.Contains(tui, "/ignore") {
 		t.Fatal("/ignore is in both frontends")
 	}
-	if !strings.Contains(tui, "/notify") || strings.Contains(gui, "/notify") {
-		t.Fatal("/notify is TUI-only")
+	if !strings.Contains(tui, "/notify") || !strings.Contains(gui, "/notify") {
+		t.Fatal("/notify is in both frontends")
 	}
 	if !strings.Contains(tui, "/upload") || strings.Contains(gui, "/upload") {
 		t.Fatal("/upload is TUI-only")

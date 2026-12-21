@@ -22,6 +22,8 @@ type Client interface {
 	Topic(string) error
 	SetTopic(channel, text string) error
 	List() error
+	// Away marks the user away with a reason, or back when it is empty.
+	Away(reason string) error
 	SendChat(target, text string, action bool) (echo bool, err error)
 	Tool(irc.ToolAction) error
 	TypingSupported() bool

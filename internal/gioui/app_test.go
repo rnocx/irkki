@@ -53,6 +53,18 @@ func (s *fakeServer) received(prefix string) bool {
 	return false
 }
 
+func (s *fakeServer) count(prefix string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for _, l := range s.lines {
+		if strings.HasPrefix(l, prefix) {
+			n++
+		}
+	}
+	return n
+}
+
 func (s *fakeServer) serve() {
 	conn, err := s.ln.Accept()
 	if err != nil {

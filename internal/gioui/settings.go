@@ -87,6 +87,7 @@ func (a *App) applyConfig(cfg core.Config) {
 	}
 	a.showBuffers, a.showNicks, a.showEvents = !t.HideBuffers, !t.HideNicks, !t.HideEvents
 	a.colorNicks = t.ColorNicks
+	a.notifyMode = normalizeNotify(t.Notify)
 	if d := cfg.Desktop; d != nil {
 		if d.Font != "" {
 			a.setFont(d.Font, d.FontSize)
@@ -349,15 +350,14 @@ func (a *App) settingsNotifications(gtx layout.Context) layout.Dimensions {
 				children[i] = layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					clicked, dims := a.chip(gtx, "notify:"+mode, mode, s.notify == mode)
 					if clicked {
-						s.notify = mode
-						a.saveTheme(func(t *core.ThemeSettings) { t.Notify = mode })
+						a.setNotifyMode(mode)
 					}
 					return dims
 				})
 			}
 			return layout.Flex{}.Layout(gtx, children...)
 		}),
-		layout.Rigid(a.sans(12, a.col.Muted, "The choice is saved for every Irkki client. Desktop notifications are not yet available in the Gio client; unread and mention badges always work.").Layout),
+		layout.Rigid(a.sans(12, a.col.Muted, "The choice is saved for every Irkki client. Alerts never fire for the buffer you are looking at in a focused window; unread and mention badges always work.").Layout),
 	)
 }
 

@@ -24,6 +24,7 @@ import (
 type network struct {
 	*session.Network
 	collapsed bool
+	lastAlert time.Time
 	views     map[string]*bufView
 }
 
@@ -98,6 +99,8 @@ type App struct {
 	customThemes []appearance.CustomTheme
 	themeName    string
 	colorNicks   bool
+	notifyMode   string
+	notifier     func(mode, title, body string) // replaced in tests
 
 	demo bool
 }

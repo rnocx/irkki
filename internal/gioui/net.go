@@ -21,6 +21,7 @@ func (a *App) newManager() {
 			w.Invalidate()
 		}
 	}
+	m.OnAlert = a.onAlert
 	m.OnOwnJoin = func(sn *session.Network, channel string) {
 		n := a.netOf(sn)
 		wasServer := a.sel.net == n && a.sel.name == "Server"

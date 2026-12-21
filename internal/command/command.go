@@ -71,7 +71,7 @@ var Registry = []Spec{
 	{Name: "/status", Summary: "customize the Classic status bar", Where: TUI, Args: args(0, 0)},
 	{Name: "/search", Usage: "[from:nick] [in:#channel] [net:network] words", Summary: "search the saved chat history across your networks", Where: Both, Args: args(1, -1)},
 	{Name: "/typing", Usage: "[show|send] [on|off]", Summary: "show who is typing, and choose whether others see when you are (sending is off by default)", Where: Both, Args: args(0, 2)},
-	{Name: "/notify", Usage: "[off|desktop|terminal|bell|test]", Summary: "alert on mentions and private messages: a desktop notification, a terminal notification (works over SSH) or the bell", Where: TUI, Args: args(0, 1)},
+	{Name: "/notify", Usage: "[off|desktop|terminal|bell|test]", Summary: "alert on mentions and private messages: a desktop notification, a terminal notification (works over SSH) or the bell", Where: Both, Args: args(0, 1)},
 	{Name: "/mute", Usage: "[on|off]", Summary: "keep this buffer quiet: no alerts or unread count, mentions still show", Where: Both, Args: args(0, 1)},
 	{Name: "/hideevents", Usage: "[on|off]", Summary: "hide join/part/quit lines in this buffer only", Where: Both, Args: args(0, 1)},
 	{Name: "/quiet", Summary: "limit membership events to recent speakers or turn the filter off", Where: GUI, Args: args(0, 0)},

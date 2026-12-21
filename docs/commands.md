@@ -44,7 +44,7 @@ Every slash command, and which frontend has it. In Irkki's terminal client,
 | `/status` | customize the Classic status bar | Terminal |
 | `/search [from:nick] [in:#channel] [net:network] words` | search the saved chat history across your networks | Both |
 | `/typing [show\|send] [on\|off]` | show who is typing, and choose whether others see when you are (sending is off by default) | Both |
-| `/notify [off\|desktop\|terminal\|bell\|test]` | alert on mentions and private messages: a desktop notification, a terminal notification (works over SSH) or the bell | Terminal |
+| `/notify [off\|desktop\|terminal\|bell\|test]` | alert on mentions and private messages: a desktop notification, a terminal notification (works over SSH) or the bell | Both |
 | `/mute [on\|off]` | keep this buffer quiet: no alerts or unread count, mentions still show | Both |
 | `/hideevents [on\|off]` | hide join/part/quit lines in this buffer only | Both |
 | `/quiet` | limit membership events to recent speakers or turn the filter off | Desktop |

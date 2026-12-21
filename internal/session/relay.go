@@ -634,8 +634,17 @@ func (c *relayClient) Whois(n string) error {
 }
 func (c *relayClient) Topic(ch string) error          { return c.input(ch, "/topic") }
 func (c *relayClient) SetTopic(ch, text string) error { return c.input(ch, "/topic "+text) }
-func (c *relayClient) List() error                    { return c.input("Server", "/list") }
-func (c *relayClient) Tool(a irc.ToolAction) error    { return c.input(a.Channel, a.RelayCommand()) }
+func (c *relayClient) Away(reason string) error {
+	if strings.ContainsAny(reason, "\r\n\x00") {
+		return errors.New("invalid away message")
+	}
+	if reason == "" {
+		return c.input("Server", "/away")
+	}
+	return c.input("Server", "/away "+reason)
+}
+func (c *relayClient) List() error                 { return c.input("Server", "/list") }
+func (c *relayClient) Tool(a irc.ToolAction) error { return c.input(a.Channel, a.RelayCommand()) }
 
 // TypingSupported: Injected, and WeeChat Relay API 0.7.0 or later (WeeChat 5.0).
 func (c *relayClient) TypingSupported() bool {
