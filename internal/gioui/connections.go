@@ -225,6 +225,12 @@ func (a *App) openConnect(id string) {
 	if c.open && id == "" {
 		return
 	}
+	if n := a.netOf(a.mgr.Network(id)); n != nil {
+		for n.Parent != nil { // a bouncer's network opens its bouncer
+			n = a.netOf(n.Parent)
+		}
+		id = n.ID
+	}
 	c.open = true
 	c.filter.SingleLine, c.filter.Submit = true, true
 	c.filter.SetText("")
@@ -513,12 +519,19 @@ func (a *App) connectEscape() {
 // startupConnections connects every profile that asks to start with Irkki and
 // reports how many it started.
 func (a *App) startupConnections() int {
+	var first *network
 	started := 0
 	for _, n := range a.networks() {
 		if n.Parent == nil && n.Profile.ConnectOnStart {
 			a.connectSaved(n)
+			if first == nil {
+				first = n
+			}
 			started++
 		}
+	}
+	if first != nil {
+		a.selectBuffer(first, "Server") // connecting several leaves the first one showing
 	}
 	return started
 }

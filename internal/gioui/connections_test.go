@@ -469,6 +469,16 @@ func TestConnectOnStart(t *testing.T) {
 	}
 }
 
+func TestSettingsOfABouncerNetworkOpenTheBouncer(t *testing.T) {
+	a := demoApp(t)
+	a.mgr.Lock()
+	defer a.mgr.Unlock()
+	a.openConnect("demo-soju/soju/1")
+	if a.connect.sel != "demo-soju" {
+		t.Errorf("selected %q", a.connect.sel)
+	}
+}
+
 func TestConnectUsesTheFormAndShowsTheServerBuffer(t *testing.T) {
 	srv := newFakeServer(t)
 	a, _ := clockApp(t, core.Profile{ID: "p1", Name: "Fake", Address: srv.ln.Addr().String(), Nick: "tester", DisableTLS: true})

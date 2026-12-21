@@ -225,6 +225,11 @@ func (a *App) connList(gtx layout.Context) layout.Dimensions {
 	)
 }
 
+// connLit is the background of the selected row and the chosen chip: the
+// accent over the window colour, which reads in light and dark themes alike
+// (a theme's own selection colour can be dark on a light background).
+func (a *App) connLit() color.NRGBA { return mix(a.col.Bg, a.col.Accent, .2) }
+
 // ellipsize makes a label stay on one line and end in … when it is cut.
 func ellipsize(l material.LabelStyle) material.LabelStyle {
 	l = oneLine(l)
@@ -332,8 +337,8 @@ func (a *App) connRowBody(gtx layout.Context, r connRow, selected, hovered bool,
 		m := op.Record(gtx.Ops)
 		d := content(gtx)
 		call := m.Stop()
-		fillRound(gtx, a.col.Selection, d.Size, gtx.Dp(10))
-		strokeRound(gtx, mix(a.col.Selection, a.col.Accent, .35), d.Size, gtx.Dp(10), gtx.Dp(1))
+		fillRound(gtx, a.connLit(), d.Size, gtx.Dp(10))
+		strokeRound(gtx, mix(a.col.Bg, a.col.Accent, .45), d.Size, gtx.Dp(10), gtx.Dp(1))
 		call.Add(gtx.Ops)
 		return d
 	case hovered:
@@ -678,7 +683,7 @@ func (a *App) chips(btns []widget.Clickable, labels []string, sel int) layout.Wi
 						}
 						if sel == i {
 							fg = a.col.Accent
-							return background(gtx, a.col.Selection, 8, inner)
+							return background(gtx, a.connLit(), 8, inner)
 						}
 						m := op.Record(gtx.Ops)
 						d := inner(gtx)
