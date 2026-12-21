@@ -48,3 +48,14 @@ func (c *Client) Action(target, text string) error {
 }
 
 func (c *Client) List() error { return c.write("LIST") }
+
+// Away marks the user away with reason, or back when reason is empty.
+func (c *Client) Away(reason string) error {
+	if strings.ContainsAny(reason, "\r\n\x00") {
+		return errors.New("invalid away message")
+	}
+	if reason == "" {
+		return c.write("AWAY")
+	}
+	return c.write("AWAY :" + reason)
+}

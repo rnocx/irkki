@@ -1,0 +1,310 @@
+package session
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	"github.com/rnocx/irkki/internal/core"
+	"github.com/rnocx/irkki/internal/irc"
+	"github.com/rnocx/irkki/internal/relay"
+)
+
+// Client is what a frontend can ask of a connection, whichever protocol it
+// speaks. *irc.Client satisfies most of it; relay sessions get an adapter.
+type Client interface {
+	Close() error
+	Join(string) error
+	JoinKey(channel, key string) error
+	Part(channel, reason string) error
+	Nick(string) error
+	Whois(string) error
+	Topic(string) error
+	SetTopic(channel, text string) error
+	List() error
+	SendChat(target, text string, action bool) (echo bool, err error)
+	Tool(irc.ToolAction) error
+	TypingSupported() bool
+	Typing(target, state string) error
+	ReadCommand() string
+	ReadMarker(target string, at time.Time) error
+}
+
+// Network is one connection and everything shown for it. Every field is
+// guarded by the Manager lock.
+type Network struct {
+	m *Manager
+
+	ID      string
+	Profile core.Profile
+	State   *core.State
+	// Parent is the connection a bouncer child or relay group hangs under.
+	Parent *Network
+
+	Client Client
+	IRC    *irc.Client // set for direct IRC sessions
+	Relay  relay.Session
+
+	Gen       int // bumped on every connect/disconnect; stale goroutines compare it
+	Status    string
+	Ready     bool
+	Closed    core.ClosedBuffers
+	Hidden    map[string]bool
+	Retry     core.Reconnector
+	LastSpoke map[string]time.Time
+	// JoinFocus, when set, is a channel the frontend wants shown once joined.
+	JoinFocus string
+	Secret    string
+	// NeedTOTP is set when a WeeChat relay asked for a fresh authenticator code.
+	NeedTOTP bool
+	// Away is our own away state, as far as the server told us.
+	Away bool
+	// UpstreamState is the state a bouncer reported for a child network.
+	UpstreamState string
+
+	Typing *core.Typing
+	sender core.TypingSender
+	tick   bool
+
+	read    map[string]time.Time
+	syncs   map[string]*core.ReadSync
+	hist    map[string]time.Time // history requests in flight, by folded buffer
+	shift   map[string]int
+	joinKey map[string]string
+	flags   saveState
+
+	cancel context.CancelFunc
+	relayS *relayState
+	disco  *discovery
+}
+
+type saveState struct {
+	dirty bool
+	armed bool
+}
+
+// Label is the name shown for the network.
+func (n *Network) Label() string {
+	if n.Profile.Name != "" {
+		return n.Profile.Name
+	}
+	return n.Profile.Address
+}
+
+// Fold folds a buffer name the way this server does.
+func (n *Network) Fold(s string) string { return n.State.Roster.Fold(s) }
+
+// Notice appends a local line to a buffer of the network.
+func (n *Network) Notice(buffer, text string) {
+	n.State.Buffer(buffer).Add(core.Entry{Text: text, At: time.Now()})
+}
+
+// Add lists a profile in the manager, offline, and returns its network.
+func (m *Manager) Add(p core.Profile) *Network {
+	if n := m.Network(p.ID); n != nil && p.ID != "" {
+		return n
+	}
+	n := &Network{m: m, ID: p.ID, Hidden: map[string]bool{}}
+	n.reset(p)
+	n.Status = "Offline"
+	m.Nets = append(m.Nets, n)
+	return n
+}
+
+// reset prepares the network for a new session. Buffers and transcripts stay,
+// so a reconnect keeps what was on screen; the roster starts over.
+func (n *Network) reset(p core.Profile) {
+	n.Profile = p
+	if n.State == nil {
+		n.State = core.NewState(p.Nick)
+	} else {
+		n.State.Roster = irc.NewRoster()
+		n.State.Nick = p.Nick
+	}
+	n.LastSpoke = map[string]time.Time{}
+	n.Closed = core.ClosedBuffers{}
+	for k, v := range p.ClosedBuffers {
+		if v {
+			n.Closed[k] = true
+		}
+	}
+	n.Hidden = map[string]bool{}
+	for k, v := range p.HiddenBuffers {
+		if v {
+			n.Hidden[k] = true
+		}
+	}
+	n.read = map[string]time.Time{}
+	for k, at := range p.ReadMarkers {
+		n.read[k] = at
+	}
+	n.syncs = map[string]*core.ReadSync{}
+	n.hist = map[string]time.Time{}
+	n.shift = map[string]int{}
+	if n.joinKey == nil {
+		n.joinKey = map[string]string{}
+	}
+	n.Typing = core.NewTyping(n.State.Roster.Fold)
+	n.sender = core.TypingSender{}
+	n.disco = nil
+	n.State.HighlightWords = append([]string(nil), n.m.Prefs.HighlightWords...)
+	n.State.OnAlert = func(buffer string, e core.Entry) {
+		if n.Muted(buffer) {
+			return
+		}
+		if n.m.OnAlert != nil {
+			n.m.OnAlert(n, buffer, e)
+		}
+	}
+	n.State.OnLine = nil
+	if n.m.LogHistory && (p.Backend == "" || p.Backend == "irc") {
+		id, roster := p.ID, n.State.Roster
+		n.State.OnLine = func(buffer, msgID string, at time.Time, author, text string, highlight, action bool) {
+			core.LogLine(id, roster, buffer, msgID, at, author, text, core.EventNone, highlight, action)
+		}
+	}
+	if p.Backend == "weechat" || core.IsInjectedBackend(p.Backend) {
+		n.State.Roster.Apply(irc.Message{Command: "005", Params: []string{p.Nick, "PREFIX=(qaohv)~&@%+", "supported"}}, p.Nick)
+	}
+	for _, b := range n.State.Buffers {
+		n.applySavedRead(b)
+	}
+}
+
+// IsRelay reports whether the network is carried over a relay session.
+func (n *Network) IsRelay() bool {
+	if n.Parent != nil && n.relayS == nil && strings.Contains(n.ID, "/relay/") {
+		return true
+	}
+	return n.Profile.Backend == "weechat" || core.IsInjectedBackend(n.Profile.Backend)
+}
+
+// Buffers lists the visible buffers in display order.
+func (n *Network) Buffers() []string {
+	var names []string
+	for _, b := range n.State.Buffers {
+		if b.Name != "Server" && (n.Closed.Has(n.State.Roster, b.Name) || n.Hidden[n.Fold(b.Name)]) {
+			continue
+		}
+		names = append(names, b.Name)
+	}
+	return OrderBuffers(names, n.Profile.BufferOrder, n.State.Roster.Fold)
+}
+
+// AllBuffers lists hidden buffers too, for the buffer manager.
+func (n *Network) AllBuffers() []string {
+	var names []string
+	for _, b := range n.State.Buffers {
+		if b.Name != "Server" && n.Closed.Has(n.State.Roster, b.Name) {
+			continue
+		}
+		names = append(names, b.Name)
+	}
+	return OrderBuffers(names, n.Profile.BufferOrder, n.State.Roster.Fold)
+}
+
+// IsHidden reports whether the buffer is hidden from the sidebar.
+func (n *Network) IsHidden(buffer string) bool { return n.Hidden[n.Fold(buffer)] }
+
+// SetHidden hides or shows a buffer and saves the layout.
+func (n *Network) SetHidden(buffer string, hide bool) {
+	if buffer == "Server" {
+		return
+	}
+	if hide {
+		n.Hidden[n.Fold(buffer)] = true
+	} else {
+		delete(n.Hidden, n.Fold(buffer))
+	}
+	n.saveLater()
+}
+
+// Muted reports the mute flag of a buffer.
+func (n *Network) Muted(buffer string) bool {
+	return n.Profile.BufferFlag(n.State.Roster, buffer, core.FlagMute)
+}
+
+// Quiet reports whether join/part/quit lines are hidden in the buffer.
+func (n *Network) Quiet(buffer string) bool {
+	return n.Profile.BufferFlag(n.State.Roster, buffer, core.FlagHideEvents)
+}
+
+// SetFlag turns a per-buffer flag (core.FlagMute, core.FlagHideEvents) on or
+// off and saves it.
+func (n *Network) SetFlag(buffer, flag string, on bool) {
+	n.Profile.SetBufferFlag(n.State.Roster, buffer, flag, on)
+	n.saveLater()
+}
+
+// Move puts a buffer at position pos (0 is first after Server) and saves the
+// order.
+func (n *Network) Move(buffer string, pos int) {
+	order := n.Buffers()
+	n.Profile.BufferOrder = core.MoveTo(order, buffer, pos+1, 1, n.State.Roster.Same)
+	n.saveLater()
+}
+
+// CloseBuffer hides a conversation for good: it parts a channel, and Server
+// disconnects the network.
+func (n *Network) CloseBuffer(name string) {
+	if name == "Server" {
+		n.Disconnect()
+		return
+	}
+	if IsChannel(name) && n.Client != nil && n.Ready {
+		c := n.Client
+		go func() { _ = c.Part(name, "") }()
+	}
+	if n.IRC != nil && !IsChannel(name) {
+		n.monitor(name, false)
+	}
+	n.Closed = n.Closed.Close(n.State.Roster, name)
+	n.Profile.ClosedBuffers = n.Closed
+	n.saveLater()
+}
+
+// Reopen undoes CloseBuffer for a buffer the user opens again.
+func (n *Network) Reopen(name string) {
+	if n.Closed.Reopen(n.State.Roster, name) {
+		n.Profile.ClosedBuffers = n.Closed
+		n.saveLater()
+	}
+}
+
+// Open creates a conversation buffer (a query) and starts watching its peer.
+func (n *Network) Open(name string) {
+	n.Reopen(name)
+	n.State.Buffer(name)
+	n.applySavedRead(n.State.Buffer(name))
+	if !IsChannel(name) {
+		n.monitor(name, true)
+	}
+}
+
+func (n *Network) monitor(nick string, on bool) {
+	if nick == "Server" || IsChannel(nick) || n.IRC == nil || n.Profile.Bouncer != "" {
+		return
+	}
+	c := n.IRC
+	go c.Monitor(nick, on)
+}
+
+// SetJoinKey remembers a channel key for reconnects. It lives in memory only.
+func (n *Network) SetJoinKey(channel, key string) {
+	if key != "" {
+		n.joinKey[n.Fold(channel)] = key
+	}
+}
+
+// Members lists the nicks of a channel, most recent speakers first.
+func (n *Network) Members(channel string) []string {
+	members := n.State.Roster.Members(channel)
+	nicks := make([]string, 0, len(members))
+	for _, m := range members {
+		if !n.State.Roster.Same(m.Nick, n.State.Nick) {
+			nicks = append(nicks, m.Nick)
+		}
+	}
+	sortBySpoke(nicks, func(s string) time.Time { return n.LastSpoke[n.Fold(s)] })
+	return nicks
+}

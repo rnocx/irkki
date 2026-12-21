@@ -1,0 +1,311 @@
+package session
+
+import (
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/rnocx/irkki/internal/core"
+	"github.com/rnocx/irkki/internal/irc"
+	"github.com/rnocx/irkki/internal/relay"
+)
+
+// HistoryLimit is the most lines a buffer keeps.
+const HistoryLimit = 1000
+
+var errNotConnected = errors.New("not connected")
+
+// HistoryPending reports whether an older-lines request is in flight.
+func (n *Network) HistoryPending(buffer string) bool {
+	_, ok := n.hist[n.Fold(buffer)]
+	return ok
+}
+
+// TakeShift returns, and clears, how many lines history added above the
+// first line that was on screen, so a frontend can keep its scroll position.
+func (n *Network) TakeShift(buffer string) int {
+	key := n.Fold(buffer)
+	v := n.shift[key]
+	delete(n.shift, key)
+	return v
+}
+
+// CanLoadOlder reports whether scrolling to the top may fetch older lines.
+func (n *Network) CanLoadOlder(buffer string) bool {
+	if buffer == "Server" || n.Client == nil || !n.Ready {
+		return false
+	}
+	if n.IRC != nil && !n.IRC.HasHistory() {
+		return false
+	}
+	return len(n.State.Buffer(buffer).Entries) < HistoryLimit
+}
+
+// RequestHistory asks the server for the latest lines of a buffer, or for the
+// ones before the oldest line held when before is set.
+func (n *Network) RequestHistory(target string, before bool) {
+	if n.Closed.Has(n.State.Roster, target) || target == "Server" {
+		return
+	}
+	key := n.Fold(target)
+	if at, busy := n.hist[key]; busy && time.Since(at) < 15*time.Second {
+		return
+	}
+	b := n.State.Buffer(target)
+	if before && len(b.Entries) >= HistoryLimit {
+		return
+	}
+	gen := n.Gen
+	finish := func(err error) {
+		n.m.Update(func() {
+			if n.Gen != gen {
+				return
+			}
+			delete(n.hist, key)
+			if err != nil {
+				n.Notice(target, "History: "+err.Error())
+			}
+		})
+	}
+	switch {
+	case n.relayS != nil:
+		n.relayOlder(target, key, finish)
+	case n.IRC != nil:
+		c := n.IRC
+		if !c.HasHistory() {
+			return
+		}
+		mode, reference := "LATEST", "*"
+		if before && len(b.Entries) > 0 {
+			mode = "BEFORE"
+			e := b.Entries[0]
+			var err error
+			if reference, err = c.HistoryReference(e.ID, e.At); err != nil {
+				n.Notice(target, "History: "+err.Error())
+				return
+			}
+		}
+		n.hist[key] = time.Now()
+		go func() { finish2(finish, c.History(target, mode, reference, 100)) }()
+		// A silent server must not block later requests.
+		n.m.After(15*time.Second, func() {
+			if n.Gen == gen {
+				delete(n.hist, key)
+			}
+		})
+	}
+}
+
+// finish2 only reports failures: a success is acknowledged by the batch itself.
+func finish2(finish func(error), err error) {
+	if err != nil {
+		finish(err)
+	}
+}
+
+// historyBatch files an IRCv3 chathistory or playback batch.
+func (n *Network) historyBatch(batch *irc.HistoryBatch) {
+	roster := n.State.Roster
+	if batch.Target != "" {
+		delete(n.hist, roster.Fold(batch.Target))
+	}
+	// Playback batches can span channels and private chats; route and check
+	// each conversation independently before creating a buffer.
+	grouped := map[string][]irc.Message{}
+	var order []string
+	for _, m := range batch.Messages {
+		if (m.Command != "PRIVMSG" && m.Command != "NOTICE") || len(m.Params) < 2 {
+			continue
+		}
+		target := m.Params[0]
+		if roster.Same(target, n.State.Nick) {
+			target = m.Nick()
+		}
+		if batch.Target != "" {
+			target = batch.Target
+			m.Params = append([]string(nil), m.Params...)
+			m.Params[0] = target
+		}
+		if target == "" || n.Closed.Has(roster, target) {
+			continue
+		}
+		if len(n.m.Prefs.IgnoreRules) > 0 && !roster.Same(m.Nick(), n.State.Nick) && core.Ignored(roster, n.m.Prefs.IgnoreRules, m.Prefix) {
+			continue
+		}
+		if _, ok := grouped[target]; !ok {
+			order = append(order, target)
+		}
+		grouped[target] = append(grouped[target], m)
+	}
+	for _, target := range order {
+		delete(n.hist, roster.Fold(target))
+		b := n.State.Buffer(target)
+		n.applySavedRead(b)
+		var first *core.Entry
+		if len(b.Entries) > 0 {
+			e := b.Entries[0]
+			first = &e
+		}
+		for _, m := range grouped[target] {
+			n.State.Message(m, true)
+		}
+		if first != nil {
+			for i, e := range b.Entries {
+				if e.ID == first.ID && e.At.Equal(first.At) && e.Text == first.Text {
+					n.shift[roster.Fold(target)] += i
+					break
+				}
+			}
+		}
+		if n.m.isViewed(n, target) {
+			n.MarkRead(target)
+		}
+	}
+}
+
+// --- read markers ---------------------------------------------------------
+
+// applySavedRead brings a buffer up to the read position saved earlier, so
+// replayed history does not light up as unread.
+func (n *Network) applySavedRead(b *core.Buffer) {
+	if at := n.read[n.Fold(b.Name)]; at.After(b.ReadAt) {
+		b.MarkRead(at)
+	}
+}
+
+// MarkRead marks everything in the buffer as read, remembers the position and
+// tells the server. A buffer the user is not looking at stays unread.
+func (n *Network) MarkRead(buffer string) {
+	b := n.State.Buffer(buffer)
+	if len(b.Entries) == 0 {
+		return
+	}
+	last := b.Entries[len(b.Entries)-1].At
+	if b.Unread > 0 || b.Highlights > 0 || last.After(b.ReadAt) {
+		b.MarkRead(last)
+	}
+	n.noteRead(b)
+}
+
+func (n *Network) noteRead(b *core.Buffer) {
+	key := n.Fold(b.Name)
+	if b.ReadAt.After(n.read[key]) {
+		n.read[key] = b.ReadAt
+		n.saveLater()
+	}
+	n.syncRead(b)
+}
+
+// remoteRead applies a MARKREAD/READ another client of ours sent.
+func (n *Network) remoteRead(m irc.Message) {
+	if len(m.Params) < 2 || n.Closed.Has(n.State.Roster, m.Params[0]) {
+		return
+	}
+	raw := strings.TrimPrefix(m.Params[1], "timestamp=")
+	at, err := time.Parse(time.RFC3339Nano, raw)
+	if err != nil {
+		return
+	}
+	b := n.State.Buffer(m.Params[0])
+	b.MarkRead(at)
+	n.noteRead(b)
+}
+
+// syncRead writes the read boundary to the server, one write in flight per
+// conversation, backing off after a failure.
+func (n *Network) syncRead(b *core.Buffer) {
+	c := n.Client
+	if c == nil || !n.Ready || c.ReadCommand() == "" || b.ReadAt.IsZero() || b.Name == "Server" {
+		return
+	}
+	key := n.Fold(b.Name)
+	rs := n.syncs[key]
+	if rs == nil {
+		rs = &core.ReadSync{}
+		n.syncs[key] = rs
+	}
+	at, gen := b.ReadAt, n.Gen
+	if !rs.Due(gen, at, time.Now()) {
+		return
+	}
+	rs.Begin()
+	name := b.Name
+	go func() {
+		err := c.ReadMarker(name, at)
+		n.m.Update(func() {
+			if n.Gen != gen {
+				return
+			}
+			rs.Done(at, time.Now(), err)
+			if err == nil && b.ReadAt.After(at) {
+				n.syncRead(b)
+			}
+		})
+	}()
+}
+
+// --- persistence ------------------------------------------------------------
+
+// saveLater writes layout, flags and read markers a moment from now, so a
+// burst of changes costs one file write.
+func (n *Network) saveLater() {
+	if !n.m.Persist {
+		return
+	}
+	n.flags.dirty = true
+	if n.flags.armed {
+		return
+	}
+	n.flags.armed = true
+	n.m.After(time.Second, func() {
+		n.flags.armed = false
+		n.flush()
+	})
+}
+
+// flush writes pending layout changes now. Caller holds the lock.
+func (n *Network) flush() {
+	if !n.m.Persist || !n.flags.dirty {
+		return
+	}
+	n.flags.dirty = false
+	repo, err := core.DefaultRepository()
+	if err != nil {
+		return
+	}
+	id, network := n.saveKey()
+	settings := core.BufferSettings{
+		Order: n.AllBuffers(), Closed: n.Closed, Hidden: n.Hidden, Read: n.read,
+		Muted: n.Profile.MutedBuffers, Quiet: n.Profile.QuietBuffers,
+	}
+	if err := repo.SaveBufferSettings(id, network, settings); err != nil {
+		n.Notice("Server", "Layout and read positions were not saved: "+err.Error())
+	}
+}
+
+// saveKey is where the network's layout lives in the shared profile file: the
+// profile itself, or a child under its parent.
+func (n *Network) saveKey() (profileID, networkID string) {
+	switch {
+	case n.relayChild():
+		return n.Parent.ID, "relay:" + strings.TrimPrefix(n.ID, n.Parent.ID+"/relay/")
+	case n.Parent != nil:
+		return n.Parent.ID, n.Profile.NetworkID
+	}
+	return n.ID, ""
+}
+
+// SearchNets lists the networks whose chat Irkki logs. WeeChat Relay and
+// Injected keep their own history on the server, so they stay out.
+func (m *Manager) SearchNets() []core.SearchNet {
+	var out []core.SearchNet
+	for _, n := range m.Nets {
+		if n.State == nil || (n.Profile.Backend != "" && n.Profile.Backend != "irc") || n.relayChild() {
+			continue
+		}
+		out = append(out, core.SearchNet{ID: n.Profile.ID, Name: n.Profile.Name, Roster: n.State.Roster})
+	}
+	return out
+}
+
+var _ = relay.ID(0)
