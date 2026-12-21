@@ -66,8 +66,8 @@ func (c colors) rank(slot int) color.NRGBA {
 	return c.ANSI[slot]
 }
 
-func newTheme(c colors) (*material.Theme, error) {
-	th := material.NewTheme()
+// bundledFaces loads the Go fonts and the bundled monospace fonts.
+func bundledFaces() ([]font.FontFace, error) {
 	faces := gofont.Collection()
 	entries, err := fontFiles.ReadDir("fonts")
 	if err != nil {
@@ -88,6 +88,11 @@ func newTheme(c colors) (*material.Theme, error) {
 		}
 		faces = append(faces, font.FontFace{Font: font.Font{Typeface: font.Typeface(name)}, Face: face})
 	}
+	return faces, nil
+}
+
+func newTheme(c colors, faces []font.FontFace) (*material.Theme, error) {
+	th := material.NewTheme()
 	th.Shaper = text.NewShaper(text.NoSystemFonts(), text.WithCollection(faces))
 	th.Palette = material.Palette{Bg: c.Bg, Fg: c.Fg, ContrastBg: c.Accent, ContrastFg: c.Bg}
 	th.TextSize = 14

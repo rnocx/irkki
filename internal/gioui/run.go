@@ -82,6 +82,9 @@ func New(opts Options) (*App, error) {
 	a.loadKeybindings()
 	a.mgr.Prefs = prefsOf(cfg)
 	a.applyConfig(cfg)
+	for _, note := range a.startupNotes {
+		a.showNotice("Settings", note)
+	}
 	a.addSavedProfiles(cfg.Profiles)
 	// Saved profiles stay offline until chosen, so the Connections dialog is
 	// the start screen.
@@ -100,11 +103,15 @@ func newApp() (*App, error) {
 		clicks:  map[string]*widget.Clickable{},
 		selects: map[string]*widget.Selectable{},
 	}
-	th, err := newTheme(a.col)
+	faces, err := bundledFaces()
 	if err != nil {
 		return nil, err
 	}
-	a.th = th
+	th, err := newTheme(a.col, faces)
+	if err != nil {
+		return nil, err
+	}
+	a.th, a.faces = th, faces
 	a.newManager()
 	a.input.SingleLine, a.input.Submit = true, true
 	a.wantFocus = true

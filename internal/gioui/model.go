@@ -4,6 +4,7 @@ package gioui
 
 import (
 	"context"
+	"gioui.org/font"
 	"image"
 	"net/http"
 	"sync/atomic"
@@ -74,7 +75,9 @@ type App struct {
 	win  atomic.Pointer[app.Window]
 	wrap map[*session.Network]*network
 	th   *material.Theme
-	col  colors
+	// faces is every font the shaper knows; a custom font file is added to it.
+	faces []font.FontFace
+	col   colors
 
 	sel selection
 
@@ -147,6 +150,9 @@ type App struct {
 	colorNicks    bool
 	notifyMode    string
 	linkPreviews  bool
+	customFont    string // typeface name of the loaded font file, or ""
+	fontFile      string // its path
+	startupNotes  []string
 	plainChat     bool      // draw IRC colour and style codes as plain text
 	previewer     previewer // nil means internal/preview
 	previewJobs   int

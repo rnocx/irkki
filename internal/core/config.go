@@ -88,6 +88,9 @@ type ThemeSettings struct {
 // table so the terminal client, which rewrites [theme] wholesale, cannot drop it.
 type DesktopSettings struct {
 	Font     string `toml:"font,omitempty"`
+	// FontFile is a TTF or OTF file chosen as the font; Font then holds its
+	// "Custom: name".
+	FontFile string `toml:"font_file,omitempty"`
 	FontSize int    `toml:"font_size,omitempty"`
 	// HidePreviews removes the "preview" buttons from links. Previews are
 	// never fetched until one is pressed, whatever this says.

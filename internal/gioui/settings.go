@@ -17,7 +17,7 @@ import (
 // bundledFonts are the monospace faces shipped in internal/gioui/fonts.
 var bundledFonts = []string{"JetBrains Mono", "Iosevka Term", "Fira Code", "Cascadia Code"}
 
-var settingTabs = []string{"Appearance", "Layout", "Notifications", "History"}
+var settingTabs = []string{"Appearance", "Layout", "Notifications", "Sharing", "History"}
 
 var notifyModes = []string{"off", "desktop", "terminal", "bell"}
 
@@ -26,7 +26,10 @@ var notifyModes = []string{"off", "desktop", "terminal", "bell"}
 type settingsState struct {
 	open      bool
 	tab       int
-	tabBtn    [4]widget.Clickable
+	tabBtn    [5]widget.Clickable
+	share     sharingForm
+	themeBtn  widget.Clickable
+	fontBtn   widget.Clickable
 	themeList widget.List
 	close     widget.Clickable
 	sizeDown  widget.Clickable
@@ -62,6 +65,9 @@ func (a *App) openSettings(section string) {
 	if cfg, err := core.LoadConfig(); err == nil || core.MissingProfiles(err) {
 		s.notify = cfg.Theme.Notify
 		s.history = cfg.HistoryEnabled()
+		s.share.load(cfg.SharingOrEmpty())
+	} else {
+		s.share.load(core.SharingSettings{})
 	}
 	if s.notify == "" {
 		s.notify = "off"
@@ -104,6 +110,11 @@ func (a *App) applyConfig(cfg core.Config) {
 	a.individualEvents = cfg.Desktop != nil && cfg.Desktop.IndividualEvents
 	a.mgr.Prefs.QuietEvents = cfg.Desktop != nil && cfg.Desktop.QuietEvents
 	if d := cfg.Desktop; d != nil {
+		if d.FontFile != "" {
+			if err := a.loadFontFile(d.FontFile, d.Font); err != nil {
+				a.startupNotes = append(a.startupNotes, "The custom font could not be loaded: "+err.Error())
+			}
+		}
 		if d.Font != "" {
 			a.setFont(d.Font, d.FontSize)
 		} else if d.FontSize > 0 {
@@ -123,6 +134,9 @@ func (a *App) setFont(name string, size int) {
 		if f == name {
 			monoTypeface = font.Typeface(name)
 		}
+	}
+	if a.customFont != "" && name == a.customFont {
+		monoTypeface = font.Typeface(name)
 	}
 	if size >= 10 && size <= 24 {
 		chatSize = float32(size)
@@ -163,6 +177,12 @@ func (a *App) layoutSettings(gtx layout.Context) {
 		a.closeSettings()
 		return
 	}
+	if s.themeBtn.Clicked(gtx) {
+		a.pickFile("a theme", a.importThemeFile)
+	}
+	if s.fontBtn.Clicked(gtx) {
+		a.pickFile("a font", a.useFontFile)
+	}
 	if s.sizeDown.Clicked(gtx) {
 		a.changeFont(string(monoTypeface), a.fontSize()-1)
 	}
@@ -183,6 +203,8 @@ func (a *App) layoutSettings(gtx layout.Context) {
 					return a.settingsLayout(gtx)
 				case 2:
 					return a.settingsNotifications(gtx)
+				case 3:
+					return a.settingsSharing(gtx)
 				}
 				return a.settingsHistory(gtx)
 			}),
@@ -280,22 +302,37 @@ func (a *App) settingsAppearance(gtx layout.Context) layout.Dimensions {
 				})
 			})
 		}),
+		layout.Rigid(spacer(0, 6)),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+				layout.Rigid(a.button(&s.themeBtn, "Import theme file…", false)),
+				layout.Rigid(spacer(10, 0)),
+				layout.Flexed(1, a.sans(12, a.col.Muted, "A Ghostty theme file, 64 KiB at most.").Layout),
+			)
+		}),
 		layout.Rigid(spacer(0, 14)),
 		layout.Rigid(a.bold(13, a.col.Muted, "Font").Layout),
 		layout.Rigid(spacer(0, 6)),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			children := make([]layout.FlexChild, len(bundledFonts))
-			for i, name := range bundledFonts {
+			names := append([]string(nil), bundledFonts...)
+			if a.customFont != "" {
+				names = append(names, a.customFont)
+			}
+			items := make([]layout.Widget, len(names))
+			for i, name := range names {
 				name := name
-				children[i] = layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				items[i] = func(gtx layout.Context) layout.Dimensions {
 					clicked, dims := a.chip(gtx, "font:"+name, name, string(monoTypeface) == name)
 					if clicked {
 						a.changeFont(name, a.fontSize())
 					}
 					return dims
-				})
+				}
 			}
-			return layout.Flex{}.Layout(gtx, children...)
+			items = append(items, func(gtx layout.Context) layout.Dimensions {
+				return layout.Inset{Bottom: 6}.Layout(gtx, a.button(&s.fontBtn, "Choose font file…", false))
+			})
+			return flow(gtx, items)
 		}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
@@ -441,5 +478,9 @@ func (a *App) changeTheme(name string) {
 func (a *App) changeFont(name string, size int) {
 	a.setFont(name, size)
 	face, px := string(monoTypeface), a.fontSize()
-	a.saveDesktop(func(d *core.DesktopSettings) { d.Font, d.FontSize = face, px })
+	file := ""
+	if face == a.customFont {
+		file = a.fontFile
+	}
+	a.saveDesktop(func(d *core.DesktopSettings) { d.Font, d.FontSize, d.FontFile = face, px, file })
 }

@@ -22,10 +22,10 @@ Status: **Done** works like the old client or better. **Partial** works with a s
 3. ~~Join/part/quit grouping and "quiet" mode~~ (Done). Runs of two or more join, part and quit lines fold into one row ("3 joins · 1 part"); click it to open the run. A run never crosses a chat line, a highlight, a day change or the New messages marker. `/events [on|off|grouped|individual|hidden|expand|collapse]` and Settings, Layout choose the mode; `/quiet` limits the lines to people who spoke in the last five minutes (the roster stays right). Stored as `individual_events` and `quiet_events` in `[desktop]`.
 4. ~~Draft recovery~~ (Done). Each buffer keeps its unsent text across buffer switches. A chat line submitted while its network is down stays in the input ("Draft kept · nothing sent"). Once the network is back, Enter does not send a held draft; the buffer shows an "Unsent draft" bar with Send and Keep editing. Not ported: the per-channel "missed lines" recovery tracking that Fyne ran next to it.
 5. **Unified/tab sidebar and panel toggles for the Mentions and Scripts rows** (Missing). Resizable panels are done: drag the divider next to the sidebar or nicklist (double-click restores the default); widths are saved in `[desktop]` (`sidebar_width`, `nicklist_width`, dp). A narrow window squeezes the panels, not the transcript (it keeps 280 dp, and 460 dp while the panels can give it), with the same rules as Fyne's `panelLayout`, and never overwrites the saved width. `Ctrl+B` and `Ctrl+U` still hide the panels.
-6. **Appearance extras**: theme import (Ghostty), custom font files, window opacity and wallpaper-adaptive colours (Missing). The bundled themes and four bundled fonts work.
-7. **Sharing settings tab** (Missing). Paste and upload dialogs take their server in the dialog and use the defaults from `config.toml`.
+6. **Appearance extras** (Partial). Done: Ghostty theme import (Settings, Appearance, "Import theme file…", up to 20, saved in `[theme]` like the terminal client) and a custom font file (TTF or OTF, up to 10 MiB, saved as `font_file` in `[desktop]`). Not possible with Gio: window opacity (Gio windows cannot be translucent) and the wallpaper-adaptive theme, which Fyne tied to window opacity. Not ported: reading the desktop wallpaper into a palette.
+7. ~~Sharing settings tab~~ (Done). Settings, Sharing holds the default upload service and the Jirafeau, Litterbox and PrivateBin servers, validated with `core.ValidateSharing` and saved to `[sharing]`.
 8. ~~Right-click menus~~ (Done). `widget.Clickable` answers only the primary button, so a pointer handler laid over the widget (with `pointer.PassOp`, so left clicks still reach the Clickable) reads `pointer.ButtonSecondary`. Right-click opens a menu at the pointer on: a nickname (transcript and member list), a buffer row (mark read, mute, hide join/part, move, hide, leave), a network header (reconnect, disconnect, status, settings) and a chat line (copy, save, message, search, open link). Left click is unchanged, including the nickname menu.
-9. **Native menu bar** (n/a). Gio has no menu API.
+9. **Native menu bar** (n/a, not possible). Gio has no menu API on any platform. Everything the Fyne menus held is reachable through keys, slash commands, Settings (`F2`) and the right-click menus.
 10. **Drag and drop of files to upload** (n/a). Gio v0.10.3 and `gioui.org/x` have no file-drop support on any platform: `io/transfer` carries data inside the window only, and the Wayland code only implements drag sources. Uploads go through the attach button and `/share`.
 11. **Window icon at run time** (n/a). Gio has no API for it; see [Packaging](#packaging).
 
@@ -34,7 +34,7 @@ Status: **Done** works like the old client or better. **Partial** works with a s
 | Fyne file | Feature | Gio | Notes |
 | --- | --- | --- | --- |
 | adaptive.go | Wallpaper-adaptive palette | Missing | |
-| appearance.go | Opacity, theme preview | Missing | Theme switching works (Settings, Appearance). |
+| appearance.go | Opacity, theme preview | Partial | Theme switching and import work (Settings, Appearance). Opacity is not possible. |
 | bouncer.go | soju/ZNC network discovery and children | Done | `internal/session/bouncer.go`. |
 | buffer_flags.go | Mute and hide-events per buffer | Done | `/mute`, `/hideevents`. |
 | buffers.go | Buffer order, hide, close, manage | Partial | `/move`, `/hide`, `/close`, `/buffer` menu and a right-click menu. No drag to reorder. |
@@ -44,12 +44,12 @@ Status: **Done** works like the old client or better. **Partial** works with a s
 | client.go, transport.go, relay_client.go | Client interface, transports | Done | `internal/session`. |
 | close_network.go | Close a network | Done | Right-click the network header, or `/disconnect`; delete the profile in the connection dialog. |
 | commands.go | Command dispatch | Done | See the command table. |
-| config_file.go | Open config file, settings menu | Missing | |
+| config_file.go | Open config file, settings menu | Missing | Needs the native menu bar (gap 9). Edit `config.toml` by hand. |
 | connection_state.go | Status line | Done | Footer shows status and script status items. |
 | connections.go, network_dialog.go | Connection and profile editor | Done | SSH & TLS tab, TOTP prompt, vault, soju/ZNC/relay/Injected kinds done. |
 | crash.go | Crash report on next start | Done | |
 | credentials.go, vault.go | Keychain and encrypted file | Done | `/vault lock|unlock`, prompt on start. |
-| desktop_style.go, theme.go, fonts.go | Theme, fonts | Partial | Bundled themes and fonts, size. Custom fonts and imports missing. |
+| desktop_style.go, theme.go, fonts.go | Theme, fonts | Done | Bundled themes and fonts, size, theme import, custom font file. |
 | diagnostics.go | `/netstatus` pages, ping graph | Partial | Text overview, latency summary and sparkline, capabilities, events, copyable report. No pages, picker or graph widget. |
 | event_groups.go | Grouped join/part/quit | Done | `internal/gioui/events.go`. |
 | filtering.go | Ignore rules | Done | `/ignore`, `/unignore`, settings dialog, nick menu. |
@@ -74,7 +74,7 @@ Status: **Done** works like the old client or better. **Partial** works with a s
 | row_selection.go, transcript_selection.go | Row and text selection | Done | Per-row text selection, multi-row line selection, Ctrl+C, right-click menu on a line. |
 | script_tools.go, scripts.go | Scripts studio, hooks, key bindings | Done | Local, Browse, Editor, Events, Settings tabs; script commands; status items. |
 | scriptwin.go | Script windows | Done | New, with buttons. |
-| settings.go, sharing_settings.go | Settings dialog | Partial | Appearance, Layout, Notifications, History. Highlight words and ignores, key bindings, Catch up channels are dialogs. No Sharing tab or timestamps toggle. |
+| settings.go, sharing_settings.go | Settings dialog | Partial | Appearance, Layout, Notifications, Sharing, History. Highlight words and ignores, key bindings, Catch up channels are dialogs. No timestamps toggle. |
 | soju_networks.go | soju network list | Done | |
 | timeline.go | Read markers, history | Done | Session layer. |
 | tools.go | Channel tools (`/op`, `/kick`, `/ctcp`) | Done | Also in the nickname menu. |
@@ -117,9 +117,9 @@ Missing: none.
 
 | Fyne | Gio |
 | --- | --- |
-| Appearance: theme, import, custom font, size, opacity, wallpaper | Theme and bundled fonts, size. Rest missing. |
+| Appearance: theme, import, custom font, size, opacity, wallpaper | Theme, import, bundled and custom fonts, size. Opacity and wallpaper cannot be done (see gap 6). |
 | Chat: sidebar mode, rows, Catch up channels, nick grouping and colours, ignores, event mode, quiet, status symbols, typing, highlight words, alerts, timestamps | Sidebar, nicklist, event grouping, quiet events, IRC formatting and colour toggles, typing, previews, alerts mode (Notifications tab), Catch up channels, highlight words and ignores (dialog). Rest missing. |
-| Sharing | Missing. |
+| Sharing | Done (Sharing tab). |
 | Keybindings | Done (dialog). |
 | History | Done (History tab, shared `[history]` key). |
 | Dialogs: connect, vault unlock, TOTP, paste review, upload review, OTR verify, crash report, Catch up filter, channel browser, diagnostics, user info, nick menu, buffer manager, scripts studio, install review, key bindings | All present. The connect dialog has the SSH and TLS options on its own tab. |
