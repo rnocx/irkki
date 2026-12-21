@@ -195,7 +195,7 @@ func TestSettingsApplyThemeFontAndLayout(t *testing.T) {
 	if monoTypeface != "Fira Code" || chatSize != 16 {
 		t.Errorf("bad font accepted: %q %v", monoTypeface, chatSize)
 	}
-	a.applyConfig(core.Config{Theme: core.ThemeSettings{Name: "Irkki", HideNicks: true, HideEvents: true, ColorNicks: true, FontSize: 12}})
+	a.applyConfig(core.Config{Theme: core.ThemeSettings{Name: "Irkki", HideNicks: true, HideEvents: true, ColorNicks: true}, Desktop: &core.DesktopSettings{FontSize: 12}})
 	if a.showNicks || a.showEvents || !a.showBuffers || chatSize != 12 {
 		t.Errorf("config not applied: nicks=%v events=%v buffers=%v size=%v", a.showNicks, a.showEvents, a.showBuffers, chatSize)
 	}

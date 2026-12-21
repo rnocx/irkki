@@ -87,10 +87,12 @@ func (a *App) applyConfig(cfg core.Config) {
 	}
 	a.showBuffers, a.showNicks, a.showEvents = !t.HideBuffers, !t.HideNicks, !t.HideEvents
 	a.colorNicks = t.ColorNicks
-	if t.Font != "" {
-		a.setFont(t.Font, t.FontSize)
-	} else if t.FontSize > 0 {
-		a.setFont(string(monoTypeface), t.FontSize)
+	if d := cfg.Desktop; d != nil {
+		if d.Font != "" {
+			a.setFont(d.Font, d.FontSize)
+		} else if d.FontSize > 0 {
+			a.setFont(string(monoTypeface), d.FontSize)
+		}
 	}
 }
 
@@ -390,5 +392,5 @@ func (a *App) changeTheme(name string) {
 func (a *App) changeFont(name string, size int) {
 	a.setFont(name, size)
 	face, px := string(monoTypeface), a.fontSize()
-	a.saveTheme(func(t *core.ThemeSettings) { t.Font, t.FontSize = face, px })
+	a.saveDesktop(func(d *core.DesktopSettings) { d.Font, d.FontSize = face, px })
 }

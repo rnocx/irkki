@@ -21,6 +21,7 @@ type Config struct {
 	BufferLayouts     []BufferLayout    `toml:"buffer_layouts,omitempty"`
 	Profiles          []Profile         `toml:"profiles"`
 	Theme             ThemeSettings     `toml:"theme"`
+	Desktop           *DesktopSettings  `toml:"desktop,omitempty"`
 	Sharing           *SharingSettings  `toml:"sharing,omitempty"`
 	History           *HistorySettings  `toml:"history,omitempty"`
 }
@@ -81,8 +82,11 @@ type ThemeSettings struct {
 	ClassicLayout   bool             `toml:"classic_layout"`
 	Widths          [2]int           `toml:"widths,omitempty"`
 	CustomThemes    []CustomTheme    `toml:"custom_themes,omitempty"`
-	// Font and FontSize are used by the desktop client only; the terminal client
-	// ignores them.
+}
+
+// DesktopSettings holds what only the desktop client uses. It lives in its own
+// table so the terminal client, which rewrites [theme] wholesale, cannot drop it.
+type DesktopSettings struct {
 	Font     string `toml:"font,omitempty"`
 	FontSize int    `toml:"font_size,omitempty"`
 }

@@ -34,3 +34,22 @@ func (a *App) saveTyping() {
 	show, send := a.mgr.Prefs.ShowTyping, a.mgr.Prefs.SendTyping
 	a.saveTheme(func(t *core.ThemeSettings) { t.ShowTyping, t.SendTyping = show, send })
 }
+
+// saveDesktop writes the [desktop] table, which only this client reads.
+func (a *App) saveDesktop(change func(*core.DesktopSettings)) {
+	if !a.mgr.Persist {
+		return
+	}
+	go func() {
+		err := core.UpdateConfig(func(cfg *core.Config) error {
+			if cfg.Desktop == nil {
+				cfg.Desktop = &core.DesktopSettings{}
+			}
+			change(cfg.Desktop)
+			return nil
+		})
+		if err != nil {
+			a.update(func() { a.localNotice("Settings were not saved: " + err.Error()) })
+		}
+	}()
+}
