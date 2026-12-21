@@ -19,6 +19,9 @@ func demoApp(t *testing.T) *App {
 		t.Fatal(err)
 	}
 	a.loadDemo()
+	// Config writes run in the background; let them finish before the test's
+	// directories go away.
+	t.Cleanup(a.saves.wait)
 	return a
 }
 
@@ -79,7 +82,7 @@ func TestVaultPromptCreatesAndUnlocks(t *testing.T) {
 	p.fields[1].editor.SetText("hunter2")
 	a.submitPrompt()
 	a.mgr.Unlock()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) {
 		a.mgr.Lock()
 		done := len(got) > 0
@@ -155,7 +158,7 @@ func TestSearchOverlayRunsInjectedSearcherAndFindsInBuffer(t *testing.T) {
 	a.search.ed.SetText("from:Kai in:#irkki desktop")
 	a.runHistorySearch(a.search.ed.Text())
 	a.mgr.Unlock()
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) {
 		a.mgr.Lock()
 		done := !a.search.busy

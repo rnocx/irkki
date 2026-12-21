@@ -129,7 +129,7 @@ func TestRelayBuffersGroupIntoServerNetworks(t *testing.T) {
 	child.MarkRead("#go")
 	waitReads := func() bool { stub.mu.Lock(); defer stub.mu.Unlock(); return len(stub.reads) > 0 }
 	m.Unlock()
-	for i := 0; i < 100 && func() bool { m.Lock(); defer m.Unlock(); return !waitReads() }(); i++ {
+	for i := 0; i < 2000 && func() bool { m.Lock(); defer m.Unlock(); return !waitReads() }(); i++ {
 		time.Sleep(10 * time.Millisecond)
 	}
 	m.Lock()

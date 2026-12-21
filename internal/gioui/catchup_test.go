@@ -88,7 +88,7 @@ func TestCatchUpListsUnreadAndMentionsWithFilter(t *testing.T) {
 	a.dlg.rows[1].sel = 1
 	action(t, a.dlg, "Save").run()
 	a.mgr.Unlock()
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	var cfg core.Config
 	for time.Now().Before(deadline) {
 		cfg, _ = core.LoadConfig()

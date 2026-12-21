@@ -4,9 +4,11 @@ package gioui
 
 import (
 	"context"
+	"fmt"
 	"gioui.org/font"
 	"image"
 	"net/http"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -153,6 +155,15 @@ type App struct {
 	customFont    string // typeface name of the loaded font file, or ""
 	fontFile      string // its path
 	startupNotes  []string
+	nickPrefix    string // text before a speaker's nick, from [theme]
+	nickSuffix    string
+	showModes     bool // put the speaker's status symbol before the nick
+	hideStamps    bool // no time column in the transcript
+	sidebarTabs   bool // the sidebar opens one network at a time
+	hideRows      struct{ mentions, catchup, saved, scripts bool }
+	saves         saveQueue // ordered writes to config.toml
+	title         string    // the window title last set
+	tabNet        *network  // the network the tabbed sidebar has open
 	plainChat     bool      // draw IRC colour and style codes as plain text
 	previewer     previewer // nil means internal/preview
 	previewJobs   int
@@ -404,5 +415,52 @@ func (a *App) closeBuffer() {
 	n.CloseBuffer(name)
 	if name != "Server" {
 		a.selectBuffer(n, "Server")
+	}
+}
+
+// totalUnread counts unread lines in every buffer that is not muted. Mentions
+// are counted separately, so a muted buffer still contributes only those.
+func (a *App) totalUnread() int {
+	total := 0
+	for _, n := range a.networks() {
+		for _, name := range n.Buffers() {
+			if !n.Muted(name) {
+				u, _ := bufferCounts(n.State.Buffer(name))
+				total += u
+			}
+		}
+	}
+	return total
+}
+
+// windowTitle is the title of the window: the name, with the mention and
+// unread counts in front when there are any.
+func windowTitle(mentions, unread int) string {
+	var parts []string
+	if mentions > 0 {
+		parts = append(parts, fmt.Sprintf("%d mentions", mentions))
+		if mentions == 1 {
+			parts[0] = "1 mention"
+		}
+	}
+	if unread > 0 {
+		parts = append(parts, fmt.Sprintf("%d unread", unread))
+	}
+	if len(parts) == 0 {
+		return "Irkki"
+	}
+	return "(" + strings.Join(parts, ", ") + ") Irkki"
+}
+
+// updateTitle puts the counts in the window title. It asks the window only
+// when the text changes, never once per frame.
+func (a *App) updateTitle() {
+	t := windowTitle(a.totalMentions(), a.totalUnread())
+	if t == a.title {
+		return
+	}
+	a.title = t
+	if w := a.win.Load(); w != nil {
+		w.Option(app.Title(t))
 	}
 }

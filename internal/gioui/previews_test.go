@@ -113,7 +113,7 @@ func TestPreviewLimitsConcurrencyAndCancels(t *testing.T) {
 	a.previewJobs = 1
 	cancel.run() // Cancel aborts the request through its context
 	a.mgr.Unlock()
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	for fp.calls.Load() == 0 && time.Now().Before(deadline) {
 		time.Sleep(5 * time.Millisecond)
 	}

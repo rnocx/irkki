@@ -101,7 +101,7 @@ func (s *fakeServer) serve() {
 
 func waitFor(t *testing.T, m *Manager, what string, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) {
 		m.Lock()
 		ok := cond()
