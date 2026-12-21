@@ -1,0 +1,127 @@
+//go:build cgo && !ci
+
+package gioui
+
+import (
+	"image"
+	"image/color"
+	"strconv"
+
+	"gioui.org/font"
+	"gioui.org/layout"
+	"gioui.org/op"
+	"gioui.org/op/clip"
+	"gioui.org/op/paint"
+	"gioui.org/text"
+	"gioui.org/unit"
+	"gioui.org/widget/material"
+)
+
+// Mono glyphs are 0.6em wide in every bundled face.
+const monoAdvance = 0.6
+
+func (a *App) sans(size float32, c color.NRGBA, s string) material.LabelStyle {
+	l := material.Label(a.th, unit.Sp(size), s)
+	l.Color = c
+	l.Font.Typeface = "Go"
+	return l
+}
+
+func (a *App) bold(size float32, c color.NRGBA, s string) material.LabelStyle {
+	l := a.sans(size, c, s)
+	l.Font.Weight = font.Bold
+	return l
+}
+
+func (a *App) mono(size float32, c color.NRGBA, s string) material.LabelStyle {
+	l := material.Label(a.th, unit.Sp(size), s)
+	l.Color = c
+	l.Font.Typeface = monoTypeface
+	return l
+}
+
+func oneLine(l material.LabelStyle) material.LabelStyle {
+	l.MaxLines = 1
+	l.Alignment = text.Start
+	return l
+}
+
+// fill paints a rectangle of the given size.
+func fill(gtx layout.Context, c color.NRGBA, size image.Point) {
+	defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
+	paint.ColorOp{Color: c}.Add(gtx.Ops)
+	paint.PaintOp{}.Add(gtx.Ops)
+}
+
+func fillRound(gtx layout.Context, c color.NRGBA, size image.Point, radius int) {
+	defer clip.UniformRRect(image.Rectangle{Max: size}, radius).Push(gtx.Ops).Pop()
+	paint.ColorOp{Color: c}.Add(gtx.Ops)
+	paint.PaintOp{}.Add(gtx.Ops)
+}
+
+func strokeRound(gtx layout.Context, c color.NRGBA, size image.Point, radius, width int) {
+	rr := clip.UniformRRect(image.Rectangle{Max: size}, radius)
+	paint.FillShape(gtx.Ops, c, clip.Stroke{Path: rr.Path(gtx.Ops), Width: float32(width)}.Op())
+}
+
+// background draws w on top of a rounded fill sized to it.
+func background(gtx layout.Context, c color.NRGBA, radius unit.Dp, w layout.Widget) layout.Dimensions {
+	m := op.Record(gtx.Ops)
+	dims := w(gtx)
+	call := m.Stop()
+	fillRound(gtx, c, dims.Size, gtx.Dp(radius))
+	call.Add(gtx.Ops)
+	return dims
+}
+
+// fixedWidth lays w out in exactly px pixels of width.
+func fixedWidth(gtx layout.Context, px int, w layout.Widget) layout.Dimensions {
+	gtx.Constraints.Min.X, gtx.Constraints.Max.X = px, px
+	return w(gtx)
+}
+
+func monoWidth(gtx layout.Context, size float32, cols int) int {
+	return gtx.Sp(unit.Sp(float32(cols) * monoAdvance * size))
+}
+
+// hline draws a 1px rule across the available width.
+func hline(gtx layout.Context, c color.NRGBA) layout.Dimensions {
+	size := image.Pt(gtx.Constraints.Max.X, 1)
+	fill(gtx, c, size)
+	return layout.Dimensions{Size: size}
+}
+
+func vline(gtx layout.Context, c color.NRGBA) layout.Dimensions {
+	size := image.Pt(1, gtx.Constraints.Max.Y)
+	fill(gtx, c, size)
+	return layout.Dimensions{Size: size}
+}
+
+func spacer(w, h unit.Dp) layout.Widget {
+	return func(gtx layout.Context) layout.Dimensions {
+		return layout.Dimensions{Size: image.Pt(gtx.Dp(w), gtx.Dp(h))}
+	}
+}
+
+func inset(l, t, r, b unit.Dp, w layout.Widget) layout.Widget {
+	return func(gtx layout.Context) layout.Dimensions {
+		return layout.Inset{Left: l, Top: t, Right: r, Bottom: b}.Layout(gtx, w)
+	}
+}
+
+// badge draws a count pill.
+func (a *App) badge(gtx layout.Context, n int, mention bool) layout.Dimensions {
+	bg, fg := a.col.Badge, a.col.Accent
+	if mention {
+		bg, fg = a.col.Accent, a.col.Bg
+	}
+	s := strconv.Itoa(n)
+	if n > 99 {
+		s = "99+"
+	}
+	return background(gtx, bg, 9, func(gtx layout.Context) layout.Dimensions {
+		return layout.Inset{Left: 7, Right: 7, Top: 1, Bottom: 1}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return oneLine(a.bold(11, fg, s)).Layout(gtx)
+		})
+	})
+}

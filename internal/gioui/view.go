@@ -1,0 +1,568 @@
+//go:build cgo && !ci
+
+package gioui
+
+import (
+	"fmt"
+	"image"
+	"strings"
+
+	"gioui.org/f32"
+	"gioui.org/layout"
+	"gioui.org/op"
+	"gioui.org/op/clip"
+	"gioui.org/op/paint"
+	"gioui.org/text"
+	"gioui.org/unit"
+	"gioui.org/widget/material"
+
+	"github.com/rnocx/irkki/internal/core"
+)
+
+const (
+	sidebarWidth  = unit.Dp(216)
+	nicklistWidth = unit.Dp(176)
+	chatSize      = float32(14)
+)
+
+// layoutRoot draws the three panes and any overlay on top.
+func (a *App) layoutRoot(gtx layout.Context) layout.Dimensions {
+	fill(gtx, a.col.Bg, gtx.Constraints.Max)
+	showNicks := a.showNicks && a.sel.net != nil && isChannel(a.sel.name)
+	main := func(gtx layout.Context) layout.Dimensions {
+		return layout.Flex{}.Layout(gtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				if !a.showBuffers {
+					return layout.Dimensions{}
+				}
+				return a.layoutSidebar(gtx)
+			}),
+			layout.Flexed(1, a.layoutCenter),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				if !showNicks {
+					return layout.Dimensions{}
+				}
+				return a.layoutNicklist(gtx)
+			}),
+		)
+	}
+	dims := main(gtx)
+	switch {
+	case a.notice != nil:
+		a.layoutNotice(gtx)
+	case a.connect.open:
+		a.layoutConnect(gtx)
+	case a.switcher.open:
+		a.layoutSwitcher(gtx)
+	}
+	return dims
+}
+
+// ---- sidebar --------------------------------------------------------------
+
+type sbRow struct {
+	net              *network
+	name, key        string
+	header, mentions bool // mentions: the global Mentions entry
+	unread, hl       int
+}
+
+func (a *App) sidebarRows() []sbRow {
+	rows := []sbRow{{key: "mentions", mentions: true, hl: a.totalMentions()}}
+	for _, n := range a.nets {
+		rows = append(rows, sbRow{net: n, key: "net:" + n.id, header: true})
+		if n.collapsed {
+			continue
+		}
+		for _, name := range n.bufferNames() {
+			b := n.state.Buffer(name)
+			unread, hl := bufferCounts(b)
+			rows = append(rows, sbRow{net: n, name: name, key: "buf:" + n.id + "\x00" + n.state.Roster.Fold(name), unread: unread, hl: hl})
+		}
+	}
+	return rows
+}
+
+func (a *App) layoutSidebar(gtx layout.Context) layout.Dimensions {
+	w := gtx.Dp(sidebarWidth)
+	gtx.Constraints = layout.Exact(image.Pt(w, gtx.Constraints.Max.Y))
+	fill(gtx, a.col.Panel, gtx.Constraints.Max)
+	layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return inset(16, 14, 10, 8, func(gtx layout.Context) layout.Dimensions {
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+						return a.bold(13, a.col.Muted, "Networks").Layout(gtx)
+					}),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						return a.plus.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+							return inset(8, 0, 8, 0, a.bold(18, a.col.Muted, "+").Layout)(gtx)
+						})
+					}),
+				)
+			})(gtx)
+		}),
+		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+			rows := a.sidebarRows()
+			a.sidebar.Axis = layout.Vertical
+			return inset(6, 0, 6, 0, func(gtx layout.Context) layout.Dimensions {
+				return material.List(a.th, &a.sidebar).Layout(gtx, len(rows), func(gtx layout.Context, i int) layout.Dimensions {
+					return a.layoutSidebarRow(gtx, rows[i])
+				})
+			})(gtx)
+		}),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return a.layoutSidebarFooter(gtx)
+		}),
+	)
+	// right border
+	defer clip.Rect{Min: image.Pt(w-1, 0), Max: image.Pt(w, gtx.Constraints.Max.Y)}.Push(gtx.Ops).Pop()
+	fill(gtx, a.col.Border, image.Pt(w, gtx.Constraints.Max.Y))
+	return layout.Dimensions{Size: image.Pt(w, gtx.Constraints.Max.Y)}
+}
+
+func (a *App) layoutSidebarFooter(gtx layout.Context) layout.Dimensions {
+	status := "not connected"
+	if n := a.statusNetwork(); n != nil {
+		status = n.status
+	}
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return hline(gtx, a.col.Border) }),
+		layout.Rigid(inset(16, 10, 12, 12, func(gtx layout.Context) layout.Dimensions {
+			return oneLine(a.sans(12, a.col.Fg, status)).Layout(gtx)
+		})),
+	)
+}
+
+// statusNetwork is the network the footer talks about: the current one.
+func (a *App) statusNetwork() *network {
+	if a.sel.net != nil {
+		return a.sel.net
+	}
+	if len(a.nets) > 0 {
+		return a.nets[0]
+	}
+	return nil
+}
+
+func (a *App) layoutSidebarRow(gtx layout.Context, r sbRow) layout.Dimensions {
+	btn := a.click(r.key)
+	selected := false
+	switch {
+	case r.mentions:
+		selected = a.sel.net == nil
+	case !r.header:
+		selected = a.sel.net == r.net && r.net.state.Roster.Same(r.name, a.sel.name)
+	}
+	if btn.Clicked(gtx) {
+		switch {
+		case r.mentions:
+			a.selectBuffer(nil, "")
+		case r.header:
+			if r.net.client == nil && !r.net.ready {
+				a.openConnect(r.net.profile.ID)
+			} else {
+				r.net.collapsed = !r.net.collapsed
+			}
+		default:
+			a.selectBuffer(r.net, r.name)
+		}
+	}
+	return btn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		pad := unit.Dp(10)
+		bold := r.unread > 0 || r.hl > 0
+		fg := a.col.Fg
+		if !selected && !bold && !r.header && !r.mentions {
+			fg = mix(a.col.Fg, a.col.Bg, .22)
+		}
+		row := func(gtx layout.Context) layout.Dimensions {
+			left := pad
+			if !r.header && !r.mentions {
+				left = 22
+			}
+			return layout.Inset{Left: left, Right: 8, Top: 5, Bottom: 5}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						if !r.header {
+							return layout.Dimensions{}
+						}
+						arrow := "▾"
+						if r.net.collapsed {
+							arrow = "▸"
+						}
+						return layout.Inset{Right: 6}.Layout(gtx, a.mono(12, a.col.Muted, arrow).Layout)
+					}),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						if !r.header {
+							return layout.Dimensions{}
+						}
+						c := a.col.Muted
+						if r.net.ready {
+							c = a.col.Accent
+						}
+						return layout.Inset{Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+							size := gtx.Dp(7)
+							fillRound(gtx, c, image.Pt(size, size), size/2)
+							return layout.Dimensions{Size: image.Pt(size, size)}
+						})
+					}),
+					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+						switch {
+						case r.mentions:
+							return oneLine(a.sans(14, fg, "Mentions")).Layout(gtx)
+						case r.header:
+							return oneLine(a.bold(14, a.col.Fg, r.net.label())).Layout(gtx)
+						case bold:
+							return oneLine(a.bold(14, a.col.Fg, r.name)).Layout(gtx)
+						}
+						return oneLine(a.sans(14, fg, r.name)).Layout(gtx)
+					}),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						switch {
+						case r.hl > 0:
+							return a.badge(gtx, r.hl, true)
+						case r.unread > 0 && !r.header:
+							return a.badge(gtx, r.unread, false)
+						}
+						return layout.Dimensions{}
+					}),
+				)
+			})
+		}
+		switch {
+		case selected:
+			return background(gtx, a.col.Selection, 8, row)
+		case btn.Hovered():
+			return background(gtx, a.col.Hover, 8, row)
+		}
+		return row(gtx)
+	})
+}
+
+// ---- center ----------------------------------------------------------------
+
+func (a *App) layoutCenter(gtx layout.Context) layout.Dimensions {
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+		layout.Rigid(a.layoutHeader),
+		layout.Flexed(1, a.layoutTranscript),
+		layout.Rigid(a.layoutInput),
+	)
+}
+
+func (a *App) bufferTitle() (title, sub string) {
+	n, b := a.currentBuffer()
+	if n == nil {
+		return "Mentions", "Lines that mention you, from every network"
+	}
+	switch {
+	case a.sel.name == "Server":
+		return n.label(), n.status
+	case isChannel(a.sel.name):
+		return a.sel.name, b.Topic
+	}
+	return a.sel.name, "Private conversation on " + n.label()
+}
+
+func (a *App) layoutHeader(gtx layout.Context) layout.Dimensions {
+	title, sub := a.bufferTitle()
+	dims := layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+		layout.Rigid(inset(18, 12, 18, 12, func(gtx layout.Context) layout.Dimensions {
+			return layout.Flex{Alignment: layout.Baseline}.Layout(gtx,
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return oneLine(a.bold(14, a.col.Fg, title)).Layout(gtx)
+				}),
+				layout.Rigid(spacer(12, 0)),
+				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+					return oneLine(a.sans(14, mix(a.col.Fg, a.col.Bg, .25), stripFormatting(sub))).Layout(gtx)
+				}),
+			)
+		})),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return hline(gtx, a.col.Border) }),
+	)
+	return dims
+}
+
+// visibleEntries returns the indexes of the entries to show, honouring the
+// join/part/quit toggle, caching the answer per buffer.
+func (a *App) visibleEntries(v *bufView, b *core.Buffer) []int {
+	key := visKey{n: len(b.Entries), hideEvents: !a.showEvents}
+	if len(b.Entries) > 0 {
+		key.first = b.Entries[0].At
+	}
+	if v.visible != nil && v.visFor == key {
+		return v.visible
+	}
+	v.visible = v.visible[:0]
+	for i, e := range b.Entries {
+		if !a.showEvents && e.Kind.Hideable() {
+			continue
+		}
+		v.visible = append(v.visible, i)
+	}
+	if v.visible == nil {
+		v.visible = []int{}
+	}
+	v.visFor = key
+	return v.visible
+}
+
+func (a *App) layoutTranscript(gtx layout.Context) layout.Dimensions {
+	if a.sel.net == nil {
+		return a.layoutMentions(gtx)
+	}
+	n, b := a.currentBuffer()
+	v := n.view(a.sel.name)
+	idx := a.visibleEntries(v, b)
+	cols := nickColumn(b.Entries)
+	return inset(18, 6, 12, 6, func(gtx layout.Context) layout.Dimensions {
+		// A transcript that fits is drawn from the top; once it overflows the
+		// list follows the newest line, like the earlier Fyne client.
+		v.list.ScrollToEnd = !v.fits
+		viewport := gtx.Constraints.Max.Y
+		defer func() {
+			p := v.list.Position
+			fits := p.First == 0 && p.Count == len(idx) && p.Length <= viewport
+			if v.fits && !fits {
+				v.list.Position.BeforeEnd = false
+				gtx.Execute(op.InvalidateCmd{})
+			} else if !v.fits && fits {
+				gtx.Execute(op.InvalidateCmd{})
+			}
+			v.fits = fits
+		}()
+		return material.List(a.th, &v.list).Layout(gtx, len(idx), func(gtx layout.Context, i int) layout.Dimensions {
+			e := b.Entries[idx[i]]
+			marker := v.hasDivider && !e.At.Before(v.divider) && (i == 0 || b.Entries[idx[i-1]].At.Before(v.divider))
+			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					if !marker || i == 0 {
+						return layout.Dimensions{}
+					}
+					return a.layoutMarker(gtx)
+				}),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions { return a.layoutLine(gtx, e, "", cols) }),
+			)
+		})
+	})(gtx)
+}
+
+func (a *App) layoutMentions(gtx layout.Context) layout.Dimensions {
+	cols := 14
+	return inset(18, 6, 12, 6, func(gtx layout.Context) layout.Dimensions {
+		if len(a.mentions) == 0 {
+			return layout.Center.Layout(gtx, a.sans(14, a.col.Muted, "No mentions yet.").Layout)
+		}
+		list := &a.mentionList
+		list.Axis, list.ScrollToEnd = layout.Vertical, false
+		return material.List(a.th, list).Layout(gtx, len(a.mentions), func(gtx layout.Context, i int) layout.Dimensions {
+			m := a.mentions[i]
+			return a.layoutLine(gtx, m.entry, m.buffer, cols)
+		})
+	})(gtx)
+}
+
+func (a *App) layoutMarker(gtx layout.Context) layout.Dimensions {
+	return layout.Inset{Top: 8, Bottom: 4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+				return hline(gtx, mix(a.col.Bg, a.col.Accent, .30))
+			}),
+			layout.Rigid(inset(10, 0, 0, 0, func(gtx layout.Context) layout.Dimensions {
+				return a.bold(12, a.col.Accent, "New messages").Layout(gtx)
+			})),
+		)
+	})
+}
+
+const timeCols = 9
+
+// layoutLine draws one transcript row as timestamp | nick | text columns.
+func (a *App) layoutLine(gtx layout.Context, e core.Entry, source string, nickCols int) layout.Dimensions {
+	l := splitEntry(e)
+	nickCol := a.col.Fg
+	bodyCol := a.col.Fg
+	switch l.Kind {
+	case lineChat, lineAction:
+		nickCol = a.col.nick(l.NickColor)
+		if l.Kind == lineAction {
+			bodyCol = nickCol
+		}
+	case lineEvent:
+		if slot := l.Event.Slot(); slot >= 0 {
+			nickCol = a.col.ANSI[slot]
+			bodyCol = mix(a.col.ANSI[slot], a.col.Fg, .15)
+		}
+	case lineNotice:
+		bodyCol = mix(a.col.Fg, a.col.Bg, .2)
+	}
+	body := stripFormatting(l.Body)
+	if source != "" {
+		body = "[" + source + "] " + body
+	}
+	row := func(gtx layout.Context) layout.Dimensions {
+		return layout.Inset{Top: 1, Bottom: 1, Left: 2, Right: 2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return layout.Flex{Alignment: layout.Start}.Layout(gtx,
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return fixedWidth(gtx, monoWidth(gtx, chatSize, timeCols), a.mono(chatSize, a.col.Muted, l.Time).Layout)
+				}),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return fixedWidth(gtx, monoWidth(gtx, chatSize, nickCols), func(gtx layout.Context) layout.Dimensions {
+						return layout.NE.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+							return oneLine(a.mono(chatSize, nickCol, l.Nick)).Layout(gtx)
+						})
+					})
+				}),
+				layout.Rigid(spacer(14, 0)),
+				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+					lbl := a.mono(chatSize, bodyCol, body)
+					lbl.Alignment = text.Start
+					return lbl.Layout(gtx)
+				}),
+			)
+		})
+	}
+	if l.Highlight {
+		return background(gtx, a.col.Highlight, 4, row)
+	}
+	return row(gtx)
+}
+
+// ---- input -----------------------------------------------------------------
+
+func (a *App) inputHint() string {
+	n, _ := a.currentBuffer()
+	switch {
+	case n == nil:
+		return "Mentions are read-only"
+	case a.sel.name == "Server":
+		return "Type a command, e.g. /join #channel"
+	}
+	return "Message " + a.sel.name
+}
+
+func (a *App) layoutInput(gtx layout.Context) layout.Dimensions {
+	return layout.Inset{Left: 14, Right: 14, Top: 8, Bottom: 14}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		focused := gtx.Focused(&a.input)
+		border := a.col.Border
+		if focused {
+			border = a.col.Accent
+		}
+		return layout.Stack{}.Layout(gtx,
+			layout.Expanded(func(gtx layout.Context) layout.Dimensions {
+				size := gtx.Constraints.Min
+				fillRound(gtx, mix(a.col.Bg, a.col.Panel, .5), size, size.Y/2)
+				strokeRound(gtx, border, size, size.Y/2, gtx.Dp(1.5))
+				return layout.Dimensions{Size: size}
+			}),
+			layout.Stacked(func(gtx layout.Context) layout.Dimensions {
+				dims := layout.Inset{Left: 18, Right: 8, Top: 2, Bottom: 2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+						layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+							ed := material.Editor(a.th, &a.input, a.inputHint())
+							ed.Font.Typeface = monoTypeface
+							ed.TextSize = unit.Sp(chatSize)
+							ed.Color = a.col.Fg
+							ed.HintColor = a.col.Muted
+							ed.SelectionColor = a.col.Selection
+							return layout.Inset{Top: 8, Bottom: 8}.Layout(gtx, ed.Layout)
+						}),
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							return a.sendButton(gtx)
+						}),
+					)
+				})
+				return dims
+			}),
+		)
+	})
+}
+
+func (a *App) sendButton(gtx layout.Context) layout.Dimensions {
+	if a.send.Clicked(gtx) {
+		a.submitInput()
+	}
+	return a.send.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		size := gtx.Dp(34)
+		fillRound(gtx, a.col.Accent, image.Pt(size, size), size/2)
+		// A paper-plane style arrow, drawn as a path (no font has a glyph for it).
+		var p clip.Path
+		f := func(x, y float32) f32.Point { return f32.Pt(float32(size)*x, float32(size)*y) }
+		p.Begin(gtx.Ops)
+		p.MoveTo(f(.28, .27))
+		p.LineTo(f(.76, .5))
+		p.LineTo(f(.28, .73))
+		p.LineTo(f(.38, .5))
+		p.Close()
+		paint.FillShape(gtx.Ops, a.col.Bg, clip.Outline{Path: p.End()}.Op())
+		return layout.Dimensions{Size: image.Pt(size, size)}
+	})
+}
+
+// ---- nicklist --------------------------------------------------------------
+
+func (a *App) layoutNicklist(gtx layout.Context) layout.Dimensions {
+	w := gtx.Dp(nicklistWidth)
+	gtx.Constraints = layout.Exact(image.Pt(w, gtx.Constraints.Max.Y))
+	fill(gtx, a.col.Panel, gtx.Constraints.Max)
+	n, _ := a.currentBuffer()
+	members := n.state.Roster.Members(a.sel.name)
+	rows := groupedNickRows(members)
+	layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+		layout.Rigid(inset(14, 12, 10, 8, func(gtx layout.Context) layout.Dimensions {
+			title := fmt.Sprintf("Members · %d", len(members))
+			if !n.state.Roster.Has(a.sel.name) {
+				title = "Not in this channel"
+			}
+			return a.sans(13, a.col.Muted, title).Layout(gtx)
+		})),
+		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+			a.nicklist.Axis = layout.Vertical
+			return inset(6, 0, 4, 6, func(gtx layout.Context) layout.Dimensions {
+				return material.List(a.th, &a.nicklist).Layout(gtx, len(rows), func(gtx layout.Context, i int) layout.Dimensions {
+					return a.layoutNickRow(gtx, n, rows[i])
+				})
+			})(gtx)
+		}),
+	)
+	size := image.Pt(w, gtx.Constraints.Max.Y)
+	func() {
+		defer clip.Rect{Max: image.Pt(1, size.Y)}.Push(gtx.Ops).Pop()
+		fill(gtx, a.col.Border, size)
+	}()
+	return layout.Dimensions{Size: size}
+}
+
+func (a *App) layoutNickRow(gtx layout.Context, n *network, r nickRow) layout.Dimensions {
+	if r.Header != "" {
+		return layout.Inset{Left: 8, Top: 8, Bottom: 2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return oneLine(a.mono(12, a.col.rank(r.Slot), fmt.Sprintf("%s (%d)", strings.ToUpper(r.Header), r.Count))).Layout(gtx)
+		})
+	}
+	m := r.Member
+	prefix := core.HighestPrefix(m.Prefix)
+	sym := prefix
+	if sym == "" {
+		sym = " "
+	}
+	label := m.Nick
+	if n.state.Roster.Same(m.Nick, n.state.Nick) {
+		label += " (you)"
+	}
+	if m.Away {
+		label += " (away)"
+	}
+	col := a.col.nick(m.Nick)
+	if m.Away {
+		col = mix(col, a.col.Bg, .4)
+	}
+	return layout.Inset{Left: 8, Top: 2, Bottom: 2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return layout.Flex{}.Layout(gtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return a.mono(13, a.col.rank(rankSlot(m.Prefix)), sym+" ").Layout(gtx)
+			}),
+			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+				return oneLine(a.mono(13, col, label)).Layout(gtx)
+			}),
+		)
+	})
+}
