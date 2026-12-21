@@ -30,6 +30,8 @@ type settingsState struct {
 	tabBtn     [6]widget.Clickable
 	nickPre    widget.Editor
 	nickSuf    widget.Editor
+	imageBtn   widget.Clickable
+	desktopBtn widget.Clickable
 	layoutList widget.List
 	share      sharingForm
 	themeBtn   widget.Clickable
@@ -110,6 +112,11 @@ func (a *App) applyConfig(cfg core.Config) {
 	a.plainChat = cfg.Desktop != nil && cfg.Desktop.PlainChat
 	if d := cfg.Desktop; d != nil {
 		a.sidebarTabs, a.hideStamps = d.SidebarTabs, d.HideTimestamps
+		a.adaptive.image = d.AdaptiveImage
+		if d.AdaptivePalette {
+			a.adaptive.on, a.adaptive.base = true, a.themeName
+			a.refreshAdaptive(true)
+		}
 		a.hideRows.mentions, a.hideRows.catchup, a.hideRows.saved, a.hideRows.scripts = d.HideMentionsRow, d.HideCatchupRow, d.HideSavedRow, d.HideScriptsRow
 		if d.SidebarWidth > 0 {
 			a.sideW = clampPanel(float32(d.SidebarWidth))
@@ -358,6 +365,48 @@ func (a *App) settingsAppearance(gtx layout.Context) layout.Dimensions {
 				layout.Rigid(a.button(&s.sizeUp, "+", false)),
 			)
 		}),
+		layout.Rigid(spacer(0, 14)),
+		layout.Rigid(a.settingsWallpaper),
+	)
+}
+
+// settingsWallpaper is the adaptive palette: colours taken from the desktop
+// wallpaper or from an image of your choice.
+func (a *App) settingsWallpaper(gtx layout.Context) layout.Dimensions {
+	s := &a.settings
+	if s.imageBtn.Clicked(gtx) {
+		a.pickFile("a wallpaper image", a.chooseAdaptiveImage)
+	}
+	if s.desktopBtn.Clicked(gtx) {
+		a.adaptive.image = ""
+		a.saveDesktop(func(d *core.DesktopSettings) { d.AdaptiveImage = "" })
+		a.refreshAdaptive(true)
+	}
+	note := "Colours come from the desktop wallpaper, checked every 30 seconds. The window itself stays opaque."
+	switch {
+	case a.adaptive.err != "":
+		note = a.adaptive.err
+	case a.adaptive.on && a.adaptive.image != "":
+		note = "Colours come from " + a.adaptive.image
+	}
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return a.toggle(gtx, "adaptive", "Match the colours to the desktop wallpaper (replaces the theme)", func() bool { return a.adaptive.on }, a.setAdaptive)
+		}),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return layout.Flex{}.Layout(gtx,
+				layout.Rigid(a.button(&s.imageBtn, "Use an image…", false)),
+				layout.Rigid(spacer(8, 0)),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					if a.adaptive.image == "" {
+						return layout.Dimensions{}
+					}
+					return a.button(&s.desktopBtn, "Use the wallpaper", false)(gtx)
+				}),
+			)
+		}),
+		layout.Rigid(spacer(0, 4)),
+		layout.Rigid(a.sans(12, a.col.Muted, note).Layout),
 	)
 }
 
@@ -565,6 +614,12 @@ func (a *App) changeTheme(name string) {
 	p, ok := appearance.Catalog(a.customThemes)[name]
 	if !ok {
 		return
+	}
+	if a.adaptive.on {
+		// Choosing a theme by hand ends the wallpaper palette.
+		a.adaptive.on = false
+		a.adaptive.seq++
+		a.saveDesktop(func(d *core.DesktopSettings) { d.AdaptivePalette = false })
 	}
 	a.setPalette(p)
 	a.saveTheme(func(t *core.ThemeSettings) { t.Name = name })

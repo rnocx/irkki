@@ -23,6 +23,7 @@ import (
 	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/keybind"
 	"github.com/rnocx/irkki/internal/session"
+	"github.com/rnocx/irkki/internal/wallpaper"
 )
 
 // Options configures Run.
@@ -85,6 +86,7 @@ func New(opts Options) (*App, error) {
 		return nil, fmt.Errorf("cannot read configuration: %w", err)
 	}
 	a.startScripts()
+	a.watchWallpaper()
 	a.loadKeybindings()
 	a.mgr.Prefs = prefsOf(cfg)
 	a.applyConfig(cfg)
@@ -105,9 +107,10 @@ func newApp() (*App, error) {
 		wrap:        map[*session.Network]*network{},
 		col:         newColors(pal),
 		showBuffers: true, showNicks: true, showEvents: true, colorNicks: true, linkPreviews: true,
-		keys:    keybind.Defaults(false),
-		clicks:  map[string]*widget.Clickable{},
-		selects: map[string]*widget.Selectable{},
+		keys:          keybind.Defaults(false),
+		wallpaperPath: wallpaper.Desktop,
+		clicks:        map[string]*widget.Clickable{},
+		selects:       map[string]*widget.Selectable{},
 	}
 	faces, err := bundledFaces()
 	if err != nil {

@@ -160,7 +160,9 @@ type App struct {
 	customFont    string // typeface name of the loaded font file, or ""
 	fontFile      string // its path
 	startupNotes  []string
-	nickPrefix    string // text before a speaker's nick, from [theme]
+	adaptive      adaptiveState
+	wallpaperPath func() (string, error) // replaced in tests
+	nickPrefix    string                 // text before a speaker's nick, from [theme]
 	nickSuffix    string
 	showModes     bool // put the speaker's status symbol before the nick
 	hideStamps    bool // no time column in the transcript

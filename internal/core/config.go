@@ -123,6 +123,9 @@ type DesktopSettings struct {
 	// AdaptivePalette tints the theme with colours read from the desktop
 	// wallpaper.
 	AdaptivePalette bool `toml:"adaptive_palette,omitempty"`
+	// AdaptiveImage is an image to take those colours from instead of the
+	// desktop wallpaper.
+	AdaptiveImage string `toml:"adaptive_image,omitempty"`
 }
 
 type CustomTheme struct {
