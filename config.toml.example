@@ -81,6 +81,7 @@ custom_themes = []
 # address = "irc.libera.chat:6697"
 # nick = "irkki"
 # reconnect = true
+# connect_on_start = true   # desktop client: connect this profile at launch
 # channels = ["#irkki"]
 # bind_address = ""
 #

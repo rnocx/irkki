@@ -28,7 +28,7 @@ func (a *App) loadDemo() {
 	libera := a.netOf(a.mgr.Add(core.Profile{ID: "demo-libera", Name: "Libera", Address: "irc.libera.chat:6697", Nick: "alex", Reconnect: true}))
 	oftc := a.netOf(a.mgr.Add(core.Profile{ID: "demo-oftc", Name: "OFTC", Address: "irc.oftc.net:6697", Nick: "alex", Reconnect: true}))
 	// Saved but offline: these stay out of the sidebar and show up in the
-	// Connections dialog only.
+	// Connections window only.
 	a.mgr.Add(core.Profile{ID: "demo-snoonet", Name: "Snoonet", Address: "irc.snoonet.org:6697", Nick: "alex", Reconnect: true})
 	a.mgr.Add(core.Profile{ID: "demo-efnet", Name: "EFnet", Address: "irc.efnet.org:6667", Nick: "alex"})
 	for _, n := range []*network{libera, oftc} {

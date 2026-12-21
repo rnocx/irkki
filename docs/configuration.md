@@ -155,7 +155,10 @@ backend = "irc"
 address = "irc.libera.chat:6697"
 nick = "irkki"
 reconnect = true
+# connect_on_start = true   # desktop client only: connect this profile at launch
 ```
+
+`connect_on_start` is set with **Connect when Irkki starts** in the desktop Connections window. The terminal client ignores it. The desktop client saves profile edits as you make them (see [Connections](connections.md#the-desktop-connections-window)), and still reads `config.toml` only at start for profiles: quit Irkki before editing them by hand.
 
 ### Passwords
 

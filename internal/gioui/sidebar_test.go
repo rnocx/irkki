@@ -35,7 +35,7 @@ func TestSidebarListsOnlyConnectedNetworks(t *testing.T) {
 			t.Errorf("connected network %s missing from the sidebar: %s", live, got)
 		}
 	}
-	// Both stay known to the manager, so the Connections dialog can list them.
+	// Both stay known to the manager, so the Connections window can list them.
 	if a.mgr.Network("demo-snoonet") == nil {
 		t.Fatal("offline profile must stay in the manager")
 	}

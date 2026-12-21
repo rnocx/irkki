@@ -241,7 +241,7 @@ func (a *App) networks() []*network {
 
 // listedNetworks is what the sidebar shows: networks that are connected,
 // connecting or waiting to reconnect, and the children of those. Saved
-// profiles that are offline live in the Connections dialog only.
+// profiles that are offline live in the Connections window only.
 func (a *App) listedNetworks() []*network {
 	var out []*network
 	for _, n := range a.networks() {
