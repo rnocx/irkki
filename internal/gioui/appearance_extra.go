@@ -249,7 +249,7 @@ func (a *App) settingsSharing(gtx layout.Context) layout.Dimensions {
 					return f.chips[i].Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 						bg, fg := a.col.Panel, a.col.Fg
 						if f.service == i {
-							bg, fg = a.col.Selection, a.col.Accent
+							bg, fg = a.col.Lit, a.col.LitFg
 						}
 						return background(gtx, bg, 14, func(gtx layout.Context) layout.Dimensions {
 							return layout.Inset{Left: 12, Right: 12, Top: 5, Bottom: 5}.Layout(gtx, a.sans(13, fg, name).Layout)

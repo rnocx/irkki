@@ -255,7 +255,7 @@ func (a *App) settingsTabs(gtx layout.Context) layout.Dimensions {
 				return s.tabBtn[i].Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					bg, fg := a.col.Panel, a.col.Fg
 					if s.tab == i {
-						bg, fg = a.col.Selection, a.col.Accent
+						bg, fg = a.col.Lit, a.col.LitFg
 					}
 					return background(gtx, bg, 14, func(gtx layout.Context) layout.Dimensions {
 						return layout.Inset{Left: 14, Right: 14, Top: 5, Bottom: 5}.Layout(gtx, a.sans(13, fg, name).Layout)
@@ -275,7 +275,7 @@ func (a *App) chip(gtx layout.Context, key, label string, active bool) (clicked 
 		return btn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			bg, fg := a.col.Panel, a.col.Fg
 			if active {
-				bg, fg = a.col.Selection, a.col.Accent
+				bg, fg = a.col.Lit, a.col.LitFg
 			}
 			return background(gtx, bg, 14, func(gtx layout.Context) layout.Dimensions {
 				return layout.Inset{Left: 12, Right: 12, Top: 5, Bottom: 5}.Layout(gtx, a.sans(13, fg, label).Layout)
@@ -315,7 +315,7 @@ func (a *App) settingsAppearance(gtx layout.Context) layout.Dimensions {
 					}
 					switch {
 					case name == cur:
-						return background(gtx, a.col.Selection, 8, row)
+						return background(gtx, a.col.Lit, 8, row)
 					case btn.Hovered():
 						return background(gtx, a.col.Hover, 8, row)
 					}

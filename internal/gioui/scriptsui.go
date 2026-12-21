@@ -319,7 +319,7 @@ func (a *App) scriptRow(gtx layout.Context, r scripthost.Row) layout.Dimensions 
 		bg := a.col.Bg
 		bg.A = 0
 		if sel {
-			bg = a.col.Selection
+			bg = a.col.Lit
 		} else if btn.Hovered() {
 			bg = a.col.Hover
 		}
@@ -370,7 +370,7 @@ func (a *App) scriptsEditor(gtx layout.Context) layout.Dimensions {
 				ed := material.Editor(a.th, &ui.editor, "Lua source")
 				ed.Font.Typeface = monoTypeface
 				ed.TextSize = 13
-				ed.Color, ed.HintColor, ed.SelectionColor = a.col.Fg, a.col.Muted, a.col.Selection
+				ed.Color, ed.HintColor, ed.SelectionColor = a.col.Fg, a.col.Muted, a.col.Lit
 				return ed.Layout(gtx)
 			})
 		}),
@@ -407,7 +407,7 @@ func (a *App) scriptsEvents(gtx layout.Context) layout.Dimensions {
 						bg := a.col.Bg
 						bg.A = 0
 						if ui.sel == i {
-							bg = a.col.Selection
+							bg = a.col.Lit
 						}
 						gtx.Constraints.Min.X = gtx.Constraints.Max.X
 						return background(gtx, bg, 4, func(gtx layout.Context) layout.Dimensions {

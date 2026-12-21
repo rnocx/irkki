@@ -29,7 +29,11 @@ var monoTypeface font.Typeface = "JetBrains Mono"
 type colors struct {
 	Bg, Panel, Fg, Muted, Accent, Selection color.NRGBA
 	Border, Hover, Highlight, Badge         color.NRGBA
-	ANSI                                    [16]color.NRGBA
+	// Lit is the background of a selected row or chip and LitFg the text on
+	// it. Unlike Selection, which a theme may make as dark as its text, the
+	// pair always reads (contrast 4.5:1 or better where the theme allows it).
+	Lit, LitFg color.NRGBA
+	ANSI       [16]color.NRGBA
 }
 
 func mix(a, b color.NRGBA, t float64) color.NRGBA {
@@ -45,7 +49,36 @@ func newColors(p appearance.Palette) colors {
 	c.Hover = mix(p.Background, p.Foreground, .08)
 	c.Highlight = mix(p.Background, p.Accent, .10)
 	c.Badge = mix(p.Background, p.Accent, .22)
+	c.Lit, c.LitFg = selectionPair(p)
 	return c
+}
+
+// minContrast is the WCAG AA ratio for body text.
+const minContrast = 4.5
+
+// selectionPair picks the selected-row background and its text colour: the
+// accent over the window colour, weakened until the foreground reads on it,
+// and the accent for the text when that reads too, else the foreground.
+func selectionPair(p appearance.Palette) (bg, fg color.NRGBA) {
+	want := selectionTarget(p)
+	bg = p.Background
+	for _, t := range []float64{.22, .18, .14, .10, .07, .05, .035, .025, .018, .012} {
+		bg = mix(p.Background, p.Accent, t)
+		if appearance.Contrast(p.Foreground, bg) >= want {
+			break
+		}
+	}
+	fg = p.Accent
+	if appearance.Contrast(fg, bg) < want {
+		fg = p.Foreground
+	}
+	return bg, fg
+}
+
+// selectionTarget is the contrast the selection aims for: 4.5:1, or a little
+// under the theme's own text contrast when the theme itself is below that.
+func selectionTarget(p appearance.Palette) float64 {
+	return min(minContrast, appearance.Contrast(p.Foreground, p.Background)*.95)
 }
 
 // nickPalette is the ANSI slots a nick colour is picked from, as in the Fyne client.

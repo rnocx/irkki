@@ -238,7 +238,7 @@ func (a *App) layoutSwitcher(gtx layout.Context) {
 				ed := material.Editor(a.th, &s.ed, "Switch to buffer…")
 				ed.Font.Typeface = monoTypeface
 				ed.TextSize = 15
-				ed.Color, ed.HintColor, ed.SelectionColor = a.col.Fg, a.col.Muted, a.col.Selection
+				ed.Color, ed.HintColor, ed.SelectionColor = a.col.Fg, a.col.Muted, a.col.Lit
 				return layout.Inset{Bottom: 10}.Layout(gtx, ed.Layout)
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return hline(gtx, a.col.Border) }),
@@ -288,7 +288,7 @@ func (a *App) switcherRow(gtx layout.Context, i int) layout.Dimensions {
 			})
 		}
 		if i == s.sel {
-			return background(gtx, a.col.Selection, 8, row)
+			return background(gtx, a.col.Lit, 8, row)
 		}
 		return row(gtx)
 	})

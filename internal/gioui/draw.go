@@ -235,7 +235,7 @@ func (a *App) field(e *widget.Editor, hint string) layout.Widget {
 				ed := material.Editor(a.th, e, hint)
 				ed.Font.Typeface = monoTypeface
 				ed.TextSize = 13
-				ed.Color, ed.HintColor, ed.SelectionColor = a.col.Fg, a.col.Muted, a.col.Selection
+				ed.Color, ed.HintColor, ed.SelectionColor = a.col.Fg, a.col.Muted, a.col.Lit
 				return ed.Layout(gtx)
 			})
 		})

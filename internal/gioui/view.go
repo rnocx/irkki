@@ -401,7 +401,7 @@ func (a *App) layoutSidebarRowBody(gtx layout.Context, r sbRow, btn *widget.Clic
 		}
 		switch {
 		case selected:
-			return background(gtx, a.col.Selection, 8, row)
+			return background(gtx, a.col.Lit, 8, row)
 		case btn.Hovered():
 			return background(gtx, a.col.Hover, 8, row)
 		}
@@ -709,7 +709,7 @@ func (a *App) layoutLine(gtx layout.Context, e core.Entry, source string, nickCo
 					lbl := a.mono(chatSize, bodyCol, body)
 					lbl.Alignment = text.Start
 					lbl.State = a.selectable(key)
-					lbl.SelectionColor = mix(a.col.Selection, a.col.Accent, .3)
+					lbl.SelectionColor = a.col.Lit
 					return lbl.Layout(gtx)
 				}),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -734,10 +734,10 @@ func (a *App) layoutLine(gtx layout.Context, e core.Entry, source string, nickCo
 										return btn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 											bg := a.col.Hover
 											if btn.Hovered() {
-												bg = a.col.Selection
+												bg = a.col.Lit
 											}
 											return background(gtx, bg, 8, func(gtx layout.Context) layout.Dimensions {
-												return layout.Inset{Left: 8, Right: 8, Top: 1, Bottom: 1}.Layout(gtx, oneLine(a.sans(12, a.col.Accent, label)).Layout)
+												return layout.Inset{Left: 8, Right: 8, Top: 1, Bottom: 1}.Layout(gtx, oneLine(a.sans(12, a.col.LitFg, label)).Layout)
 											})
 										})
 									}
@@ -813,7 +813,7 @@ func (a *App) layoutInput(gtx layout.Context) layout.Dimensions {
 							ed.TextSize = unit.Sp(chatSize)
 							ed.Color = a.col.Fg
 							ed.HintColor = a.col.Muted
-							ed.SelectionColor = a.col.Selection
+							ed.SelectionColor = a.col.Lit
 							return layout.Inset{Top: 8, Bottom: 8}.Layout(gtx, ed.Layout)
 						}),
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -836,7 +836,7 @@ func (a *App) attachButton(gtx layout.Context) layout.Dimensions {
 		size := gtx.Dp(30)
 		bg := a.col.Hover
 		if a.attach.Hovered() {
-			bg = a.col.Selection
+			bg = a.col.Lit
 		}
 		fillRound(gtx, bg, image.Pt(size, size), size/2)
 		arm, w := size/4, max(2, gtx.Dp(2))

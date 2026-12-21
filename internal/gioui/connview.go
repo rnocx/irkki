@@ -228,7 +228,7 @@ func (a *App) connList(gtx layout.Context) layout.Dimensions {
 // connLit is the background of the selected row and the chosen chip: the
 // accent over the window colour, which reads in light and dark themes alike
 // (a theme's own selection colour can be dark on a light background).
-func (a *App) connLit() color.NRGBA { return mix(a.col.Bg, a.col.Accent, .2) }
+func (a *App) connLit() color.NRGBA { return a.col.Lit }
 
 // ellipsize makes a label stay on one line and end in … when it is cut.
 func ellipsize(l material.LabelStyle) material.LabelStyle {
@@ -712,7 +712,7 @@ func (a *App) area(e *widget.Editor, hint string, h unit.Dp) layout.Widget {
 				ed := material.Editor(a.th, e, hint)
 				ed.Font.Typeface = monoTypeface
 				ed.TextSize = 13
-				ed.Color, ed.HintColor, ed.SelectionColor = a.col.Fg, a.col.Muted, a.col.Selection
+				ed.Color, ed.HintColor, ed.SelectionColor = a.col.Fg, a.col.Muted, a.col.Lit
 				return ed.Layout(gtx)
 			})
 		})
