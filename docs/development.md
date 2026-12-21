@@ -41,6 +41,10 @@ The table in [commands.md](commands.md) is generated from the command registry. 
 
 `internal/gioui` draws the window and nothing else. Connections live in `internal/session`, which imports neither Gio nor Fyne: a `Manager` owns the networks (direct IRC, soju and ZNC children, WeeChat Relay and Injected servers grouped per IRC server), folds events into `core.State`, and handles IRCv3 history and read markers, typing, ignore rules, the SQLite log, per-buffer flags and the saved layout. The window takes the manager lock while it draws, and goroutines reach shared state only through `Manager.Update`. The terminal client still drives `core.State` and `irc.Client` itself; it could adopt `internal/session` later. `internal/crashlog` and `internal/openurl` are small, toolkit-free helpers.
 
+The sidebar lists a network only while `session.Network.Listed()` is true: it is connected, connecting or waiting to reconnect, or it hangs under a bouncer or relay that is. Offline saved profiles live in the Connections dialog. `UserDisconnect` (the `/disconnect` command, closing the Server buffer, the dialog's Disconnect button) is the user-action path; `Disconnect` is for internal restarts. See [gio-parity.md](gio-parity.md#intentional-differences).
+
+For screenshots, `IRKKI_GIO_DEMO=1` fills the window with fake networks, and `IRKKI_GIO_DEMO_BUFFER=#styles` (or `#general`, for grouped events) opens a buffer other than `#irkki`. Under Xvfb, `xdotool` can drive keys and clicks and `import -window root` captures the window.
+
 Gio has no window-icon API, so the launcher icon comes from the desktop entry (Linux, matched by the `local.irkki.irc` application ID) or the app bundle (macOS, `packaging/irkki.icns`).
 
 ## Optional OTR builds
