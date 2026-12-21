@@ -300,6 +300,7 @@ type connectDialog struct {
 	chips                                  []widget.Clickable
 	newChip, connectBtn, saveBtn           widget.Clickable
 	cancelBtn, deleteBtn, disconnectBtn    widget.Clickable
+	resumeBtn                              widget.Clickable
 	kind                                   int // index into connKinds
 	kindChips                              [5]widget.Clickable
 	err                                    string
@@ -648,6 +649,10 @@ func (a *App) layoutConnect(gtx layout.Context) {
 		a.submitConnect(false)
 	case c.deleteBtn.Clicked(gtx):
 		a.deleteSavedProfile()
+	case c.resumeBtn.Clicked(gtx):
+		if n := a.profileNet(c.selected()); n != nil {
+			n.ResumeRetry()
+		}
 	case c.disconnectBtn.Clicked(gtx):
 		if n := a.profileNet(c.selected()); n != nil {
 			a.disconnect(n)
@@ -700,10 +705,21 @@ func (a *App) layoutConnect(gtx layout.Context) {
 						return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, 0)}
 					}),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						if n := a.profileNet(c.selected()); n == nil || n.Phase() == session.PhaseOffline {
+						n := a.profileNet(c.selected())
+						if n == nil || n.Phase() == session.PhaseOffline && !n.RetryPaused() {
 							return layout.Dimensions{}
 						}
-						return layout.Inset{Right: 8}.Layout(gtx, a.button(&c.disconnectBtn, "Disconnect", false))
+						return layout.Flex{}.Layout(gtx,
+							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+								if !n.RetryPaused() {
+									return layout.Dimensions{}
+								}
+								return layout.Inset{Right: 8}.Layout(gtx, a.button(&c.resumeBtn, "Resume retry", false))
+							}),
+							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+								return layout.Inset{Right: 8}.Layout(gtx, a.button(&c.disconnectBtn, "Disconnect", false))
+							}),
+						)
 					}),
 					layout.Rigid(a.button(&c.cancelBtn, "Cancel", false)),
 					layout.Rigid(spacer(8, 0)),
@@ -818,7 +834,9 @@ func (a *App) profileState(gtx layout.Context) layout.Dimensions {
 		return layout.Dimensions{}
 	}
 	text, ph := "Offline · not in the sidebar. Connect to bring it back.", a.profilePhase(p)
-	if n := a.profileNet(p); n != nil && ph != session.PhaseOffline {
+	if n := a.profileNet(p); n != nil && n.RetryPaused() {
+		text = n.Status + " · still in the sidebar. Resume retry, or Connect."
+	} else if n != nil && ph != session.PhaseOffline {
 		text = ph.String() + " · " + strings.TrimPrefix(n.Status, ph.String()+" · ")
 	} else if n != nil && n.Status != "" && n.Status != "Offline" {
 		text = n.Status + " · not in the sidebar"

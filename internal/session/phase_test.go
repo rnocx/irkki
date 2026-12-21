@@ -108,3 +108,44 @@ func TestDialUsesProfileTransport(t *testing.T) {
 		}
 	}
 }
+
+func TestCancelRetryKeepsTheNetworkListedAndResumeContinues(t *testing.T) {
+	m := NewManager()
+	t.Cleanup(m.Shutdown)
+	m.Lock()
+	defer m.Unlock()
+	n := m.Add(core.Profile{ID: "r", Name: "R", Address: "127.0.0.1:1", Nick: "x", Reconnect: true})
+	if n.CancelRetry() || n.ResumeRetry() || n.RetryPaused() {
+		t.Fatal("nothing to cancel or resume before a drop")
+	}
+	n.cancel = func() {}
+	n.Gen = 3
+	n.lost(3, errString("boom"))
+	attempts := n.Retry.Attempts
+	if !n.CancelRetry() {
+		t.Fatal("a pending retry must cancel")
+	}
+	if n.Phase() != PhaseOffline || !n.Listed() || !n.RetryPaused() || !strings.Contains(n.Status, "retry canceled") {
+		t.Fatalf("paused: phase=%v listed=%v paused=%v status=%q", n.Phase(), n.Listed(), n.RetryPaused(), n.Status)
+	}
+	if n.CancelRetry() {
+		t.Error("cancelling twice")
+	}
+	if !n.ResumeRetry() {
+		t.Fatal("resume must continue")
+	}
+	if n.Phase() != PhaseReconnecting || n.RetryPaused() || n.Retry.Attempts != attempts {
+		t.Fatalf("resumed: phase=%v paused=%v attempts %d->%d", n.Phase(), n.RetryPaused(), attempts, n.Retry.Attempts)
+	}
+	n.CancelRetry()
+	n.UserDisconnect()
+	if n.Listed() || n.RetryPaused() {
+		t.Error("a user disconnect must clear the pause and unlist")
+	}
+	// Connecting again clears a pause too.
+	n.retryPaused = true
+	n.Disconnect()
+	if n.RetryPaused() {
+		t.Error("Disconnect must clear the pause")
+	}
+}

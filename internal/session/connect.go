@@ -26,7 +26,7 @@ func (m *Manager) Connect(p core.Profile, password, totp string) *Network {
 
 func (n *Network) connect(p core.Profile, password, totp string) {
 	n.Disconnect()
-	n.userOff, n.retrying = false, false
+	n.userOff, n.retrying, n.retryPaused = false, false, false
 	if password == "" {
 		password = p.Password
 	}
@@ -138,9 +138,14 @@ func (n *Network) lost(gen int, err error) {
 		n.Status = "Offline · connection lost"
 		return
 	}
-	n.Diag.Retry(delay)
-	n.retrying = true
 	n.m.emit("reconnecting", map[string]any{"network": n.Profile.Name, "attempt": n.Retry.Attempts, "delay": delay.Seconds()})
+	n.scheduleRetry(delay)
+}
+
+// scheduleRetry waits delay, then dials again. Caller holds the lock.
+func (n *Network) scheduleRetry(delay time.Duration) {
+	n.Diag.Retry(delay)
+	n.retrying, n.retryPaused = true, false
 	n.Status = fmt.Sprintf("Disconnected · reconnect in %ds", int(delay.Seconds()))
 	n.Notice("Server", fmt.Sprintf("Reconnecting in %ds…", int(delay.Seconds())))
 	next := n.Gen
@@ -162,6 +167,49 @@ func (n *Network) lost(gen int, err error) {
 			n.connect(n.Profile, n.Secret, "")
 		})
 	}()
+}
+
+// CancelRetry stops a pending reconnect without leaving the sidebar: the
+// network stays listed, offline, and ResumeRetry continues the backoff where
+// it stopped. It reports whether a retry was pending.
+func (n *Network) CancelRetry() bool {
+	if n.Parent != nil && n.relayChild() {
+		return n.Parent.CancelRetry()
+	}
+	if !n.retrying || n.Client != nil {
+		return false
+	}
+	if n.cancel != nil {
+		n.cancel()
+		n.cancel = nil
+	}
+	n.Gen++
+	n.retrying, n.retryPaused = false, true
+	n.Diag.Retry(0)
+	n.Status = "Offline · retry canceled"
+	return true
+}
+
+// RetryPaused reports whether CancelRetry stopped a reconnect that
+// ResumeRetry can continue.
+func (n *Network) RetryPaused() bool {
+	if n.Parent != nil && n.relayChild() {
+		return n.Parent.RetryPaused()
+	}
+	return n.retryPaused
+}
+
+// ResumeRetry schedules the reconnect that CancelRetry stopped, using the
+// delay of the attempt it interrupted. It reports whether anything resumed.
+func (n *Network) ResumeRetry() bool {
+	if n.Parent != nil && n.relayChild() {
+		return n.Parent.ResumeRetry()
+	}
+	if !n.retryPaused {
+		return false
+	}
+	n.scheduleRetry(core.ReconnectDelay(n.Retry.Attempts - 1))
+	return true
 }
 
 // teardown closes the transport and invalidates every queued callback.
@@ -186,7 +234,7 @@ func (n *Network) teardown() {
 func (n *Network) Disconnect() {
 	was := n.Ready || n.Client != nil
 	n.teardown()
-	n.retrying = false
+	n.retrying, n.retryPaused = false, false
 	n.pauseChildren()
 	if was || n.Status != "Offline" {
 		n.Status = "Offline · disconnected"

@@ -42,7 +42,8 @@ func (n *Network) Phase() Phase {
 }
 
 // Listed reports whether the network belongs in the sidebar: it is connected,
-// connecting or waiting to reconnect, or it hangs under a bouncer or relay
+// connecting, waiting to reconnect (or paused with CancelRetry), or it hangs
+// under a bouncer or relay
 // connection that is, unless the user switched it off. A network the user
 // disconnected, or one whose connection ended with no retry, is not listed;
 // its buffers stay in memory and return when it connects again. Caller holds
@@ -51,7 +52,7 @@ func (n *Network) Listed() bool {
 	if n.Parent != nil {
 		return n.Parent.Listed() && !n.userOff
 	}
-	return n.Phase() != PhaseOffline
+	return n.Phase() != PhaseOffline || n.retryPaused
 }
 
 // UserDisconnect is Disconnect for an action of the user (/disconnect, closing

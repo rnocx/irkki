@@ -47,14 +47,14 @@ type Network struct {
 	IRC    *irc.Client // set for direct IRC sessions
 	Relay  relay.Session
 
-	Gen       int // bumped on every connect/disconnect; stale goroutines compare it
-	Status    string
-	Ready     bool
-	Closed    core.ClosedBuffers
-	Hidden    map[string]bool
-	Retry     core.Reconnector
+	Gen    int // bumped on every connect/disconnect; stale goroutines compare it
+	Status string
+	Ready  bool
+	Closed core.ClosedBuffers
+	Hidden map[string]bool
+	Retry  core.Reconnector
 	// Recovery tracks the lines missed during the last connection drop.
-	Recovery core.Recovery
+	Recovery  core.Recovery
 	LastSpoke map[string]time.Time
 	// JoinFocus, when set, is a channel the frontend wants shown once joined.
 	JoinFocus string
@@ -67,6 +67,9 @@ type Network struct {
 	UpstreamState string
 	// retrying is set while a reconnect timer runs after an unexpected drop.
 	retrying bool
+	// retryPaused is set after CancelRetry, until a connect, a disconnect or
+	// ResumeRetry.
+	retryPaused bool
 	// userOff is set when the user disconnected a bouncer child, so it stays
 	// off until its parent connects again.
 	userOff bool

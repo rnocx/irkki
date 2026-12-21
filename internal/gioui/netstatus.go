@@ -273,9 +273,14 @@ func (a *App) netstatActions(gtx layout.Context, n *network, snap core.NetworkSn
 	if a.netstat.page == 0 && !n.relayChild() {
 		switch n.Phase() {
 		case session.PhaseReconnecting:
-			acts = append(acts, act{"cancel", "Cancel retry", false, func() { a.disconnect(n) }})
+			acts = append(acts, act{"cancel", "Cancel retry", false, func() { n.CancelRetry() }},
+				act{"disconnect", "Disconnect", false, func() { a.disconnect(n) }})
 		case session.PhaseConnected:
 			acts = append(acts, act{"disconnect", "Disconnect", false, func() { a.disconnect(n) }})
+		}
+		if n.RetryPaused() {
+			acts = append(acts, act{"resume", "Resume retry", false, func() { n.ResumeRetry() }},
+				act{"disconnect", "Disconnect", false, func() { a.disconnect(n) }})
 		}
 		if n.Phase() != session.PhaseConnecting {
 			acts = append(acts, act{"reconnect", "Reconnect", false, func() { a.connectSaved(n) }})
