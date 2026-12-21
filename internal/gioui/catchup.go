@@ -173,6 +173,13 @@ func (a *App) layoutCatchUp(gtx layout.Context) layout.Dimensions {
 				}
 				children = append(children,
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						clicked, dims := a.chip(gtx, "catch:saved", "Saved", false)
+						if clicked {
+							a.selectBuffer(nil, savedView)
+						}
+						return dims
+					}),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						clicked, dims := a.chip(gtx, "catch:filter", "Channels…", false)
 						if clicked {
 							a.openCatchFilter(false)

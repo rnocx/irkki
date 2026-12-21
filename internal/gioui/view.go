@@ -86,6 +86,7 @@ type sbRow struct {
 	name, key        string
 	header, mentions bool // mentions: the global Mentions entry
 	catchup          bool // the Catch up entry
+	saved            bool // the Saved entry
 	unread, hl       int
 }
 
@@ -94,6 +95,7 @@ func (a *App) sidebarRows() []sbRow {
 	if a.catchUp.enabled {
 		rows = append(rows, sbRow{key: "catchup", mentions: true, catchup: true, unread: a.catchCount()})
 	}
+	rows = append(rows, sbRow{key: "saved", mentions: true, saved: true})
 	for _, n := range a.sidebarNetworks() {
 		rows = append(rows, sbRow{net: n, key: "net:" + n.ID, header: true})
 		if n.collapsed {
@@ -204,8 +206,10 @@ func (a *App) layoutSidebarRow(gtx layout.Context, r sbRow) layout.Dimensions {
 	switch {
 	case r.catchup:
 		selected = a.sel.net == nil && a.sel.name == catchupView
+	case r.saved:
+		selected = a.sel.net == nil && a.sel.name == savedView
 	case r.mentions:
-		selected = a.sel.net == nil && a.sel.name != catchupView
+		selected = a.sel.net == nil && a.sel.name != catchupView && a.sel.name != savedView
 	case !r.header:
 		selected = a.sel.net == r.net && r.net.State.Roster.Same(r.name, a.sel.name)
 	}
@@ -213,6 +217,8 @@ func (a *App) layoutSidebarRow(gtx layout.Context, r sbRow) layout.Dimensions {
 		switch {
 		case r.catchup:
 			a.selectBuffer(nil, catchupView)
+		case r.saved:
+			a.selectBuffer(nil, savedView)
 		case r.mentions:
 			a.selectBuffer(nil, "")
 		case r.header:
@@ -272,6 +278,8 @@ func (a *App) layoutSidebarRow(gtx layout.Context, r sbRow) layout.Dimensions {
 						switch {
 						case r.catchup:
 							return oneLine(a.sans(14, fg, "Catch up")).Layout(gtx)
+						case r.saved:
+							return oneLine(a.sans(14, fg, "Saved")).Layout(gtx)
 						case r.mentions:
 							return oneLine(a.sans(14, fg, "Mentions")).Layout(gtx)
 						case r.header:
@@ -341,6 +349,9 @@ func (a *App) bufferTitle() (title, sub string) {
 		if a.sel.name == catchupView {
 			return "Catch up", "Unread buffers and mentions, together"
 		}
+		if a.sel.name == savedView {
+			return "Saved", "Bookmarked lines in this session · click a timestamp in chat to add one"
+		}
 		return "Mentions", "Lines that mention you, from every network"
 	}
 	switch {
@@ -402,8 +413,11 @@ func (a *App) visibleEntries(v *bufView, b *core.Buffer, quiet bool) []int {
 
 func (a *App) layoutTranscript(gtx layout.Context) layout.Dimensions {
 	if a.sel.net == nil {
-		if a.sel.name == catchupView {
+		switch a.sel.name {
+		case catchupView:
 			return a.layoutCatchUp(gtx)
+		case savedView:
+			return a.layoutSaved(gtx)
 		}
 		return a.layoutMentions(gtx)
 	}
@@ -412,6 +426,7 @@ func (a *App) layoutTranscript(gtx layout.Context) layout.Dimensions {
 	idx := a.visibleEntries(v, b, n.Quiet(a.sel.name))
 	cols := nickColumn(b.Entries)
 	hooks := a.rowHooks(v, b, idx)
+	a.applyJump(v, b, idx)
 	return inset(18, 6, 12, 6, func(gtx layout.Context) layout.Dimensions {
 		// A transcript that fits is drawn from the top; once it overflows the
 		// list follows the newest line, like the earlier Fyne client.
@@ -513,6 +528,12 @@ func (a *App) layoutLine(gtx layout.Context, e core.Entry, source string, nickCo
 	}
 	previews := a.previewEnabled()
 	key := rowKey(e)
+	saved, toggle := false, func() {}
+	if n, _ := a.currentBuffer(); n != nil && source == "" {
+		buffer := a.sel.name
+		saved = a.isSaved(n, buffer, e)
+		toggle = func() { a.toggleSaved(n, buffer, e) }
+	}
 	if hook != nil {
 		hook.gutter = gtx.Dp(2) + monoWidth(gtx, chatSize, timeCols) + monoWidth(gtx, chatSize, nickCols) + gtx.Dp(14)
 	}
@@ -520,7 +541,7 @@ func (a *App) layoutLine(gtx layout.Context, e core.Entry, source string, nickCo
 		return layout.Inset{Top: 1, Bottom: 1, Left: 2, Right: 2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Alignment: layout.Start}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return fixedWidth(gtx, monoWidth(gtx, chatSize, timeCols), a.mono(chatSize, a.col.Muted, l.Time).Layout)
+					return a.layoutStamp(gtx, l.Time, key, saved, toggle)
 				}),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return fixedWidth(gtx, monoWidth(gtx, chatSize, nickCols), func(gtx layout.Context) layout.Dimensions {
@@ -605,8 +626,8 @@ func (a *App) layoutLine(gtx layout.Context, e core.Entry, source string, nickCo
 func (a *App) inputHint() string {
 	n, _ := a.currentBuffer()
 	switch {
-	case n == nil && a.sel.name == catchupView:
-		return "Catch up is read-only"
+	case n == nil && (a.sel.name == catchupView || a.sel.name == savedView):
+		return "This view is read-only"
 	case n == nil:
 		return "Mentions are read-only"
 	case a.sel.name == "Server":
@@ -773,3 +794,23 @@ func (a *App) layoutNickRow(gtx layout.Context, n *network, r nickRow) layout.Di
 
 // openLink opens a URL in the system browser without blocking the frame.
 func openLink(link string) { go func() { _ = openurl.Open(link) }() }
+
+// layoutStamp draws a row's timestamp. Clicking it bookmarks the line; a saved
+// line shows its time in the accent colour, in bold.
+func (a *App) layoutStamp(gtx layout.Context, label, key string, saved bool, toggle func()) layout.Dimensions {
+	btn := a.click("stamp:" + key)
+	if btn.Clicked(gtx) {
+		toggle()
+	}
+	return fixedWidth(gtx, monoWidth(gtx, chatSize, timeCols), func(gtx layout.Context) layout.Dimensions {
+		return btn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			switch {
+			case saved:
+				return a.mono(chatSize, a.col.Accent, label).Layout(gtx)
+			case btn.Hovered():
+				return a.mono(chatSize, a.col.Fg, label).Layout(gtx)
+			}
+			return a.mono(chatSize, a.col.Muted, label).Layout(gtx)
+		})
+	})
+}

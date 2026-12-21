@@ -304,6 +304,8 @@ func (a *App) runCommand(inv command.Invocation) {
 			return
 		}
 		a.do(n, func(c session.Client) error { return c.Tool(action) })
+	case "/saved":
+		a.savedCommand(fields)
 	case "/catchup":
 		a.catchupCommand(fields)
 	case "/script":

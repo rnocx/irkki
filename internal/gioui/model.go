@@ -42,6 +42,7 @@ type bufView struct {
 	visible     []int
 	fits        bool
 	visFor      visKey
+	jumpKey     string // scroll to this line on the next frame
 	rows        *rowSel
 }
 
@@ -103,6 +104,8 @@ type App struct {
 	catchTab      int
 	catchList     widget.List
 	catchBtn      catchButtons
+	saved         map[string]struct{}
+	savedList     widget.List
 	flash         string // a short script notice for the footer
 	flashAt       time.Time
 	transfer      *transferJob // running upload
