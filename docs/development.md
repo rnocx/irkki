@@ -51,6 +51,8 @@ The Connections window (`internal/gioui/connections.go` for the list and actions
 
 The desktop client watches `config.toml` (`internal/gioui/configwatch.go`). Every write this process makes goes through `core.saveConfigAt`, which calls the hook registered with `core.OnConfigWrite`; the watcher remembers a digest of the file, so our own saves never re-apply and a hand edit applies once. Tests call `checkConfig` directly instead of waiting for the poll.
 
+Keys and focus in overlays: `handleKeys` owns Tab while an overlay is open and walks the editors that `App.field` and `App.area` register as Tab stops in drawing order (a row that Gio lays out out of visual order calls `App.stop` itself). Selected rows use `colors.Lit` and `colors.LitFg`, which `TestSelectionReadsInEveryBundledTheme` checks for contrast in every bundled theme. `realkeys_test.go` runs whole frames through a Gio `input.Router`, so key, focus and pointer behaviour goes through the same filters as in a window; under Xvfb the same can be checked with `xdotool` (type, Tab, click, drag, wheel).
+
 Gio has no window-icon API, so the launcher icon comes from the desktop entry (Linux, matched by the `local.irkki.irc` application ID) or the app bundle (macOS, `packaging/irkki.icns`).
 
 ## Optional OTR builds
