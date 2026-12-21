@@ -142,6 +142,7 @@ type App struct {
 	mouse            image.Point // last pointer position in window pixels
 	ctxTaken         bool        // a right click was handled this frame
 	focusTag         any
+	focusRetry       int   // frames left to retry a focus request for a widget not drawn yet
 	stops, lastStops []any // editors of the open overlay in drawing order, this frame and the last (Tab stops)
 	mentionList      widget.List
 	mentions         []mentionLine

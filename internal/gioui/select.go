@@ -35,6 +35,7 @@ func (a *App) selectable(key string) *widget.Selectable {
 		a.selects = map[string]*widget.Selectable{}
 	}
 	s := new(widget.Selectable)
+	s.PaintSelectionWhenUnfocused = true // the message box has the focus
 	a.selects[key] = s
 	return s
 }
@@ -75,4 +76,23 @@ func formatPlain(e core.Entry, source string) string {
 // copyBuffer puts the whole transcript of the buffer on the clipboard.
 func (a *App) copyBuffer(gtx layout.Context) {
 	gtx.Execute(clipboard.WriteCmd{Type: "application/text", Data: io.NopCloser(strings.NewReader(a.bufferText()))})
+}
+
+// selectedRowText is the text selected inside one row, if any.
+func (a *App) selectedRowText() string {
+	for _, s := range a.selects {
+		if s.SelectionLen() > 0 {
+			return s.SelectedText()
+		}
+	}
+	return ""
+}
+
+func (a *App) copyRowText(gtx layout.Context) bool {
+	text := a.selectedRowText()
+	if text == "" {
+		return false
+	}
+	gtx.Execute(clipboard.WriteCmd{Type: "application/text", Data: io.NopCloser(strings.NewReader(text))})
+	return true
 }

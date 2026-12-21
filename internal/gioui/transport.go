@@ -42,7 +42,7 @@ var sshModes = []struct{ label, auth string }{
 
 func (f *transportForm) init() {
 	for _, e := range []*widget.Editor{&f.host, &f.port, &f.key, &f.known, &f.secret, &f.ca, &f.tlsName, &f.bind} {
-		e.SingleLine = true
+		e.SingleLine, e.Submit = true, true
 	}
 	f.secret.Mask = '•'
 }

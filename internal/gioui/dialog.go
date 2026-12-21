@@ -96,7 +96,7 @@ func (a *App) dismissDialog() {
 
 func textRow(label, hint string, secret bool, initial string) *dlgRow {
 	r := &dlgRow{label: label, hint: hint, ed: new(widget.Editor)}
-	r.ed.SingleLine = true
+	r.ed.SingleLine, r.ed.Submit = true, true
 	if secret {
 		r.ed.Mask = '•'
 	}
@@ -109,12 +109,41 @@ func (a *App) layoutDialog(gtx layout.Context) {
 	if d.refresh != nil {
 		d.refresh()
 	}
+	// Enter in a field moves to the next one, and from the last one runs the
+	// dialog's main button.
+	var enter *dlgRow
 	for _, r := range d.rows {
 		if r.ed != nil {
 			for {
-				if _, ok := r.ed.Update(gtx); !ok {
+				ev, ok := r.ed.Update(gtx)
+				if !ok {
 					break
 				}
+				if _, is := ev.(widget.SubmitEvent); is {
+					enter = r
+				}
+			}
+		}
+	}
+	if enter != nil {
+		next := false
+		for _, r := range d.rows {
+			if next && r.ed != nil {
+				a.focusTag = r.ed
+				enter = nil
+				break
+			}
+			next = next || r == enter
+		}
+		if enter != nil {
+			for _, act := range d.actions {
+				if act.primary && !act.disabled {
+					act.run()
+					break
+				}
+			}
+			if a.dlg != d {
+				return
 			}
 		}
 	}

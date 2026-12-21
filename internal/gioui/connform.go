@@ -84,10 +84,16 @@ func defaultPort(tls bool) string {
 	return "6667"
 }
 
+// lineEditors are the single-line fields; Enter in one runs the main action.
+func (f *connForm) lineEditors() []*widget.Editor {
+	return []*widget.Editor{&f.name, &f.server, &f.port, &f.nick, &f.sasl, &f.pass,
+		&f.tr.host, &f.tr.port, &f.tr.key, &f.tr.known, &f.tr.secret, &f.tr.ca, &f.tr.tlsName, &f.tr.bind}
+}
+
 // load fills every field from a profile and forgets typed secrets.
 func (f *connForm) load(p core.Profile) {
-	for _, e := range []*widget.Editor{&f.name, &f.server, &f.port, &f.nick, &f.sasl, &f.pass} {
-		e.SingleLine = true
+	for _, e := range f.lineEditors() {
+		e.SingleLine, e.Submit = true, true
 	}
 	f.pass.Mask = '•'
 	f.channels.SingleLine = false

@@ -61,6 +61,21 @@ func (a *App) connectEvents(gtx layout.Context) {
 			}
 		}
 	}
+	submitted := false
+	for _, e := range c.form.lineEditors() {
+		for {
+			ev, ok := e.Update(gtx)
+			if !ok {
+				break
+			}
+			if _, is := ev.(widget.SubmitEvent); is {
+				submitted = true
+			}
+		}
+	}
+	if submitted {
+		a.primaryAction() // Enter in a field does what the main button does
+	}
 	for _, r := range a.connVisible() {
 		if c.rowBtn(r.id).Clicked(gtx) {
 			a.selectConn(r.id)

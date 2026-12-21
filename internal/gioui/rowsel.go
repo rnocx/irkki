@@ -141,7 +141,8 @@ func (a *App) rowHooks(v *bufView, b *core.Buffer, idx []int) func(i int) *rowHo
 			s.anchor, s.head, s.active, s.dragging = k, k, true, true
 		default:
 			s.clear()
-			s.anchor = k // a later Shift+click extends from here
+			s.anchor = k             // a later Shift+click extends from here
+			a.clearRowTextsExcept(k) // the pressed row's own selection is its business
 			return
 		}
 		a.clearRowTexts()
@@ -162,15 +163,23 @@ func (a *App) rowHooks(v *bufView, b *core.Buffer, idx []int) func(i int) *rowHo
 	}
 	return func(i int) *rowHook {
 		return &rowHook{sel: s, index: i, key: keyAt(i), selected: on && i >= lo && i <= hi,
-			press: press, drag: drag, release: func() { s.dragging = false }}
+			press: press, drag: drag, release: func() {
+				s.dragging = false
+				// The row's text took the focus when it was pressed. Give it
+				// back to the message box so typing works; the selection
+				// stays (see selectable) and Ctrl/Cmd+C still copies it.
+				a.wantFocus = true
+			}}
 	}
 }
 
 // clearRowTexts drops character selections inside rows, so only one kind of
 // selection is on screen at a time.
-func (a *App) clearRowTexts() {
-	for _, s := range a.selects {
-		if s.SelectionLen() > 0 {
+func (a *App) clearRowTexts() { a.clearRowTextsExcept("") }
+
+func (a *App) clearRowTextsExcept(keep string) {
+	for k, s := range a.selects {
+		if k != keep && s.SelectionLen() > 0 {
 			s.ClearSelection()
 		}
 	}

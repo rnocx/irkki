@@ -201,7 +201,13 @@ func (a *App) frame(gtx layout.Context) layout.Dimensions {
 	switch {
 	case a.focusTag != nil:
 		gtx.Execute(key.FocusCmd{Tag: a.focusTag})
-		a.focusTag, a.wantFocus = nil, false
+		a.wantFocus = false
+		if a.focusRetry > 0 && !gtx.Focused(a.focusTag) {
+			a.focusRetry-- // keep asking until the widget has been drawn
+			gtx.Execute(op.InvalidateCmd{})
+		} else {
+			a.focusTag, a.focusRetry = nil, 0
+		}
 	case a.wantFocus && !a.overlayOpen():
 		gtx.Execute(key.FocusCmd{Tag: &a.input})
 		a.wantFocus = false

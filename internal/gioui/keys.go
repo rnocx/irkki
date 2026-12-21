@@ -47,7 +47,8 @@ func (a *App) handleKeys(gtx layout.Context) {
 		filters = append(filters, key.Filter{Name: s.name, Required: s.mods})
 	}
 	filters = append(filters, key.Filter{Name: key.NameEscape})
-	if !overlay && a.hasRowSelection() {
+	copyText := !overlay && !a.hasRowSelection() && a.input.SelectionLen() == 0 && a.selectedRowText() != ""
+	if !overlay && (a.hasRowSelection() || copyText) {
 		filters = append(filters, key.Filter{Name: "C", Required: key.ModShortcut})
 	}
 	if a.connect.open {
@@ -94,9 +95,13 @@ func (a *App) dispatchKey(gtx layout.Context, ke key.Event, sc []shortcut, overl
 		a.copyRowSelection(gtx)
 		return
 	}
+	if ke.Name == "C" && ke.Modifiers == key.ModShortcut && !overlay && a.input.SelectionLen() == 0 && a.copyRowText(gtx) {
+		return
+	}
 	if ke.Name == key.NameEscape {
 		if !overlay && a.hasRowSelection() {
 			a.clearRowSelection()
+			a.wantFocus = true
 			return
 		}
 		switch {
@@ -187,6 +192,10 @@ func (a *App) dispatchKey(gtx layout.Context, ke key.Event, sc []shortcut, overl
 // overlay, in the order they are drawn, and wraps around at the ends. With the
 // focus on something that is not an editor it goes to the first (or last).
 func (a *App) tabStop(gtx layout.Context, back bool) {
+	if d := a.dlg; d != nil && d.scrollRows {
+		a.tabScrollingRows(gtx, d, back)
+		return
+	}
 	n := len(a.lastStops)
 	if n == 0 {
 		return
@@ -211,6 +220,41 @@ func (a *App) tabStop(gtx layout.Context, back bool) {
 	if ed, ok := a.focusTag.(*widget.Editor); ok && ed.SingleLine {
 		ed.SetCaret(ed.Len(), 0) // arriving by Tab selects the whole value
 	}
+}
+
+// tabScrollingRows is tabStop for a dialog whose rows scroll: only the rows
+// on screen exist this frame, so the walk is over all the rows, and the list
+// scrolls to the one that gets the focus.
+func (a *App) tabScrollingRows(gtx layout.Context, d *dialogState, back bool) {
+	var rows []int
+	for i, r := range d.rows {
+		if r.ed != nil {
+			rows = append(rows, i)
+		}
+	}
+	if len(rows) == 0 {
+		return
+	}
+	cur := -1
+	for k, i := range rows {
+		if gtx.Focused(d.rows[i].ed) {
+			cur = k
+		}
+	}
+	k := 0
+	switch {
+	case cur < 0 && back:
+		k = len(rows) - 1
+	case cur < 0:
+	case back:
+		k = (cur + len(rows) - 1) % len(rows)
+	default:
+		k = (cur + 1) % len(rows)
+	}
+	ed := d.rows[rows[k]].ed
+	d.rowList.ScrollTo(rows[k])
+	a.focusTag, a.focusRetry = ed, 4 // the row may not be drawn until the list has scrolled
+	ed.SetCaret(ed.Len(), 0)
 }
 
 // tabComplete completes the word at the caret: a nick, channel or command.
