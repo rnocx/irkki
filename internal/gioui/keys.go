@@ -34,6 +34,7 @@ func (a *App) shortcuts() []shortcut {
 		{"F", key.ModShortcut, func(a *App) { a.openSearch(false, "") }},
 		{key.NameF2, 0, func(a *App) { a.openSettings("") }},
 	}
+	list = append(list, a.scriptKeyShortcuts()...)
 	list = append(list, shortcut{"C", key.ModShortcut | key.ModShift, func(a *App) { a.copyNext = true }})
 	for i := 1; i <= 9; i++ {
 		i := i

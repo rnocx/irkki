@@ -166,6 +166,10 @@ func (a *App) runCommand(inv command.Invocation) {
 			b.Unread, b.Highlights = 0, 0
 		}
 	case "/close":
+		if a.sel.net == nil && isWindowPane(a.sel.name) {
+			a.dropWindow(strings.TrimPrefix(a.sel.name, windowPrefix))
+			return
+		}
 		a.closeBuffer()
 	case "/mentions":
 		a.selectBuffer(nil, "")

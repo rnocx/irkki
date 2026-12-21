@@ -17,7 +17,7 @@ import (
 // The Scripts window: installed and published scripts, an editor, and the log
 // of callbacks. It ports the Fyne "studio" minus its key-binding tab.
 
-var scriptTabs = []string{"Local", "Browse", "Editor", "Events"}
+var scriptTabs = []string{"Local", "Browse", "Editor", "Events", "Settings"}
 
 type scriptsUI struct {
 	open   bool
@@ -30,6 +30,9 @@ type scriptsUI struct {
 	event  int // sample event index
 	detail widget.List
 	close  widget.Clickable
+
+	showStatus   widget.Bool
+	settingsList widget.List
 }
 
 func (a *App) openScripts(tab string) {
@@ -40,7 +43,7 @@ func (a *App) openScripts(tab string) {
 	}
 	if !ui.open {
 		ui.sel = -1
-		ui.list.Axis, ui.events.Axis, ui.detail.Axis = layout.Vertical, layout.Vertical, layout.Vertical
+		ui.list.Axis, ui.events.Axis, ui.detail.Axis, ui.settingsList.Axis = layout.Vertical, layout.Vertical, layout.Vertical, layout.Vertical
 		ui.editor.SingleLine = false
 		ui.editor.Submit = false
 	}
@@ -164,6 +167,8 @@ func (a *App) layoutScripts(gtx layout.Context) {
 					return a.scriptsEditor(gtx)
 				case 3:
 					return a.scriptsEvents(gtx)
+				case 4:
+					return a.scriptsSettings(gtx)
 				}
 				return a.scriptsList(gtx)
 			}),

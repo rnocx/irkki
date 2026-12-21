@@ -30,6 +30,7 @@ type scriptState struct {
 	ctx     atomic.Pointer[script.Context]
 	in      chan func() // input filters, commands and loads, one at a time, in order
 	out     chan func() // script sends, one at a time, in order
+	post    chan func() // window-side effects of scripts, delivered in order
 	done    context.Context
 	stop    context.CancelFunc
 	busy    bool // a load, unload or similar is running on the in worker
@@ -42,6 +43,10 @@ type scriptState struct {
 	lastCtx time.Time
 	lastBuf [2]string
 	ui      scriptsUI
+	windows []*scriptWindow
+	keys    map[string]string // script key bindings by action: "events" or "script command"
+	hidden  bool              // hide the Lua status items
+	status  string            // the status text scripts set
 }
 
 type scriptRecord struct{ name, title, detail string }
@@ -70,8 +75,17 @@ func (a *App) startScriptsIn(dir string) {
 	sc.mgr = script.NewManager(dir, a.scriptReport)
 	sc.mgr.Host = scriptHost{a}
 	sc.mgr.Trace = a.traceScript
+	sc.keys = map[string]string{"events": "F8"}
+	if cfg, err := core.LoadConfig(); err == nil {
+		if cfg.ScriptKeys != nil {
+			sc.keys = cfg.ScriptKeys
+		}
+		sc.hidden = cfg.HideScriptStatus
+	}
 	sc.in = make(chan func(), 64)
 	sc.out = make(chan func(), 256)
+	sc.post = make(chan func(), 1024)
+	go sc.poster(a)
 	a.mgr.Hooks = scriptHooks{a}
 	go sc.worker(sc.in)
 	go sc.worker(sc.out)
@@ -93,6 +107,27 @@ func (a *App) stopScripts() {
 	}
 	if sc.mgr != nil {
 		sc.mgr.Close()
+	}
+}
+
+// poster delivers what scripts ask of the window in the order they asked, so
+// a window's lines and buttons arrive as written. Scripts never wait on it.
+func (sc *scriptState) poster(a *App) {
+	for {
+		select {
+		case <-sc.done.Done():
+			return
+		case fn := <-sc.post:
+			a.update(fn)
+		}
+	}
+}
+
+// later queues fn to run on the window in order; it never blocks the script.
+func (a *App) later(fn func()) {
+	select {
+	case a.scripts.post <- fn:
+	default:
 	}
 }
 
@@ -137,6 +172,9 @@ func (a *App) refreshScriptContext() {
 					nc.Flags[name][f] = true
 				}
 			}
+		}
+		if enc, ok := n.Client.(script.OTRSession); ok {
+			nc.OTR = enc
 		}
 		c.Networks = append(c.Networks, nc)
 	}
@@ -190,14 +228,14 @@ func (h scriptHost) Context() *script.Context { return h.a.scripts.ctx.Load() }
 
 func (h scriptHost) Notify(text string) {
 	text = scripthost.Clean(text)
-	go h.a.update(func() { h.a.flashScript(text) })
+	h.a.later(func() { h.a.flashScript(text) })
 }
 
 // Print shows a line to the user only, in the buffer on screen, without an
 // author, so a script cannot make it look like someone said it.
 func (h scriptHost) Print(text string) {
 	text = scripthost.Clean(text)
-	go h.a.update(func() { h.a.localNotice(text) })
+	h.a.later(func() { h.a.localNotice(text) })
 }
 
 func (h scriptHost) Switch(network, name string) {

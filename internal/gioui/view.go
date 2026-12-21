@@ -84,9 +84,10 @@ func (a *App) layoutRoot(gtx layout.Context) layout.Dimensions {
 type sbRow struct {
 	net              *network
 	name, key        string
-	header, mentions bool // mentions: the global Mentions entry
-	catchup          bool // the Catch up entry
-	saved            bool // the Saved entry
+	header, mentions bool   // mentions: the global Mentions entry
+	catchup          bool   // the Catch up entry
+	saved            bool   // the Saved entry
+	window           string // a script window: its key
 	unread, hl       int
 }
 
@@ -96,6 +97,9 @@ func (a *App) sidebarRows() []sbRow {
 		rows = append(rows, sbRow{key: "catchup", mentions: true, catchup: true, unread: a.catchCount()})
 	}
 	rows = append(rows, sbRow{key: "saved", mentions: true, saved: true})
+	for _, w := range a.scripts.windows {
+		rows = append(rows, sbRow{key: windowPrefix + w.key, mentions: true, window: w.key})
+	}
 	for _, n := range a.sidebarNetworks() {
 		rows = append(rows, sbRow{net: n, key: "net:" + n.ID, header: true})
 		if n.collapsed {
@@ -183,6 +187,12 @@ func (a *App) layoutSidebarFooter(gtx layout.Context) layout.Dimensions {
 	}
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return hline(gtx, a.col.Border) }),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			if a.scripts.status == "" {
+				return layout.Dimensions{}
+			}
+			return inset(16, 8, 12, 0, oneLine(a.sans(12, a.col.Accent, a.scripts.status)).Layout)(gtx)
+		}),
 		layout.Rigid(inset(16, 10, 12, 12, func(gtx layout.Context) layout.Dimensions {
 			return oneLine(a.sans(12, a.col.Fg, status)).Layout(gtx)
 		})),
@@ -208,8 +218,10 @@ func (a *App) layoutSidebarRow(gtx layout.Context, r sbRow) layout.Dimensions {
 		selected = a.sel.net == nil && a.sel.name == catchupView
 	case r.saved:
 		selected = a.sel.net == nil && a.sel.name == savedView
+	case r.window != "":
+		selected = a.sel.net == nil && a.sel.name == windowPrefix+r.window
 	case r.mentions:
-		selected = a.sel.net == nil && a.sel.name != catchupView && a.sel.name != savedView
+		selected = a.sel.net == nil && !isPane(a.sel.name)
 	case !r.header:
 		selected = a.sel.net == r.net && r.net.State.Roster.Same(r.name, a.sel.name)
 	}
@@ -219,6 +231,8 @@ func (a *App) layoutSidebarRow(gtx layout.Context, r sbRow) layout.Dimensions {
 			a.selectBuffer(nil, catchupView)
 		case r.saved:
 			a.selectBuffer(nil, savedView)
+		case r.window != "":
+			a.selectBuffer(nil, windowPrefix+r.window)
 		case r.mentions:
 			a.selectBuffer(nil, "")
 		case r.header:
@@ -280,6 +294,12 @@ func (a *App) layoutSidebarRow(gtx layout.Context, r sbRow) layout.Dimensions {
 							return oneLine(a.sans(14, fg, "Catch up")).Layout(gtx)
 						case r.saved:
 							return oneLine(a.sans(14, fg, "Saved")).Layout(gtx)
+						case r.window != "":
+							w := a.windowByKey(r.window)
+							if w == nil {
+								return layout.Dimensions{}
+							}
+							return oneLine(a.sans(14, fg, w.title+" · "+w.script)).Layout(gtx)
 						case r.mentions:
 							return oneLine(a.sans(14, fg, "Mentions")).Layout(gtx)
 						case r.header:
@@ -352,6 +372,9 @@ func (a *App) bufferTitle() (title, sub string) {
 		if a.sel.name == savedView {
 			return "Saved", "Bookmarked lines in this session · click a timestamp in chat to add one"
 		}
+		if isWindowPane(a.sel.name) {
+			return a.windowTitle(a.sel.name)
+		}
 		return "Mentions", "Lines that mention you, from every network"
 	}
 	switch {
@@ -418,6 +441,9 @@ func (a *App) layoutTranscript(gtx layout.Context) layout.Dimensions {
 			return a.layoutCatchUp(gtx)
 		case savedView:
 			return a.layoutSaved(gtx)
+		}
+		if isWindowPane(a.sel.name) {
+			return a.layoutWindow(gtx)
 		}
 		return a.layoutMentions(gtx)
 	}
@@ -626,7 +652,7 @@ func (a *App) layoutLine(gtx layout.Context, e core.Entry, source string, nickCo
 func (a *App) inputHint() string {
 	n, _ := a.currentBuffer()
 	switch {
-	case n == nil && (a.sel.name == catchupView || a.sel.name == savedView):
+	case n == nil && isPane(a.sel.name):
 		return "This view is read-only"
 	case n == nil:
 		return "Mentions are read-only"
