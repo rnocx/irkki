@@ -67,6 +67,7 @@ func (a *App) handleKeys(gtx layout.Context) {
 			key.Filter{Focus: &a.switcher.ed, Name: "P", Required: key.ModCtrl})
 	} else if !overlay {
 		filters = append(filters,
+			key.Filter{Focus: &a.input, Name: "V", Required: key.ModShortcut},
 			key.Filter{Focus: &a.input, Name: key.NameTab, Optional: key.ModShift},
 			key.Filter{Focus: &a.input, Name: key.NameUpArrow},
 			key.Filter{Focus: &a.input, Name: key.NameDownArrow},
@@ -100,6 +101,8 @@ func (a *App) dispatchKey(gtx layout.Context, ke key.Event, sc []shortcut, overl
 		switch {
 		case a.prompt != nil:
 			a.closePrompt(true)
+		case a.dlg != nil:
+			a.dismissDialog()
 		case a.settings.open:
 			a.closeSettings()
 		case a.search.open:
@@ -143,6 +146,10 @@ func (a *App) dispatchKey(gtx layout.Context, ke key.Event, sc []shortcut, overl
 		return
 	}
 	switch ke.Name {
+	case "V":
+		if ke.Modifiers.Contain(key.ModShortcut) {
+			a.requestPaste()
+		}
 	case key.NameTab:
 		a.tabComplete(ke.Modifiers.Contain(key.ModShift))
 	case key.NameUpArrow:

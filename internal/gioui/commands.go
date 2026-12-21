@@ -296,6 +296,10 @@ func (a *App) runCommand(inv command.Invocation) {
 			return
 		}
 		a.do(n, func(c session.Client) error { return c.Tool(action) })
+	case "/paste":
+		a.pasteCommand(rest)
+	case "/share":
+		a.shareCommand(rest)
 	case "/away":
 		// Not in the shared registry: scripts may already define /away, and
 		// the registry reserves its names against them.

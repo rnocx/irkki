@@ -60,6 +60,8 @@ func (a *App) layoutRoot(gtx layout.Context) layout.Dimensions {
 	switch {
 	case a.prompt != nil:
 		a.layoutPrompt(gtx)
+	case a.dlg != nil:
+		a.layoutDialog(gtx)
 	case a.settings.open:
 		a.layoutSettings(gtx)
 	case a.search.open:
@@ -572,8 +574,10 @@ func (a *App) layoutInput(gtx layout.Context) layout.Dimensions {
 				return layout.Dimensions{Size: size}
 			}),
 			layout.Stacked(func(gtx layout.Context) layout.Dimensions {
-				dims := layout.Inset{Left: 18, Right: 8, Top: 2, Bottom: 2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				dims := layout.Inset{Left: 6, Right: 8, Top: 2, Bottom: 2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+						layout.Rigid(a.attachButton),
+						layout.Rigid(spacer(8, 0)),
 						layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 							ed := material.Editor(a.th, &a.input, a.inputHint())
 							ed.Font.Typeface = monoTypeface
@@ -591,6 +595,33 @@ func (a *App) layoutInput(gtx layout.Context) layout.Dimensions {
 				return dims
 			}),
 		)
+	})
+}
+
+// attachButton opens the file picker to share a file in this conversation.
+func (a *App) attachButton(gtx layout.Context) layout.Dimensions {
+	if a.attach.Clicked(gtx) {
+		a.chooseShareFile()
+	}
+	return a.attach.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		size := gtx.Dp(30)
+		bg := a.col.Hover
+		if a.attach.Hovered() {
+			bg = a.col.Selection
+		}
+		fillRound(gtx, bg, image.Pt(size, size), size/2)
+		arm, w := size/4, max(2, gtx.Dp(2))
+		c := size / 2
+		for _, r := range []image.Rectangle{
+			{Min: image.Pt(c-arm, c-w/2), Max: image.Pt(c+arm, c-w/2+w)},
+			{Min: image.Pt(c-w/2, c-arm), Max: image.Pt(c-w/2+w, c+arm)},
+		} {
+			func() {
+				defer clip.Rect(r).Push(gtx.Ops).Pop()
+				fill(gtx, a.col.Fg, r.Max)
+			}()
+		}
+		return layout.Dimensions{Size: image.Pt(size, size)}
 	})
 }
 

@@ -3,6 +3,7 @@
 package gioui
 
 import (
+	"net/http"
 	"sync/atomic"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 	"gioui.org/layout"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
+	"gioui.org/x/explorer"
 
 	"github.com/rnocx/irkki/internal/appearance"
 
@@ -85,23 +87,35 @@ type App struct {
 	help            widget.Clickable
 	plus            widget.Clickable
 	send            widget.Clickable
+	attach          widget.Clickable
 	scrim, panelTag struct{ _ byte }
 	focusTag        any
 	mentionList     widget.List
 	mentions        []mentionLine
 
-	store        credentials.Store
-	vault        *credentials.Vault
-	storeErr     error
-	prompt       *promptState
-	settings     settingsState
-	search       searchState
-	searcher     searchFunc
-	customThemes []appearance.CustomTheme
-	themeName    string
-	colorNicks   bool
-	notifyMode   string
-	notifier     func(mode, title, body string) // replaced in tests
+	store         credentials.Store
+	vault         *credentials.Vault
+	storeErr      error
+	prompt        *promptState
+	dlg           *dialogState
+	transfer      *transferJob // running upload
+	pasteJob      *transferJob // running paced paste
+	pasteTag      struct{ _ byte }
+	pasteWanted   bool
+	pasteForce    bool // /paste with no argument: review whatever is on the clipboard
+	pasteSpacing  time.Duration
+	clipOut       string
+	expl          *explorer.Explorer
+	http          *http.Client // nil means the default; tests use a local server
+	pickedCleanup func()
+	settings      settingsState
+	search        searchState
+	searcher      searchFunc
+	customThemes  []appearance.CustomTheme
+	themeName     string
+	colorNicks    bool
+	notifyMode    string
+	notifier      func(mode, title, body string) // replaced in tests
 
 	demo bool
 }

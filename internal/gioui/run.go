@@ -17,6 +17,7 @@ import (
 	"gioui.org/op"
 	"gioui.org/unit"
 	"gioui.org/widget"
+	"gioui.org/x/explorer"
 
 	"github.com/rnocx/irkki/internal/appearance"
 	"github.com/rnocx/irkki/internal/core"
@@ -116,9 +117,14 @@ func (a *App) loop() error {
 	w := new(app.Window)
 	w.Option(app.Title("Irkki"), app.Size(unit.Dp(1280), unit.Dp(800)), app.MinSize(unit.Dp(640), unit.Dp(400)))
 	a.win.Store(w)
+	a.mgr.Lock()
+	a.expl = explorer.NewExplorer(w)
+	a.mgr.Unlock()
 	var ops op.Ops
 	for {
-		switch e := w.Event().(type) {
+		ev := w.Event()
+		a.expl.ListenEvents(ev)
+		switch e := ev.(type) {
 		case app.DestroyEvent:
 			a.shutdown()
 			return e.Err
@@ -143,6 +149,7 @@ func (a *App) frame(gtx layout.Context) layout.Dimensions {
 		a.copyNext = false
 		a.copyBuffer(gtx)
 	}
+	a.pasteEvents(gtx)
 	a.handleInput(gtx)
 	switch {
 	case a.focusTag != nil:
@@ -167,7 +174,7 @@ func (a *App) frame(gtx layout.Context) layout.Dimensions {
 }
 
 func (a *App) overlayOpen() bool {
-	return a.switcher.open || a.connect.open || a.notice != nil || a.prompt != nil || a.settings.open || a.search.open
+	return a.switcher.open || a.connect.open || a.notice != nil || a.prompt != nil || a.dlg != nil || a.settings.open || a.search.open
 }
 
 // handleInput consumes editor events of the message box.
