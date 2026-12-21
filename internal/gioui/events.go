@@ -146,6 +146,9 @@ func (a *App) layoutGroup(gtx layout.Context, v *bufView, b *core.Buffer, g *eve
 			}
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					if a.hideStamps {
+						return layout.Dimensions{}
+					}
 					return fixedWidth(gtx, monoWidth(gtx, chatSize, timeCols), a.mono(chatSize, a.col.Muted, stamp).Layout)
 				}),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {

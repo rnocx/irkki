@@ -203,7 +203,7 @@ func TestSettingsApplyThemeFontAndLayout(t *testing.T) {
 		t.Errorf("config not applied: nicks=%v events=%v buffers=%v size=%v", a.showNicks, a.showEvents, a.showBuffers, chatSize)
 	}
 	a.openSettings("notif")
-	if a.settings.tab != 2 || !a.overlayOpen() {
+	if a.settings.tab != 3 || !a.overlayOpen() {
 		t.Errorf("settings tab = %d", a.settings.tab)
 	}
 }

@@ -118,20 +118,28 @@ type sbRow struct {
 }
 
 func (a *App) sidebarRows() []sbRow {
-	rows := []sbRow{{key: "mentions", mentions: true, hl: a.totalMentions()}}
-	if a.catchUp.enabled {
+	var rows []sbRow
+	if !a.hideRows.mentions {
+		rows = append(rows, sbRow{key: "mentions", mentions: true, hl: a.totalMentions()})
+	}
+	if a.catchUp.enabled && !a.hideRows.catchup {
 		rows = append(rows, sbRow{key: "catchup", mentions: true, catchup: true, unread: a.catchCount()})
 	}
-	rows = append(rows, sbRow{key: "saved", mentions: true, saved: true})
-	for _, w := range a.scripts.windows {
-		rows = append(rows, sbRow{key: windowPrefix + w.key, mentions: true, window: w.key})
+	if !a.hideRows.saved {
+		rows = append(rows, sbRow{key: "saved", mentions: true, saved: true})
+	}
+	if !a.hideRows.scripts {
+		for _, w := range a.scripts.windows {
+			rows = append(rows, sbRow{key: windowPrefix + w.key, mentions: true, window: w.key})
+		}
 	}
 	if len(a.listedNetworks()) == 0 {
 		rows = append(rows, sbRow{key: "empty", empty: true})
 	}
+	open := a.tabOpen()
 	for _, n := range a.sidebarNetworks() {
 		rows = append(rows, sbRow{net: n, key: "net:" + n.ID, header: true})
-		if n.collapsed {
+		if a.sidebarTabs && n != open || !a.sidebarTabs && n.collapsed {
 			continue
 		}
 		for _, name := range n.Buffers() {
@@ -144,6 +152,21 @@ func (a *App) sidebarRows() []sbRow {
 		}
 	}
 	return rows
+}
+
+// tabOpen is the network whose buffers the tabbed sidebar lists: the one
+// being viewed, else the last one viewed, else the first listed.
+func (a *App) tabOpen() *network {
+	if a.sel.net != nil && a.sel.net.Listed() {
+		a.tabNet = a.sel.net
+	}
+	if a.tabNet != nil && a.tabNet.Listed() {
+		return a.tabNet
+	}
+	if l := a.sidebarNetworks(); len(l) > 0 {
+		return l[0]
+	}
+	return nil
 }
 
 // sidebarNetworks lists top-level networks, each followed by the networks
@@ -266,6 +289,8 @@ func (a *App) layoutSidebarRow(gtx layout.Context, r sbRow) layout.Dimensions {
 			a.selectBuffer(nil, windowPrefix+r.window)
 		case r.mentions:
 			a.selectBuffer(nil, "")
+		case r.header && a.sidebarTabs:
+			a.selectBuffer(r.net, "Server")
 		case r.header:
 			r.net.collapsed = !r.net.collapsed
 		default:
@@ -313,7 +338,7 @@ func (a *App) layoutSidebarRowBody(gtx layout.Context, r sbRow, btn *widget.Clic
 							return layout.Dimensions{}
 						}
 						arrow := "▾"
-						if r.net.collapsed {
+						if a.sidebarTabs && r.net != a.tabOpen() || !a.sidebarTabs && r.net.collapsed {
 							arrow = "▸"
 						}
 						return layout.Inset{Right: 6}.Layout(gtx, a.mono(12, a.col.Muted, arrow).Layout)
@@ -498,7 +523,7 @@ func (a *App) layoutTranscript(gtx layout.Context) layout.Dimensions {
 	n, b := a.currentBuffer()
 	v := n.view(a.sel.name)
 	idx := a.visibleEntries(v, b, n.Quiet(a.sel.name))
-	cols := nickColumn(b.Entries)
+	cols := nickColumn(b.Entries) + a.nickExtra()
 	hooks := a.rowHooks(v, b, idx)
 	a.applyJump(v, b, idx)
 	return inset(18, 6, 12, 6, func(gtx layout.Context) layout.Dimensions {
@@ -554,7 +579,7 @@ func (a *App) layoutTranscript(gtx layout.Context) layout.Dimensions {
 }
 
 func (a *App) layoutMentions(gtx layout.Context) layout.Dimensions {
-	cols := 14
+	cols := 14 + a.nickExtra()
 	return inset(18, 6, 12, 6, func(gtx layout.Context) layout.Dimensions {
 		if len(a.mentions) == 0 {
 			return layout.Center.Layout(gtx, a.sans(14, a.col.Muted, "No mentions yet.").Layout)
@@ -624,7 +649,7 @@ func (a *App) layoutLine(gtx layout.Context, e core.Entry, source string, nickCo
 		toggle = func() { a.toggleSaved(n, buffer, e) }
 	}
 	if hook != nil {
-		hook.gutter = gtx.Dp(2) + monoWidth(gtx, chatSize, timeCols) + monoWidth(gtx, chatSize, nickCols) + gtx.Dp(14)
+		hook.gutter = gtx.Dp(2) + a.stampWidth(gtx) + monoWidth(gtx, chatSize, nickCols) + gtx.Dp(14)
 	}
 	row := func(gtx layout.Context) layout.Dimensions {
 		return layout.Inset{Top: 1, Bottom: 1, Left: 2, Right: 2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -643,7 +668,7 @@ func (a *App) layoutLine(gtx layout.Context, e core.Entry, source string, nickCo
 									return layout.Inset{Right: 5}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return a.padlock(gtx, e.Lock, 12) })
 								}),
 								layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-									lbl := oneLine(a.mono(chatSize, nickCol, l.Nick))
+									lbl := oneLine(a.mono(chatSize, nickCol, a.nickLabel(l, source)))
 									if source != "" || l.Kind != lineChat && l.Kind != lineAction {
 										return lbl.Layout(gtx)
 									}
@@ -942,6 +967,9 @@ func (a *App) layoutStamp(gtx layout.Context, label, key string, saved bool, tog
 	if btn.Clicked(gtx) {
 		toggle()
 	}
+	if a.hideStamps {
+		return layout.Dimensions{}
+	}
 	return fixedWidth(gtx, monoWidth(gtx, chatSize, timeCols), func(gtx layout.Context) layout.Dimensions {
 		return btn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			switch {
@@ -953,4 +981,32 @@ func (a *App) layoutStamp(gtx layout.Context, label, key string, saved bool, tog
 			return a.mono(chatSize, a.col.Muted, label).Layout(gtx)
 		})
 	})
+}
+
+// stampWidth is the width of the time column, zero when timestamps are off.
+func (a *App) stampWidth(gtx layout.Context) int {
+	if a.hideStamps {
+		return 0
+	}
+	return monoWidth(gtx, chatSize, timeCols)
+}
+
+// nickExtra is how many characters the nick column grows by for the
+// configured prefix, suffix and status symbol.
+func (a *App) nickExtra() int { return nickExtra(a.nickPrefix, a.nickSuffix, a.showModes) }
+
+// nickLabel is the speaker of a line as drawn in the nick column: chat lines
+// get the configured prefix, status symbol and suffix, everything else keeps
+// its marker.
+func (a *App) nickLabel(l line, source string) string {
+	if l.Kind != lineChat {
+		return l.Nick
+	}
+	mode := ""
+	if a.showModes && source == "" {
+		if n, _ := a.currentBuffer(); n != nil {
+			mode = core.HighestPrefix(n.State.Roster.Prefix(a.sel.name, l.Nick))
+		}
+	}
+	return nickAffix(l.Nick, a.nickPrefix, a.nickSuffix, mode)
 }

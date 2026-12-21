@@ -87,7 +87,7 @@ type ThemeSettings struct {
 // DesktopSettings holds what only the desktop client uses. It lives in its own
 // table so the terminal client, which rewrites [theme] wholesale, cannot drop it.
 type DesktopSettings struct {
-	Font     string `toml:"font,omitempty"`
+	Font string `toml:"font,omitempty"`
 	// FontFile is a TTF or OTF file chosen as the font; Font then holds its
 	// "Custom: name".
 	FontFile string `toml:"font_file,omitempty"`
@@ -108,6 +108,21 @@ type DesktopSettings struct {
 	// the defaults.
 	SidebarWidth  int `toml:"sidebar_width,omitempty"`
 	NicklistWidth int `toml:"nicklist_width,omitempty"`
+	// SidebarTabs shows one network's buffers at a time in the sidebar (the
+	// others fold to their header) instead of every network's tree.
+	SidebarTabs bool `toml:"sidebar_tabs,omitempty"`
+	// HideMentionsRow, HideCatchupRow, HideSavedRow and HideScriptsRow remove
+	// those rows from the top of the sidebar. The views stay reachable by key
+	// and command.
+	HideMentionsRow bool `toml:"hide_mentions_row,omitempty"`
+	HideCatchupRow  bool `toml:"hide_catchup_row,omitempty"`
+	HideSavedRow    bool `toml:"hide_saved_row,omitempty"`
+	HideScriptsRow  bool `toml:"hide_scripts_row,omitempty"`
+	// HideTimestamps removes the time column from the transcript.
+	HideTimestamps bool `toml:"hide_timestamps,omitempty"`
+	// AdaptivePalette tints the theme with colours read from the desktop
+	// wallpaper.
+	AdaptivePalette bool `toml:"adaptive_palette,omitempty"`
 }
 
 type CustomTheme struct {

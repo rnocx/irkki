@@ -17,28 +17,31 @@ import (
 // bundledFonts are the monospace faces shipped in internal/gioui/fonts.
 var bundledFonts = []string{"JetBrains Mono", "Iosevka Term", "Fira Code", "Cascadia Code"}
 
-var settingTabs = []string{"Appearance", "Layout", "Notifications", "Sharing", "History"}
+var settingTabs = []string{"Appearance", "Layout", "Sidebar", "Notifications", "Sharing", "History"}
 
 var notifyModes = []string{"off", "desktop", "terminal", "bell"}
 
 // settingsState is the F2 overlay. Every change applies at once and is saved
 // to config.toml, where the terminal client reads it too.
 type settingsState struct {
-	open      bool
-	tab       int
-	tabBtn    [5]widget.Clickable
-	share     sharingForm
-	themeBtn  widget.Clickable
-	fontBtn   widget.Clickable
-	themeList widget.List
-	close     widget.Clickable
-	sizeDown  widget.Clickable
-	sizeUp    widget.Clickable
-	keysBtn   widget.Clickable
-	wordsBtn  widget.Clickable
-	bools     map[string]*widget.Bool
-	themes    []string
-	catalog   map[string]appearance.Palette
+	open       bool
+	tab        int
+	tabBtn     [6]widget.Clickable
+	nickPre    widget.Editor
+	nickSuf    widget.Editor
+	layoutList widget.List
+	share      sharingForm
+	themeBtn   widget.Clickable
+	fontBtn    widget.Clickable
+	themeList  widget.List
+	close      widget.Clickable
+	sizeDown   widget.Clickable
+	sizeUp     widget.Clickable
+	keysBtn    widget.Clickable
+	wordsBtn   widget.Clickable
+	bools      map[string]*widget.Bool
+	themes     []string
+	catalog    map[string]appearance.Palette
 	// Current values.
 	theme   string
 	font    string
@@ -55,6 +58,11 @@ func (a *App) openSettings(section string) {
 	s.note = ""
 	s.bools = map[string]*widget.Bool{}
 	s.themeList.Axis = layout.Vertical
+	for _, e := range []*widget.Editor{&s.nickPre, &s.nickSuf} {
+		e.SingleLine, e.MaxLen = true, 4
+	}
+	s.nickPre.SetText(a.nickPrefix)
+	s.nickSuf.SetText(a.nickSuffix)
 	s.catalog = appearance.Catalog(a.customThemes)
 	s.themes = appearance.Names(s.catalog)
 	for i, name := range settingTabs {
@@ -86,20 +94,22 @@ func (a *App) applyConfig(cfg core.Config) {
 	for _, c := range t.CustomThemes {
 		a.customThemes = append(a.customThemes, appearance.CustomTheme{Name: c.Name, Text: c.Text})
 	}
-	if t.Name == "" {
-		return
+	if t.Name != "" {
+		a.themeName = t.Name
+		if p, ok := appearance.Catalog(a.customThemes)[t.Name]; ok {
+			a.setPalette(p)
+		}
+		a.showBuffers, a.showNicks, a.showEvents = !t.HideBuffers, !t.HideNicks, !t.HideEvents
+		a.colorNicks = t.ColorNicks
+		a.notifyMode = normalizeNotify(t.Notify)
+		a.loadCatchUp(t)
+		a.nickPrefix, a.nickSuffix, a.showModes = cleanNickAffix(t.NickPrefix), cleanNickAffix(t.NickSuffix), t.ShowModes
 	}
-	a.themeName = t.Name
-	if p, ok := appearance.Catalog(a.customThemes)[t.Name]; ok {
-		a.setPalette(p)
-	}
-	a.showBuffers, a.showNicks, a.showEvents = !t.HideBuffers, !t.HideNicks, !t.HideEvents
-	a.colorNicks = t.ColorNicks
-	a.notifyMode = normalizeNotify(t.Notify)
-	a.loadCatchUp(t)
 	a.linkPreviews = cfg.Desktop == nil || !cfg.Desktop.HidePreviews
 	a.plainChat = cfg.Desktop != nil && cfg.Desktop.PlainChat
 	if d := cfg.Desktop; d != nil {
+		a.sidebarTabs, a.hideStamps = d.SidebarTabs, d.HideTimestamps
+		a.hideRows.mentions, a.hideRows.catchup, a.hideRows.saved, a.hideRows.scripts = d.HideMentionsRow, d.HideCatchupRow, d.HideSavedRow, d.HideScriptsRow
 		if d.SidebarWidth > 0 {
 			a.sideW = clampPanel(float32(d.SidebarWidth))
 		}
@@ -202,8 +212,10 @@ func (a *App) layoutSettings(gtx layout.Context) {
 				case 1:
 					return a.settingsLayout(gtx)
 				case 2:
-					return a.settingsNotifications(gtx)
+					return a.settingsSidebar(gtx)
 				case 3:
+					return a.settingsNotifications(gtx)
+				case 4:
 					return a.settingsSharing(gtx)
 				}
 				return a.settingsHistory(gtx)
@@ -350,63 +362,76 @@ func (a *App) settingsAppearance(gtx layout.Context) layout.Dimensions {
 
 func (a *App) settingsLayout(gtx layout.Context) layout.Dimensions {
 	save := func(f func(*core.ThemeSettings)) { a.saveTheme(f) }
-	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+	items := []layout.Widget{
+		func(gtx layout.Context) layout.Dimensions {
 			return a.toggle(gtx, "buffers", "Show the network and buffer sidebar", func() bool { return a.showBuffers }, func(on bool) {
 				a.showBuffers = on
 				save(func(t *core.ThemeSettings) { t.HideBuffers = !on })
 			})
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+		},
+		func(gtx layout.Context) layout.Dimensions {
 			return a.toggle(gtx, "nicks", "Show the nicklist in channels", func() bool { return a.showNicks }, func(on bool) {
 				a.showNicks = on
 				save(func(t *core.ThemeSettings) { t.HideNicks = !on })
 			})
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+		},
+		func(gtx layout.Context) layout.Dimensions {
 			return a.toggle(gtx, "events", "Show join, part and quit lines", func() bool { return a.showEvents }, func(on bool) {
 				a.showEvents = on
 				save(func(t *core.ThemeSettings) { t.HideEvents = !on })
 			})
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+		},
+		func(gtx layout.Context) layout.Dimensions {
 			return a.toggle(gtx, "groupevents", "Fold runs of join, part and quit lines into one row", func() bool { return !a.individualEvents }, func(on bool) {
 				a.individualEvents = !on
 				a.saveDesktop(func(d *core.DesktopSettings) { d.IndividualEvents = !on })
 			})
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+		},
+		func(gtx layout.Context) layout.Dimensions {
 			return a.toggle(gtx, "quiet", "Quiet events: join, part, quit and nick lines only for people who spoke in the last 5 minutes", func() bool { return a.mgr.Prefs.QuietEvents }, a.setQuietEvents)
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+		},
+		func(gtx layout.Context) layout.Dimensions {
 			return a.toggle(gtx, "colornicks", "Colour nicknames", func() bool { return a.colorNicks }, func(on bool) {
 				a.colorNicks = on
 				save(func(t *core.ThemeSettings) { t.ColorNicks = on })
 			})
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+		},
+		func(gtx layout.Context) layout.Dimensions {
 			return a.toggle(gtx, "ircformat", "Show IRC colours and text styles (off draws them as plain text)", func() bool { return !a.plainChat }, func(on bool) {
 				a.plainChat = !on
 				a.saveDesktop(func(d *core.DesktopSettings) { d.PlainChat = !on })
 			})
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+		},
+		func(gtx layout.Context) layout.Dimensions {
 			return a.toggle(gtx, "previews", "Offer a preview button on links (nothing loads until you press it)", func() bool { return a.linkPreviews }, a.setLinkPreviews)
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+		},
+		func(gtx layout.Context) layout.Dimensions {
 			return a.toggle(gtx, "typing-show", "Show who is typing", func() bool { return a.mgr.Prefs.ShowTyping }, func(on bool) {
 				a.mgr.Prefs.ShowTyping = on
 				a.saveTyping()
 			})
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+		},
+		func(gtx layout.Context) layout.Dimensions {
 			return a.toggle(gtx, "typing-send", "Tell others when I am typing", func() bool { return a.mgr.Prefs.SendTyping }, func(on bool) {
 				a.mgr.Prefs.SendTyping = on
 				a.saveTyping()
 			})
-		}),
-		layout.Rigid(spacer(0, 6)),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+		},
+		func(gtx layout.Context) layout.Dimensions {
+			return a.toggle(gtx, "stamps", "Show a timestamp before each line", func() bool { return !a.hideStamps }, func(on bool) {
+				a.hideStamps = !on
+				a.saveDesktop(func(d *core.DesktopSettings) { d.HideTimestamps = !on })
+			})
+		},
+		func(gtx layout.Context) layout.Dimensions {
+			return a.toggle(gtx, "modes", "Show the speaker's status symbol (~ & @ % +) before the nick", func() bool { return a.showModes }, func(on bool) {
+				a.showModes = on
+				save(func(t *core.ThemeSettings) { t.ShowModes = on })
+			})
+		},
+		a.nickAffixes,
+		spacer(0, 6),
+		func(gtx layout.Context) layout.Dimensions {
 			if a.settings.keysBtn.Clicked(gtx) {
 				a.closeSettings()
 				a.openKeybindings()
@@ -420,7 +445,76 @@ func (a *App) settingsLayout(gtx layout.Context) layout.Dimensions {
 				layout.Rigid(spacer(8, 0)),
 				layout.Rigid(a.button(&a.settings.wordsBtn, "Highlight words and ignores…", false)),
 			)
-		}),
+		},
+	}
+	return a.scrolled(gtx, &a.settings.layoutList, items)
+}
+
+// nickAffixes edits nick_prefix and nick_suffix, the text around a speaker's
+// nick in the transcript.
+func (a *App) nickAffixes(gtx layout.Context) layout.Dimensions {
+	s := &a.settings
+	edit := func(e *widget.Editor, dst *string, apply func(*core.ThemeSettings, string)) {
+		for {
+			ev, ok := e.Update(gtx)
+			if !ok {
+				break
+			}
+			if _, ok := ev.(widget.ChangeEvent); ok {
+				v := cleanNickAffix(e.Text())
+				*dst = v
+				a.saveTheme(func(t *core.ThemeSettings) { apply(t, v) })
+			}
+		}
+	}
+	edit(&s.nickPre, &a.nickPrefix, func(t *core.ThemeSettings, v string) { t.NickPrefix = v })
+	edit(&s.nickSuf, &a.nickSuffix, func(t *core.ThemeSettings, v string) { t.NickSuffix = v })
+	return layout.Inset{Bottom: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+			layout.Rigid(a.sans(13, a.col.Fg, "Around the nick: before").Layout),
+			layout.Rigid(spacer(8, 0)),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return fixedWidth(gtx, gtx.Dp(70), a.field(&s.nickPre, "<"))
+			}),
+			layout.Rigid(spacer(12, 0)),
+			layout.Rigid(a.sans(13, a.col.Fg, "after").Layout),
+			layout.Rigid(spacer(8, 0)),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return fixedWidth(gtx, gtx.Dp(70), a.field(&s.nickSuf, ">"))
+			}),
+		)
+	})
+}
+
+// settingsSidebar holds the sidebar mode and which rows sit above the networks.
+func (a *App) settingsSidebar(gtx layout.Context) layout.Dimensions {
+	row := func(key, label string, get func() bool, set func(bool, *core.DesktopSettings)) layout.FlexChild {
+		return layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return a.toggle(gtx, key, label, get, func(on bool) {
+				a.saveDesktop(func(d *core.DesktopSettings) { set(on, d) })
+			})
+		})
+	}
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+		row("tabs", "Open one network at a time: the others fold to their name (off lists every network's buffers)",
+			func() bool { return a.sidebarTabs },
+			func(on bool, d *core.DesktopSettings) { a.sidebarTabs, d.SidebarTabs = on, on }),
+		layout.Rigid(spacer(0, 4)),
+		layout.Rigid(a.bold(13, a.col.Muted, "Rows above the networks").Layout),
+		layout.Rigid(spacer(0, 6)),
+		row("row-mentions", "Mentions",
+			func() bool { return !a.hideRows.mentions },
+			func(on bool, d *core.DesktopSettings) { a.hideRows.mentions, d.HideMentionsRow = !on, !on }),
+		row("row-catchup", "Catch up",
+			func() bool { return !a.hideRows.catchup },
+			func(on bool, d *core.DesktopSettings) { a.hideRows.catchup, d.HideCatchupRow = !on, !on }),
+		row("row-saved", "Saved",
+			func() bool { return !a.hideRows.saved },
+			func(on bool, d *core.DesktopSettings) { a.hideRows.saved, d.HideSavedRow = !on, !on }),
+		row("row-scripts", "Script windows",
+			func() bool { return !a.hideRows.scripts },
+			func(on bool, d *core.DesktopSettings) { a.hideRows.scripts, d.HideScriptsRow = !on, !on }),
+		layout.Rigid(a.sans(12, a.col.Muted, "A hidden view stays reachable with its key (Mentions: Ctrl+Shift+M) and its slash command (/mentions, /catchup, /saved, /script).").Layout),
 	)
 }
 
@@ -483,4 +577,15 @@ func (a *App) changeFont(name string, size int) {
 		file = a.fontFile
 	}
 	a.saveDesktop(func(d *core.DesktopSettings) { d.Font, d.FontSize, d.FontFile = face, px, file })
+}
+
+// scrolled lays out widgets one under another in a list that scrolls when the
+// settings panel is shorter than they are (the panel keeps about 150 dp for
+// its title, tabs and Close button).
+func (a *App) scrolled(gtx layout.Context, list *widget.List, items []layout.Widget) layout.Dimensions {
+	list.Axis = layout.Vertical
+	gtx.Constraints.Max.Y = max(gtx.Constraints.Max.Y-gtx.Dp(105), gtx.Dp(160))
+	return material.List(a.th, list).Layout(gtx, len(items), func(gtx layout.Context, i int) layout.Dimensions {
+		return items[i](gtx)
+	})
 }

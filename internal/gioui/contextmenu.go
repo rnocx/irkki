@@ -203,13 +203,16 @@ func (a *App) openNetworkContext(n *network) {
 	if n.collapsed {
 		toggle = "Expand"
 	}
-	items := []menuItem{
-		{label: toggle, run: func() { n.collapsed = !n.collapsed }},
-		{label: "Reconnect", run: func() { a.connectSaved(n) }},
-		{label: "Disconnect", run: func() { a.disconnect(n) }},
-		{label: "Network status", rule: true, run: func() { a.selectBuffer(n, "Server"); a.runLine("/netstatus") }},
-		{label: "Connection settings…", run: func() { a.openConnect(n.Profile.ID) }},
+	var items []menuItem
+	if !a.sidebarTabs {
+		items = append(items, menuItem{label: toggle, run: func() { n.collapsed = !n.collapsed }})
 	}
+	items = append(items,
+		menuItem{label: "Reconnect", run: func() { a.connectSaved(n) }},
+		menuItem{label: "Disconnect", run: func() { a.disconnect(n) }},
+		menuItem{label: "Network status", rule: true, run: func() { a.selectBuffer(n, "Server"); a.runLine("/netstatus") }},
+		menuItem{label: "Connection settings…", run: func() { a.openConnect(n.Profile.ID) }},
+	)
 	a.openPopup(n.Label(), items)
 }
 

@@ -79,6 +79,36 @@ func nickColumn(entries []core.Entry) int {
 	return min(w, 20)
 }
 
+// nickAffix is how a speaker's name reads in the transcript: the configured
+// prefix and suffix around it, and with show_modes the highest status symbol
+// of the speaker first. With neither prefix nor suffix the nick stands bare.
+func nickAffix(nick, prefix, suffix, mode string) string {
+	return prefix + mode + nick + suffix
+}
+
+// nickExtra is how many characters the nick column grows by.
+func nickExtra(prefix, suffix string, modes bool) int {
+	n := utf8.RuneCountInString(prefix) + utf8.RuneCountInString(suffix)
+	if modes {
+		n++
+	}
+	return min(n, 8)
+}
+
+// cleanNickAffix keeps a configured prefix or suffix short and on one line.
+func cleanNickAffix(s string) string {
+	s = strings.Map(func(r rune) rune {
+		if r < ' ' || r == 0x7f {
+			return -1
+		}
+		return r
+	}, s)
+	if r := []rune(s); len(r) > 4 {
+		s = string(r[:4])
+	}
+	return s
+}
+
 // nickRow is a heading or a member in the nicklist.
 type nickRow struct {
 	Header      string

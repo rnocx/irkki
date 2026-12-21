@@ -72,6 +72,12 @@ func New(opts Options) (*App, error) {
 	}
 	if opts.Demo {
 		a.loadDemo()
+		if os.Getenv("IRKKI_GIO_DEMO_CONFIG") != "" {
+			// Screenshots of saved settings: read config.toml, write nothing.
+			if cfg, err := core.LoadConfig(); err == nil {
+				a.applyConfig(cfg)
+			}
+		}
 		return a, nil
 	}
 	cfg, err := core.LoadConfig()
@@ -124,6 +130,7 @@ func (a *App) loop() error {
 		go func() { _, _, _ = a.resolveStore(); a.update(func() {}) }()
 	}
 	w := new(app.Window)
+	a.title = "Irkki"
 	w.Option(app.Title("Irkki"), app.Size(unit.Dp(1280), unit.Dp(800)), app.MinSize(unit.Dp(640), unit.Dp(400)))
 	a.win.Store(w)
 	a.mgr.Lock()
@@ -162,6 +169,7 @@ func (a *App) frame(gtx layout.Context) layout.Dimensions {
 	a.noteOutages()
 	a.pasteEvents(gtx)
 	a.scriptTick()
+	a.updateTitle()
 	a.handleInput(gtx)
 	switch {
 	case a.focusTag != nil:
