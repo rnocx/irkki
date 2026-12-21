@@ -4,6 +4,7 @@ package gioui
 
 import (
 	"errors"
+	"image/color"
 	"strings"
 
 	"github.com/rnocx/irkki/internal/core"
@@ -128,7 +129,19 @@ func loadSecrets(store credentials.Store, p core.Profile) (password, ssh string,
 }
 
 // disconnect closes the session but keeps the transcript.
-func (a *App) disconnect(n *network) { n.Disconnect() }
+func (a *App) disconnect(n *network) { n.UserDisconnect() }
+
+// phaseColor is the status dot colour: accent when connected, yellow while
+// connecting or waiting to reconnect, muted when offline.
+func (a *App) phaseColor(p session.Phase) color.NRGBA {
+	switch p {
+	case session.PhaseConnected:
+		return a.col.Accent
+	case session.PhaseConnecting, session.PhaseReconnecting:
+		return a.col.ANSI[3]
+	}
+	return a.col.Muted
+}
 
 func (a *App) shutdown() {
 	a.stopScripts()

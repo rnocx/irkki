@@ -93,6 +93,7 @@ type sbRow struct {
 	header, mentions bool   // mentions: the global Mentions entry
 	catchup          bool   // the Catch up entry
 	saved            bool   // the Saved entry
+	empty            bool   // the hint shown when no network is connected
 	window           string // a script window: its key
 	unread, hl       int
 }
@@ -105,6 +106,9 @@ func (a *App) sidebarRows() []sbRow {
 	rows = append(rows, sbRow{key: "saved", mentions: true, saved: true})
 	for _, w := range a.scripts.windows {
 		rows = append(rows, sbRow{key: windowPrefix + w.key, mentions: true, window: w.key})
+	}
+	if len(a.listedNetworks()) == 0 {
+		rows = append(rows, sbRow{key: "empty", empty: true})
 	}
 	for _, n := range a.sidebarNetworks() {
 		rows = append(rows, sbRow{net: n, key: "net:" + n.ID, header: true})
@@ -127,10 +131,10 @@ func (a *App) sidebarRows() []sbRow {
 // that hang off it (bouncer upstreams, relay servers).
 func (a *App) sidebarNetworks() []*network {
 	var out []*network
-	for _, n := range a.networks() {
+	for _, n := range a.listedNetworks() {
 		if n.Parent == nil {
 			out = append(out, n)
-			for _, c := range a.networks() {
+			for _, c := range a.listedNetworks() {
 				if c.Parent == n.Network {
 					out = append(out, c)
 				}
@@ -210,13 +214,16 @@ func (a *App) statusNetwork() *network {
 	if a.sel.net != nil {
 		return a.sel.net
 	}
-	if len(a.networks()) > 0 {
-		return a.networks()[0]
+	if l := a.listedNetworks(); len(l) > 0 {
+		return l[0]
 	}
 	return nil
 }
 
 func (a *App) layoutSidebarRow(gtx layout.Context, r sbRow) layout.Dimensions {
+	if r.empty {
+		return inset(10, 10, 8, 4, a.sans(12, a.col.Muted, "No connected networks. Press Ctrl+N to connect a saved one.").Layout)(gtx)
+	}
 	btn := a.click(r.key)
 	selected := false
 	switch {
@@ -242,11 +249,7 @@ func (a *App) layoutSidebarRow(gtx layout.Context, r sbRow) layout.Dimensions {
 		case r.mentions:
 			a.selectBuffer(nil, "")
 		case r.header:
-			if r.net.Client == nil && !r.net.Ready {
-				a.openConnect(r.net.Profile.ID)
-			} else {
-				r.net.collapsed = !r.net.collapsed
-			}
+			r.net.collapsed = !r.net.collapsed
 		default:
 			a.selectBuffer(r.net, r.name)
 		}
@@ -284,10 +287,7 @@ func (a *App) layoutSidebarRow(gtx layout.Context, r sbRow) layout.Dimensions {
 						if !r.header {
 							return layout.Dimensions{}
 						}
-						c := a.col.Muted
-						if r.net.Ready {
-							c = a.col.Accent
-						}
+						c := a.phaseColor(r.net.Phase())
 						return layout.Inset{Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 							size := gtx.Dp(7)
 							fillRound(gtx, c, image.Pt(size, size), size/2)

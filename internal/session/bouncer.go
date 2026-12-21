@@ -185,7 +185,7 @@ func (n *Network) discovered(found core.DiscoveredNetwork) {
 		if found.State != "" {
 			child.UpstreamState = found.State
 		}
-		if child.Client == nil && !child.connecting() {
+		if child.Client == nil && !child.connecting() && !child.userOff {
 			child.connect(child.Profile, n.Secret, "")
 		}
 		return

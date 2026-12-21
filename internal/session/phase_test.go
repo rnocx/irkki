@@ -1,0 +1,86 @@
+package session
+
+import (
+	"testing"
+
+	"github.com/rnocx/irkki/internal/core"
+)
+
+func TestPhaseAndListedFollowTheConnection(t *testing.T) {
+	srv := newFakeServer(t, "")
+	m := NewManager()
+	t.Cleanup(m.Shutdown)
+	m.Lock()
+	n := m.Add(testProfile(srv))
+	if n.Phase() != PhaseOffline || n.Listed() {
+		t.Fatalf("a saved profile must be offline and unlisted, got %v listed=%v", n.Phase(), n.Listed())
+	}
+	m.Connect(testProfile(srv), "", "")
+	if n.Phase() != PhaseConnecting || !n.Listed() {
+		t.Fatalf("dialing must be listed, got %v", n.Phase())
+	}
+	m.Unlock()
+	waitFor(t, m, "ready", func() bool { return n.Ready })
+	m.Lock()
+	if n.Phase() != PhaseConnected || !n.Listed() {
+		t.Fatalf("connected: %v", n.Phase())
+	}
+	n.UserDisconnect()
+	if n.Phase() != PhaseOffline || n.Listed() {
+		t.Fatalf("a user disconnect must unlist, got %v", n.Phase())
+	}
+	m.Unlock()
+}
+
+func TestDropWithRetryStaysListedAndNoRetryLeaves(t *testing.T) {
+	m := NewManager()
+	t.Cleanup(m.Shutdown)
+	m.Lock()
+	defer m.Unlock()
+	n := m.Add(core.Profile{ID: "r", Name: "R", Address: "127.0.0.1:1", Nick: "x", Reconnect: true})
+	n.cancel = func() {}
+	n.Gen = 3
+	n.lost(3, errString("boom"))
+	if n.Phase() != PhaseReconnecting || !n.Listed() {
+		t.Fatalf("auto-reconnect must stay listed, got %v", n.Phase())
+	}
+	n.UserDisconnect()
+	if n.Listed() {
+		t.Fatal("disconnecting during the retry wait must unlist")
+	}
+	off := m.Add(core.Profile{ID: "o", Name: "O", Address: "127.0.0.1:1", Nick: "x"})
+	off.Gen = 5
+	off.lost(5, errString("boom"))
+	if off.Listed() || off.Phase() != PhaseOffline {
+		t.Fatalf("a drop with reconnect off must unlist, got %v", off.Phase())
+	}
+}
+
+func TestChildrenFollowParent(t *testing.T) {
+	m := NewManager()
+	t.Cleanup(m.Shutdown)
+	m.Lock()
+	defer m.Unlock()
+	parent := m.Add(core.Profile{ID: "p", Name: "P", Address: "x:1", Nick: "x"})
+	child := m.Add(core.Profile{ID: "p/1", Name: "P / one", Address: "x:1", Nick: "x"})
+	child.Parent = parent
+	if child.Listed() {
+		t.Fatal("child of an offline parent is unlisted")
+	}
+	parent.cancel = func() {}
+	if !child.Listed() {
+		t.Fatal("child of a live parent is listed")
+	}
+	child.UserDisconnect()
+	if child.Listed() || !parent.Listed() {
+		t.Fatal("disconnecting a child unlists only it")
+	}
+	parent.Disconnect()
+	if child.userOff {
+		t.Fatal("a parent drop must clear the child's user-off mark so it returns with the parent")
+	}
+}
+
+type errString string
+
+func (e errString) Error() string { return string(e) }

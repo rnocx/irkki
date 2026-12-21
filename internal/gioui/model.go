@@ -168,6 +168,33 @@ func (a *App) networks() []*network {
 	return out
 }
 
+// listedNetworks is what the sidebar shows: networks that are connected,
+// connecting or waiting to reconnect, and the children of those. Saved
+// profiles that are offline live in the Connections dialog only.
+func (a *App) listedNetworks() []*network {
+	var out []*network
+	for _, n := range a.networks() {
+		if n.Listed() {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// keepSelectionListed moves the selection off a network that left the sidebar
+// (disconnected by the user, or dropped with no retry) to the next listed
+// network, or to Mentions when none is left. Its buffers stay in memory.
+func (a *App) keepSelectionListed() {
+	if a.sel.net == nil || a.sel.net.Listed() {
+		return
+	}
+	if l := a.listedNetworks(); len(l) > 0 {
+		a.selectBuffer(l[0], "Server")
+		return
+	}
+	a.selectBuffer(nil, "")
+}
+
 func (a *App) netOf(sn *session.Network) *network {
 	if sn == nil {
 		return nil
@@ -291,7 +318,7 @@ type bufferRef struct {
 // allBuffers lists every visible buffer across networks in sidebar order.
 func (a *App) allBuffers() []bufferRef {
 	var out []bufferRef
-	for _, n := range a.networks() {
+	for _, n := range a.listedNetworks() {
 		for _, name := range n.Buffers() {
 			out = append(out, bufferRef{n, name})
 		}

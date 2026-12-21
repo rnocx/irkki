@@ -83,11 +83,9 @@ func New(opts Options) (*App, error) {
 	a.mgr.Prefs = prefsOf(cfg)
 	a.applyConfig(cfg)
 	a.addSavedProfiles(cfg.Profiles)
-	if len(a.networks()) == 0 {
-		a.openConnect("")
-	} else {
-		a.selectBuffer(a.networks()[0], "Server")
-	}
+	// Saved profiles stay offline until chosen, so the Connections dialog is
+	// the start screen.
+	a.openConnect("")
 	return a, nil
 }
 
@@ -153,6 +151,7 @@ func (a *App) frame(gtx layout.Context) layout.Dimensions {
 		a.copyNext = false
 		a.copyBuffer(gtx)
 	}
+	a.keepSelectionListed()
 	a.pasteEvents(gtx)
 	a.scriptTick()
 	a.handleInput(gtx)

@@ -26,6 +26,7 @@ func (m *Manager) Connect(p core.Profile, password, totp string) *Network {
 
 func (n *Network) connect(p core.Profile, password, totp string) {
 	n.Disconnect()
+	n.userOff, n.retrying = false, false
 	if password == "" {
 		password = p.Password
 	}
@@ -135,6 +136,7 @@ func (n *Network) lost(gen int, err error) {
 		return
 	}
 	n.Diag.Retry(delay)
+	n.retrying = true
 	n.m.emit("reconnecting", map[string]any{"network": n.Profile.Name, "attempt": n.Retry.Attempts, "delay": delay.Seconds()})
 	n.Status = fmt.Sprintf("Disconnected · reconnect in %ds", int(delay.Seconds()))
 	n.Notice("Server", fmt.Sprintf("Reconnecting in %ds…", int(delay.Seconds())))
@@ -181,6 +183,7 @@ func (n *Network) teardown() {
 func (n *Network) Disconnect() {
 	was := n.Ready || n.Client != nil
 	n.teardown()
+	n.retrying = false
 	n.pauseChildren()
 	if was || n.Status != "Offline" {
 		n.Status = "Offline · disconnected"
@@ -198,6 +201,7 @@ func (n *Network) pauseChildren() {
 			continue
 		}
 		c.Disconnect()
+		c.userOff = false
 		c.Status = "Offline · waiting for " + n.Label()
 	}
 }

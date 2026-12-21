@@ -4,7 +4,18 @@ The desktop client moved from Fyne to [Gio](https://gioui.org). This table compa
 
 Status: **Done** works like the old client or better. **Partial** works with a stated difference. **Missing** has no Gio counterpart yet. **n/a** cannot exist with Gio or does not apply.
 
+## Intentional differences
+
+**The sidebar lists only networks that are in use.** Fyne showed every saved profile, connected or not. Gio shows a network only while it is connected, connecting, or waiting to reconnect after an unexpected drop, plus the bouncer networks and relay servers under a live connection. Saved profiles that are offline live in the Connections dialog (`Ctrl+N`), which shows each one's state (connected, connecting, reconnecting, offline) and connects it.
+
+- A network leaves the sidebar when you `/disconnect`, close its Server buffer (`Ctrl+W`), or disconnect it in the Connections dialog, and when a connection ends with reconnect switched off. A dropped connection with reconnect on keeps its row, with a yellow status dot, until the retry succeeds or you disconnect.
+- Its buffers are not deleted. Transcripts, closed/hidden flags and the saved order stay in memory and in `config.toml`, and everything is back when the network connects again. While it is gone, `Ctrl+Up/Down`, the buffer switcher and `Ctrl+K` skip its buffers. Mentions, Catch up and `/search` still read them.
+- If the selected buffer belonged to the network that left, the window moves to the next listed network's Server buffer, or to Mentions when none is left.
+- A bouncer child you disconnect leaves the sidebar and stays off until its parent connects again. Disconnecting a relay group disconnects the relay.
+- With nothing connected the sidebar shows a hint, and the window opens the Connections dialog at start, because the Gio client does not connect saved profiles by itself.
+
 ## Gaps, by user impact
+
 
 1. **Connection form lacks SSH tunnel, custom CA and TLS server name** (Missing). Profiles that carry these fields connect, and editing in Gio keeps them, but they can only be changed in `config.toml` or the terminal client.
 2. **IRC colours and styles are stripped** (Missing). Fyne drew mIRC bold, italic, underline and colours; Gio shows plain text.

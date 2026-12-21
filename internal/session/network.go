@@ -63,6 +63,11 @@ type Network struct {
 	Away bool
 	// UpstreamState is the state a bouncer reported for a child network.
 	UpstreamState string
+	// retrying is set while a reconnect timer runs after an unexpected drop.
+	retrying bool
+	// userOff is set when the user disconnected a bouncer child, so it stays
+	// off until its parent connects again.
+	userOff bool
 
 	Typing *core.Typing
 	sender core.TypingSender
@@ -259,7 +264,7 @@ func (n *Network) Move(buffer string, pos int) {
 // disconnects the network.
 func (n *Network) CloseBuffer(name string) {
 	if name == "Server" {
-		n.Disconnect()
+		n.UserDisconnect()
 		return
 	}
 	if IsChannel(name) && n.Client != nil && n.Ready {

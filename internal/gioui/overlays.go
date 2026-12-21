@@ -24,6 +24,7 @@ import (
 	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/crashlog"
 	"github.com/rnocx/irkki/internal/credentials"
+	"github.com/rnocx/irkki/internal/session"
 )
 
 // modal draws a panel over a dimmed window. A press outside the panel is
@@ -298,7 +299,7 @@ type connectDialog struct {
 	tls, remember, reconnect               widget.Bool
 	chips                                  []widget.Clickable
 	newChip, connectBtn, saveBtn           widget.Clickable
-	cancelBtn, deleteBtn                   widget.Clickable
+	cancelBtn, deleteBtn, disconnectBtn    widget.Clickable
 	kind                                   int // index into connKinds
 	kindChips                              [5]widget.Clickable
 	err                                    string
@@ -335,11 +336,13 @@ func newProfileID() string {
 func (a *App) openConnect(id string) {
 	c := &a.connect
 	c.open, c.err, c.busy = true, "", false
-	cfg, _ := core.LoadConfig()
 	c.saved = nil
-	for _, p := range cfg.Profiles {
-		if p.ParentID == "" {
-			c.saved = append(c.saved, p)
+	if !a.demo { // the demo never reads the user's configuration
+		cfg, _ := core.LoadConfig()
+		for _, p := range cfg.Profiles {
+			if p.ParentID == "" {
+				c.saved = append(c.saved, p)
+			}
 		}
 	}
 	// Profiles that only live in this session (e.g. the demo) are listed too.
@@ -348,7 +351,7 @@ func (a *App) openConnect(id string) {
 		for _, p := range c.saved {
 			found = found || p.ID == n.Profile.ID
 		}
-		if !found && n.Profile.ID != "" && !a.demo {
+		if !found && n.Profile.ID != "" && n.Parent == nil {
 			c.saved = append(c.saved, n.Profile)
 		}
 	}
@@ -365,7 +368,7 @@ func (a *App) openConnect(id string) {
 			c.sel = i
 		}
 	}
-	if c.sel < 0 && id == "" && len(c.saved) > 0 && len(a.networks()) == 0 {
+	if c.sel < 0 && id == "" && len(c.saved) > 0 && len(a.listedNetworks()) == 0 {
 		c.sel = 0
 	}
 	a.loadProfileFields()
@@ -542,7 +545,7 @@ func (a *App) deleteSavedProfile() {
 	}
 	p := c.saved[c.sel]
 	for _, n := range a.networks() {
-		if n.Profile.ID == p.ID && (n.Client != nil || n.Ready) {
+		if n.Profile.ID == p.ID && n.Phase() != session.PhaseOffline {
 			c.err = "Disconnect that network before deleting its saved profile."
 			return
 		}
@@ -636,12 +639,17 @@ func (a *App) layoutConnect(gtx layout.Context) {
 		a.submitConnect(false)
 	case c.deleteBtn.Clicked(gtx):
 		a.deleteSavedProfile()
+	case c.disconnectBtn.Clicked(gtx):
+		if n := a.profileNet(c.selected()); n != nil {
+			a.disconnect(n)
+		}
 	}
 	if a.modal(gtx, 640, 60, func(gtx layout.Context) layout.Dimensions {
 		items := []layout.Widget{
 			a.bold(17, a.col.Fg, "Connections").Layout,
 			spacer(0, 10),
 			a.chipRow,
+			a.profileState,
 			spacer(0, 8),
 			a.kindRow,
 			spacer(0, 14),
@@ -670,6 +678,12 @@ func (a *App) layoutConnect(gtx layout.Context) {
 					}),
 					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 						return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, 0)}
+					}),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						if n := a.profileNet(c.selected()); n == nil || n.Phase() == session.PhaseOffline {
+							return layout.Dimensions{}
+						}
+						return layout.Inset{Right: 8}.Layout(gtx, a.button(&c.disconnectBtn, "Disconnect", false))
 					}),
 					layout.Rigid(a.button(&c.cancelBtn, "Cancel", false)),
 					layout.Rigid(spacer(8, 0)),
@@ -722,11 +736,11 @@ func (a *App) kindRow(gtx layout.Context) layout.Dimensions {
 	return layout.Flex{}.Layout(gtx, children...)
 }
 
-// chipRow lists saved connections as selectable chips.
+// chipRow lists saved connections as selectable chips, wrapping to more lines.
 func (a *App) chipRow(gtx layout.Context) layout.Dimensions {
 	c := &a.connect
-	chip := func(btn *widget.Clickable, label string, active bool) layout.FlexChild {
-		return layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+	chip := func(btn *widget.Clickable, label string, active bool) layout.Widget {
+		return func(gtx layout.Context) layout.Dimensions {
 			return layout.Inset{Right: 8, Bottom: 4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				return btn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					bg, fg := a.col.Panel, a.col.Fg
@@ -738,11 +752,70 @@ func (a *App) chipRow(gtx layout.Context) layout.Dimensions {
 					})
 				})
 			})
-		})
+		}
 	}
-	children := []layout.FlexChild{chip(&c.newChip, "+ New connection", c.sel < 0)}
+	items := []layout.Widget{chip(&c.newChip, "+ New connection", c.sel < 0)}
 	for i, p := range c.saved {
-		children = append(children, chip(&c.chips[i], p.Name, c.sel == i))
+		ph := a.profilePhase(p)
+		items = append(items, chip(&c.chips[i], dotted(ph)+p.Name+" · "+strings.ToLower(ph.String()), c.sel == i))
 	}
-	return layout.Flex{}.Layout(gtx, children...)
+	return flow(gtx, items)
+}
+
+// dotted prefixes a profile name with a glyph for its state.
+func dotted(p session.Phase) string {
+	if p == session.PhaseOffline {
+		return "○ "
+	}
+	return "● "
+}
+
+// selected is the saved profile the dialog edits, or the zero Profile.
+func (c *connectDialog) selected() core.Profile {
+	if c.sel >= 0 && c.sel < len(c.saved) {
+		return c.saved[c.sel]
+	}
+	return core.Profile{}
+}
+
+// profileNet finds the live network of a saved profile.
+func (a *App) profileNet(p core.Profile) *network {
+	if p.ID == "" {
+		return nil
+	}
+	return a.netOf(a.mgr.Network(p.ID))
+}
+
+func (a *App) profilePhase(p core.Profile) session.Phase {
+	if n := a.profileNet(p); n != nil {
+		return n.Phase()
+	}
+	return session.PhaseOffline
+}
+
+// profileState says in words where the selected profile stands, so it is clear
+// why a saved network is, or is not, in the sidebar.
+func (a *App) profileState(gtx layout.Context) layout.Dimensions {
+	c := &a.connect
+	p := c.selected()
+	if p.ID == "" {
+		return layout.Dimensions{}
+	}
+	text, ph := "Offline · not in the sidebar. Connect to bring it back.", a.profilePhase(p)
+	if n := a.profileNet(p); n != nil && ph != session.PhaseOffline {
+		text = ph.String() + " · " + n.Status
+	} else if n != nil && n.Status != "" && n.Status != "Offline" {
+		text = n.Status + " · not in the sidebar"
+	}
+	return layout.Inset{Bottom: 4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				size := gtx.Dp(8)
+				fillRound(gtx, a.phaseColor(ph), image.Pt(size, size), size/2)
+				return layout.Dimensions{Size: image.Pt(size, size)}
+			}),
+			layout.Rigid(spacer(8, 0)),
+			layout.Flexed(1, a.sans(12, a.col.Muted, text).Layout),
+		)
+	})
 }

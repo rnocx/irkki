@@ -151,3 +151,31 @@ func rightAlign(gtx layout.Context, w layout.Widget) layout.Dimensions {
 	gtx.Constraints.Min.X = gtx.Constraints.Max.X
 	return layout.E.Layout(gtx, w)
 }
+
+// flow lays widgets out left to right and wraps to a new line when the next
+// one would not fit.
+func flow(gtx layout.Context, items []layout.Widget) layout.Dimensions {
+	maxW := gtx.Constraints.Max.X
+	x, y, lineH, width := 0, 0, 0, 0
+	for _, it := range items {
+		m := op.Record(gtx.Ops)
+		cgtx := gtx
+		cgtx.Constraints.Min = image.Point{}
+		dims := it(cgtx)
+		call := m.Stop()
+		if x > 0 && x+dims.Size.X > maxW {
+			x, y, lineH = 0, y+lineH, 0
+		}
+		st := op.Offset(image.Pt(x, y)).Push(gtx.Ops)
+		call.Add(gtx.Ops)
+		st.Pop()
+		x += dims.Size.X
+		if dims.Size.Y > lineH {
+			lineH = dims.Size.Y
+		}
+		if x > width {
+			width = x
+		}
+	}
+	return layout.Dimensions{Size: image.Pt(width, y+lineH)}
+}
