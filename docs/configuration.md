@@ -55,7 +55,7 @@ The complete file format is shown in [`config.toml.example`](../config.toml.exam
 
 ## Desktop settings
 
-The desktop client keeps its own choices in a `[desktop]` table, so the terminal client, which rewrites `[theme]`, never drops them. Change them in **Settings** or edit the file while Irkki is closed; the desktop client reads `config.toml` at start and does not watch it.
+The desktop client keeps its own choices in a `[desktop]` table, so the terminal client, which rewrites `[theme]`, never drops them. Change them in **Settings**, or edit the file: the desktop client checks `config.toml` every few seconds and applies a hand edit without a restart (theme and colours, the `[desktop]` keys, highlight words, ignore rules, typing, quiet events, Catch up and the key bindings file; `[sharing]` is read when used). Profiles, history logging and the credential store are read at start, so changing those takes a restart. A file with a syntax error is ignored with a notice, and the running settings stay as they are. `/config` opens the file in your default editor, and `/config path` prints where it is.
 
 ```toml
 [desktop]
@@ -74,6 +74,9 @@ hide_catchup_row = false
 hide_saved_row = false
 hide_scripts_row = false       # script window rows
 hide_timestamps = false        # true removes the time column
+flat_nicklist = false          # true lists members without the rank headings
+plain_nicklist = false         # true draws nicklist names in the text colour
+flat_network_list = false      # true lists bouncer and relay networks level with their connection
 adaptive_palette = false       # true takes the theme colours from the wallpaper
 adaptive_image = ""            # an image to use instead of the desktop wallpaper
 ```

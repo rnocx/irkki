@@ -17,7 +17,7 @@ Status: **Done** works like the old client or better. **Partial** works with a s
 **Smaller differences that are on purpose.**
 
 - *Nick brackets.* Fyne drew `<nick>` when `nick_prefix` and `nick_suffix` were empty. Gio draws the bare nick in its own column and takes brackets from the two settings, so `nick_prefix = "<"` and `nick_suffix = ">"` reproduce Fyne. The terminal client keeps its own `<nick>` default.
-- *Tabbed sidebar.* Fyne's non-unified mode gave every network its own tab with a separate buffer list. Gio has one sidebar; Settings, Sidebar can open one network's buffers at a time (the others fold to their header, and clicking a header opens that network), which is the same idea without per-network windows. Fyne's "list a connection's networks beside it, not under it" option is not ported: bouncer and relay networks always sit under their connection.
+- *Tabbed sidebar.* Fyne's non-unified mode gave every network its own tab with a separate buffer list. Gio has one sidebar; Settings, Sidebar can open one network's buffers at a time (the others fold to their header, and clicking a header opens that network), which is the same idea without per-network windows. Fyne's "list a connection's networks beside it, not under it" is Settings, Sidebar, "List a connection's networks level with it" (`flat_network_list`); the default keeps them indented under their connection.
 - *Timestamps.* Fyne showed `HH:MM` and had no format setting. Gio shows `HH:MM:SS` and can switch the column off; there is no format option because Fyne had none.
 
 ## Gaps, by user impact
@@ -50,13 +50,13 @@ Status: **Done** works like the old client or better. **Partial** works with a s
 | client.go, transport.go, relay_client.go | Client interface, transports | Done | `internal/session`. |
 | close_network.go | Close a network | Done | Right-click the network header, or `/disconnect`; delete the profile in the connection dialog. |
 | commands.go | Command dispatch | Done | See the command table. |
-| config_file.go | Open config file, settings menu | Missing | Needs the native menu bar (gap 9), and Fyne also re-read the file while running. Gio reads `config.toml` at start; edit it by hand with Irkki closed. |
+| config_file.go | Open config file, settings menu | Done | `/config` opens `config.toml` in the default editor (`/config path` prints it); there is no menu (gap 9). The file is re-read while running (`internal/gioui/configwatch.go`): a 3 s poll compares the content, and our own saves are recognised through `core.OnConfigWrite`, so they never re-apply. Applied live: theme, `[desktop]`, highlight words, ignore rules, typing, quiet events, Catch up, key bindings. Not live: profiles, history, credential store. |
 | connection_state.go | Status line | Done | Footer shows status and script status items. |
 | connections.go, network_dialog.go | Connection and profile editor | Done | SSH & TLS tab, TOTP prompt, vault, soju/ZNC/relay/Injected kinds done. |
 | crash.go | Crash report on next start | Done | |
 | credentials.go, vault.go | Keychain and encrypted file | Done | `/vault lock|unlock`, prompt on start. |
 | desktop_style.go, theme.go, fonts.go | Theme, fonts | Done | Bundled themes and fonts, size, theme import, custom font file. |
-| diagnostics.go | `/netstatus` pages, ping graph | Done | An overlay with Overview, Capabilities, Server log and Report pages, a network picker, connection buttons (Disconnect or Cancel retry, Reconnect, Server, Dismiss notice) and a latency graph drawn with a Gio path. Fyne's "Resume retry" has no counterpart: the session layer has no paused-retry state, and `/reconnect` starts over. `internal/gioui/netstatus.go`. |
+| diagnostics.go | `/netstatus` pages, ping graph | Done | An overlay with Overview, Capabilities, Server log and Report pages, a network picker, connection buttons (Disconnect or Cancel retry, Reconnect, Server, Dismiss notice) and a latency graph drawn with a Gio path. **Cancel retry** pauses the countdown and keeps the network listed (`Network.CancelRetry`); **Resume retry** continues it (`ResumeRetry`); **Disconnect** is separate. `internal/gioui/netstatus.go`. |
 | event_groups.go | Grouped join/part/quit | Done | `internal/gioui/events.go`. |
 | filtering.go | Ignore rules | Done | `/ignore`, `/unignore`, settings dialog, nick menu. |
 | formatting.go | mIRC formatting | Done | `internal/gioui/formatting.go`. |
@@ -66,7 +66,7 @@ Status: **Done** works like the old client or better. **Partial** works with a s
 | keybindings.go | Key binding editor | Done | New: `/keybinds`, Settings, Layout. Stored in `desktop-keybindings.json`. |
 | mentions_buffer.go | Mentions pane, panes in the list | Done | Mentions, Saved, Catch up and script windows are sidebar rows. Closing a pane row is not supported. |
 | navigation.go, unified_navigation.go | Next/previous, jump, unread | Done | |
-| nick_groups.go | Group nicklist by rank | Done | Always grouped. No toggle. |
+| nick_groups.go | Group nicklist by rank | Done | Settings, Layout: "Group the nicklist by rank" and "Colour nicknames in the nicklist" (`flat_nicklist`, `plain_nicklist` in `[desktop]`). Fyne kept these in its own preferences, so they were not migrated. |
 | nick_style.go | `nick_prefix`, `nick_suffix`, `show_modes` | Done | Settings, Layout (two fields and a toggle), shared `[theme]` keys. Bare nick when both are empty (see the differences above). |
 | otr.go, padlock.go | OTR padlocks and controls | Done | libotr builds. |
 | panels.go, resize.go, workspace.go | Panels, dividers, workspace | Done | `internal/gioui/panels.go`: drag dividers, saved widths, narrow-window clamp. |
@@ -80,13 +80,13 @@ Status: **Done** works like the old client or better. **Partial** works with a s
 | row_selection.go, transcript_selection.go | Row and text selection | Done | Per-row text selection, multi-row line selection, Ctrl+C, right-click menu on a line. |
 | script_tools.go, scripts.go | Scripts studio, hooks, key bindings | Done | Local, Browse, Editor, Events, Settings tabs; script commands; status items. |
 | scriptwin.go | Script windows | Done | New, with buttons. |
-| settings.go, sharing_settings.go | Settings dialog | Partial | Appearance, Layout, Sidebar, Notifications, Sharing, History. Highlight words and ignores, key bindings, Catch up channels are dialogs. The nicklist has no grouping or colour toggles (always grouped and coloured). |
+| settings.go, sharing_settings.go | Settings dialog | Done | Appearance, Layout, Sidebar, Notifications, Sharing, History. Highlight words and ignores, key bindings, Catch up channels are dialogs. |
 | soju_networks.go | soju network list | Done | |
 | timeline.go | Read markers, history | Done | Session layer. |
 | tools.go | Channel tools (`/op`, `/kick`, `/ctcp`) | Done | Also in the nickname menu. |
 | transcript_cache.go | Row cache | n/a | Gio draws only visible rows. |
 | typing.go | Typing indicators | Done | |
-| unified_sidebar.go | Unified sidebar | Done | The sidebar is the unified tree; Settings, Sidebar adds the one-network-at-a-time mode and row toggles (gap 5). Flat network list not ported. |
+| unified_sidebar.go | Unified sidebar | Done | The sidebar is the unified tree; Settings, Sidebar adds the one-network-at-a-time mode and row toggles (gap 5). Settings, Sidebar: the flat network list (`flat_network_list`). |
 | user_info.go | User info | Done | `/userinfo`, nickname menu. |
 | view_menu.go | View menu | n/a | See gap 9. |
 | window.go | Window, shortcuts, title | Done | The title shows `(N mentions, M unread) Irkki`, set only when the counts change. |
@@ -113,18 +113,18 @@ Status: **Done** works like the old client or better. **Partial** works with a s
 
 ## Commands flagged GUI or Both in `internal/command`
 
-Done: `/join /part /query /msg /me /version /nick /whois /userinfo /topic /clear /help /mentions /share /paste /list /buffer /hide /close /move /ignore /unignore /events /script /catchup /saved /find /search /typing /notify /mute /hideevents /cap /history /networks /reconnect /settings /keybinds /save /op /deop /voice /devoice /kick /ban /unban /ctcp /quiet`.
+Done: `/config /join /part /query /msg /me /version /nick /whois /userinfo /topic /clear /help /mentions /share /paste /list /buffer /hide /close /move /ignore /unignore /events /script /catchup /saved /find /search /typing /notify /mute /hideevents /cap /history /networks /reconnect /settings /keybinds /save /op /deop /voice /devoice /kick /ban /unban /ctcp /quiet`.
 
 Partial: `/save` tells you everything is saved already.
 
-Missing: none.
+Missing: none. `/config` (GUI only) is new.
 
 ## Settings sections and dialogs
 
 | Fyne | Gio |
 | --- | --- |
 | Appearance: theme, import, custom font, size, opacity, wallpaper | Theme, import, bundled and custom fonts, size, wallpaper colours. Opacity cannot be done (see gap 6). |
-| Chat: sidebar mode, rows, Catch up channels, nick grouping and colours, ignores, event mode, quiet, status symbols, typing, highlight words, alerts, timestamps | Layout: panel visibility, event grouping, quiet events, nick colours, IRC formatting, previews, typing, timestamps, status symbols and nick prefix/suffix. Sidebar tab: one network at a time and the four rows. Notifications tab: alerts. Catch up channels, highlight words and ignores are dialogs. Missing: nicklist grouping and colour toggles, the flat network list. |
+| Chat: sidebar mode, rows, Catch up channels, nick grouping and colours, ignores, event mode, quiet, status symbols, typing, highlight words, alerts, timestamps | Layout: panel visibility, event grouping, quiet events, nick colours, IRC formatting, previews, typing, timestamps, status symbols and nick prefix/suffix. Sidebar tab: one network at a time and the four rows. Notifications tab: alerts. Catch up channels, highlight words and ignores are dialogs. Nicklist grouping and colours and the flat network list are in Layout and Sidebar. |
 | Sharing | Done (Sharing tab). |
 | Keybindings | Done (dialog). |
 | History | Done (History tab, shared `[history]` key). |
@@ -135,5 +135,5 @@ Missing: none.
 | Platform | Icon source | Notes |
 | --- | --- | --- |
 | Linux | Desktop entry plus `hicolor` icons, `StartupWMClass=local.irkki.irc` (matches `app.ID`; Gio sets the X11 class and the Wayland app id from it) | `scripts/install.sh` and `scripts/build-appimage.sh`. Checked by running `install.sh` into a temporary prefix. |
-| macOS | `packaging/irkki.icns` in `Irkki.app` | `scripts/install.sh`, used by `release.yml`. Not run here. |
+| macOS | `packaging/irkki.icns` in `Irkki.app` | `scripts/install.sh`, used by `release.yml`. Not run here. A bare binary (not in the bundle) asks macOS for a Dock icon and the front on its first frame (`internal/gioui/activate_darwin.go`); it was added after a bare binary started from a background shell showed no window. |
 | Windows | `cmd/irkki/rsrc_windows_amd64.syso`, generated from `packaging/irkki.ico` by `go generate ./cmd/irkki` | Linked into every Windows build, including the terminal-only one. Checked by cross-building and looking for the resource strings. Not run on Windows. |

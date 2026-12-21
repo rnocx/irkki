@@ -47,6 +47,8 @@ Settings are saved through one ordered queue (`saveQueue` in `internal/gioui/set
 
 For screenshots, `IRKKI_GIO_DEMO=1` fills the window with fake networks, and `IRKKI_GIO_DEMO_BUFFER=#styles` (or `#general`, for grouped events) opens a buffer other than `#irkki`. `IRKKI_GIO_DEMO_CONFIG=1` makes demo mode read (never write) `config.toml`, so a throwaway `XDG_CONFIG_HOME` can show saved settings, and `IRKKI_GIO_DEMO_RECOVERY=1` shows the reconnect recovery bar. The demo networks carry sample latency data for `/netstatus`. Under Xvfb, `xdotool` can drive keys and clicks and `import -window root` captures the window.
 
+The desktop client watches `config.toml` (`internal/gioui/configwatch.go`). Every write this process makes goes through `core.saveConfigAt`, which calls the hook registered with `core.OnConfigWrite`; the watcher remembers a digest of the file, so our own saves never re-apply and a hand edit applies once. Tests call `checkConfig` directly instead of waiting for the poll.
+
 Gio has no window-icon API, so the launcher icon comes from the desktop entry (Linux, matched by the `local.irkki.irc` application ID) or the app bundle (macOS, `packaging/irkki.icns`).
 
 ## Optional OTR builds

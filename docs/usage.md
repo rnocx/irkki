@@ -111,7 +111,7 @@ After a connection drops, you can still read cached conversations. The network s
 
 When the connection returns, a bar under the channel header says what came back, for example `Back online · 16 recovered across 2 buffers · possible gaps since 10:51`. Irkki remembers the newest line of every buffer when the link drops and counts the lines the server replays after that (IRCv3 chat history, or ZNC playback). A server without history, a failed request, or no answer within 30 seconds marks a buffer as a possible gap. **Dismiss** clears the bar. **Details** opens `/netstatus`, where each recovered buffer has a **Review** button that jumps to its first recovered line. Relay history is not tracked.
 
-In `/netstatus`, **Reconnect** retries at once, **Disconnect** (or **Cancel retry** while a retry is pending) stops it, and **Server** opens the connection messages. A relay's child networks have no controls of their own; use the parent relay.
+In `/netstatus`, **Reconnect** retries at once and **Disconnect** stops the connection and takes the network out of the sidebar. **Cancel retry** (while a retry is pending) stops the countdown but leaves the network in the sidebar, offline ("Offline · retry canceled"); **Resume retry** then continues the backoff where it stopped. The Connections dialog (`Ctrl+N`) has the same **Resume retry** button. **Server** opens the connection messages. A relay's child networks have no controls of their own; use the parent relay.
 
 ## Connection recovery in Classic
 
