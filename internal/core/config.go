@@ -89,6 +89,9 @@ type ThemeSettings struct {
 type DesktopSettings struct {
 	Font     string `toml:"font,omitempty"`
 	FontSize int    `toml:"font_size,omitempty"`
+	// HidePreviews removes the "preview" buttons from links. Previews are
+	// never fetched until one is pressed, whatever this says.
+	HidePreviews bool `toml:"hide_link_previews,omitempty"`
 }
 
 type CustomTheme struct {

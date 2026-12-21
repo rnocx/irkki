@@ -88,6 +88,7 @@ func (a *App) applyConfig(cfg core.Config) {
 	a.showBuffers, a.showNicks, a.showEvents = !t.HideBuffers, !t.HideNicks, !t.HideEvents
 	a.colorNicks = t.ColorNicks
 	a.notifyMode = normalizeNotify(t.Notify)
+	a.linkPreviews = cfg.Desktop == nil || !cfg.Desktop.HidePreviews
 	if d := cfg.Desktop; d != nil {
 		if d.Font != "" {
 			a.setFont(d.Font, d.FontSize)
@@ -322,6 +323,9 @@ func (a *App) settingsLayout(gtx layout.Context) layout.Dimensions {
 				a.colorNicks = on
 				save(func(t *core.ThemeSettings) { t.ColorNicks = on })
 			})
+		}),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return a.toggle(gtx, "previews", "Offer a preview button on links (nothing loads until you press it)", func() bool { return a.linkPreviews }, a.setLinkPreviews)
 		}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return a.toggle(gtx, "typing-show", "Show who is typing", func() bool { return a.mgr.Prefs.ShowTyping }, func(on bool) {

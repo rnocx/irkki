@@ -94,7 +94,7 @@ func newApp() (*App, error) {
 	a := &App{
 		wrap:        map[*session.Network]*network{},
 		col:         newColors(pal),
-		showBuffers: true, showNicks: true, showEvents: true, colorNicks: true,
+		showBuffers: true, showNicks: true, showEvents: true, colorNicks: true, linkPreviews: true,
 		clicks:  map[string]*widget.Clickable{},
 		selects: map[string]*widget.Selectable{},
 	}

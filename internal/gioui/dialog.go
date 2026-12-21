@@ -3,7 +3,10 @@
 package gioui
 
 import (
+	"image"
+
 	"gioui.org/layout"
+	"gioui.org/op/paint"
 	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
@@ -24,6 +27,9 @@ type dialogState struct {
 	progress     float32
 	showProgress bool
 	width        unit.Dp
+	// image, when set, is drawn under the paragraphs, scaled down to fit.
+	image   image.Image
+	imageOp paint.ImageOp
 	// refresh, when set, runs before every layout to recompute text.
 	refresh func()
 	// onClose runs for Escape and a click outside the panel.
@@ -120,6 +126,12 @@ func (a *App) layoutDialog(gtx layout.Context) {
 	if a.modal(gtx, d.width, 70, func(gtx layout.Context) layout.Dimensions {
 		var items []layout.Widget
 		items = append(items, a.bold(16, a.col.Fg, d.title).Layout)
+		if d.image != nil {
+			items = append(items, spacer(0, 10), func(gtx layout.Context) layout.Dimensions {
+				gtx.Constraints.Max.Y = min(gtx.Constraints.Max.Y, gtx.Dp(320))
+				return widget.Image{Src: d.imageOp, Fit: widget.ScaleDown, Position: layout.W}.Layout(gtx)
+			})
+		}
 		for _, p := range d.paras {
 			items = append(items, spacer(0, 8), a.sans(13, a.col.Muted, p).Layout)
 		}

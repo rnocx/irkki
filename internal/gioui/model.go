@@ -115,6 +115,9 @@ type App struct {
 	themeName     string
 	colorNicks    bool
 	notifyMode    string
+	linkPreviews  bool
+	previewer     previewer // nil means internal/preview
+	previewJobs   int
 	notifier      func(mode, title, body string) // replaced in tests
 
 	demo bool

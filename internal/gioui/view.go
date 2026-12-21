@@ -16,6 +16,7 @@ import (
 	"gioui.org/op/paint"
 	"gioui.org/text"
 	"gioui.org/unit"
+	"gioui.org/widget"
 	"gioui.org/widget/material"
 
 	"github.com/rnocx/irkki/internal/core"
@@ -483,6 +484,7 @@ func (a *App) layoutLine(gtx layout.Context, e core.Entry, source string, nickCo
 	if len(links) > 2 {
 		links = links[:2]
 	}
+	previews := a.previewEnabled()
 	key := rowKey(e)
 	if hook != nil {
 		hook.gutter = gtx.Dp(2) + monoWidth(gtx, chatSize, timeCols) + monoWidth(gtx, chatSize, nickCols) + gtx.Dp(14)
@@ -519,19 +521,36 @@ func (a *App) layoutLine(gtx layout.Context, e core.Entry, source string, nickCo
 						link := link
 						btn := a.click("link:" + key + strconv.Itoa(i))
 						if btn.Clicked(gtx) {
-							go func() { _ = openurl.Open(link) }()
+							openLink(link)
+						}
+						pbtn := a.click("preview:" + key + strconv.Itoa(i))
+						if pbtn.Clicked(gtx) {
+							a.showPreview(link, isImageURL(link))
 						}
 						children[i] = layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 							return layout.Inset{Left: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-								return btn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-									bg := a.col.Hover
-									if btn.Hovered() {
-										bg = a.col.Selection
+								chip := func(btn *widget.Clickable, label string) layout.Widget {
+									return func(gtx layout.Context) layout.Dimensions {
+										return btn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+											bg := a.col.Hover
+											if btn.Hovered() {
+												bg = a.col.Selection
+											}
+											return background(gtx, bg, 8, func(gtx layout.Context) layout.Dimensions {
+												return layout.Inset{Left: 8, Right: 8, Top: 1, Bottom: 1}.Layout(gtx, oneLine(a.sans(12, a.col.Accent, label)).Layout)
+											})
+										})
 									}
-									return background(gtx, bg, 8, func(gtx layout.Context) layout.Dimensions {
-										return layout.Inset{Left: 8, Right: 8, Top: 1, Bottom: 1}.Layout(gtx, oneLine(a.sans(12, a.col.Accent, "open "+openurl.Short(link, 28))).Layout)
-									})
-								})
+								}
+								kids := []layout.FlexChild{layout.Rigid(chip(btn, "open "+openurl.Short(link, 28)))}
+								if previews {
+									label := "preview"
+									if isImageURL(link) {
+										label = "image"
+									}
+									kids = append(kids, layout.Rigid(spacer(4, 0)), layout.Rigid(chip(pbtn, label)))
+								}
+								return layout.Flex{}.Layout(gtx, kids...)
 							})
 						})
 					}
@@ -714,3 +733,6 @@ func (a *App) layoutNickRow(gtx layout.Context, n *network, r nickRow) layout.Di
 		)
 	})
 }
+
+// openLink opens a URL in the system browser without blocking the frame.
+func openLink(link string) { go func() { _ = openurl.Open(link) }() }
