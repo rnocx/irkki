@@ -1,0 +1,121 @@
+# Desktop client parity: Fyne (86d7035) and Gio
+
+The desktop client moved from Fyne to [Gio](https://gioui.org). This table compares every user-facing piece of the old client (`git show 86d7035:internal/ui/<file>`) with `internal/gioui` and `internal/session`. It was written from the Fyne sources and checked against the Gio code and tests.
+
+Status: **Done** works like the old client or better. **Partial** works with a stated difference. **Missing** has no Gio counterpart yet. **n/a** cannot exist with Gio or does not apply.
+
+## Gaps, by user impact
+
+1. **Connection form lacks SSH tunnel, custom CA and TLS server name** (Missing). Profiles that carry these fields connect, and editing in Gio keeps them, but they can only be changed in `config.toml` or the terminal client.
+2. **IRC colours and styles are stripped** (Missing). Fyne drew mIRC bold, italic, underline and colours; Gio shows plain text.
+3. **Join/part/quit grouping and "quiet" mode** (Missing). Gio shows individual event lines, or hides them with `/events` and `/hideevents`. `/quiet` answers "not yet available".
+4. **Draft recovery after a reconnect** (Missing). Fyne held drafts typed while offline for review.
+5. **Resizable side panels, narrow-window layout, unified/tab sidebar, panel toggles for Mentions and Scripts rows** (Missing). Gio has a fixed layout with `Ctrl+B` and `Ctrl+U` to hide panels.
+6. **Appearance extras**: theme import (Ghostty), custom font files, window opacity and wallpaper-adaptive colours (Missing). The bundled themes and four bundled fonts work.
+7. **Sharing settings tab** (Missing). Paste and upload dialogs take their server in the dialog and use the defaults from `config.toml`.
+8. **Right-click menus** (n/a for now). Gio's `Clickable` answers only the primary button, so Gio opens menus on a plain click (nicknames) and offers `/buffer` for buffer management.
+9. **Native menu bar** (n/a). Gio has no menu API.
+10. **Drag and drop of files to upload** (n/a). Gio v0.10.3 and `gioui.org/x` have no file-drop support on any platform: `io/transfer` carries data inside the window only, and the Wayland code only implements drag sources. Uploads go through the attach button and `/share`.
+11. **Window icon at run time** (n/a). Gio has no API for it; see [Packaging](#packaging).
+
+## Files in `internal/ui`
+
+| Fyne file | Feature | Gio | Notes |
+| --- | --- | --- | --- |
+| adaptive.go | Wallpaper-adaptive palette | Missing | |
+| appearance.go | Opacity, theme preview | Missing | Theme switching works (Settings, Appearance). |
+| bouncer.go | soju/ZNC network discovery and children | Done | `internal/session/bouncer.go`. |
+| buffer_flags.go | Mute and hide-events per buffer | Done | `/mute`, `/hideevents`. |
+| buffers.go | Buffer order, hide, close, manage | Partial | `/move`, `/hide`, `/close`, new `/buffer` menu. No right-click menu or drag. |
+| catchup.go | Catch up settings and `/catchup filter` | Done | Same shared `[theme]` keys. |
+| channel_browser.go | `/list` browser | Done | New: `internal/session/list.go`, `browser.go`. Search, min users, sort, hide joined, click to join. |
+| chat.go | Transcript, timestamps, nick column, link chips | Partial | Timestamps always on, no IRC formatting, no "show formatted message". Link open/preview chips done. |
+| client.go, transport.go, relay_client.go | Client interface, transports | Done | `internal/session`. |
+| close_network.go | Close a network | Partial | Disconnect/delete live in the connection dialog; no sidebar menu. |
+| commands.go | Command dispatch | Done | See the command table. |
+| config_file.go | Open config file, settings menu | Missing | |
+| connection_state.go | Status line | Done | Footer shows status and script status items. |
+| connections.go, network_dialog.go | Connection and profile editor | Partial | See gap 1. TOTP prompt, vault, soju/ZNC/relay/Injected kinds done. |
+| crash.go | Crash report on next start | Done | |
+| credentials.go, vault.go | Keychain and encrypted file | Done | `/vault lock|unlock`, prompt on start. |
+| desktop_style.go, theme.go, fonts.go | Theme, fonts | Partial | Bundled themes and fonts, size. Custom fonts and imports missing. |
+| diagnostics.go | `/netstatus` pages, ping graph | Partial | Text overview, latency summary and sparkline, capabilities, events, copyable report. No pages, picker or graph widget. |
+| event_groups.go | Grouped join/part/quit | Missing | See gap 3. |
+| filtering.go | Ignore rules | Done | `/ignore`, `/unignore`, settings dialog, nick menu. |
+| formatting.go | mIRC formatting | Missing | See gap 2. |
+| history_search.go | `/search` over the saved log | Done | Overlay with `from:`, `in:`, `net:`. |
+| injected_networks.go | Injected groups | Done | Session layer. |
+| input.go, send_chat.go | Input, completion, history, paste guard | Done | Tab completion, input history, paste review, upload review. |
+| keybindings.go | Key binding editor | Done | New: `/keybinds`, Settings, Layout. Stored in `desktop-keybindings.json`. |
+| mentions_buffer.go | Mentions pane, panes in the list | Done | Mentions, Saved, Catch up and script windows are sidebar rows. Closing a pane row is not supported. |
+| navigation.go, unified_navigation.go | Next/previous, jump, unread | Done | |
+| nick_groups.go | Group nicklist by rank | Done | Always grouped. No toggle. |
+| nick_style.go | `nick_prefix`, `nick_suffix`, `show_modes` | Missing | |
+| otr.go, padlock.go | OTR padlocks and controls | Done | libotr builds. |
+| panels.go, resize.go, workspace.go | Panels, dividers, workspace | Partial | Fixed widths, see gap 5. |
+| presence.go | MONITOR presence | Done | Session layer. |
+| previews.go | Link previews | Done | |
+| privatebin.go, sharing.go | PrivateBin and uploads | Done | |
+| profile_repository.go | Profile storage | Done | `internal/core`. |
+| recovery.go | Draft recovery | Missing | See gap 4. |
+| relay.go | WeeChat relay and Injected | Done | Including script message filtering (new). |
+| review_pane.go | Unread, Mentions, Saved, Search review | Done | Unread and Mentions in Catch up; Saved view new; Search is the overlay. No "back to results" button. |
+| row_selection.go, transcript_selection.go | Row and text selection | Done | Per-row text selection, multi-row line selection, Ctrl+C. No context menu. |
+| script_tools.go, scripts.go | Scripts studio, hooks, key bindings | Done | Local, Browse, Editor, Events, Settings tabs; script commands; status items. |
+| scriptwin.go | Script windows | Done | New, with buttons. |
+| settings.go, sharing_settings.go | Settings dialog | Partial | Appearance, Layout, Notifications, History. Highlight words and ignores, key bindings, Catch up channels are dialogs. No Sharing tab or timestamps toggle. |
+| soju_networks.go | soju network list | Done | |
+| timeline.go | Read markers, history | Done | Session layer. |
+| tools.go | Channel tools (`/op`, `/kick`, `/ctcp`) | Done | Also in the nickname menu. |
+| transcript_cache.go | Row cache | n/a | Gio draws only visible rows. |
+| typing.go | Typing indicators | Done | |
+| unified_sidebar.go | Unified sidebar | Missing | One sidebar layout. |
+| user_info.go | User info | Done | `/userinfo`, nickname menu. |
+| view_menu.go | View menu | n/a | See gap 9. |
+| window.go | Window, shortcuts, title | Partial | No unread count in the title. |
+
+## Keys (README table and `internal/keybind`)
+
+| Action | Fyne | Gio | Notes |
+| --- | --- | --- | --- |
+| Connections (`Ctrl+N`, `Ctrl+Shift+C`) | yes | Done | Configurable. |
+| Switch buffer (`Ctrl+P`) | yes | Done | Configurable. |
+| Find (`Ctrl+F`) | yes | Done | Configurable. |
+| Next unread (`Ctrl+K`) | yes | Done | Configurable. |
+| Previous / next buffer (`Ctrl+Up`, `Ctrl+Down`) | yes | Done | Configurable. `Alt+Left`, `Alt+Right`, `F5`, `F6` also work, fixed. |
+| Mentions view (`Ctrl+Shift+M`) | yes | Done | Configurable. |
+| Toggle buffers / nicklist (`Ctrl+B`, `Ctrl+U`) | yes | Done | Configurable. |
+| Close buffer (`Ctrl+W`) | yes | Done | Configurable. |
+| Settings (`F2`) | yes | Done | Configurable. |
+| Buffer 1 to 9 (`Alt+1`..`9`) | yes | Done | Configurable. |
+| `Super` / `Cmd` variants | yes | Partial | Mapped to Gio's Super (Linux, Windows) and Command (macOS). Not run on macOS. |
+| `Ctrl+G` / `Ctrl+Y` next unread / next mention | terminal | Done | Fixed in Gio, like the terminal keys. |
+| `Ctrl+Q`, `F4`, `Page Up` select, `Esc` digit, `last`, `nick_actions` | terminal | n/a | Not in the desktop defaults. The window close button quits. |
+| Copy selected lines (`Ctrl+Shift+C` / `Ctrl+C`) | yes | Done | Cmd on macOS. |
+
+## Commands flagged GUI or Both in `internal/command`
+
+Done: `/join /part /query /msg /me /version /nick /whois /userinfo /topic /clear /help /mentions /share /paste /list /buffer /hide /close /move /ignore /unignore /events /script /catchup /saved /find /search /typing /notify /mute /hideevents /cap /history /networks /reconnect /settings /keybinds /save /op /deop /voice /devoice /kick /ban /unban /ctcp`.
+
+Partial: `/netstatus` (text, see above); `/save` tells you everything is saved already.
+
+Missing: `/quiet` (the "recent speakers only" filter).
+
+## Settings sections and dialogs
+
+| Fyne | Gio |
+| --- | --- |
+| Appearance: theme, import, custom font, size, opacity, wallpaper | Theme and bundled fonts, size. Rest missing. |
+| Chat: sidebar mode, rows, Catch up channels, nick grouping and colours, ignores, event mode, quiet, status symbols, typing, highlight words, alerts, timestamps | Sidebar, nicklist, events and colour toggles, typing, previews, alerts mode (Notifications tab), Catch up channels, highlight words and ignores (dialog). Rest missing. |
+| Sharing | Missing. |
+| Keybindings | Done (dialog). |
+| History | Done (History tab, shared `[history]` key). |
+| Dialogs: connect, vault unlock, TOTP, paste review, upload review, OTR verify, crash report, Catch up filter, channel browser, diagnostics, user info, nick menu, buffer manager, scripts studio, install review, key bindings | All present. The connect dialog lacks the SSH and TLS options. |
+
+## Packaging
+
+| Platform | Icon source | Notes |
+| --- | --- | --- |
+| Linux | Desktop entry plus `hicolor` icons, `StartupWMClass=local.irkki.irc` (matches `app.ID`; Gio sets the X11 class and the Wayland app id from it) | `scripts/install.sh` and `scripts/build-appimage.sh`. Checked by running `install.sh` into a temporary prefix. |
+| macOS | `packaging/irkki.icns` in `Irkki.app` | `scripts/install.sh`, used by `release.yml`. Not run here. |
+| Windows | `cmd/irkki/rsrc_windows_amd64.syso`, generated from `packaging/irkki.ico` by `go generate ./cmd/irkki` | Linked into every Windows build, including the terminal-only one. Checked by cross-building and looking for the resource strings. Not run on Windows. |
