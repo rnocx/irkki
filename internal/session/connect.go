@@ -90,8 +90,16 @@ func (n *Network) dialIRC(ctx context.Context, gen int, p core.Profile, password
 	}
 	events := make(chan irc.Event, 64)
 	go client.Run(ctx, events)
+	hooks, netID, netName := n.m.Hooks, p.ID, p.Name
 	for e := range events {
 		e := e
+		if hooks != nil && e.Err == nil && e.History == nil && e.Status == "" &&
+			(e.Message.Command == "PRIVMSG" || e.Message.Command == "NOTICE" || e.Message.Command == "JOIN" || e.Message.Command == "PART" || e.Message.Command == "QUIT") {
+			var drop bool
+			if e.Message, drop = hooks.FilterIRC(netID, netName, e.Message); drop {
+				continue
+			}
+		}
 		n.m.Update(func() {
 			if n.Gen == gen {
 				n.handleIRC(gen, e)
@@ -112,6 +120,7 @@ func (n *Network) lost(gen int, err error) {
 		return
 	}
 	n.teardown()
+	n.emit("disconnect")
 	n.Notice("Server", "Connection lost: "+err.Error())
 	n.pauseChildren()
 	decision, delay := n.Retry.Next(err, n.Profile.Reconnect)
@@ -123,6 +132,7 @@ func (n *Network) lost(gen int, err error) {
 		n.Status = "Offline · connection lost"
 		return
 	}
+	n.m.emit("reconnecting", map[string]any{"network": n.Profile.Name, "attempt": n.Retry.Attempts, "delay": delay.Seconds()})
 	n.Status = fmt.Sprintf("Disconnected · reconnect in %ds", int(delay.Seconds()))
 	n.Notice("Server", fmt.Sprintf("Reconnecting in %ds…", int(delay.Seconds())))
 	next := n.Gen
@@ -221,5 +231,16 @@ func (m *Manager) Remove(n *Network) {
 	}
 	if m.OnNetworkRemoved != nil {
 		m.OnNetworkRemoved(n)
+	}
+}
+
+// emit tells scripts about a connection-level event of this network.
+func (n *Network) emit(event string) {
+	n.m.emit(event, map[string]any{"network": n.Profile.Name})
+}
+
+func (m *Manager) emit(event string, fields map[string]any) {
+	if m.Hooks != nil {
+		m.Hooks.Emit(event, fields)
 	}
 }

@@ -2,6 +2,7 @@ package session
 
 import (
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -157,4 +158,47 @@ func TestMuteHideAndPersistedFlags(t *testing.T) {
 		t.Error("hidden flag lost")
 	}
 	_ = irc.Message{}
+}
+
+type fakeHooks struct {
+	mu     sync.Mutex
+	events []string
+}
+
+func (h *fakeHooks) FilterIRC(netID, network string, m irc.Message) (irc.Message, bool) {
+	if m.Command != "PRIVMSG" || len(m.Params) < 2 {
+		return m, false
+	}
+	switch {
+	case strings.Contains(m.Params[1], "spam"):
+		return m, true
+	case strings.Contains(m.Params[1], "foo"):
+		m.Params = []string{m.Params[0], strings.ReplaceAll(m.Params[1], "foo", "bar")}
+	}
+	return m, false
+}
+
+func (h *fakeHooks) Emit(event string, fields map[string]any) {
+	h.mu.Lock()
+	h.events = append(h.events, event+":"+fields["network"].(string))
+	h.mu.Unlock()
+}
+
+func TestScriptHooksFilterLinesAndSeeConnectionEvents(t *testing.T) {
+	srv := newFakeServer(t, "")
+	h := &fakeHooks{}
+	m, n := connect(t, srv, func(m *Manager) { m.Hooks = h })
+	srv.send(":bob!b@h PRIVMSG #go :buy spam now")
+	srv.send(":bob!b@h PRIVMSG #go :a foo line")
+	srv.send(":bob!b@h PRIVMSG #go :done")
+	waitFor(t, m, "last line", func() bool { return strings.Contains(entries(n, "#go"), "done") })
+	got := entries(n, "#go")
+	if strings.Contains(got, "spam") || strings.Contains(got, "foo") || !strings.Contains(got, "<bob> a bar line") {
+		t.Errorf("filter ignored: %q", got)
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.events) == 0 || !strings.HasPrefix(h.events[0], "connect:") {
+		t.Errorf("events: %v", h.events)
+	}
 }

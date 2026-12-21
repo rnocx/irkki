@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"github.com/rnocx/irkki/internal/irc"
 	"sort"
 	"strings"
 	"sync"
@@ -19,6 +20,19 @@ type Prefs struct {
 	SendTyping     bool
 }
 
+// Hooks lets a frontend's scripting engine see traffic. It is optional and must
+// be set before any network connects.
+type Hooks interface {
+	// FilterIRC sees a live line before it is filed, on the connection's
+	// reader goroutine and without the manager lock, so a slow script cannot
+	// freeze the window. It returns the (possibly rewritten) message and
+	// whether to drop it.
+	FilterIRC(netID, network string, m irc.Message) (irc.Message, bool)
+	// Emit reports a notification event such as "connect" or "disconnect". It
+	// may be called with the lock held and must not block.
+	Emit(event string, fields map[string]any)
+}
+
 // Manager holds every network of a running client. One mutex guards the
 // manager, its networks and everything reachable from them; frontends take it
 // for the length of a frame, and background goroutines use Update.
@@ -27,6 +41,8 @@ type Manager struct {
 
 	Nets  []*Network
 	Prefs Prefs
+	// Hooks, when set, connects a scripting engine.
+	Hooks Hooks
 
 	// Focused says whether the window has focus. Lines that arrive in the
 	// buffer on screen only count as read while it does.

@@ -98,6 +98,9 @@ type App struct {
 	storeErr      error
 	prompt        *promptState
 	dlg           *dialogState
+	scripts       scriptState
+	flash         string // a short script notice for the footer
+	flashAt       time.Time
 	transfer      *transferJob // running upload
 	pasteJob      *transferJob // running paced paste
 	pasteTag      struct{ _ byte }

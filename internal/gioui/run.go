@@ -77,6 +77,7 @@ func New(opts Options) (*App, error) {
 	if err != nil && !core.MissingProfiles(err) {
 		return nil, fmt.Errorf("cannot read configuration: %w", err)
 	}
+	a.startScripts()
 	a.mgr.Prefs = prefsOf(cfg)
 	a.applyConfig(cfg)
 	a.addSavedProfiles(cfg.Profiles)
@@ -150,6 +151,7 @@ func (a *App) frame(gtx layout.Context) layout.Dimensions {
 		a.copyBuffer(gtx)
 	}
 	a.pasteEvents(gtx)
+	a.scriptTick()
 	a.handleInput(gtx)
 	switch {
 	case a.focusTag != nil:

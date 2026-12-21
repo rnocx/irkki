@@ -63,6 +63,8 @@ func (a *App) layoutRoot(gtx layout.Context) layout.Dimensions {
 		a.layoutPrompt(gtx)
 	case a.dlg != nil:
 		a.layoutDialog(gtx)
+	case a.scripts.ui.open:
+		a.layoutScripts(gtx)
 	case a.settings.open:
 		a.layoutSettings(gtx)
 	case a.search.open:
@@ -164,6 +166,14 @@ func (a *App) layoutSidebarFooter(gtx layout.Context) layout.Dimensions {
 	status := "not connected"
 	if n := a.statusNetwork(); n != nil {
 		status = n.Status
+	}
+	if a.flash != "" {
+		if time.Since(a.flashAt) < 6*time.Second {
+			status = a.flash
+			gtx.Execute(op.InvalidateCmd{At: a.flashAt.Add(6 * time.Second)})
+		} else {
+			a.flash = ""
+		}
 	}
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return hline(gtx, a.col.Border) }),

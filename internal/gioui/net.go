@@ -131,6 +131,7 @@ func loadSecrets(store credentials.Store, p core.Profile) (password, ssh string,
 func (a *App) disconnect(n *network) { n.Disconnect() }
 
 func (a *App) shutdown() {
+	a.stopScripts()
 	a.mgr.Shutdown()
 }
 
@@ -152,7 +153,7 @@ func (a *App) completionCandidates(word string, atStart bool) []string {
 	}
 	switch {
 	case strings.HasPrefix(word, "/") && atStart:
-		return matchPrefix(word, commandNames())
+		return matchPrefix(word, a.commandNames())
 	case isChannel(word):
 		return matchPrefix(word, n.knownBuffers())
 	case isChannel(a.sel.name):

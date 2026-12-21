@@ -12,12 +12,16 @@ import (
 	"github.com/rnocx/irkki/internal/command"
 	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/irc"
+	"github.com/rnocx/irkki/internal/scripthost"
 	"github.com/rnocx/irkki/internal/session"
 	"github.com/rnocx/irkki/internal/version"
 )
 
-func commandNames() []string {
+func (a *App) commandNames() []string {
 	names := command.Names(false)
+	if a.scripts.mgr != nil {
+		names = append(names, scripthost.CommandNames(a.scripts.mgr)...)
+	}
 	sort.Strings(names)
 	return names
 }
@@ -62,6 +66,9 @@ func (a *App) submit(text string) {
 	a.comp.reset()
 	inv := command.Parse(text)
 	if inv.Name == "" {
+		if n, _ := a.currentBuffer(); n != nil && a.sel.name != "Server" && a.scriptInput(n, text) {
+			return
+		}
 		if inv.Literal {
 			text = text[1:]
 		}
@@ -296,6 +303,8 @@ func (a *App) runCommand(inv command.Invocation) {
 			return
 		}
 		a.do(n, func(c session.Client) error { return c.Tool(action) })
+	case "/script":
+		a.scriptCommand("/script " + rest)
 	case "/paste":
 		a.pasteCommand(rest)
 	case "/share":
@@ -314,6 +323,9 @@ func (a *App) runCommand(inv command.Invocation) {
 	case "/notify":
 		a.notifyCommand(fields)
 	default:
+		if a.scriptCommandLine(n, inv.Name, rest) {
+			return
+		}
 		if spec, ok := command.Lookup(inv.Name); ok && spec.Where&command.GUI != 0 {
 			a.localNotice(fmt.Sprintf("%s is not yet available in the Gio client.", inv.Name))
 			return

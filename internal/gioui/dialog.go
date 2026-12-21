@@ -27,6 +27,7 @@ type dialogState struct {
 	progress     float32
 	showProgress bool
 	width        unit.Dp
+	tall         bool // a taller preview area, for source code
 	// image, when set, is drawn under the paragraphs, scaled down to fit.
 	image   image.Image
 	imageOp paint.ImageOp
@@ -194,6 +195,9 @@ func (a *App) layoutDialog(gtx layout.Context) {
 func (a *App) previewBox(d *dialogState) layout.Widget {
 	return func(gtx layout.Context) layout.Dimensions {
 		maxH := gtx.Dp(190)
+		if d.tall {
+			maxH = gtx.Dp(420)
+		}
 		gtx.Constraints.Max.Y = min(gtx.Constraints.Max.Y, maxH)
 		return background(gtx, mix(a.col.Bg, a.col.Fg, .06), 8, func(gtx layout.Context) layout.Dimensions {
 			return layout.Inset{Left: 10, Right: 10, Top: 8, Bottom: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
