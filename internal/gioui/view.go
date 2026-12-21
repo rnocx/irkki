@@ -367,6 +367,7 @@ func (a *App) layoutHeader(gtx layout.Context) layout.Dimensions {
 				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 					return oneLine(a.sans(14, mix(a.col.Fg, a.col.Bg, .25), stripFormatting(sub))).Layout(gtx)
 				}),
+				layout.Rigid(a.layoutOTRHeader),
 			)
 		})),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return hline(gtx, a.col.Border) }),
@@ -524,7 +525,15 @@ func (a *App) layoutLine(gtx layout.Context, e core.Entry, source string, nickCo
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return fixedWidth(gtx, monoWidth(gtx, chatSize, nickCols), func(gtx layout.Context) layout.Dimensions {
 						return layout.NE.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-							return oneLine(a.mono(chatSize, nickCol, l.Nick)).Layout(gtx)
+							return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+								layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+									if e.Lock == "" || l.Kind != lineChat && l.Kind != lineAction {
+										return layout.Dimensions{}
+									}
+									return layout.Inset{Right: 5}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return a.padlock(gtx, e.Lock, 12) })
+								}),
+								layout.Rigid(oneLine(a.mono(chatSize, nickCol, l.Nick)).Layout),
+							)
 						})
 					})
 				}),

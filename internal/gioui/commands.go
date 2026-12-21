@@ -103,6 +103,7 @@ func (a *App) sendTo(n *network, target, text string, action bool) {
 	c, gen := n.Client, n.Gen
 	go func() {
 		echo, err := c.SendChat(target, text, action)
+		lock := outgoingLock(c, target)
 		a.update(func() {
 			if n.Gen != gen {
 				return
@@ -118,7 +119,7 @@ func (a *App) sendTo(n *network, target, text string, action bool) {
 			if action {
 				line = "* " + n.State.Nick + " " + text
 			}
-			n.State.Buffer(target).Add(core.Entry{Text: line, At: time.Now()})
+			n.State.Buffer(target).Add(core.Entry{Text: line, At: time.Now(), Lock: lock})
 			if a.sel.net == n && n.State.Roster.Same(a.sel.name, target) {
 				a.markSelectedRead()
 			}
