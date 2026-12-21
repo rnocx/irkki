@@ -7,6 +7,7 @@ import (
 
 	"gioui.org/font"
 	"gioui.org/layout"
+	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
 
@@ -447,7 +448,7 @@ func (a *App) settingsLayout(gtx layout.Context) layout.Dimensions {
 			)
 		},
 	}
-	return a.scrolled(gtx, &a.settings.layoutList, items)
+	return a.scrolled(gtx, &a.settings.layoutList, items, 105)
 }
 
 // nickAffixes edits nick_prefix and nick_suffix, the text around a speaker's
@@ -580,11 +581,11 @@ func (a *App) changeFont(name string, size int) {
 }
 
 // scrolled lays out widgets one under another in a list that scrolls when the
-// settings panel is shorter than they are (the panel keeps about 150 dp for
-// its title, tabs and Close button).
-func (a *App) scrolled(gtx layout.Context, list *widget.List, items []layout.Widget) layout.Dimensions {
+// panel is shorter than they are; reserve is the height in dp the panel needs
+// for everything around the list.
+func (a *App) scrolled(gtx layout.Context, list *widget.List, items []layout.Widget, reserve unit.Dp) layout.Dimensions {
 	list.Axis = layout.Vertical
-	gtx.Constraints.Max.Y = max(gtx.Constraints.Max.Y-gtx.Dp(105), gtx.Dp(160))
+	gtx.Constraints.Max.Y = max(gtx.Constraints.Max.Y-gtx.Dp(reserve), gtx.Dp(120))
 	return material.List(a.th, list).Layout(gtx, len(items), func(gtx layout.Context, i int) layout.Dimensions {
 		return items[i](gtx)
 	})

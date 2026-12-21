@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/rnocx/irkki/internal/core"
-	"github.com/rnocx/irkki/internal/scripthost"
 )
 
 // snapshot is the diagnostics of one network, as /netstatus shows them.
@@ -22,49 +21,19 @@ func (a *App) snapshot(n *network) core.NetworkSnapshot {
 	if n.Parent != nil && n.IRC == nil {
 		owner = a.netOf(n.Parent)
 	}
-	return n.Diag.Snapshot(owner.Profile, n.IRC, n.Ready, n.State.Nick, channels)
-}
-
-// netstatus is /netstatus: latency, the negotiated IRCv3 features, connection
-// events and a report that is safe to paste into a bug report.
-func (a *App) netstatus() {
-	nets := a.sidebarNetworks()
-	if len(nets) == 0 {
-		a.localNotice("No networks yet. Press Ctrl+N to connect.")
-		return
-	}
-	current, _ := a.currentBuffer()
-	if current == nil {
-		current = nets[0]
-	}
-	// One line per network, then the details of the one you are looking at.
-	var out []string
-	for i, n := range nets {
-		if i == 10 {
-			out = append(out, fmt.Sprintf("… and %d more", len(nets)-i))
-			break
-		}
-		s := a.snapshot(n)
-		line := fmt.Sprintf("%d  %s · %s", i+1, scripthost.Clean(n.Label()), s.Status)
+	snap := n.Diag.Snapshot(owner.Profile, n.IRC, n.Ready, n.State.Nick, channels)
+	if len(n.demoPing) > 0 && n.IRC == nil {
+		// Demo mode and tests have no live client to measure.
+		snap.Samples = n.demoPing
 		if n.Ready {
-			line += " · " + s.Latency
+			if last := n.demoPing[len(n.demoPing)-1]; last.Missed {
+				snap.Latency = "No reply"
+			} else {
+				snap.Latency = fmt.Sprintf("%d ms", last.RTT.Milliseconds())
+			}
 		}
-		if n == current {
-			line = "> " + line
-		} else {
-			line = "  " + line
-		}
-		out = append(out, line)
 	}
-	s := a.snapshot(current)
-	out = append(out, "", "== "+scripthost.Clean(current.Label()), s.Overview(), "", "Latency: "+s.PingSummary())
-	if spark := s.Sparkline(); spark != "" {
-		out = append(out, spark)
-	}
-	out = append(out, "", "Capabilities", s.CapabilityText(), "", "Recent events", s.ServerLog())
-	a.showNotice("Network status", strings.Join(out, "\n"))
-	a.notice.mono = true
-	a.notice.copyText = s.Report()
+	return snap
 }
 
 // capCommand is /cap [offered].

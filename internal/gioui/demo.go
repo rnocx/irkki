@@ -40,6 +40,11 @@ func (a *App) loadDemo() {
 	at := func(min int, sec int) time.Time {
 		return now.Add(-time.Hour).Add(time.Duration(min)*time.Minute + time.Duration(sec)*time.Second)
 	}
+	// Keepalive samples for /netstatus: a slow start, a missed reply, a spike.
+	for i, rtt := range []int{48, 52, 47, 61, 55, 310, 0, 58, 49, 46, 51, 87, 54, 50} {
+		libera.demoPing = append(libera.demoPing, irc.PingSample{At: now.Add(time.Duration(i-14) * 30 * time.Second), RTT: time.Duration(rtt) * time.Millisecond, Missed: rtt == 0})
+		oftc.demoPing = append(oftc.demoPing, irc.PingSample{At: now.Add(time.Duration(i-14) * 30 * time.Second), RTT: time.Duration(rtt+90) * time.Millisecond, Missed: false})
+	}
 	type msg struct {
 		min, sec int
 		nick     string
@@ -175,6 +180,16 @@ func (a *App) loadDemo() {
 	w.action, w.command = "Clear list", "/linkgrab clear"
 	for _, l := range []string{"10:02  https://go.dev/blog/go1.26  (from Emma in #irkki)", "10:07  https://gioui.org/doc/learn  (from Jonas in #irkki)", "10:15  https://example.org/changelog  (from alex in #development)"} {
 		a.printWindow(w, l)
+	}
+	if os.Getenv("IRKKI_GIO_DEMO_RECOVERY") != "" {
+		// A reconnect that got some lines back and left one possible gap, for
+		// screenshots of the recovery banner.
+		first := libera.State.Buffer("#irkki").Entries[len(libera.State.Buffer("#irkki").Entries)-4]
+		libera.Recovery = core.Recovery{Lost: now.Add(-9 * time.Minute), Targets: map[string]*core.RecoveryTarget{
+			"#irkki":       {Name: "#irkki", Count: 4, First: first},
+			"#development": {Name: "#development", Count: 12, First: libera.State.Buffer("#development").Entries[0]},
+			"#general":     {Name: "#general", Missing: true},
+		}}
 	}
 	a.selectBuffer(libera, "#irkki")
 	if name := os.Getenv("IRKKI_GIO_DEMO_BUFFER"); name != "" {

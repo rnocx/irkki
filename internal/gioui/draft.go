@@ -146,3 +146,36 @@ func (a *App) layoutDraftBar(gtx layout.Context) layout.Dimensions {
 		})
 	})
 }
+
+// layoutRecoveryBar is the bar under the header after a reconnect: what came
+// back, whether a gap may remain, and a way to see the buffers involved. It
+// shows for the network being viewed until dismissed.
+func (a *App) layoutRecoveryBar(gtx layout.Context) layout.Dimensions {
+	n, _ := a.currentBuffer()
+	if n == nil || !n.Ready {
+		return layout.Dimensions{}
+	}
+	text := n.RecoverySummary()
+	if text == "" {
+		return layout.Dimensions{}
+	}
+	if a.recoverDetail.Clicked(gtx) {
+		a.openNetstatus(0)
+	}
+	if a.recoverClose.Clicked(gtx) {
+		n.DismissRecovery()
+		return layout.Dimensions{}
+	}
+	return layout.Inset{Left: 14, Right: 14, Top: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return background(gtx, mix(a.col.Bg, a.col.Accent, .12), 10, func(gtx layout.Context) layout.Dimensions {
+			return layout.Inset{Left: 14, Right: 10, Top: 6, Bottom: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+					layout.Flexed(1, oneLine(a.sans(13, a.col.Fg, text)).Layout),
+					layout.Rigid(a.button(&a.recoverDetail, "Details", false)),
+					layout.Rigid(spacer(8, 0)),
+					layout.Rigid(a.button(&a.recoverClose, "Dismiss", false)),
+				)
+			})
+		})
+	})
+}

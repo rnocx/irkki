@@ -85,6 +85,8 @@ func (a *App) layoutRoot(gtx layout.Context) layout.Dimensions {
 		a.layoutMenu(gtx)
 	case a.browser.open:
 		a.layoutBrowser(gtx)
+	case a.netstat.open:
+		a.layoutNetstatus(gtx)
 	case a.dlg != nil:
 		a.layoutDialog(gtx)
 	case a.scripts.ui.open:
@@ -412,6 +414,7 @@ func (a *App) layoutSidebarRowBody(gtx layout.Context, r sbRow, btn *widget.Clic
 func (a *App) layoutCenter(gtx layout.Context) layout.Dimensions {
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(a.layoutHeader),
+		layout.Rigid(a.layoutRecoveryBar),
 		layout.Flexed(1, a.layoutTranscript),
 		layout.Rigid(a.layoutTyping),
 		layout.Rigid(a.layoutDraftBar),

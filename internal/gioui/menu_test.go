@@ -70,7 +70,7 @@ func TestNetstatusCapAndUserinfoAnswer(t *testing.T) {
 	a.mgr.Lock()
 	defer a.mgr.Unlock()
 	a.submit("/netstatus")
-	if a.notice == nil || a.notice.title != "Network status" || !strings.Contains(a.notice.copyText, "Irkki network diagnostics") {
+	if !a.netstat.open || !strings.Contains(a.snapshot(a.netstat.net).Report(), "Irkki network diagnostics") {
 		t.Fatalf("notice %+v", a.notice)
 	}
 	a.notice = nil

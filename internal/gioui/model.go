@@ -22,6 +22,7 @@ import (
 
 	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/credentials"
+	"github.com/rnocx/irkki/internal/irc"
 	"github.com/rnocx/irkki/internal/keybind"
 	"github.com/rnocx/irkki/internal/session"
 	"github.com/rnocx/irkki/internal/tunnel"
@@ -36,6 +37,7 @@ type network struct {
 	lastAlert time.Time
 	wasUp     bool // connected on the last frame, for outage detection
 	views     map[string]*bufView
+	demoPing  []irc.PingSample // latency samples for demo mode and tests
 }
 
 // bufView is per-buffer view state: scroll position, divider, draft, history.
@@ -108,6 +110,8 @@ type App struct {
 	send            widget.Clickable
 	draftSend       widget.Clickable
 	draftEdit       widget.Clickable
+	recoverDetail   widget.Clickable
+	recoverClose    widget.Clickable
 	attach          widget.Clickable
 	scrim, panelTag struct{ _ byte }
 	rootTag         struct{ _ byte }
@@ -145,6 +149,7 @@ type App struct {
 	http          *http.Client // nil means the default; tests use a local server
 	pickedCleanup func()
 	settings      settingsState
+	netstat       netstatState
 	search        searchState
 	searcher      searchFunc
 	customThemes  []appearance.CustomTheme

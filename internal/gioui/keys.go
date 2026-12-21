@@ -95,6 +95,8 @@ func (a *App) dispatchKey(gtx layout.Context, ke key.Event, sc []shortcut, overl
 			a.closeMenu()
 		case a.browser.open:
 			a.closeBrowser()
+		case a.netstat.open:
+			a.closeNetstatus()
 		case a.dlg != nil:
 			a.dismissDialog()
 		case a.scripts.ui.open:
