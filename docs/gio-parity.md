@@ -19,6 +19,7 @@ Status: **Done** works like the old client or better. **Partial** works with a s
 
 - *Nick brackets.* Fyne drew `<nick>` when `nick_prefix` and `nick_suffix` were empty. Gio draws the bare nick in its own column and takes brackets from the two settings, so `nick_prefix = "<"` and `nick_suffix = ">"` reproduce Fyne. The terminal client keeps its own `<nick>` default.
 - *Tabbed sidebar.* Fyne's non-unified mode gave every network its own tab with a separate buffer list. Gio has one sidebar; Settings, Sidebar can open one network's buffers at a time (the others fold to their header, and clicking a header opens that network), which is the same idea without per-network windows. Fyne's "list a connection's networks beside it, not under it" is Settings, Sidebar, "List a connection's networks level with it" (`flat_network_list`); the default keeps them indented under their connection.
+- *Scrollback.* Both Fyne and the first Gio builds kept 1,000 lines per buffer. Gio keeps `scrollback_lines` (default 10,000, 100 to 100000; Settings, Layout), applied live and trimming open buffers when lowered. The terminal client is unchanged at 1,000.
 - *Timestamps.* Fyne showed `HH:MM` and had no format setting. Gio shows `HH:MM:SS` and can switch the column off; there is no format option because Fyne had none.
 
 ## Gaps, by user impact

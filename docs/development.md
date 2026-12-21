@@ -53,6 +53,8 @@ The desktop client watches `config.toml` (`internal/gioui/configwatch.go`). Ever
 
 Keys and focus in overlays: `handleKeys` owns Tab while an overlay is open and walks the editors that `App.field` and `App.area` register as Tab stops in drawing order (a row that Gio lays out out of visual order calls `App.stop` itself). Selected rows use `colors.Lit` and `colors.LitFg`, which `TestSelectionReadsInEveryBundledTheme` checks for contrast in every bundled theme. `realkeys_test.go` runs whole frames through a Gio `input.Router`, so key, focus and pointer behaviour goes through the same filters as in a window; under Xvfb the same can be checked with `xdotool` (type, Tab, click, drag, wheel).
 
+On macOS Gio panics if a window is created while no display is awake (its display link cannot be created and the half-built view is released before it has a handle). `internal/gioui/display.go` therefore waits for `CGGetActiveDisplayList` to report a display before `app.Window` is touched, asks the system to wake it (`IOPMAssertionDeclareUserActivity`, `display_darwin.go`), and gives up with an error after 60 s. To check it on a Mac: run `pmset displaysleepnow`, start `irkki --gui` from a shell (or over SSH) while the display sleeps, and expect the log line `no active display; waiting…` and then the window once the display wakes, instead of a panic. Details and the upstream report draft are in [upstream/gio-displaylink-panic.md](upstream/gio-displaylink-panic.md).
+
 Gio has no window-icon API, so the launcher icon comes from the desktop entry (Linux, matched by the `local.irkki.irc` application ID) or the app bundle (macOS, `packaging/irkki.icns`).
 
 ## Optional OTR builds

@@ -21,7 +21,9 @@ Lines are generated from a fixed seed and delivered as parsed IRC `PRIVMSG` mess
 6. **Idle**: 20 s of nothing.
 7. **Memory**: RSS and Go heap after the backlog and at the end.
 
-Both clients keep at most 1,000 lines per buffer, so a "10,000-line buffer" holds 1,000 lines in either.
+Fyne keeps at most 1,000 lines per buffer, so a "10,000-line buffer" holds 1,000 lines there. Gio keeps `[desktop] scrollback_lines` (default 10,000), so the same scenario fills its buffers to that limit: compare the `retained_*` fields, not just the lines sent.
+
+Knobs for the Gio scrollback (they are read by the benchmark's isolated configuration and do nothing for Fyne): `IRKKI_BENCH_SCROLLBACK=<n>` writes `scrollback_lines = n`, and `IRKKI_BENCH_LINES=<n>` replaces the 10,000 backlog lines per channel, so a limit above 10,000 can actually be filled. The JSON records `scrollback_setting`, the fewest and most lines any channel held after the backlog and the total at the end.
 
 ## What a frame is
 
@@ -31,3 +33,11 @@ Both clients keep at most 1,000 lines per buffer, so a "10,000-line buffer" hold
 So frame work is not the same slice of the work in the two toolkits. Compare `ui_thread_busy_pct` (frames plus ingest callbacks over wall time), frame intervals, request-to-frame latencies and process CPU as well as `frame_work_ms`. Long-frame counts use frame work (> 16.7 ms, > 33 ms); gap counts use the time between consecutive frame starts.
 
 Fyne is built twice: as shipped (`fyne`), and with `-tags migrated_fynedo` (`fyne-tuned`), which removes Fyne's per-call goroutine check.
+
+## Scrollback measurements
+
+`[desktop] scrollback_lines` (default 10,000) was measured at 1,000, 10,000 and 50,000 under Xvfb with software rendering: memory is about 0.4 KB of Go heap per retained line (roughly 1 KB of RSS), while ingest, buffer switching, scrolling and flood handling barely change; 10,000 stays the default. The full tables, the llvmpipe caveats and what was not measured are in `bench/scrollback-linux.md` of the project files (`/mnt/project-files/gio-ui/bench/`). Run it again with, for example:
+
+```sh
+IRKKI_BENCH_SCROLLBACK=50000 IRKKI_BENCH_LINES=60000 IRKKI_BENCH_BACKLOG_BUDGET=900 IRKKI_BENCH=out.json LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a ./irkki --gui
+```

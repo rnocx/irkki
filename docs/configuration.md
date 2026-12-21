@@ -66,6 +66,7 @@ hide_link_previews = false     # true removes the preview button from links
 plain_chat = false             # true draws IRC colour and style codes as plain text
 individual_events = false      # true lists every join, part and quit instead of folding runs
 quiet_events = false           # true keeps membership lines to people who spoke in the last 5 minutes
+scrollback_lines = 10000       # lines kept per buffer, 100 to 100000 (unset means 10000)
 sidebar_width = 216            # dp; drag the divider to change it
 nicklist_width = 176
 sidebar_tabs = false           # true opens one network's buffers at a time
@@ -80,6 +81,8 @@ flat_network_list = false      # true lists bouncer and relay networks level wit
 adaptive_palette = false       # true takes the theme colours from the wallpaper
 adaptive_image = ""            # an image to use instead of the desktop wallpaper
 ```
+
+`scrollback_lines` is how many lines each buffer keeps in memory (the old fixed limit was 1,000). Set it in **Settings → Layout** or in the file; it applies at once, and lowering it drops the oldest lines of open buffers immediately. A value outside 100 to 100000 is clamped. Memory grows with it, roughly in proportion to the lines kept across all buffers (see [benchmark.md](benchmark.md#scrollback-measurements)). Bookmarks, search jumps and selections that point at a line that has been trimmed away are dropped or report that the line is no longer in scrollback. The terminal client keeps its own fixed limit of 1,000 lines per buffer and ignores this key; the on-disk history (`[history]`) is not affected.
 
 Keys that are false or empty are left out of the file. The theme name, `hide_buffers`, `hide_nicks`, `hide_events`, nickname colouring, alerts, Catch up and typing indicators are the shared `[theme]` keys, so both clients stay in step. The desktop client has no window opacity setting, because Gio windows cannot be translucent; `adaptive_palette` colours the opaque window from the wallpaper instead. Key bindings live in `desktop-keybindings.json` (see [Files](#files)).
 
