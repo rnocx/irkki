@@ -4,6 +4,8 @@ Everything lives behind `F2` or `/settings`. The terminal client opens one scree
 
 Jump to a section with `/settings chat`, `/settings layout` and so on. The older menu with a separate dialog per section is still there as `/settings classic`.
 
+The desktop client opens **Settings** as an overlay with the tabs **Appearance**, **Layout**, **Sidebar**, **Notifications**, **Sharing** and **History**. Every change applies at once and is saved to `config.toml`. `/settings` (or `/settings layout` and the like, which pick the tab) and `F2` open it. Keyboard shortcuts, highlight words and ignores, and Catch up channels have their own dialogs (`/keybinds`, **Highlight words and ignores…** in Layout, `/catchup filter`). The desktop-only choices are listed under [Desktop settings](#desktop-settings).
+
 ## Chat history
 
 Irkki saves the chat lines of direct IRC networks to `history.db` so `/search` can find them later. It stores the network, buffer, time, nick and text of each message and action. Join, part and quit lines, server notices and anything you send without `echo-message` aren't saved. WeeChat Relay and Injected networks keep their own history on the server, so Irkki doesn't copy it.
@@ -27,7 +29,7 @@ The **Terminal** theme uses your terminal's own colors. When Irkki starts it ask
 
 The terminal starts in **Classic WeeChat/irssi look** with a 19-column buffer list and a 16-column nicklist in channels. Click the nick count in the topic bar or press `Ctrl+U` to toggle members. The last two rows hold the activity bar and input. For example, `09:10 [3 libera/#go] Act: 5! alice 4 7` marks a highlight in buffer 5 and unread traffic in 4 and 7. Click the activity number, use `/go 5` or press `Alt+5` to jump there.
 
-**Catch up** is off by default and shared with desktop. On desktop choose **Settings → Chat → Catch up channels** or type `/catchup filter`. In Classic select **Enable Catch up** in `/settings layout` or set `catch_up = true` in `[theme]` to enable `/catchup` and show the unread buffer count in the status bar. Turning it off leaves activity numbers, the Mentions window and `/saved` available. The star count appears when you have bookmarks.
+**Catch up** is off by default and shared with desktop. On desktop type `/catchup filter`. In Classic select **Enable Catch up** in `/settings layout` or set `catch_up = true` in `[theme]` to enable `/catchup` and show the unread buffer count in the status bar. Turning it off leaves activity numbers, the Mentions window and `/saved` available. The star count appears when you have bookmarks.
 
 Use `/catchup filter` to choose channels by network. The choices persist across restarts. In `[theme]`, `catch_up_mode` accepts `"only"` or `"exclude"`. Omitting it includes all buffers. Each entry in `catch_up_channels` stores the connection profile ID and backend buffer name. The picker supplies these values for you.
 
@@ -37,9 +39,9 @@ Below 100 columns, Classic shortens timestamps to hours and minutes and caps the
 
 Open `/status`, click the clock or choose **Classic status bar** in `/settings layout`. **Classic** shows the clock, destination and activity. **Minimal** drops the clock. **Detailed** adds your nick, observed channel mode flags, member count and measured IRC keepalive latency when available. Choose individual fields and select **Save** to keep them. The destination stays visible. In `[theme]`, the default is `status_fields = "clock,destination,activity"`. Optional fields are `nick`, `modes`, `members` and `latency`.
 
-On desktop, **IRC events** defaults to **Grouped** for runs of two or more joins, parts and quits. **Individual** shows each line. **Hidden** hides all three kinds and keeps mode changes visible. These are desktop preferences. `/events off` hides the lines and `/events on` restores the previous visible mode. A channel’s `/hideevents on` still takes precedence.
+On desktop, **IRC events** defaults to **Grouped** for runs of two or more joins, parts and quits. **Individual** shows each line. **Hidden** hides all three kinds and keeps mode changes visible. These are desktop preferences (`individual_events` in `[desktop]`). `/events off` hides the lines and `/events on` restores the previous visible mode. A channel’s `/hideevents on` still takes precedence.
 
-The desktop **Quiet** filter is off by default. Enable it with `/quiet` to skip new membership events from people who have not spoken recently. Existing explicit quiet settings are preserved. Events skipped by the filter never enter scrollback.
+The desktop **Quiet** filter is off by default. Enable it with `/quiet` or **Settings → Layout** (`quiet_events`) to skip new membership events from people who have not spoken recently. Existing explicit quiet settings are preserved. Events skipped by the filter never enter scrollback.
 
 Classic groups three or more consecutive joins, parts and quits into one line. Click the summary to expand it or the first event to collapse it. Enable **Expand event bursts** in `/settings chat` to see each event separately. In `/settings appearance`, turn off **Classic WeeChat/irssi look** for the bordered layout. Saved settings take precedence over defaults. The corresponding TOML options are `expand_events` and `classic_layout` in `[theme]`.
 
@@ -50,6 +52,33 @@ Classic groups three or more consecutive joins, parts and quits into one line. C
 The complete file format is shown in [`config.toml.example`](../config.toml.example). Copy it to Irkki's configuration directory to start from the built-in defaults, then edit the values you need. You can also let Irkki create the file by changing a setting or running `/save`.
 
 `bind_host` sets the local address or interface for connections whose profile does not define `bind_address`. `highlight_keywords` adds words that should mark incoming messages in addition to your nickname. Profile passwords, API tokens, TOTP codes, and SSH secrets are stored in the operating system's credential store, not in TOML.
+
+## Desktop settings
+
+The desktop client keeps its own choices in a `[desktop]` table, so the terminal client, which rewrites `[theme]`, never drops them. Change them in **Settings** or edit the file while Irkki is closed; the desktop client reads `config.toml` at start and does not watch it.
+
+```toml
+[desktop]
+font = "JetBrains Mono"        # a bundled font (JetBrains Mono, Iosevka Term, Fira Code, Cascadia Code) or "Custom: name"
+font_file = "/path/to/font.ttf" # a TTF or OTF file chosen with Choose font file…
+font_size = 14                 # 10 to 24
+hide_link_previews = false     # true removes the preview button from links
+plain_chat = false             # true draws IRC colour and style codes as plain text
+individual_events = false      # true lists every join, part and quit instead of folding runs
+quiet_events = false           # true keeps membership lines to people who spoke in the last 5 minutes
+sidebar_width = 216            # dp; drag the divider to change it
+nicklist_width = 176
+sidebar_tabs = false           # true opens one network's buffers at a time
+hide_mentions_row = false      # true hides the Mentions row above the networks
+hide_catchup_row = false
+hide_saved_row = false
+hide_scripts_row = false       # script window rows
+hide_timestamps = false        # true removes the time column
+adaptive_palette = false       # true takes the theme colours from the wallpaper
+adaptive_image = ""            # an image to use instead of the desktop wallpaper
+```
+
+Keys that are false or empty are left out of the file. The theme name, `hide_buffers`, `hide_nicks`, `hide_events`, nickname colouring, alerts, Catch up and typing indicators are the shared `[theme]` keys, so both clients stay in step. The desktop client has no window opacity setting, because Gio windows cannot be translucent; `adaptive_palette` colours the opaque window from the wallpaper instead. Key bindings live in `desktop-keybindings.json` (see [Files](#files)).
 
 ## Sharing hosts
 
@@ -153,8 +182,8 @@ nick_suffix = ">"
 show_modes = true
 ```
 
-`nick_prefix` and `nick_suffix` wrap the name, up to four characters each. `show_modes` puts the person's highest status symbol first, so an owner reads `<~alex>` and an operator `<@alex>`. `show_modes` is also a checkbox under Chat in the desktop settings and in the terminal client's appearance form, and they stay in step. Both clients use `<nick>` brackets when neither prefix nor suffix is set, so `show_modes` alone gives `<@alex>`. In the terminal client a muted buffer also shows `· muted` after its name in the buffer list, and the key changes apply after a restart.
+`nick_prefix` and `nick_suffix` wrap the name, up to four characters each. `show_modes` puts the person's highest status symbol first, so an owner reads `<~alex>` and an operator `<@alex>`. `show_modes` is also a checkbox in **Settings → Layout** on desktop, next to two **Around the nick** fields for the prefix and suffix, and in the terminal client's appearance form, and they stay in step. The terminal client uses `<nick>` brackets when neither prefix nor suffix is set, so `show_modes` alone gives `<@alex>` there. The desktop client shows a bare nick in that case, so set `nick_prefix = "<"` and `nick_suffix = ">"` there for brackets. In the terminal client a muted buffer also shows `· muted` after its name in the buffer list, and the key changes apply after a restart.
 
-Click the cogwheel and choose **Open config file** to edit `config.toml` in your text editor. The desktop client checks the file every couple of seconds and applies a saved change to highlight words, the nick style and the theme without a restart. A file with a syntax error is ignored until it parses again, and a notice appears in the status line. Connections are read at startup, so changes to `[[profiles]]` need a restart.
+Edit `config.toml` in your text editor (see [Files](#files) for where it lives); the desktop client has no **Open config file** command. The desktop client reads the file when it starts, so close it before editing by hand, or restart afterwards. A file with a syntax error stops Irkki from starting and says why.
 
-The terminal client writes the complete configuration with `/save` (the desktop client has it too); settings and connection changes are also saved automatically. The desktop client uses the same profiles, theme, and highlight settings.
+The terminal client writes the complete configuration with `/save`; settings and connection changes are also saved automatically. The desktop client saves each change as you make it, so its `/save` only says that everything is saved. The desktop client uses the same profiles, theme, and highlight settings.

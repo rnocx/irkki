@@ -8,7 +8,7 @@ Enter `host:port`, a nickname and, if you have one, an account username and pass
 
 ## Network diagnostics
 
-Type `/netstatus` or select the online network count. In Classic, use **Network** and **View** to pick a connection and a page. Tab moves between controls. Enter opens a list and the arrow keys move through it. On desktop, use the network selector and the tabs. **Refresh** takes a new snapshot.
+Type `/netstatus` or, in Classic, select the online network count. In Classic, use **Network** and **View** to pick a connection and a page. Tab moves between controls. Enter opens a list and the arrow keys move through it. **Refresh** takes a new snapshot. On desktop the window has a button per connected network and a tab per page, and it updates once a second, so there is no Refresh. The desktop overview ends with the recovered buffers of the last reconnect (see [desktop recovery](usage.md#desktop-connection-recovery)).
 
 - **Overview** shows the server, transport, nickname, joined or cached channel count, uptime or time offline, successful reconnects, last server reply and history support. Direct IRC reports the negotiated TLS version when available. Reconnects count successful registrations after the first in the current network session.
 - **Capabilities** lists the IRCv3 features negotiated with the server and describes what they do. When offline, it shows the last available list.
@@ -17,13 +17,13 @@ Type `/netstatus` or select the online network count. In Classic, use **Network*
 
 ### Reading latency
 
-Classic shows a sparkline and desktop draws a graph of the last 12 completed IRC keepalive checks, oldest first. Heights are relative to the highest round trip in that sample. A missed reply appears as `×` in Classic and a break in the graph on desktop. **High latency** means the latest reply took at least one second. A slow reply alone does not trigger a reconnect.
+Classic shows a sparkline and desktop draws a graph (a line with a dot per reply, scaled from zero to the slowest reply) of the last completed IRC keepalive checks, oldest first. Heights are relative to the highest round trip in that sample. A missed reply appears as `×` in Classic and as a red dot on the baseline with a break in the line on desktop. **High latency** means the latest reply took at least one second. A slow reply alone does not trigger a reconnect.
 
 **Last reply** measures time since any parsed IRC server message. Latency measures the round trip of Irkki’s own keepalive. A dash means no current measurement is available. While disconnected, the graph can still show the last connection’s samples. A successful reconnect starts a new sample window. Relay services may manage history themselves and do not expose the upstream IRC connection’s ping samples or capabilities.
 
 ## Connection loss and reconnecting
 
-When an IRC, bouncer, relay, or SSH connection drops, both clients put a notice at the top of the main window with the failure and the retry status. It stays up with the network sidebar collapsed, and while you read another network.
+When an IRC, bouncer, relay, or SSH connection drops, the terminal client puts a notice at the top of the main window with the failure and the retry status. It stays up with the network sidebar collapsed, and while you read another network. The desktop client keeps the network in its sidebar with a yellow dot, shows the retry status in the footer while you look at that network, and writes the reason and the countdown to its Server buffer.
 
 After an unexpected drop, Classic and the desktop client keep channel and query buffers open with cached messages and unsent drafts. Live membership and typing indicators clear. Use `/netstatus` to check for recovered messages or possible gaps. See the [desktop recovery controls](usage.md#desktop-connection-recovery) and [Classic recovery controls](usage.md#connection-recovery-in-classic). Losing a bouncer control connection takes its child networks offline too.
 
@@ -45,7 +45,7 @@ To use a single network, choose Direct IRC and enter that network's login.
 
 ## Choosing the local address
 
-If the machine has several addresses, set **More… → SSH / TLS → Bind IP / interface** (desktop: **Connect from IP / interface**) to pick the one Irkki connects from. Enter an IP address such as `203.0.113.5`, or an interface name such as `eth1`, which stands for that interface's current addresses (IPv4 first, link-local addresses skipped). Leave it blank to let the system choose.
+If the machine has several addresses, set **More… → SSH / TLS → Bind IP / interface** (desktop: **SSH & TLS** tab, **Connect from**) to pick the one Irkki connects from. Enter an IP address such as `203.0.113.5`, or an interface name such as `eth1`, which stands for that interface's current addresses (IPv4 first, link-local addresses skipped). Leave it blank to let the system choose.
 
 It applies to direct IRC, bouncers, WeeChat Relay and Injected. Through an SSH tunnel it sets the address OpenSSH connects to the SSH host from (`ssh -b`), so give an IP address or an interface with an address. Bouncer networks inherit it from their account connection.
 
@@ -104,4 +104,4 @@ On a machine with no keychain service, such as a server or a minimal Linux insta
 - **Commands.** `/vault` shows its state, `/vault lock` forgets the key until you enter it again, `/vault unlock` asks now, and `/vault passwd` changes the master password.
 - **Forgotten master password.** It cannot be recovered. Delete `credentials.enc` and enter your passwords again.
 
-The desktop app does not use the encrypted file yet.
+The desktop client uses the encrypted file as well. It asks for the master password when a connect needs it, and `/vault lock` and `/vault unlock` work there; `/vault passwd` is terminal only.

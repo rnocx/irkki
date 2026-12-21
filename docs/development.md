@@ -43,7 +43,9 @@ The table in [commands.md](commands.md) is generated from the command registry. 
 
 The sidebar lists a network only while `session.Network.Listed()` is true: it is connected, connecting or waiting to reconnect, or it hangs under a bouncer or relay that is. Offline saved profiles live in the Connections dialog. `UserDisconnect` (the `/disconnect` command, closing the Server buffer, the dialog's Disconnect button) is the user-action path; `Disconnect` is for internal restarts. See [gio-parity.md](gio-parity.md#intentional-differences).
 
-For screenshots, `IRKKI_GIO_DEMO=1` fills the window with fake networks, and `IRKKI_GIO_DEMO_BUFFER=#styles` (or `#general`, for grouped events) opens a buffer other than `#irkki`. Under Xvfb, `xdotool` can drive keys and clicks and `import -window root` captures the window.
+Settings are saved through one ordered queue (`saveQueue` in `internal/gioui/settings_store.go`): each change reads `config.toml`, changes a key and writes it back, so running them as separate goroutines could let an older value win. Tests that start a demo app wait for the queue to drain before their temporary directories go (`demoApp` registers that), and poll with generous deadlines instead of sleeping.
+
+For screenshots, `IRKKI_GIO_DEMO=1` fills the window with fake networks, and `IRKKI_GIO_DEMO_BUFFER=#styles` (or `#general`, for grouped events) opens a buffer other than `#irkki`. `IRKKI_GIO_DEMO_CONFIG=1` makes demo mode read (never write) `config.toml`, so a throwaway `XDG_CONFIG_HOME` can show saved settings, and `IRKKI_GIO_DEMO_RECOVERY=1` shows the reconnect recovery bar. The demo networks carry sample latency data for `/netstatus`. Under Xvfb, `xdotool` can drive keys and clicks and `import -window root` captures the window.
 
 Gio has no window-icon API, so the launcher icon comes from the desktop entry (Linux, matched by the `local.irkki.irc` application ID) or the app bundle (macOS, `packaging/irkki.icns`).
 
@@ -65,7 +67,7 @@ The usual Gio dependencies above still apply for desktop builds. For a
 terminal-only build with OTR, use `-tags 'ci libotr'` with CGO enabled.
 
 ```sh
-CGO_ENABLED=1 go test -race -tags 'ci libotr' ./internal/otr ./internal/irc ./internal/injected ./internal/script ./internal/scripthost ./internal/tui ./internal/ui
+CGO_ENABLED=1 go test -race -tags 'ci libotr' ./internal/otr ./internal/irc ./internal/injected ./internal/script ./internal/scripthost ./internal/tui ./internal/session
 ```
 
 The `otr` job in `.github/workflows/test.yml` runs the OTR-related packages with
@@ -162,23 +164,11 @@ The icon is `packaging/irkki.svg`. After editing it, `go run packaging/mkicons.g
 | `internal/appearance` | Themes and fonts |
 | `internal/script` | Lua scripting engine, shared by both frontends |
 | `internal/scripthost` | The frontend-independent part of the scripting wiring: events, verdicts, `/script` parsing, approval text |
-| `internal/ui` | Desktop frontend |
+| `internal/gioui` | Desktop frontend, drawn with Gio |
+| `internal/session` | Desktop connections: networks, history, read markers, saved layout (no toolkit) |
+| `internal/wallpaper` | Reads the desktop wallpaper and samples an image's colours for the adaptive palette |
 
 The module path is `github.com/rnocx/irkki`.
-
-## Diagnose a frozen macOS window
-
-If the desktop event loop stops responding for about 10 seconds, Irkki saves
-Go goroutine stacks and a native macOS process sample to
-`~/Library/Application Support/irkki/freeze.log`. The report also includes the
-last system sleep and wake times when macOS provides them. The file stays
-available after restart and the next capture replaces it.
-
-If the window still accepts some actions but typing or switching buffers stops
-working, find Irkki's PID in Activity Monitor and run `kill -USR1 <PID>` in
-Terminal while the problem is happening. This asks the desktop app to save a
-report even if its event loop is still running. Review the report for local
-file paths before sharing it with a bug report.
 
 ## Screenshots
 
@@ -187,10 +177,10 @@ The README and [feature showcase](index.html) use Irkki's visual fixtures with s
 ```sh
 preview_dir=$(mktemp -d)
 IRKKI_RENDER_DIR="$preview_dir" IRKKI_PREVIEW_DIR="$preview_dir" \
-  go test -tags ci ./internal/tui ./internal/ui -run 'Test(RenderDump|DesktopPreview)$' -count=1
+  go test -tags ci ./internal/tui -run 'Test(RenderDump)$' -count=1
 ```
 
-The desktop images come from the desktop client (run with IRKKI_GIO_DEMO=1 for the demo content). The terminal PNGs are browser captures of `render-off-120x36.html` and `render-off-split-v.html`, with each terminal cell sized to one or two monospace columns. The browser viewport is 1038 × 630 CSS pixels with a device scale factor of 2. The earlier terminal SVGs came from a tmux session against a scripted local IRC server.
+The desktop images (`desktop-modern.png`, `desktop-light.png`, 1280 × 800) are captures of the desktop client in demo mode under Xvfb: `IRKKI_GIO_DEMO=1 irkki --gui`, with `IRKKI_GIO_DEMO_CONFIG=1` and a throwaway `XDG_CONFIG_HOME` whose `config.toml` sets `[theme] name = "Catppuccin Latte"` for the light one, then `import -window root`. The terminal PNGs are browser captures of `render-off-120x36.html` and `render-off-split-v.html`, with each terminal cell sized to one or two monospace columns. The browser viewport is 1038 × 630 CSS pixels with a device scale factor of 2. The earlier terminal SVGs came from a tmux session against a scripted local IRC server.
 
 ## Feature showcase
 

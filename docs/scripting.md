@@ -153,9 +153,8 @@ irkki.on(event, function(ev) ... end)
 | `layout_changed` | `buffer`, `split` (empty for one pane), `horizontal` on applying a layout, opening or closing a split | none |
 | `shutdown` | empty table before the Lua manager unloads scripts | none |
 
-Both clients supply retry, history, netsplit, away and layout notifications.
-Desktop sidebar toggles set `network`, `buffer`, `members` and `networks`, with
-an empty `split` and `horizontal` set to false. Both clients can use `shutdown` for final local storage writes.
+Classic supplies retry, history, netsplit, away and layout notifications. The
+desktop client does not send `layout_changed`, since it has no split panes. Both clients can use `shutdown` for final local storage writes.
 It runs once on orderly manager close. Avoid relying on UI output or sends
 during shutdown.
 
@@ -291,10 +290,10 @@ Scripts and `Ctrl+W` or `/close` removes one.
 
 `irkki.status("Links 3")` publishes one single-line label per script, up to 64
 bytes. Pass an empty string to remove it. Classic displays it when space
-allows. Desktop shows script status beside the online count. Clicking it opens Events. Users can hide all script labels.
+allows. Desktop shows script status in the sidebar footer, above the connection status; press `F8` (by default) to open Events. Users can hide all script labels.
 
 `w:button("Clear links", "/clearlinks")` adds a clickable action to the
-Classic status bar or desktop window header while that script window is active. Register the command first
+Classic status bar or as a button in the script window on desktop while that script window is active. Register the command first
 with `irkki.command`. The command must belong to this script. The label is
 limited to 32 bytes and a second call replaces the action. Other clients can
 still use the slash command.
@@ -350,7 +349,7 @@ body}` with lowercase header names. Anything the policy refuses arrives as
 
 ## Managing scripts
 
-On desktop, **View → Scripts**, `/script` or `/script list` opens the **Scripts** pane.
+On desktop, `/script` or `/script list` opens the **Scripts** window.
 **Local** lists installed scripts. **Browse** shows catalog entries and updates.
 Use **Editor** for local changes, **Events** to inspect callbacks and **Settings**
 for status labels and keys. Select a row, then **Load** or **Unload**, **Reload**, **Autoload**
@@ -397,7 +396,7 @@ same actions exist as commands:
 
 | Command | What it does |
 |---|---|
-| `/script`, `/script list` | open the Classic dock, bordered buffer or desktop pane. Classic and desktop open Local immediately and fetch the catalog when you open Browse if its cache is older than ten minutes |
+| `/script`, `/script list` | open the Classic dock, bordered buffer or desktop window. Classic and desktop open Local immediately and fetch the catalog when you open Browse if its cache is older than ten minutes |
 | `/script edit name` | edit installed Lua in Classic and on desktop |
 | `/script events` | inspect callbacks and errors in Classic and on desktop |
 | `/script settings` | change status visibility and key assignments in Classic and on desktop |

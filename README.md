@@ -8,7 +8,7 @@ Irkki is an IRC client for the terminal and desktop. Keep channels, private mess
 
 ## Features
 
-- **One workspace for every network.** Browse a shared buffer tree with unread and mention counts. Jump to a channel or private message with the fuzzy switcher on `Ctrl+P`.
+- **One workspace for every network.** Browse a shared buffer tree with unread and mention counts. The desktop sidebar lists the networks you are connected to and drags buffers into the order you like. Jump to a channel or private message with the fuzzy switcher on `Ctrl+P`.
 - **Direct IRC and bouncers.** Connect to IRC, discover networks on soju and ZNC, or use WeeChat Relay. Supported IRCv3 capabilities include SASL, server-time, chat history, and read markers.
 - **Searchable history.** Irkki saves chat from direct IRC networks to a local SQLite file, and `/search` finds it again by words, nick, channel or network. Turn it off with `[history] enabled = false`.
 - **A terminal layout you can tune.** Classic opens with numbered buffers and a channel nicklist. Enable **Catch up** in `/settings layout` to review unread buffers and mentions together. Use `/catchup filter` to include or exclude channels by network. Click a timestamp to bookmark a line and return to it with `/saved`. Click a nickname for private messages, WHOIS and author search. Customize the status bar with `/status`. Save a channel pair with `/layout` and switch focus with `F4`. You can also switch to a bordered layout, use the terminal palette, or import a Ghostty theme.
@@ -68,22 +68,24 @@ Press `Ctrl+N`, type a server such as `irc.libera.chat:6697` and a nickname, the
 
 | Key | Action |
 | --- | --- |
-| `Ctrl+N` | Connections |
+| `Ctrl+N` | Connections (`Ctrl+Shift+C` on desktop too) |
 | `Ctrl+P` | Switch by buffer name or number |
 | `Ctrl+F` | Find in the open buffer in Classic or on desktop |
 | `Page Up` | Select a message in Classic scrollback. Press `q` to quote or `Esc` to return live |
 | `Alt+1` to `Alt+9` (`Option+1`–`9` on macOS) | Jump to buffer by number (`Esc` then the digit works without Alt/Option) |
 | `Alt+Left` / `Alt+Right` (`Option+Left` / `Option+Right` on macOS) | Previous / next buffer (`F5` / `F6` work everywhere) |
-| `Ctrl+G` / `Ctrl+Y` | Next unread / next mention |
+| `Ctrl+G` / `Ctrl+Y` | Next unread / next mention (desktop also `Ctrl+K` for next unread, `Ctrl+Shift+M` for the Mentions view) |
+| `Ctrl+Up` / `Ctrl+Down` | Previous / next buffer on desktop |
 | `Ctrl+B` / `Ctrl+U` | Toggle buffers / nicklist |
 | `Ctrl+W` | Close buffer |
+| `Ctrl+C` / `Ctrl+Shift+L` | Desktop: copy the selected lines / copy the whole buffer |
 | `F2` | Settings |
 | `F4` | Switch split panes in the terminal |
 | `Ctrl+Q` | Quit |
 
-On desktop, click a timestamp to bookmark a line or a nickname to search by author. Open `/saved` to revisit bookmarks. Use `/catchup filter` to enable [Catch up and channel filters](docs/usage.md#desktop-chat-and-search).
+On desktop, click a timestamp to bookmark a line or a nickname for its menu (message, whois, search by author). Open `/saved` to revisit bookmarks. Use `/catchup filter` to enable [Catch up and channel filters](docs/usage.md#desktop-chat-and-search). The desktop sidebar lists the networks you are connected to; saved profiles that are offline are in the Connections dialog (`Ctrl+N`), which opens when Irkki starts. Right-click a network, buffer, nickname or chat line for its menu. The desktop client has no menu bar: everything is on a key, a slash command, **Settings** (`F2`) or a right-click menu.
 
-Desktop groups consecutive joins, parts and quits by default. Click a summary to expand it or use **IRC events** to show individual lines or hide them. Click **Members** in the channel header to open the initially hidden list. Click the online count or type `/netstatus` to check connections and review recovered messages. [Desktop recovery](docs/usage.md#desktop-connection-recovery) keeps drafts for you to review before sending.
+Desktop groups consecutive joins, parts and quits by default. Click a summary to expand it, or choose individual or hidden events in **Settings → Layout** or with `/events`. The member list shows in channels and `Ctrl+U` hides it. Type `/netstatus` to check connections, see a latency graph and review recovered messages. [Desktop recovery](docs/usage.md#desktop-connection-recovery) keeps drafts for you to review before sending and tells you what came back after a reconnect. The window title shows the mention and unread counts.
 
 In Classic and on desktop, open [network diagnostics](docs/connections.md#network-diagnostics) with `/netstatus`. Compare recent ping times, inspect negotiated IRCv3 features and copy a diagnostic report for troubleshooting.
 
