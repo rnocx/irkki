@@ -20,7 +20,7 @@ Status: **Done** works like the old client or better. **Partial** works with a s
 1. ~~Connection form lacks SSH tunnel, custom CA and TLS server name~~ (Done). The connection dialog has an SSH & TLS tab: SSH host, port, authentication, key file, secret (optionally saved in the credential store), known hosts, trusted CA file, TLS server name, bind address and a Test tunnel button. Everything goes through `core.Transport`, like the terminal client.
 2. ~~IRC colours and styles are stripped~~ (Done). Bold, italic, underline, strike-through, reverse, mIRC colours (`^C`), hex colours (`^D`) and reset are drawn, through the shared `internal/appearance` parser. A line with codes is laid out word by word, so it cannot be selected by character (whole-line selection and copy work, and copy leaves the codes out). Bold is drawn by double-striking and italic by shearing, because the bundled fonts ship Regular only. Settings, Layout can switch it off (`plain_chat` in `[desktop]`).
 3. ~~Join/part/quit grouping and "quiet" mode~~ (Done). Runs of two or more join, part and quit lines fold into one row ("3 joins · 1 part"); click it to open the run. A run never crosses a chat line, a highlight, a day change or the New messages marker. `/events [on|off|grouped|individual|hidden|expand|collapse]` and Settings, Layout choose the mode; `/quiet` limits the lines to people who spoke in the last five minutes (the roster stays right). Stored as `individual_events` and `quiet_events` in `[desktop]`.
-4. **Draft recovery after a reconnect** (Missing). Fyne held drafts typed while offline for review.
+4. ~~Draft recovery~~ (Done). Each buffer keeps its unsent text across buffer switches. A chat line submitted while its network is down stays in the input ("Draft kept · nothing sent"). Once the network is back, Enter does not send a held draft; the buffer shows an "Unsent draft" bar with Send and Keep editing. Not ported: the per-channel "missed lines" recovery tracking that Fyne ran next to it.
 5. **Resizable side panels, narrow-window layout, unified/tab sidebar, panel toggles for Mentions and Scripts rows** (Missing). Gio has a fixed layout with `Ctrl+B` and `Ctrl+U` to hide panels.
 6. **Appearance extras**: theme import (Ghostty), custom font files, window opacity and wallpaper-adaptive colours (Missing). The bundled themes and four bundled fonts work.
 7. **Sharing settings tab** (Missing). Paste and upload dialogs take their server in the dialog and use the defaults from `config.toml`.
@@ -68,7 +68,7 @@ Status: **Done** works like the old client or better. **Partial** works with a s
 | previews.go | Link previews | Done | |
 | privatebin.go, sharing.go | PrivateBin and uploads | Done | |
 | profile_repository.go | Profile storage | Done | `internal/core`. |
-| recovery.go | Draft recovery | Missing | See gap 4. |
+| recovery.go | Draft recovery | Partial | `internal/gioui/draft.go`. Drafts and the review bar; no missed-line tracking. |
 | relay.go | WeeChat relay and Injected | Done | Including script message filtering (new). |
 | review_pane.go | Unread, Mentions, Saved, Search review | Done | Unread and Mentions in Catch up; Saved view new; Search is the overlay. No "back to results" button. |
 | row_selection.go, transcript_selection.go | Row and text selection | Done | Per-row text selection, multi-row line selection, Ctrl+C. No context menu. |

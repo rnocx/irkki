@@ -152,6 +152,7 @@ func (a *App) frame(gtx layout.Context) layout.Dimensions {
 		a.copyBuffer(gtx)
 	}
 	a.keepSelectionListed()
+	a.noteOutages()
 	a.pasteEvents(gtx)
 	a.scriptTick()
 	a.handleInput(gtx)
@@ -195,6 +196,7 @@ func (a *App) handleInput(gtx layout.Context) {
 		case widget.SubmitEvent:
 			a.submitInput()
 		case widget.ChangeEvent:
+			a.trackDraft()
 			if n, _ := a.currentBuffer(); n != nil && !strings.HasPrefix(a.input.Text(), "/") {
 				n.TypingInput(a.sel.name, a.input.Text())
 			}

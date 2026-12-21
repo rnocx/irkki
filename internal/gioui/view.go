@@ -348,6 +348,7 @@ func (a *App) layoutCenter(gtx layout.Context) layout.Dimensions {
 		layout.Rigid(a.layoutHeader),
 		layout.Flexed(1, a.layoutTranscript),
 		layout.Rigid(a.layoutTyping),
+		layout.Rigid(a.layoutDraftBar),
 		layout.Rigid(a.layoutInput),
 	)
 }

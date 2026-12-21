@@ -30,6 +30,7 @@ type network struct {
 	*session.Network
 	collapsed bool
 	lastAlert time.Time
+	wasUp     bool // connected on the last frame, for outage detection
 	views     map[string]*bufView
 }
 
@@ -45,6 +46,7 @@ type bufView struct {
 	groups      map[int]*eventGroup // folded join/part/quit runs, by first entry
 	openGroups  map[string]bool     // runs the user opened, by first entry key
 	openAll     bool
+	held        bool // an unsent draft waiting for review
 	visible     []int
 	fits        bool
 	visFor      visKey
@@ -96,6 +98,8 @@ type App struct {
 	help            widget.Clickable
 	plus            widget.Clickable
 	send            widget.Clickable
+	draftSend       widget.Clickable
+	draftEdit       widget.Clickable
 	attach          widget.Clickable
 	scrim, panelTag struct{ _ byte }
 	focusTag        any

@@ -211,10 +211,14 @@ func (a *App) historyStep(dir int) {
 // submitInput sends the input line and clears it.
 func (a *App) submitInput() {
 	text := a.input.Text()
-	a.input.SetText("")
 	if strings.TrimSpace(text) == "" {
+		a.input.SetText("")
 		return
 	}
+	if a.holdOnSubmit(text) {
+		return
+	}
+	a.input.SetText("")
 	if a.sel.net == nil {
 		// Mentions is read-only; commands still work.
 		if !strings.HasPrefix(text, "/") {
