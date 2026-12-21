@@ -139,6 +139,7 @@ func (n *Network) reset(p core.Profile) {
 	n.Profile = p
 	if n.State == nil {
 		n.State = core.NewState(p.Nick)
+		n.State.Scrollback = n.m.Prefs.Scrollback
 	} else {
 		n.State.Roster = irc.NewRoster()
 		n.State.Nick = p.Nick

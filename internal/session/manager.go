@@ -22,6 +22,9 @@ type Prefs struct {
 	// QuietEvents drops join, part, quit and nick lines for people who have
 	// not spoken in the last QuietWindow. The roster is still kept up to date.
 	QuietEvents bool
+	// Scrollback is how many entries each buffer keeps; zero means
+	// core.DefaultScrollback. Apply a change with Manager.SetScrollback.
+	Scrollback int
 }
 
 // QuietWindow is how recently someone must have spoken for their membership
@@ -148,6 +151,18 @@ func (m *Manager) isViewed(n *Network, buffer string) bool {
 }
 
 // Network returns the network of a profile ID.
+// SetScrollback sets how many entries each buffer keeps (core.ClampScrollback
+// applies) and trims the buffers that hold more. Caller holds the lock.
+func (m *Manager) SetScrollback(n int) {
+	n = core.ClampScrollback(n)
+	m.Prefs.Scrollback = n
+	for _, net := range m.Nets {
+		if net.State != nil {
+			net.State.SetScrollback(n)
+		}
+	}
+}
+
 func (m *Manager) Network(id string) *Network {
 	for _, n := range m.Nets {
 		if n.ID == id {

@@ -564,7 +564,7 @@ func (n *Network) relayOlder(target, key string, finish func(error)) {
 		return
 	}
 	n.hist[key] = time.Now()
-	count := min(HistoryLimit, len(n.State.Buffer(target).Entries)+100)
+	count := min(n.State.Limit(), len(n.State.Buffer(target).Entries)+100)
 	go func() {
 		err := c.older(target, count)
 		if err != nil {

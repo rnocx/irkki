@@ -85,6 +85,19 @@ type ThemeSettings struct {
 	CustomThemes    []CustomTheme    `toml:"custom_themes,omitempty"`
 }
 
+// DefaultDesktopScrollback is the desktop client's scrollback when
+// [desktop] scrollback_lines is not set.
+const DefaultDesktopScrollback = 10000
+
+// DesktopScrollback is the per-buffer line limit the desktop client uses for
+// d (which may be nil): the default when unset, otherwise clamped to range.
+func DesktopScrollback(d *DesktopSettings) int {
+	if d == nil || d.ScrollbackLines == 0 {
+		return DefaultDesktopScrollback
+	}
+	return ClampScrollback(d.ScrollbackLines)
+}
+
 // DesktopSettings holds what only the desktop client uses. It lives in its own
 // table so the terminal client, which rewrites [theme] wholesale, cannot drop it.
 type DesktopSettings struct {
@@ -129,6 +142,10 @@ type DesktopSettings struct {
 	FlatNetworkList bool `toml:"flat_network_list,omitempty"`
 	// HideTimestamps removes the time column from the transcript.
 	HideTimestamps bool `toml:"hide_timestamps,omitempty"`
+	// ScrollbackLines is how many lines each buffer keeps in memory, 100 to
+	// 100000; zero means the default (10000). The terminal client has its own
+	// fixed limit and ignores this.
+	ScrollbackLines int `toml:"scrollback_lines,omitempty"`
 	// AdaptivePalette tints the theme with colours read from the desktop
 	// wallpaper.
 	AdaptivePalette bool `toml:"adaptive_palette,omitempty"`

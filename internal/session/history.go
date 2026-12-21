@@ -10,9 +10,6 @@ import (
 	"github.com/rnocx/irkki/internal/relay"
 )
 
-// HistoryLimit is the most lines a buffer keeps.
-const HistoryLimit = 1000
-
 var errNotConnected = errors.New("not connected")
 
 // HistoryPending reports whether an older-lines request is in flight.
@@ -38,7 +35,7 @@ func (n *Network) CanLoadOlder(buffer string) bool {
 	if n.IRC != nil && !n.IRC.HasHistory() {
 		return false
 	}
-	return len(n.State.Buffer(buffer).Entries) < HistoryLimit && !n.noOlder[n.Fold(buffer)]
+	return len(n.State.Buffer(buffer).Entries) < n.State.Limit() && !n.noOlder[n.Fold(buffer)]
 }
 
 // RequestHistory asks the server for the latest lines of a buffer, or for the
@@ -52,7 +49,7 @@ func (n *Network) RequestHistory(target string, before bool) {
 		return
 	}
 	b := n.State.Buffer(target)
-	if before && (len(b.Entries) >= HistoryLimit || n.noOlder[key]) {
+	if before && (len(b.Entries) >= n.State.Limit() || n.noOlder[key]) {
 		return
 	}
 	gen := n.Gen
@@ -156,7 +153,11 @@ func (n *Network) historyBatch(batch *irc.HistoryBatch) {
 			e := b.Entries[0]
 			first = &e
 		}
-		before := append([]core.Entry(nil), b.Entries...)
+		// A copy of the buffer is only needed to tell recovered lines apart.
+		var before []core.Entry
+		if t := n.Recovery.Targets[roster.Fold(target)]; t != nil && t.Waiting {
+			before = append(before, b.Entries...)
+		}
 		for _, m := range grouped[target] {
 			n.State.Message(m, true)
 		}
