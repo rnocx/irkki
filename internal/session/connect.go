@@ -146,6 +146,7 @@ func (n *Network) lost(gen int, err error) {
 func (n *Network) scheduleRetry(delay time.Duration) {
 	n.Diag.Retry(delay)
 	n.retrying, n.retryPaused = true, false
+	n.RetryAt = time.Now().Add(delay)
 	n.Status = fmt.Sprintf("Disconnected · reconnect in %ds", int(delay.Seconds()))
 	n.Notice("Server", fmt.Sprintf("Reconnecting in %ds…", int(delay.Seconds())))
 	next := n.Gen

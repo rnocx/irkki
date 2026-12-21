@@ -1,5 +1,10 @@
 package session
 
+import (
+	"fmt"
+	"time"
+)
+
 // Phase is where a network is in its connection life, for the sidebar and the
 // Connections dialog.
 type Phase int
@@ -69,3 +74,20 @@ func (n *Network) UserDisconnect() {
 		n.userOff = true
 	}
 }
+
+// ShowRetry puts the network in the reconnecting (or, with paused, the paused)
+// state without starting a timer, so demo mode and tests can show it. attempt
+// is the number of tries so far.
+func (n *Network) ShowRetry(delay time.Duration, attempt int, paused bool) {
+	n.Retry.Attempts = attempt
+	n.retrying, n.retryPaused = !paused, paused
+	n.RetryAt = time.Now().Add(delay)
+	if paused {
+		n.Status = "Offline · retry canceled"
+		return
+	}
+	n.Status = fmt.Sprintf("Disconnected · reconnect in %ds", int(delay.Seconds()))
+}
+
+// AttemptCount is how many reconnects the current outage has tried.
+func (n *Network) AttemptCount() int { return n.Retry.Attempts }

@@ -65,6 +65,9 @@ type Network struct {
 	Away bool
 	// UpstreamState is the state a bouncer reported for a child network.
 	UpstreamState string
+	// RetryAt is when the pending reconnect fires, for a countdown. It is
+	// meaningful while Phase is PhaseReconnecting.
+	RetryAt time.Time
 	// retrying is set while a reconnect timer runs after an unexpected drop.
 	retrying bool
 	// retryPaused is set after CancelRetry, until a connect, a disconnect or

@@ -157,3 +157,25 @@ func TestSessionProfilesMigrateToAPIWithoutTheirToken(t *testing.T) {
 		t.Fatal("a session token's credential key must not match the API profile's")
 	}
 }
+
+func TestConnectOnStartRoundTrips(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	cfg := Config{Version: 1, Profiles: []Profile{
+		{ID: "a", Name: "Auto", Address: "irc.example:6697", ConnectOnStart: true},
+		{ID: "b", Name: "Manual", Address: "irc.example:6697"},
+	}}
+	if err := saveConfigAt(path, cfg); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(path)
+	if strings.Count(string(raw), "connect_on_start") != 1 {
+		t.Fatalf("only the profile that asks for it writes the key:\n%s", raw)
+	}
+	got, err := loadConfigAt(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Profiles[0].ConnectOnStart || got.Profiles[1].ConnectOnStart {
+		t.Fatalf("connect_on_start = %v, %v", got.Profiles[0].ConnectOnStart, got.Profiles[1].ConnectOnStart)
+	}
+}
