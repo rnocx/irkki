@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 
 	"github.com/BurntSushi/toml"
 )
@@ -270,5 +271,25 @@ func saveConfigAt(path string, cfg Config) error {
 	if closeErr != nil {
 		return closeErr
 	}
-	return os.Rename(tmp, path)
+	if err := os.Rename(tmp, path); err != nil {
+		return err
+	}
+	if hook := configWriteHook.Load(); hook != nil {
+		(*hook)(path)
+	}
+	return nil
+}
+
+var configWriteHook atomic.Pointer[func(path string)]
+
+// OnConfigWrite registers f to run after this process has written
+// config.toml, so a client that watches the file can tell its own saves from
+// a hand edit. It replaces any earlier hook; nil removes it. f runs with the
+// settings lock held and must not save settings.
+func OnConfigWrite(f func(path string)) {
+	if f == nil {
+		configWriteHook.Store(nil)
+		return
+	}
+	configWriteHook.Store(&f)
 }

@@ -89,6 +89,7 @@ var Registry = []Spec{
 	{Name: "/settings", Usage: "[appearance|chat|layout|notifications|keys|connections|sharing|history|classic]", Summary: "open settings, or jump straight to a section", Where: Both, Args: args(0, 1)},
 	{Name: "/save", Summary: "save profiles, layout, theme, and other configuration", Where: Both, Args: args(0, 0)},
 	{Name: "/theme", Summary: "shortcut for /settings appearance", Where: TUI, Args: args(0, 0)},
+	{Name: "/config", Usage: "[path]", Summary: "open config.toml in your editor, or print its path", Where: GUI, Args: args(0, 1)},
 	{Name: "/keybinds", Summary: "shortcut for /settings keys", Where: Both, Args: args(0, 0)},
 	{Name: "/width", Usage: "[buffers|nicks N]", Summary: "resize a sidebar (10-60 columns), or open layout settings with no arguments", Where: TUI, Args: args(0, 2)},
 	{Name: "/op", Usage: "nickname", Summary: "give channel operator status", Where: Both},
@@ -258,7 +259,7 @@ var groupOf = map[string]string{
 	"/next": "Buffers", "/go": "Buffers", "/numbers": "Buffers", "/buffer": "Buffers", "/hide": "Buffers", "/close": "Buffers", "/move": "Buffers", "/layout": "Buffers", "/split": "Buffers", "/focus": "Buffers", "/unsplit": "Buffers",
 	"/connect": "Network", "/vault": "Network", "/disconnect": "Network", "/netstatus": "Network", "/reconnect": "Network", "/networks": "Network", "/cap": "Network", "/quit": "Network",
 	"/share": "Sharing", "/paste": "Sharing", "/upload": "Sharing", "/cancel": "Sharing",
-	"/settings": "Settings", "/save": "Settings", "/theme": "Settings", "/keybinds": "Settings", "/width": "Settings",
+	"/settings": "Settings", "/save": "Settings", "/theme": "Settings", "/keybinds": "Settings", "/config": "Settings", "/width": "Settings",
 	"/op": "Moderation", "/deop": "Moderation", "/voice": "Moderation", "/devoice": "Moderation", "/kick": "Moderation", "/ban": "Moderation", "/unban": "Moderation",
 }
 

@@ -261,6 +261,8 @@ func (a *App) runCommand(inv command.Invocation) {
 		a.localNotice("Everything is saved as you change it: profiles, layout, theme and settings.")
 	case "/keybinds":
 		a.openKeybindings()
+	case "/config":
+		a.configCommand(rest)
 	case "/settings", "/theme":
 		if strings.HasPrefix("keys", strings.ToLower(rest)) && rest != "" || strings.HasPrefix(strings.ToLower(rest), "keybind") {
 			a.openKeybindings()

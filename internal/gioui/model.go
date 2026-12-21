@@ -169,6 +169,8 @@ type App struct {
 	sidebarTabs   bool // the sidebar opens one network at a time
 	hideRows      struct{ mentions, catchup, saved, scripts bool }
 	saves         saveQueue // ordered writes to config.toml
+	cfgWatch      configWatch
+	reloads       int       // times config.toml was re-read after an edit
 	title         string    // the window title last set
 	drag          *bufDrag  // a buffer row being dragged
 	tabNet        *network  // the network the tabbed sidebar has open

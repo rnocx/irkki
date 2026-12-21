@@ -88,6 +88,7 @@ func New(opts Options) (*App, error) {
 	a.startScripts()
 	a.watchWallpaper()
 	a.loadKeybindings()
+	a.startConfigWatch()
 	a.mgr.Prefs = prefsOf(cfg)
 	a.applyConfig(cfg)
 	for _, note := range a.startupNotes {

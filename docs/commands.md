@@ -62,6 +62,7 @@ Every slash command, and which frontend has it. In Irkki's terminal client,
 | `/settings [appearance\|chat\|layout\|notifications\|keys\|connections\|sharing\|history\|classic]` | open settings, or jump straight to a section | Both |
 | `/save` | save profiles, layout, theme, and other configuration | Both |
 | `/theme` | shortcut for /settings appearance | Terminal |
+| `/config [path]` | open config.toml in your editor, or print its path | Desktop |
 | `/keybinds` | shortcut for /settings keys | Both |
 | `/width [buffers\|nicks N]` | resize a sidebar (10-60 columns), or open layout settings with no arguments | Terminal |
 | `/op nickname` | give channel operator status | Both |
