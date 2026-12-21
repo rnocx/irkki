@@ -59,6 +59,14 @@ type Meta struct {
 	Channels      int     `json:"channels"`
 	LinesPerChan  int     `json:"backlog_lines_per_channel"`
 	Retained      int     `json:"retained_lines_per_channel"`
+	// Scrollback is IRKKI_BENCH_SCROLLBACK, the per-buffer limit the client
+	// was configured with (0: its default). RetainedMin and RetainedMax are the
+	// fewest and most lines any channel held after the backlog, and
+	// RetainedEnd the lines kept over all channels at the end of the run.
+	Scrollback  int `json:"scrollback_setting,omitempty"`
+	RetainedMin int `json:"retained_min_after_backlog"`
+	RetainedMax int `json:"retained_max_after_backlog"`
+	RetainedEnd int `json:"retained_total_at_end"`
 }
 
 // Usage is the process cost of one phase.
@@ -212,6 +220,10 @@ func Isolate() (string, error) {
 	// History off: the scenario would otherwise write 200k lines to SQLite in
 	// one client and not the other. Both read this same file.
 	toml := "credential_store = \"file\"\n\n[history]\nenabled = false\n"
+	if n, err := strconv.Atoi(os.Getenv("IRKKI_BENCH_SCROLLBACK")); err == nil && n > 0 {
+		// Read by the desktop client only; the terminal client has a fixed limit.
+		toml += "\n[desktop]\nscrollback_lines = " + strconv.Itoa(n) + "\n"
+	}
 	return dir, os.WriteFile(filepath.Join(cfg, "irkki", "config.toml"), []byte(toml), 0o600)
 }
 
@@ -308,6 +320,15 @@ func memPoint() *MemPoint {
 		HeapInuseMB: mb(int64(ms.HeapInuse)), HeapSysMB: mb(int64(ms.HeapSys)), GoSysMB: mb(int64(ms.Sys))}
 }
 
+// backlogLines is the backlog per channel: BacklogLines, or
+// IRKKI_BENCH_LINES to test a client whose buffers hold more than that.
+func backlogLines() int {
+	if v, err := strconv.Atoi(os.Getenv("IRKKI_BENCH_LINES")); err == nil && v > 0 {
+		return v
+	}
+	return BacklogLines
+}
+
 func scaled(n int, scale float64) int { return max(1, int(float64(n)*scale+0.5)) }
 
 // Run drives the whole scenario against host and writes the JSON. It does not
@@ -326,7 +347,10 @@ func Run(host Host, rec *Recorder, t0 time.Time, t0Source, out string) error {
 	names := ChannelNames()
 	res.Meta = Meta{Toolkit: host.Toolkit(), FrameMeasured: host.FrameNote(), GoVersion: runtime.Version(), OS: runtime.GOOS, Arch: runtime.GOARCH,
 		NumCPU: runtime.NumCPU(), Display: os.Getenv("DISPLAY"), Software: os.Getenv("LIBGL_ALWAYS_SOFTWARE"), Scale: scale,
-		StartedAt: t0.UTC().Format(time.RFC3339), T0Source: t0Source, Channels: Channels, LinesPerChan: scaled(BacklogLines, scale)}
+		StartedAt: t0.UTC().Format(time.RFC3339), T0Source: t0Source, Channels: Channels, LinesPerChan: scaled(backlogLines(), scale)}
+	if n, err := strconv.Atoi(os.Getenv("IRKKI_BENCH_SCROLLBACK")); err == nil && n > 0 {
+		res.Meta.Scrollback = n
+	}
 	wedged := false
 	phase := func(name string, limit time.Duration, fn func() error) {
 		if wedged {
@@ -374,7 +398,7 @@ func Run(host Host, rec *Recorder, t0 time.Time, t0Source, out string) error {
 	// in round-robin chunks so that a client that cannot finish within the
 	// time budget still ends up with every channel equally filled.
 	phase("backlog", 30*time.Minute, func() error {
-		n := scaled(BacklogLines, scale)
+		n := scaled(backlogLines(), scale)
 		for _, m := range Setup() {
 			host.Ingest(m)
 		}
@@ -419,6 +443,11 @@ func Run(host Host, rec *Recorder, t0 time.Time, t0Source, out string) error {
 		}
 		b.Retained = host.Retained(names[0])
 		res.Meta.Retained = b.Retained
+		res.Meta.RetainedMin, res.Meta.RetainedMax = b.Retained, b.Retained
+		for _, ch := range names {
+			r := host.Retained(ch)
+			res.Meta.RetainedMin, res.Meta.RetainedMax = min(res.Meta.RetainedMin, r), max(res.Meta.RetainedMax, r)
+		}
 		res.Memory.AfterBacklog = memPoint()
 		// First frame of the full buffer, cold.
 		f0 := rec.Frames()
@@ -477,7 +506,7 @@ func Run(host Host, rec *Recorder, t0 time.Time, t0Source, out string) error {
 	quiet(rec)
 
 	// 4. Scroll: bottom to top and back, closed loop (each step waits for its frame).
-	phase("scroll", 5*time.Minute, func() error {
+	phase("scroll", 20*time.Minute, func() error {
 		if tok := host.Select(names[0]); !rec.WaitTok(tok, 30*time.Second) {
 			return fmt.Errorf("could not show the busy channel")
 		}
@@ -562,6 +591,9 @@ func Run(host Host, rec *Recorder, t0 time.Time, t0Source, out string) error {
 
 	// 7. Memory at the end.
 	res.Memory.AtEnd = memPoint()
+	for _, ch := range names {
+		res.Meta.RetainedEnd += host.Retained(ch)
+	}
 	if len(res.Failures) == 0 {
 		res.Failures = nil
 	}
