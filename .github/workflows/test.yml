@@ -15,11 +15,11 @@ jobs:
         with:
           go-version-file: go.mod
           cache-dependency-path: go.sum
-      - name: Install Fyne build dependencies
+      - name: Install Gio build dependencies
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y gcc libgl1-mesa-dev xorg-dev libxkbcommon-dev libwayland-dev
+          sudo apt-get install -y gcc pkg-config libwayland-dev libx11-dev libx11-xcb-dev libxkbcommon-x11-dev libgles2-mesa-dev libegl1-mesa-dev libffi-dev libxcursor-dev libvulkan-dev
       - run: git clone --depth 1 https://github.com/rnocx/irkki-scripts ../irkki-scripts
       - run: go test -race -v -tags ci ./...
       - run: go vet -tags ci ./...
@@ -45,7 +45,7 @@ jobs:
       - uses: ./.github/actions/libotr-deps
       - run: git clone --depth 1 https://github.com/rnocx/irkki-scripts ../irkki-scripts
       - name: OTRv3 (libotr)
-        run: go test -race -p 2 -tags 'ci libotr' ./internal/otr ./internal/irc ./internal/injected ./internal/script ./internal/scripthost ./internal/tui ./internal/ui
+        run: go test -race -p 2 -tags 'ci libotr' ./internal/otr ./internal/irc ./internal/injected ./internal/script ./internal/scripthost ./internal/tui ./internal/gioui
       - uses: ./.github/actions/signal-deps
       - name: Signal protocol (libsignal)
         env:

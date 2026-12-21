@@ -22,7 +22,7 @@ That build includes the desktop client when cgo is on. For the terminal client a
 CGO_ENABLED=0 go build -o irkki ./cmd/irkki
 ```
 
-Tests run against local fixtures and never reach a public IRC server. The terminal client needs no C toolchain. The desktop interface (`irkki --gui`, built into `cmd/irkki` when cgo is on) uses [Fyne](https://docs.fyne.io/started/), which wants a C compiler and graphics libraries: Xcode tools on macOS, MSYS2/MinGW on Windows, `gcc libgl1-mesa-dev xorg-dev libxkbcommon-dev libwayland-dev` on Debian and Ubuntu. For headless builds, add `-tags ci`:
+Tests run against local fixtures and never reach a public IRC server. The terminal client needs no C toolchain. The desktop interface (`irkki --gui`, built into `cmd/irkki` when cgo is on) uses [Gio](https://gioui.org/doc/install), which wants a C compiler and graphics libraries: Xcode tools on macOS, MSYS2/MinGW on Windows, `gcc pkg-config libwayland-dev libx11-dev libx11-xcb-dev libxkbcommon-x11-dev libgles2-mesa-dev libegl1-mesa-dev libffi-dev libxcursor-dev libvulkan-dev` on Debian and Ubuntu. For headless builds, add `-tags ci`:
 
 ```sh
 go test -race -tags ci ./...
@@ -50,7 +50,7 @@ CGO_ENABLED=1 go build -tags libotr -o irkki ./cmd/irkki
 ```
 
 On Debian and Ubuntu the packages are `libotr5-dev libgcrypt20-dev pkg-config`.
-The usual Fyne dependencies above still apply for desktop builds. For a
+The usual Gio dependencies above still apply for desktop builds. For a
 terminal-only build with OTR, use `-tags 'ci libotr'` with CGO enabled.
 
 ```sh
@@ -115,7 +115,7 @@ On GitHub, pushing the tag in step 1 starts the release workflow, which builds a
 
 ### Releases with the desktop client
 
-`scripts/release.sh` can't build the desktop client, because Fyne needs cgo and cgo doesn't cross-compile. On GitHub, `.github/workflows/release.yml` covers that. Pushing a tag like `v0.3.0` runs it, and it attaches these files to a new release:
+`scripts/release.sh` can't build the desktop client, because Gio needs cgo and cgo doesn't cross-compile. On GitHub, `.github/workflows/release.yml` covers that. Pushing a tag like `v0.3.0` runs it, and it attaches these files to a new release:
 
 - the terminal-only `irkki_<version>_<os>_<arch>` archives from `scripts/release.sh`, which have no C library dependencies at run time
 - `irkki-desktop_<version>_<os>_<arch>` archives with `--gui` included, built natively on macOS (arm64 and amd64), Linux (amd64 and arm64) and Windows (amd64). The macOS ones hold a plain `Irkki.app` without OTR
@@ -132,7 +132,7 @@ Published releases are available at [github.com/rnocx/irkki/releases](https://gi
 
 The icon is `packaging/irkki.svg`. After editing it, `go run packaging/mkicons.go` regenerates `packaging/icons/*.png`, `packaging/irkki.ico`, `packaging/irkki.icns` and `cmd/irkki/icon.png`, which the GUI embeds and sets as its window icon. Commit the generated files.
 
-`scripts/install.sh` (Linux, macOS) and `scripts/install.ps1` (Windows) build `irkki` with the desktop client from a checkout, or take a finished binary with `--binary` / `-Binary`, and put it in place with the icon. `scripts/release.sh` builds with `CGO_ENABLED=0` so it can cross-compile, which leaves the Fyne client out. Terminal-only release binaries print an error for `--gui`. Desktop-enabled builds choose the GUI when launched without a terminal, while app bundles explicitly launch with `--gui`.
+`scripts/install.sh` (Linux, macOS) and `scripts/install.ps1` (Windows) build `irkki` with the desktop client from a checkout, or take a finished binary with `--binary` / `-Binary`, and put it in place with the icon. `scripts/release.sh` builds with `CGO_ENABLED=0` so it can cross-compile, which leaves the Gio client out. Terminal-only release binaries print an error for `--gui`. Desktop-enabled builds choose the GUI when launched without a terminal, while app bundles explicitly launch with `--gui`.
 
 ## Layout
 
@@ -179,7 +179,7 @@ IRKKI_RENDER_DIR="$preview_dir" IRKKI_PREVIEW_DIR="$preview_dir" \
   go test -tags ci ./internal/tui ./internal/ui -run 'Test(RenderDump|DesktopPreview)$' -count=1
 ```
 
-The desktop images come directly from the Fyne canvas. The terminal PNGs are browser captures of `render-off-120x36.html` and `render-off-split-v.html`, with each terminal cell sized to one or two monospace columns. The browser viewport is 1038 × 630 CSS pixels with a device scale factor of 2. The earlier terminal SVGs came from a tmux session against a scripted local IRC server.
+The desktop images come from the desktop client (run with IRKKI_GIO_DEMO=1 for the demo content). The terminal PNGs are browser captures of `render-off-120x36.html` and `render-off-split-v.html`, with each terminal cell sized to one or two monospace columns. The browser viewport is 1038 × 630 CSS pixels with a device scale factor of 2. The earlier terminal SVGs came from a tmux session against a scripted local IRC server.
 
 ## Feature showcase
 
