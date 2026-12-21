@@ -92,6 +92,9 @@ type DesktopSettings struct {
 	// HidePreviews removes the "preview" buttons from links. Previews are
 	// never fetched until one is pressed, whatever this says.
 	HidePreviews bool `toml:"hide_link_previews,omitempty"`
+	// PlainChat draws IRC colour and style codes as plain text instead of
+	// bold, italic and colours.
+	PlainChat bool `toml:"plain_chat,omitempty"`
 }
 
 type CustomTheme struct {

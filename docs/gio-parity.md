@@ -18,7 +18,7 @@ Status: **Done** works like the old client or better. **Partial** works with a s
 
 
 1. ~~Connection form lacks SSH tunnel, custom CA and TLS server name~~ (Done). The connection dialog has an SSH & TLS tab: SSH host, port, authentication, key file, secret (optionally saved in the credential store), known hosts, trusted CA file, TLS server name, bind address and a Test tunnel button. Everything goes through `core.Transport`, like the terminal client.
-2. **IRC colours and styles are stripped** (Missing). Fyne drew mIRC bold, italic, underline and colours; Gio shows plain text.
+2. ~~IRC colours and styles are stripped~~ (Done). Bold, italic, underline, strike-through, reverse, mIRC colours (`^C`), hex colours (`^D`) and reset are drawn, through the shared `internal/appearance` parser. A line with codes is laid out word by word, so it cannot be selected by character (whole-line selection and copy work, and copy leaves the codes out). Bold is drawn by double-striking and italic by shearing, because the bundled fonts ship Regular only. Settings, Layout can switch it off (`plain_chat` in `[desktop]`).
 3. **Join/part/quit grouping and "quiet" mode** (Missing). Gio shows individual event lines, or hides them with `/events` and `/hideevents`. `/quiet` answers "not yet available".
 4. **Draft recovery after a reconnect** (Missing). Fyne held drafts typed while offline for review.
 5. **Resizable side panels, narrow-window layout, unified/tab sidebar, panel toggles for Mentions and Scripts rows** (Missing). Gio has a fixed layout with `Ctrl+B` and `Ctrl+U` to hide panels.
@@ -40,7 +40,7 @@ Status: **Done** works like the old client or better. **Partial** works with a s
 | buffers.go | Buffer order, hide, close, manage | Partial | `/move`, `/hide`, `/close`, new `/buffer` menu. No right-click menu or drag. |
 | catchup.go | Catch up settings and `/catchup filter` | Done | Same shared `[theme]` keys. |
 | channel_browser.go | `/list` browser | Done | New: `internal/session/list.go`, `browser.go`. Search, min users, sort, hide joined, click to join. |
-| chat.go | Transcript, timestamps, nick column, link chips | Partial | Timestamps always on, no IRC formatting, no "show formatted message". Link open/preview chips done. |
+| chat.go | Transcript, timestamps, nick column, link chips | Partial | Timestamps always on. IRC formatting is drawn (Settings, Layout turns it off). Link open/preview chips done. |
 | client.go, transport.go, relay_client.go | Client interface, transports | Done | `internal/session`. |
 | close_network.go | Close a network | Partial | Disconnect/delete live in the connection dialog; no sidebar menu. |
 | commands.go | Command dispatch | Done | See the command table. |
@@ -53,7 +53,7 @@ Status: **Done** works like the old client or better. **Partial** works with a s
 | diagnostics.go | `/netstatus` pages, ping graph | Partial | Text overview, latency summary and sparkline, capabilities, events, copyable report. No pages, picker or graph widget. |
 | event_groups.go | Grouped join/part/quit | Missing | See gap 3. |
 | filtering.go | Ignore rules | Done | `/ignore`, `/unignore`, settings dialog, nick menu. |
-| formatting.go | mIRC formatting | Missing | See gap 2. |
+| formatting.go | mIRC formatting | Done | `internal/gioui/formatting.go`. |
 | history_search.go | `/search` over the saved log | Done | Overlay with `from:`, `in:`, `net:`. |
 | injected_networks.go | Injected groups | Done | Session layer. |
 | input.go, send_chat.go | Input, completion, history, paste guard | Done | Tab completion, input history, paste review, upload review. |

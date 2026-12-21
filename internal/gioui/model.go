@@ -132,6 +132,7 @@ type App struct {
 	colorNicks    bool
 	notifyMode    string
 	linkPreviews  bool
+	plainChat     bool // draw IRC colour and style codes as plain text
 	previewer     previewer // nil means internal/preview
 	previewJobs   int
 	notifier      func(mode, title, body string)                                    // replaced in tests

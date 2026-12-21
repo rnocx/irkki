@@ -91,6 +91,16 @@ func (a *App) loadDemo() {
 	b.Add(core.Entry{Text: "* Robin waves hello", At: at(47, 40), Unread: true})
 	b.Entries[len(b.Entries)-1].Unread = true
 
+	// IRC colour and style codes, for the formatting screenshot.
+	sty := libera.State.Buffer("#styles")
+	sty.Topic = "mIRC colours and styles"
+	feed(libera, "#styles", []msg{
+		{1, 0, "Ari", "\x02bold\x02, \x1dital\x1dic, \x1funderline\x1f, \x1estrike\x1e and \x02\x1d\x1fall\x0f three plain again", false, false},
+		{1, 10, "Kai", "\x0304red\x03 \x0307orange\x03 \x0308yellow\x03 \x0309green\x03 \x0311cyan\x03 \x0312blue\x03 \x0313pink\x03 \x0302,08dark blue on yellow\x03", false, false},
+		{1, 20, "Emma", "\x0301,00black on white\x03 \x0300,04white on red\x03 \x16reverse\x16 \x04ff8800hex orange\x0f \x02\x0303,01CI passed\x0f on 4 of 4 runners", false, false},
+		{1, 30, "Jonas", "\x0304ERROR\x03 build failed: see https://ci.example.org/run/412 for the \x1flog\x1f", false, false},
+		{1, 40, "alex", "colours wrap with the text: \x0306this long magenta sentence keeps going so that it has to wrap under the message column while staying magenta all the way through the line\x03 done", false, false},
+	})
 	dev := libera.State.Buffer("#development")
 	dev.Topic = "Build, review, ship"
 	var devLines []msg
@@ -152,6 +162,9 @@ func (a *App) loadDemo() {
 		a.printWindow(w, l)
 	}
 	a.selectBuffer(libera, "#irkki")
+	if name := os.Getenv("IRKKI_GIO_DEMO_BUFFER"); name != "" {
+		a.selectBuffer(libera, name) // for screenshots of a particular buffer
+	}
 }
 
 type demoMsg = struct {

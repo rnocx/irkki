@@ -92,6 +92,7 @@ func (a *App) applyConfig(cfg core.Config) {
 	a.notifyMode = normalizeNotify(t.Notify)
 	a.loadCatchUp(t)
 	a.linkPreviews = cfg.Desktop == nil || !cfg.Desktop.HidePreviews
+	a.plainChat = cfg.Desktop != nil && cfg.Desktop.PlainChat
 	if d := cfg.Desktop; d != nil {
 		if d.Font != "" {
 			a.setFont(d.Font, d.FontSize)
@@ -325,6 +326,12 @@ func (a *App) settingsLayout(gtx layout.Context) layout.Dimensions {
 			return a.toggle(gtx, "colornicks", "Colour nicknames", func() bool { return a.colorNicks }, func(on bool) {
 				a.colorNicks = on
 				save(func(t *core.ThemeSettings) { t.ColorNicks = on })
+			})
+		}),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return a.toggle(gtx, "ircformat", "Show IRC colours and text styles (off draws them as plain text)", func() bool { return !a.plainChat }, func(on bool) {
+				a.plainChat = !on
+				a.saveDesktop(func(d *core.DesktopSettings) { d.PlainChat = !on })
 			})
 		}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {

@@ -551,9 +551,12 @@ func (a *App) layoutLine(gtx layout.Context, e core.Entry, source string, nickCo
 		bodyCol = mix(a.col.Fg, a.col.Bg, .2)
 	}
 	body := stripFormatting(l.Body)
+	raw := l.Body
 	if source != "" {
 		body = "[" + source + "] " + body
+		raw = "[" + source + "] " + raw
 	}
+	rich := !a.plainChat && hasFormatting(raw)
 	links := openurl.Find(body)
 	if len(links) > 2 {
 		links = links[:2]
@@ -606,6 +609,9 @@ func (a *App) layoutLine(gtx layout.Context, e core.Entry, source string, nickCo
 				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 					// Each row is its own selectable text: click and drag to
 					// select, Ctrl/Cmd+C to copy.
+					if rich {
+						return a.formattedText(raw, bodyCol)(gtx)
+					}
 					lbl := a.mono(chatSize, bodyCol, body)
 					lbl.Alignment = text.Start
 					lbl.State = a.selectable(key)
