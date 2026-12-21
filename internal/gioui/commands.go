@@ -5,6 +5,7 @@ package gioui
 import (
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -56,6 +57,7 @@ func (a *App) submit(text string) {
 			v.history = append(v.history, text)
 		}
 		v.histIdx, v.histScratch, v.draft = -1, "", ""
+		n.TypingStop()
 	}
 	a.comp.reset()
 	inv := command.Parse(text)
@@ -206,8 +208,7 @@ func (a *App) runCommand(inv command.Invocation) {
 			return
 		}
 		target := fields[0]
-		n.Closed.Reopen(n.State.Roster, target)
-		n.State.Buffer(target)
+		n.Open(target)
 		a.selectBuffer(n, target)
 		if inv.Name == "/msg" {
 			a.sendTo(n, target, strings.TrimSpace(strings.TrimPrefix(rest, target)), false)
@@ -234,6 +235,48 @@ func (a *App) runCommand(inv command.Invocation) {
 		default:
 			a.do(n, func(c session.Client) error { return c.SetTopic(channel, rest) })
 		}
+	case "/mute", "/hideevents":
+		a.bufferFlagCommand(inv.Name[1:], rest)
+	case "/hide":
+		if n == nil || a.sel.name == "Server" {
+			a.localNotice("/hide applies to a channel or query")
+			return
+		}
+		n.SetHidden(a.sel.name, true)
+		a.selectBuffer(n, "Server")
+	case "/move":
+		pos, err := strconv.Atoi(fields[0])
+		if n == nil || a.sel.name == "Server" || err != nil || pos < 1 {
+			a.localNotice("Usage: /move N (N is 1 or more) in a channel or query")
+			return
+		}
+		n.Move(a.sel.name, pos-1)
+	case "/ignore", "/unignore":
+		a.ignoreCommand(inv.Name == "/unignore", rest)
+	case "/typing":
+		a.typingCommand(fields)
+	case "/history":
+		if n == nil || a.sel.name == "Server" {
+			a.localNotice("/history loads older lines of a channel or query")
+			return
+		}
+		if !n.CanLoadOlder(a.sel.name) {
+			a.localNotice("No older history is available here.")
+			return
+		}
+		n.RequestHistory(a.sel.name, true)
+	case "/networks":
+		if n == nil {
+			a.localNotice("Select a network first.")
+			return
+		}
+		root := n
+		if n.Parent != nil {
+			root = a.netOf(n.Parent)
+		}
+		root.Discover()
+	case "/vault":
+		a.vaultCommand(rest)
 	case "/op", "/deop", "/voice", "/devoice", "/kick", "/ban", "/unban", "/ctcp":
 		action, _, err := irc.ParseTool(a.sel.name, inv.Normalized())
 		if err != nil {
@@ -248,4 +291,130 @@ func (a *App) runCommand(inv command.Invocation) {
 		}
 		a.localNotice(fmt.Sprintf("Unknown command %s. Type /help for the list.", inv.Name))
 	}
+}
+
+// bufferFlagCommand handles /mute and /hideevents for the buffer on screen.
+func (a *App) bufferFlagCommand(name, arg string) {
+	n, _ := a.currentBuffer()
+	if n == nil || a.sel.name == "Server" {
+		a.localNotice("/" + name + " applies to a channel or query")
+		return
+	}
+	flag, label := core.FlagMute, "Muted"
+	if name == "hideevents" {
+		flag, label = core.FlagHideEvents, "Hiding join/part/quit lines"
+	}
+	on, ok := core.ParseToggle(strings.TrimSpace(arg), n.Profile.BufferFlag(n.State.Roster, a.sel.name, flag))
+	if !ok {
+		a.localNotice("Usage: /" + name + " [on|off]")
+		return
+	}
+	n.SetFlag(a.sel.name, flag, on)
+	state := "off"
+	if on {
+		state = "on"
+	}
+	a.localNotice(label + " " + a.sel.name + ": " + state)
+}
+
+// ignoreCommand edits the ignore list, which every client shares through
+// config.toml.
+func (a *App) ignoreCommand(remove bool, rule string) {
+	n, _ := a.currentBuffer()
+	rules := a.mgr.Prefs.IgnoreRules
+	rule = strings.TrimSpace(rule)
+	if rule == "" {
+		if len(rules) == 0 {
+			a.localNotice("Nobody is ignored.")
+		} else {
+			a.localNotice("Ignoring: " + strings.Join(rules, ", "))
+		}
+		return
+	}
+	roster := irc.NewRoster()
+	if n != nil {
+		roster = n.State.Roster
+	}
+	out, ok := core.EditIgnores(roster, rules, rule, remove)
+	if !ok {
+		a.localNotice("Invalid ignore rule " + rule)
+		return
+	}
+	a.mgr.Prefs.IgnoreRules = out
+	if a.mgr.Persist {
+		go func() {
+			_ = core.UpdateConfig(func(cfg *core.Config) error { cfg.IgnoreRules = append([]string(nil), out...); return nil })
+		}()
+	}
+	if remove {
+		a.localNotice("No longer ignoring " + rule)
+	} else {
+		a.localNotice("Ignoring " + rule)
+	}
+}
+
+// typingCommand handles /typing [show|send] [on|off].
+func (a *App) typingCommand(fields []string) {
+	p := &a.mgr.Prefs
+	state := func() string {
+		return "Typing: showing " + onOff(p.ShowTyping) + ", sending " + onOff(p.SendTyping)
+	}
+	if len(fields) == 0 {
+		a.localNotice(state())
+		return
+	}
+	toggle := ""
+	if len(fields) > 1 {
+		toggle = fields[1]
+	}
+	switch strings.ToLower(fields[0]) {
+	case "show":
+		if on, ok := core.ParseToggle(toggle, p.ShowTyping); ok && len(fields) <= 2 {
+			p.ShowTyping = on
+			a.saveTyping()
+			a.localNotice(state())
+			return
+		}
+	case "send":
+		if on, ok := core.ParseToggle(toggle, p.SendTyping); ok && len(fields) <= 2 {
+			p.SendTyping = on
+			a.saveTyping()
+			a.localNotice(state())
+			return
+		}
+	}
+	a.localNotice("Usage: /typing [show|send] [on|off]")
+}
+
+func onOff(b bool) string {
+	if b {
+		return "on"
+	}
+	return "off"
+}
+
+// vaultCommand handles /vault [lock|unlock].
+func (a *App) vaultCommand(arg string) {
+	go func() {
+		_, vault, err := a.resolveStore()
+		a.update(func() {
+			switch {
+			case err != nil:
+				a.localNotice(err.Error())
+			case vault == nil:
+				a.localNotice("Passwords are kept in the system credential store; there is no vault to lock.")
+			case strings.TrimSpace(arg) == "lock":
+				vault.Lock()
+				a.localNotice("Saved passwords are locked.")
+			case strings.TrimSpace(arg) == "" || strings.TrimSpace(arg) == "unlock":
+				a.unlockVault(vault, func(ok bool) {
+					if ok {
+						a.localNotice("Saved passwords are unlocked.")
+					}
+				})
+			default:
+				a.localNotice("Usage: /vault [lock|unlock]")
+			}
+		})
+	}()
 }

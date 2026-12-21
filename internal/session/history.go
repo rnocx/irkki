@@ -38,7 +38,7 @@ func (n *Network) CanLoadOlder(buffer string) bool {
 	if n.IRC != nil && !n.IRC.HasHistory() {
 		return false
 	}
-	return len(n.State.Buffer(buffer).Entries) < HistoryLimit
+	return len(n.State.Buffer(buffer).Entries) < HistoryLimit && !n.noOlder[n.Fold(buffer)]
 }
 
 // RequestHistory asks the server for the latest lines of a buffer, or for the
@@ -52,10 +52,11 @@ func (n *Network) RequestHistory(target string, before bool) {
 		return
 	}
 	b := n.State.Buffer(target)
-	if before && len(b.Entries) >= HistoryLimit {
+	if before && (len(b.Entries) >= HistoryLimit || n.noOlder[key]) {
 		return
 	}
 	gen := n.Gen
+	n.before[key] = before
 	finish := func(err error) {
 		n.m.Update(func() {
 			if n.Gen != gen {
@@ -137,6 +138,10 @@ func (n *Network) historyBatch(batch *irc.HistoryBatch) {
 		}
 		grouped[target] = append(grouped[target], m)
 	}
+	wasBefore := batch.Target != "" && n.before[roster.Fold(batch.Target)]
+	if wasBefore && len(grouped) == 0 && !n.Closed.Has(roster, batch.Target) {
+		n.noOlder[roster.Fold(batch.Target)] = true
+	}
 	for _, target := range order {
 		delete(n.hist, roster.Fold(target))
 		b := n.State.Buffer(target)
@@ -153,6 +158,9 @@ func (n *Network) historyBatch(batch *irc.HistoryBatch) {
 			for i, e := range b.Entries {
 				if e.ID == first.ID && e.At.Equal(first.At) && e.Text == first.Text {
 					n.shift[roster.Fold(target)] += i
+					if i == 0 && n.before[roster.Fold(target)] {
+						n.noOlder[roster.Fold(target)] = true // nothing older came back
+					}
 					break
 				}
 			}

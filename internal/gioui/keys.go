@@ -50,7 +50,7 @@ func (a *App) shortcuts() []shortcut {
 // handleKeys drains the keyboard events this frame. It runs before any editor
 // is laid out so that these bindings win over the editors' own filters.
 func (a *App) handleKeys(gtx layout.Context) {
-	overlay := a.switcher.open || a.connect.open || a.notice != nil
+	overlay := a.overlayOpen()
 	sc := a.shortcuts()
 	filters := make([]event.Filter, 0, len(sc)+6)
 	for _, s := range sc {
@@ -87,6 +87,8 @@ func (a *App) handleKeys(gtx layout.Context) {
 func (a *App) dispatchKey(gtx layout.Context, ke key.Event, sc []shortcut, overlay bool) {
 	if ke.Name == key.NameEscape {
 		switch {
+		case a.prompt != nil:
+			a.closePrompt(true)
 		case a.notice != nil:
 			a.notice = nil
 			a.wantFocus = true

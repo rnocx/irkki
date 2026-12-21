@@ -85,7 +85,9 @@ type App struct {
 	mentions        []mentionLine
 
 	store    credentials.Store
+	vault    *credentials.Vault
 	storeErr error
+	prompt   *promptState
 
 	demo bool
 }

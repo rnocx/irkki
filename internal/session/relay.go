@@ -348,6 +348,9 @@ func (n *Network) relayBuffer(b relay.Buffer, older bool) {
 		for i, e := range buf.Entries {
 			if e.ID == first.ID {
 				group.shift[group.Fold(target)] += i
+				if i == 0 && older {
+					group.noOlder[group.Fold(target)] = true
+				}
 				break
 			}
 		}

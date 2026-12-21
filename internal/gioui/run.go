@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"image/color"
 	"os"
+	"strings"
 
 	"gioui.org/app"
 	"gioui.org/io/key"
@@ -24,14 +25,21 @@ import (
 
 // Options configures Run.
 type Options struct {
+	// CrashReport is what the previous run left in crash.log, and CrashPath
+	// where it is kept. A non-empty report is shown on start.
+	CrashReport, CrashPath string
+
 	// Demo fills the window with fake networks instead of connecting. It is
 	// meant for screenshots and is enabled with IRKKI_GIO_DEMO=1.
 	Demo bool
 }
 
 // Run opens the window and blocks until it is closed.
-func Run() error {
-	opts := Options{Demo: os.Getenv("IRKKI_GIO_DEMO") != ""}
+func Run(opts Options) error {
+	opts.Demo = opts.Demo || os.Getenv("IRKKI_GIO_DEMO") != ""
+	// The application ID is the Wayland app_id and X11 class, which is how the
+	// desktop entry (and so the launcher icon) is matched to the window.
+	app.ID = "local.irkki.irc"
 	a, err := New(opts)
 	if err != nil {
 		return err
@@ -54,6 +62,9 @@ func New(opts Options) (*App, error) {
 		return nil, err
 	}
 	a.demo = opts.Demo
+	if strings.TrimSpace(opts.CrashReport) != "" {
+		a.showCrash(opts.CrashReport, opts.CrashPath)
+	}
 	if !opts.Demo {
 		a.mgr.Persist, a.mgr.LogHistory = true, true
 	}
@@ -96,6 +107,10 @@ func newApp() (*App, error) {
 }
 
 func (a *App) loop() error {
+	if !a.demo {
+		// Opening the credential store can probe the OS keychain for a while.
+		go func() { _, _, _ = a.resolveStore(); a.update(func() {}) }()
+	}
 	w := new(app.Window)
 	w.Option(app.Title("Irkki"), app.Size(unit.Dp(1280), unit.Dp(800)), app.MinSize(unit.Dp(640), unit.Dp(400)))
 	a.win.Store(w)
@@ -131,13 +146,23 @@ func (a *App) frame(gtx layout.Context) layout.Dimensions {
 		gtx.Execute(key.FocusCmd{Tag: &a.input})
 		a.wantFocus = false
 	}
+	if a.prompt == nil {
+		for _, n := range a.networks() {
+			if n.NeedTOTP {
+				a.promptTOTP(n)
+				break
+			}
+		}
+	}
 	if a.plus.Clicked(gtx) {
 		a.openConnect("")
 	}
 	return a.layoutRoot(gtx)
 }
 
-func (a *App) overlayOpen() bool { return a.switcher.open || a.connect.open || a.notice != nil }
+func (a *App) overlayOpen() bool {
+	return a.switcher.open || a.connect.open || a.notice != nil || a.prompt != nil
+}
 
 // handleInput consumes editor events of the message box.
 func (a *App) handleInput(gtx layout.Context) {
@@ -149,8 +174,13 @@ func (a *App) handleInput(gtx layout.Context) {
 		if !ok {
 			return
 		}
-		if _, ok := ev.(widget.SubmitEvent); ok {
+		switch ev.(type) {
+		case widget.SubmitEvent:
 			a.submitInput()
+		case widget.ChangeEvent:
+			if n, _ := a.currentBuffer(); n != nil && !strings.HasPrefix(a.input.Text(), "/") {
+				n.TypingInput(a.sel.name, a.input.Text())
+			}
 		}
 	}
 }

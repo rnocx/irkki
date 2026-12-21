@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"image"
 	"strings"
+	"time"
 
 	"gioui.org/f32"
 	"gioui.org/layout"
@@ -48,6 +49,8 @@ func (a *App) layoutRoot(gtx layout.Context) layout.Dimensions {
 	}
 	dims := main(gtx)
 	switch {
+	case a.prompt != nil:
+		a.layoutPrompt(gtx)
 	case a.notice != nil:
 		a.layoutNotice(gtx)
 	case a.connect.open:
@@ -77,6 +80,9 @@ func (a *App) sidebarRows() []sbRow {
 		for _, name := range n.Buffers() {
 			b := n.State.Buffer(name)
 			unread, hl := bufferCounts(b)
+			if n.Muted(name) {
+				unread = 0 // a muted buffer shows mentions only
+			}
 			rows = append(rows, sbRow{net: n, name: name, key: "buf:" + n.ID + "\x00" + n.State.Roster.Fold(name), unread: unread, hl: hl})
 		}
 	}
@@ -245,8 +251,26 @@ func (a *App) layoutCenter(gtx layout.Context) layout.Dimensions {
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(a.layoutHeader),
 		layout.Flexed(1, a.layoutTranscript),
+		layout.Rigid(a.layoutTyping),
 		layout.Rigid(a.layoutInput),
 	)
+}
+
+// layoutTyping shows who is typing in the buffer, in a row that is always
+// reserved so the transcript does not jump.
+func (a *App) layoutTyping(gtx layout.Context) layout.Dimensions {
+	text := ""
+	if n, _ := a.currentBuffer(); n != nil {
+		text = n.TypingLine(a.sel.name, time.Now())
+	}
+	return layout.Inset{Left: 26, Top: 2, Bottom: 0}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		h := gtx.Dp(16)
+		gtx.Constraints.Min.Y, gtx.Constraints.Max.Y = h, h
+		if text == "" {
+			return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, h)}
+		}
+		return oneLine(a.sans(12, a.col.Muted, text)).Layout(gtx)
+	})
 }
 
 func (a *App) bufferTitle() (title, sub string) {
@@ -256,6 +280,9 @@ func (a *App) bufferTitle() (title, sub string) {
 	}
 	switch {
 	case a.sel.name == "Server":
+		if n.UpstreamState != "" {
+			return n.Label(), n.Status + " · upstream " + n.UpstreamState
+		}
 		return n.Label(), n.Status
 	case isChannel(a.sel.name):
 		return a.sel.name, b.Topic
@@ -284,8 +311,9 @@ func (a *App) layoutHeader(gtx layout.Context) layout.Dimensions {
 
 // visibleEntries returns the indexes of the entries to show, honouring the
 // join/part/quit toggle, caching the answer per buffer.
-func (a *App) visibleEntries(v *bufView, b *core.Buffer) []int {
-	key := visKey{n: len(b.Entries), hideEvents: !a.showEvents}
+func (a *App) visibleEntries(v *bufView, b *core.Buffer, quiet bool) []int {
+	hide := !a.showEvents || quiet
+	key := visKey{n: len(b.Entries), hideEvents: hide}
 	if len(b.Entries) > 0 {
 		key.first = b.Entries[0].At
 	}
@@ -294,7 +322,7 @@ func (a *App) visibleEntries(v *bufView, b *core.Buffer) []int {
 	}
 	v.visible = v.visible[:0]
 	for i, e := range b.Entries {
-		if !a.showEvents && e.Kind.Hideable() {
+		if hide && e.Kind.Hideable() {
 			continue
 		}
 		v.visible = append(v.visible, i)
@@ -312,12 +340,20 @@ func (a *App) layoutTranscript(gtx layout.Context) layout.Dimensions {
 	}
 	n, b := a.currentBuffer()
 	v := n.view(a.sel.name)
-	idx := a.visibleEntries(v, b)
+	idx := a.visibleEntries(v, b, n.Quiet(a.sel.name))
 	cols := nickColumn(b.Entries)
 	return inset(18, 6, 12, 6, func(gtx layout.Context) layout.Dimensions {
 		// A transcript that fits is drawn from the top; once it overflows the
 		// list follows the newest line, like the earlier Fyne client.
 		v.list.ScrollToEnd = !v.fits
+		if s := n.TakeShift(a.sel.name); s > 0 {
+			// Older lines arrived above the view: keep the same lines on screen.
+			v.list.Position.First += s
+			v.visFor = visKey{}
+		}
+		if p := v.list.Position; p.First == 0 && p.Offset == 0 && len(b.Entries) > 0 && n.CanLoadOlder(a.sel.name) && !n.HistoryPending(a.sel.name) {
+			n.RequestHistory(a.sel.name, true)
+		}
 		viewport := gtx.Constraints.Max.Y
 		defer func() {
 			p := v.list.Position

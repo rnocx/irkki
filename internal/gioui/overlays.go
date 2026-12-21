@@ -7,9 +7,11 @@ import (
 	"encoding/hex"
 	"errors"
 	"image"
+	"io"
 	"net"
 	"strings"
 
+	"gioui.org/io/clipboard"
 	"gioui.org/io/event"
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
@@ -20,6 +22,8 @@ import (
 	"gioui.org/widget/material"
 
 	"github.com/rnocx/irkki/internal/core"
+	"github.com/rnocx/irkki/internal/crashlog"
+	"github.com/rnocx/irkki/internal/credentials"
 )
 
 // modal draws a panel over a dimmed window. A press outside the panel is
@@ -64,7 +68,25 @@ func (a *App) modal(gtx layout.Context, width unit.Dp, top unit.Dp, content layo
 
 type noticeState struct {
 	title, text string
-	ok          widget.Clickable
+	// copyText, when set, adds a Copy button that puts it on the clipboard.
+	copyText string
+	ok, copy widget.Clickable
+	mono     bool
+}
+
+// showCrash tells the user the last run ended in a crash and where the report is.
+func (a *App) showCrash(report, path string) {
+	lines := strings.Split(strings.TrimSpace(crashlog.Excerpt(report, path)), "\n")
+	shown := lines
+	if len(shown) > 14 {
+		shown = append(shown[:14:14], "…")
+	}
+	a.notice = &noticeState{
+		title:    "Irkki closed unexpectedly last time",
+		text:     "This is what it recorded. The full report is saved to " + path + ".1\n\n" + strings.Join(shown, "\n"),
+		copyText: crashlog.Excerpt(report, path),
+		mono:     true,
+	}
 }
 
 func (a *App) showNotice(title, text string) { a.notice = &noticeState{title: title, text: text} }
@@ -76,14 +98,35 @@ func (a *App) layoutNotice(gtx layout.Context) {
 		a.wantFocus = true
 		return
 	}
-	if a.modal(gtx, 440, 180, func(gtx layout.Context) layout.Dimensions {
+	if n.copy.Clicked(gtx) {
+		gtx.Execute(clipboard.WriteCmd{Type: "application/text", Data: io.NopCloser(strings.NewReader(n.copyText))})
+	}
+	width := unit.Dp(440)
+	if n.mono {
+		width = 760
+	}
+	if a.modal(gtx, width, 120, func(gtx layout.Context) layout.Dimensions {
+		body := a.sans(14, a.col.Fg, n.text)
+		if n.mono {
+			body = a.mono(12, a.col.Fg, n.text)
+		}
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			layout.Rigid(a.bold(16, a.col.Fg, n.title).Layout),
 			layout.Rigid(spacer(0, 10)),
-			layout.Rigid(a.sans(14, a.col.Fg, n.text).Layout),
+			layout.Rigid(body.Layout),
 			layout.Rigid(spacer(0, 16)),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return layout.E.Layout(gtx, a.button(&n.ok, "OK", true))
+				return layout.E.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return layout.Flex{}.Layout(gtx,
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							if n.copyText == "" {
+								return layout.Dimensions{}
+							}
+							return layout.Inset{Right: 8}.Layout(gtx, a.button(&n.copy, "Copy", false))
+						}),
+						layout.Rigid(a.button(&n.ok, "OK", true)),
+					)
+				})
 			}),
 		)
 	}) {
@@ -386,8 +429,34 @@ func (a *App) submitConnect(connect bool) {
 	}
 	secret := c.pass.Text()
 	c.busy = true
+	needStore := p.RememberPassword || old.RememberPassword
 	go func() {
-		err := a.persistProfile(old, &p, &secret, connect)
+		store, vault, storeErr := a.resolveStore()
+		a.update(func() {
+			fail := func(msg string) { c.busy, c.err = false, msg }
+			switch {
+			case needStore && storeErr != nil:
+				fail(storeErr.Error())
+			case needStore && vault != nil && !vault.Unlocked():
+				a.unlockVault(vault, func(ok bool) {
+					if !ok {
+						fail("Saved passwords are locked, so the password was not saved.")
+						return
+					}
+					a.finishConnect(old, p, secret, connect, store)
+				})
+			default:
+				a.finishConnect(old, p, secret, connect, store)
+			}
+		})
+	}()
+}
+
+// finishConnect writes the profile and password, then connects if asked.
+func (a *App) finishConnect(old, p core.Profile, secret string, connect bool, store credentials.Store) {
+	c := &a.connect
+	go func() {
+		err := a.persistProfile(store, old, &p, &secret, connect)
 		a.update(func() {
 			c.busy = false
 			if err != nil {
@@ -407,20 +476,7 @@ func (a *App) submitConnect(connect bool) {
 
 // persistProfile writes the profile (and, if asked, its password) to the
 // config file and credential store. It blocks, so it runs off the UI goroutine.
-func (a *App) persistProfile(old core.Profile, p *core.Profile, secret *string, connect bool) error {
-	a.mgr.Lock()
-	store, storeErr := a.store, a.storeErr
-	a.mgr.Unlock()
-	if store == nil && storeErr == nil {
-		s, _, err := core.ResolveCredentialStore()
-		a.mgr.Lock()
-		a.store, a.storeErr = s, err
-		store, storeErr = s, err
-		a.mgr.Unlock()
-	}
-	if store == nil && (p.RememberPassword || old.RememberPassword) && storeErr != nil {
-		return storeErr
-	}
+func (a *App) persistProfile(store credentials.Store, old core.Profile, p *core.Profile, secret *string, connect bool) error {
 	change, err := core.StageCredentials(store, old, p, secret, connect)
 	if err != nil {
 		return err
@@ -560,7 +616,7 @@ func (a *App) layoutConnect(gtx layout.Context) {
 			a.formRow("Nickname", a.field(&c.nick, "nickname")),
 			a.formRow("Account username", a.field(&c.sasl, "SASL account (optional)")),
 			a.formRow("Account password", a.field(&c.pass, passHint(c))),
-			a.formRow("", a.check(&c.remember, "Save password in the system credential store")),
+			a.formRow("", a.check(&c.remember, "Save password in the "+a.storeName())),
 			a.formRow("Autojoin", a.field(&c.channels, "#channel #other")),
 			a.formRow("", a.check(&c.reconnect, "Reconnect after connection loss")),
 			func(gtx layout.Context) layout.Dimensions {

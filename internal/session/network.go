@@ -70,6 +70,8 @@ type Network struct {
 	syncs   map[string]*core.ReadSync
 	hist    map[string]time.Time // history requests in flight, by folded buffer
 	shift   map[string]int
+	noOlder map[string]bool
+	before  map[string]bool // history requests that asked for older lines
 	joinKey map[string]string
 	flags   saveState
 
@@ -141,6 +143,8 @@ func (n *Network) reset(p core.Profile) {
 	n.syncs = map[string]*core.ReadSync{}
 	n.hist = map[string]time.Time{}
 	n.shift = map[string]int{}
+	n.noOlder = map[string]bool{}
+	n.before = map[string]bool{}
 	if n.joinKey == nil {
 		n.joinKey = map[string]string{}
 	}
