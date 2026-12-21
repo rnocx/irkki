@@ -32,7 +32,8 @@ func (a *App) shortcuts() []shortcut {
 	// The rest follow the configured key bindings (/keybinds).
 	list = append(list, a.boundShortcuts()...)
 	list = append(list, a.scriptKeyShortcuts()...)
-	list = append(list, shortcut{"C", key.ModShortcut | key.ModShift, func(a *App) { a.copyNext = true }})
+	// Copies the whole buffer. It cannot be Ctrl+Shift+C: that opens Connections.
+	list = append(list, shortcut{"L", key.ModShortcut | key.ModShift, func(a *App) { a.copyNext = true }})
 	return list
 }
 

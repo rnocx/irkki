@@ -95,7 +95,8 @@ Irkki keeps its files in a `irkki` folder under Go's `os.UserConfigDir()`. That'
 | File | Contents |
 | --- | --- |
 | `config.toml` | Profiles, bind host, highlight keywords, theme/layout choices, buffer order, closed buffers, and read markers |
-| `terminal-keybindings.json` | Custom key bindings |
+| `terminal-keybindings.json` | Custom key bindings for the terminal client |
+| `desktop-keybindings.json` | Custom key bindings for the desktop client |
 | `history.db` | Searchable log of chat lines from direct IRC networks (SQLite, mode `0600`). See [Chat history](#chat-history) |
 
 Writes are atomic and, on Unix, use mode `0600`. Passwords, API tokens, TOTP codes, and SSH secrets never touch disk. Chat lines are saved to `history.db` unless you turn that off. Existing `connections.json` and `terminal-appearance.json` files are read as a compatibility fallback; new writes use `config.toml`.

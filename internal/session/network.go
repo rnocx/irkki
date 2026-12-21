@@ -82,8 +82,8 @@ type Network struct {
 	// Diag records connection events and link statistics for /netstatus.
 	Diag core.Diagnostics
 	// List is the channel list being gathered by /list, or the last one.
-	List *ChannelList
-	disco  *discovery
+	List  *ChannelList
+	disco *discovery
 }
 
 type saveState struct {
