@@ -38,6 +38,21 @@ type relayState struct {
 	// parked holds buffers the relay listed that the user had closed. They stay
 	// hidden until reopened, so a reconnect doesn't resurrect every old chat.
 	parked map[relay.ID]relay.Buffer
+	// names maps relay buffer ids to their network id and buffer name, for the
+	// reader goroutine, which cannot take the manager lock to ask.
+	names sync.Map
+}
+
+type relayName struct{ netID, name string }
+
+// lookup is the RelayBuffer of this session.
+func (rs *relayState) lookup(id relay.ID) (string, string, bool) {
+	v, ok := rs.names.Load(id)
+	if !ok {
+		return "", "", false
+	}
+	r := v.(relayName)
+	return r.netID, r.name, true
 }
 
 func (n *Network) dialRelay(ctx context.Context, gen int, p core.Profile, password, totp string) {
@@ -64,13 +79,15 @@ func (n *Network) dialRelay(ctx context.Context, gen int, p core.Profile, passwo
 		return
 	}
 	stale := false
+	var names *relayState
 	n.m.Update(func() {
 		if n.Gen != gen || ctx.Err() != nil {
 			stale = true
 			return
 		}
 		n.Relay = client
-		n.relayS = &relayState{session: client, owner: n, bindings: map[relay.ID]*binding{}, groups: map[string]*Network{}, refresh: map[relay.ID]bool{}}
+		names = &relayState{session: client, owner: n, bindings: map[relay.ID]*binding{}, groups: map[string]*Network{}, refresh: map[relay.ID]bool{}}
+		n.relayS = names
 		n.Client = n.newRelayClient(true)
 		n.Ready = true
 		n.Retry.Reset()
@@ -91,8 +108,17 @@ func (n *Network) dialRelay(ctx context.Context, gen int, p core.Profile, passwo
 	}
 	events := make(chan relay.Event, 64)
 	go client.Run(events)
+	hooks := n.m.Hooks
 	for e := range events {
 		e := e
+		// Script filters run on this goroutine, so a slow script never stalls
+		// the window.
+		if e.Err == nil && hooks != nil && names != nil {
+			var drop bool
+			if e.Response, drop = hooks.FilterRelay(names.lookup, e.Response); drop {
+				continue
+			}
+		}
 		n.m.Update(func() {
 			if n.Gen != gen || ctx.Err() != nil {
 				return
@@ -309,6 +335,7 @@ func (n *Network) relayBuffer(b relay.Buffer, older bool) {
 		c.bind(target, b)
 	}
 	rs.bindings[b.ID] = &binding{group, target, b}
+	rs.names.Store(b.ID, relayName{group.Profile.ID, target})
 	if nick := b.Local["nick"]; nick != "" {
 		group.State.Nick = nick
 	}
@@ -499,6 +526,7 @@ func (n *Network) relayClosed(id relay.ID) {
 		c.forget(bd.target)
 	}
 	delete(rs.bindings, id)
+	rs.names.Delete(id)
 }
 
 // refreshRelayBuffer re-reads a buffer's nicklist. Deltas are not trusted: the

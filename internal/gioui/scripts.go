@@ -14,6 +14,7 @@ import (
 
 	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/irc"
+	"github.com/rnocx/irkki/internal/relay"
 	"github.com/rnocx/irkki/internal/script"
 	"github.com/rnocx/irkki/internal/scripthost"
 	"github.com/rnocx/irkki/internal/session"
@@ -213,6 +214,18 @@ func (h scriptHooks) FilterIRC(netID, network string, m irc.Message) (irc.Messag
 		return m, false
 	}
 	return scripthost.FilterIRC(sc.mgr, sc.ctx.Load().Net(netID), m)
+}
+
+func (h scriptHooks) FilterRelay(buffer session.RelayBuffer, r relay.Response) (relay.Response, bool) {
+	sc := &h.a.scripts
+	return scripthost.FilterRelay(sc.mgr, func(id relay.ID) (*script.NetContext, string, bool) {
+		netID, name, ok := buffer(id)
+		if !ok {
+			return nil, "", false
+		}
+		nc := sc.ctx.Load().Net(netID)
+		return nc, name, nc != nil
+	}, r)
 }
 
 func (h scriptHooks) Emit(event string, fields map[string]any) { h.a.scripts.mgr.Emit(event, fields) }

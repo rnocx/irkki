@@ -169,3 +169,31 @@ func TestRelayOlderLinesMerge(t *testing.T) {
 		t.Error("older lines did not report a scroll shift")
 	}
 }
+
+// The reader goroutine finds a relay buffer's network and name without the
+// manager lock, which is what a script filter needs to rewrite a live line.
+func TestRelayBufferLookupForFilters(t *testing.T) {
+	m, n, _ := relayNetwork(t)
+	m.Lock()
+	local := map[string]string{"plugin": "irc", "server": "libera", "nick": "me", "channel": "#go", "type": "channel"}
+	n.relayResponse(relay.Response{Type: "buffers", Body: body(t, []relay.Buffer{
+		{ID: 2, Name: "irc.libera.#go", ShortName: "#go", Local: local, LastRead: -1},
+	})})
+	child := m.Network("r1/relay/irc:libera")
+	m.Unlock()
+	netID, name, ok := n.relayS.lookup(2)
+	if !ok || netID != child.ID || name != "#go" {
+		t.Fatalf("lookup = %q %q %v", netID, name, ok)
+	}
+	h := &fakeHooks{}
+	line := relay.Line{Message: "buy spam", Displayed: true}
+	if _, drop := h.FilterRelay(n.relayS.lookup, relay.Response{Event: "buffer_line_added", BufferID: 2, Body: body(t, line)}); !drop {
+		t.Error("the filter should see the buffer and drop the line")
+	}
+	m.Lock()
+	n.relayClosed(2)
+	m.Unlock()
+	if _, _, ok := n.relayS.lookup(2); ok {
+		t.Error("closed buffer still resolves")
+	}
+}

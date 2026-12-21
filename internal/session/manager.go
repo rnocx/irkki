@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"github.com/rnocx/irkki/internal/irc"
+	"github.com/rnocx/irkki/internal/relay"
 	"sort"
 	"strings"
 	"sync"
@@ -20,6 +21,9 @@ type Prefs struct {
 	SendTyping     bool
 }
 
+// RelayBuffer resolves a relay buffer id to the network and buffer it shows.
+type RelayBuffer func(relay.ID) (netID, name string, ok bool)
+
 // Hooks lets a frontend's scripting engine see traffic. It is optional and must
 // be set before any network connects.
 type Hooks interface {
@@ -28,6 +32,10 @@ type Hooks interface {
 	// freeze the window. It returns the (possibly rewritten) message and
 	// whether to drop it.
 	FilterIRC(netID, network string, m irc.Message) (irc.Message, bool)
+	// FilterRelay is FilterIRC for a live line from a WeeChat relay or
+	// Injected session. buffer finds the network id and buffer name of a relay
+	// buffer; it is safe to call from the reader goroutine.
+	FilterRelay(buffer RelayBuffer, r relay.Response) (relay.Response, bool)
 	// Emit reports a notification event such as "connect" or "disconnect". It
 	// may be called with the lock held and must not block.
 	Emit(event string, fields map[string]any)

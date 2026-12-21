@@ -3,9 +3,12 @@
 package gioui
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/rnocx/irkki/internal/relay"
 	"github.com/rnocx/irkki/internal/script"
 )
 
@@ -115,4 +118,31 @@ func TestScriptOTRHostRunsControlAndReportsInTheBuffer(t *testing.T) {
 	// With no session the host says so instead of acting.
 	a.scripts.ctx.Store(&script.Context{})
 	scriptHost{a}.OTR("nowhere", "alice", "status", "")
+}
+
+func TestScriptHooksFilterRelayLines(t *testing.T) {
+	a, n, _ := scriptApp(t, map[string]string{"filter.lua": filterScript})
+	waitFor(t, a, "scripts idle", func() bool { return !a.scripts.busy })
+	a.mgr.Lock()
+	a.scriptCommand("/script load filter")
+	a.mgr.Unlock()
+	waitFor(t, a, "loaded", func() bool { return !a.scripts.busy && a.scripts.mgr.Wants("message") })
+	a.mgr.Lock()
+	a.refreshScriptContext()
+	a.mgr.Unlock()
+	lookup := func(relay.ID) (string, string, bool) { return n.Profile.ID, "#go", true }
+	send := func(text string) (relay.Response, bool) {
+		line := relay.Line{Date: time.Now().Format(time.RFC3339Nano), Prefix: "bob", Message: text, Displayed: true, Tags: []string{"irc_privmsg", "nick_bob"}}
+		body, _ := json.Marshal(line)
+		return scriptHooks{a}.FilterRelay(lookup, relay.Response{Type: "line", Event: "buffer_line_added", BufferID: 2, Body: body})
+	}
+	if _, drop := send("buy spam"); !drop {
+		t.Error("spam from the relay should be dropped")
+	}
+	r, drop := send("a foo line")
+	var line relay.Line
+	_ = json.Unmarshal(r.Body, &line)
+	if drop || !strings.Contains(line.Message, "a bar line") {
+		t.Errorf("rewrite: drop=%v message=%q", drop, line.Message)
+	}
 }

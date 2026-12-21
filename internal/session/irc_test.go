@@ -1,6 +1,7 @@
 package session
 
 import (
+	"encoding/json"
 	"strings"
 	"sync"
 	"testing"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/irc"
+	"github.com/rnocx/irkki/internal/relay"
 )
 
 const ircv3 = "message-tags server-time batch draft/chathistory draft/read-marker echo-message"
@@ -176,6 +178,20 @@ func (h *fakeHooks) FilterIRC(netID, network string, m irc.Message) (irc.Message
 		m.Params = []string{m.Params[0], strings.ReplaceAll(m.Params[1], "foo", "bar")}
 	}
 	return m, false
+}
+
+func (h *fakeHooks) FilterRelay(buffer RelayBuffer, r relay.Response) (relay.Response, bool) {
+	if r.Event != "buffer_line_added" {
+		return r, false
+	}
+	if _, name, ok := buffer(r.BufferID); !ok || name == "" {
+		return r, false
+	}
+	var line relay.Line
+	if json.Unmarshal(r.Body, &line) == nil && strings.Contains(line.Message, "spam") {
+		return r, true
+	}
+	return r, false
 }
 
 func (h *fakeHooks) Emit(event string, fields map[string]any) {
