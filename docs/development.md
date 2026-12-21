@@ -137,7 +137,7 @@ Published releases are available at [github.com/rnocx/irkki/releases](https://gi
 
 ## Icon and installers
 
-The icon is `packaging/irkki.svg`. After editing it, `go run packaging/mkicons.go` regenerates `packaging/icons/*.png`, `packaging/irkki.ico`, `packaging/irkki.icns` and `cmd/irkki/icon.png`, which the GUI embeds and sets as its window icon. Commit the generated files.
+The icon is `packaging/irkki.svg`. After editing it, `go run packaging/mkicons.go` regenerates `packaging/icons/*.png`, `packaging/irkki.ico`, and `packaging/irkki.icns`. Then run `go generate ./cmd/irkki`, which turns the `.ico` into `cmd/irkki/rsrc_windows_amd64.syso`, the icon resource Windows executables carry (it needs network access the first time, to fetch `go-winres`). Commit the generated files. Gio has no window-icon API, so each platform gets its icon from its package: the `.syso` on Windows, `Irkki.icns` in `Irkki.app` on macOS, and the desktop entry plus hicolor icons on Linux.
 
 `scripts/install.sh` (Linux, macOS) and `scripts/install.ps1` (Windows) build `irkki` with the desktop client from a checkout, or take a finished binary with `--binary` / `-Binary`, and put it in place with the icon. `scripts/release.sh` builds with `CGO_ENABLED=0` so it can cross-compile, which leaves the Gio client out. Terminal-only release binaries print an error for `--gui`. Desktop-enabled builds choose the GUI when launched without a terminal, while app bundles explicitly launch with `--gui`.
 

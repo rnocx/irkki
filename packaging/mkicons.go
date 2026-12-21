@@ -1,7 +1,8 @@
 //go:build ignore
 
 // mkicons renders irkki.svg to the PNG sizes the packaging needs, plus the
-// Windows .ico and macOS .icns files and the copy the GUI embeds.
+// Windows .ico and macOS .icns files. The Windows executable resource is made
+// from the .ico by go generate ./cmd/irkki.
 //
 //	go run packaging/mkicons.go
 package main
@@ -45,7 +46,6 @@ func main() {
 		pngs[size] = buf.Bytes()
 		write(name, pngs[size])
 	}
-	write("cmd/irkki/icon.png", pngs[256])
 	write("packaging/irkki.ico", ico(pngs, 16, 32, 48, 64, 128, 256))
 	write("packaging/irkki.icns", icns(pngs))
 }
