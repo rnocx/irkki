@@ -88,6 +88,3 @@ func (n *Network) ShowRetry(delay time.Duration, attempt int, paused bool) {
 	}
 	n.Status = fmt.Sprintf("Disconnected · reconnect in %ds", int(delay.Seconds()))
 }
-
-// AttemptCount is how many reconnects the current outage has tried.
-func (n *Network) AttemptCount() int { return n.Retry.Attempts }
