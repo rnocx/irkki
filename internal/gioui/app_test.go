@@ -85,9 +85,9 @@ func waitFor(t *testing.T, a *App, what string, cond func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		a.mu.Lock()
+		a.mgr.Lock()
 		ok := cond()
-		a.mu.Unlock()
+		a.mgr.Unlock()
 		if ok {
 			return
 		}
@@ -103,31 +103,31 @@ func TestConnectJoinChatAndCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := core.Profile{ID: "t1", Name: "Test", Address: srv.ln.Addr().String(), Nick: "tester", DisableTLS: true, Channels: []string{"#go"}}
-	a.mu.Lock()
+	a.mgr.Lock()
 	a.connectProfile(p, "")
-	n := a.nets[0]
-	a.mu.Unlock()
-	t.Cleanup(func() { a.mu.Lock(); a.disconnect(n); a.mu.Unlock() })
+	n := a.networks()[0]
+	a.mgr.Unlock()
+	t.Cleanup(func() { a.mgr.Lock(); a.disconnect(n); a.mgr.Unlock() })
 
-	waitFor(t, a, "registration", func() bool { return n.ready })
-	waitFor(t, a, "autojoin", func() bool { return len(n.state.Roster.Members("#go")) == 3 })
+	waitFor(t, a, "registration", func() bool { return n.Ready })
+	waitFor(t, a, "autojoin", func() bool { return len(n.State.Roster.Members("#go")) == 3 })
 
 	// The server speaks in the channel: it must land in the buffer, unread,
 	// with a mention flag, and show in the Mentions view.
-	a.mu.Lock()
+	a.mgr.Lock()
 	a.selectBuffer(n, "Server")
-	a.mu.Unlock()
+	a.mgr.Unlock()
 	srv.send(":bob!b@h PRIVMSG #go :tester: hello there")
 	waitFor(t, a, "message", func() bool {
-		for _, e := range n.state.Buffer("#go").Entries {
+		for _, e := range n.State.Buffer("#go").Entries {
 			if strings.Contains(e.Text, "hello there") {
 				return true
 			}
 		}
 		return false
 	})
-	a.mu.Lock()
-	b := n.state.Buffer("#go")
+	a.mgr.Lock()
+	b := n.State.Buffer("#go")
 	if b.Highlights != 1 || len(a.collectMentions()) != 1 {
 		t.Errorf("mention not tracked: highlights=%d mentions=%d", b.Highlights, len(a.collectMentions()))
 	}
@@ -139,34 +139,34 @@ func TestConnectJoinChatAndCommands(t *testing.T) {
 	// Typed chat goes to the server and is echoed locally (no echo-message here).
 	a.submit("hi bob")
 	a.submit("/me waves")
-	a.mu.Unlock()
+	a.mgr.Unlock()
 	waitFor(t, a, "own lines", func() bool { return len(b.Entries) >= 3 })
 	waitFor(t, a, "server got chat", func() bool {
 		return srv.received("PRIVMSG #go :hi bob") && srv.received("PRIVMSG #go :\x01ACTION waves")
 	})
-	a.mu.Lock()
+	a.mgr.Lock()
 	var texts []string
 	for _, e := range b.Entries {
 		texts = append(texts, e.Text)
 	}
-	a.mu.Unlock()
+	a.mgr.Unlock()
 	if joined := strings.Join(texts, "|"); !strings.Contains(joined, "<tester> hi bob") || !strings.Contains(joined, "* tester waves") {
 		t.Errorf("local echo missing: %q", joined)
 	}
 
 	// Slash commands go through the shared registry.
-	a.mu.Lock()
+	a.mgr.Lock()
 	a.submit("/join #extra")
 	a.submit("/help")
 	a.submit("/nosuch")
 	a.submit("/list-buffers-not-real")
-	a.mu.Unlock()
+	a.mgr.Unlock()
 	waitFor(t, a, "JOIN sent", func() bool { return srv.received("JOIN #extra") })
 	waitFor(t, a, "join focus", func() bool { return a.sel.name == "#extra" })
-	a.mu.Lock()
-	defer a.mu.Unlock()
+	a.mgr.Lock()
+	defer a.mgr.Unlock()
 	var all []string
-	for _, e := range n.state.Buffer("#go").Entries {
+	for _, e := range n.State.Buffer("#go").Entries {
 		all = append(all, e.Text)
 	}
 	if text := strings.Join(all, "\n"); !strings.Contains(text, "/join") || !strings.Contains(text, "Unknown command /nosuch") {
@@ -180,8 +180,8 @@ func TestHistoryAndSwitching(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.loadDemo()
-	a.mu.Lock()
-	defer a.mu.Unlock()
+	a.mgr.Lock()
+	defer a.mgr.Unlock()
 	refs := a.allBuffers()
 	if len(refs) < 5 || refs[0].name != "Server" {
 		t.Fatalf("buffers: %+v", refs)
@@ -215,7 +215,7 @@ func TestHistoryAndSwitching(t *testing.T) {
 	if a.sel.name != "Server" {
 		t.Errorf("close: %q", a.sel.name)
 	}
-	for _, name := range refs[0].net.bufferNames() {
+	for _, name := range refs[0].net.Buffers() {
 		if name == "#irkki" {
 			t.Error("closed buffer still listed")
 		}

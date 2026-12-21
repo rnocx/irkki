@@ -19,6 +19,7 @@ import (
 
 	"github.com/rnocx/irkki/internal/appearance"
 	"github.com/rnocx/irkki/internal/core"
+	"github.com/rnocx/irkki/internal/session"
 )
 
 // Options configures Run.
@@ -53,6 +54,9 @@ func New(opts Options) (*App, error) {
 		return nil, err
 	}
 	a.demo = opts.Demo
+	if !opts.Demo {
+		a.mgr.Persist, a.mgr.LogHistory = true, true
+	}
 	if opts.Demo {
 		a.loadDemo()
 		return a, nil
@@ -61,11 +65,12 @@ func New(opts Options) (*App, error) {
 	if err != nil && !core.MissingProfiles(err) {
 		return nil, fmt.Errorf("cannot read configuration: %w", err)
 	}
+	a.mgr.Prefs = prefsOf(cfg)
 	a.addSavedProfiles(cfg.Profiles)
-	if len(a.nets) == 0 {
+	if len(a.networks()) == 0 {
 		a.openConnect("")
 	} else {
-		a.selectBuffer(a.nets[0], "Server")
+		a.selectBuffer(a.networks()[0], "Server")
 	}
 	return a, nil
 }
@@ -74,6 +79,7 @@ func New(opts Options) (*App, error) {
 func newApp() (*App, error) {
 	pal := appearance.DefaultPalette
 	a := &App{
+		wrap:        map[*session.Network]*network{},
 		col:         newColors(pal),
 		showBuffers: true, showNicks: true, showEvents: true,
 		clicks: map[string]*widget.Clickable{},
@@ -83,6 +89,7 @@ func newApp() (*App, error) {
 		return nil, err
 	}
 	a.th = th
+	a.newManager()
 	a.input.SingleLine, a.input.Submit = true, true
 	a.wantFocus = true
 	return a, nil
@@ -91,32 +98,28 @@ func newApp() (*App, error) {
 func (a *App) loop() error {
 	w := new(app.Window)
 	w.Option(app.Title("Irkki"), app.Size(unit.Dp(1280), unit.Dp(800)), app.MinSize(unit.Dp(640), unit.Dp(400)))
-	a.win = w
+	a.win.Store(w)
 	var ops op.Ops
 	for {
 		switch e := w.Event().(type) {
 		case app.DestroyEvent:
 			a.shutdown()
 			return e.Err
+		case app.ConfigEvent:
+			a.mgr.Lock()
+			a.mgr.SetFocused(e.Config.Focused)
+			a.mgr.Unlock()
 		case app.FrameEvent:
 			gtx := app.NewContext(&ops, e)
-			a.mu.Lock()
+			a.mgr.Lock()
 			a.frame(gtx)
-			a.mu.Unlock()
+			a.mgr.Unlock()
 			e.Frame(gtx.Ops)
 		}
 	}
 }
 
-func (a *App) shutdown() {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	for _, n := range a.nets {
-		a.disconnect(n)
-	}
-}
-
-// frame is one pass over input, then drawing. Caller holds a.mu.
+// frame is one pass over input, then drawing. Caller holds a.mgr.
 func (a *App) frame(gtx layout.Context) layout.Dimensions {
 	a.handleKeys(gtx)
 	a.handleInput(gtx)
@@ -153,3 +156,16 @@ func (a *App) handleInput(gtx layout.Context) {
 }
 
 var _ = color.NRGBA{}
+
+// prefsOf reads the session preferences out of the shared configuration.
+func prefsOf(cfg core.Config) session.Prefs {
+	p := session.Prefs{
+		HighlightWords: append([]string(nil), cfg.HighlightKeywords...),
+		IgnoreRules:    append([]string(nil), cfg.IgnoreRules...),
+		ShowTyping:     true,
+	}
+	if cfg.Theme.Name != "" {
+		p.ShowTyping, p.SendTyping = cfg.Theme.ShowTyping, cfg.Theme.SendTyping
+	}
+	return p
+}

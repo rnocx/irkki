@@ -69,15 +69,15 @@ type sbRow struct {
 
 func (a *App) sidebarRows() []sbRow {
 	rows := []sbRow{{key: "mentions", mentions: true, hl: a.totalMentions()}}
-	for _, n := range a.nets {
-		rows = append(rows, sbRow{net: n, key: "net:" + n.id, header: true})
+	for _, n := range a.networks() {
+		rows = append(rows, sbRow{net: n, key: "net:" + n.ID, header: true})
 		if n.collapsed {
 			continue
 		}
-		for _, name := range n.bufferNames() {
-			b := n.state.Buffer(name)
+		for _, name := range n.Buffers() {
+			b := n.State.Buffer(name)
 			unread, hl := bufferCounts(b)
-			rows = append(rows, sbRow{net: n, name: name, key: "buf:" + n.id + "\x00" + n.state.Roster.Fold(name), unread: unread, hl: hl})
+			rows = append(rows, sbRow{net: n, name: name, key: "buf:" + n.ID + "\x00" + n.State.Roster.Fold(name), unread: unread, hl: hl})
 		}
 	}
 	return rows
@@ -124,7 +124,7 @@ func (a *App) layoutSidebar(gtx layout.Context) layout.Dimensions {
 func (a *App) layoutSidebarFooter(gtx layout.Context) layout.Dimensions {
 	status := "not connected"
 	if n := a.statusNetwork(); n != nil {
-		status = n.status
+		status = n.Status
 	}
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return hline(gtx, a.col.Border) }),
@@ -139,8 +139,8 @@ func (a *App) statusNetwork() *network {
 	if a.sel.net != nil {
 		return a.sel.net
 	}
-	if len(a.nets) > 0 {
-		return a.nets[0]
+	if len(a.networks()) > 0 {
+		return a.networks()[0]
 	}
 	return nil
 }
@@ -152,15 +152,15 @@ func (a *App) layoutSidebarRow(gtx layout.Context, r sbRow) layout.Dimensions {
 	case r.mentions:
 		selected = a.sel.net == nil
 	case !r.header:
-		selected = a.sel.net == r.net && r.net.state.Roster.Same(r.name, a.sel.name)
+		selected = a.sel.net == r.net && r.net.State.Roster.Same(r.name, a.sel.name)
 	}
 	if btn.Clicked(gtx) {
 		switch {
 		case r.mentions:
 			a.selectBuffer(nil, "")
 		case r.header:
-			if r.net.client == nil && !r.net.ready {
-				a.openConnect(r.net.profile.ID)
+			if r.net.Client == nil && !r.net.Ready {
+				a.openConnect(r.net.Profile.ID)
 			} else {
 				r.net.collapsed = !r.net.collapsed
 			}
@@ -197,7 +197,7 @@ func (a *App) layoutSidebarRow(gtx layout.Context, r sbRow) layout.Dimensions {
 							return layout.Dimensions{}
 						}
 						c := a.col.Muted
-						if r.net.ready {
+						if r.net.Ready {
 							c = a.col.Accent
 						}
 						return layout.Inset{Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -211,7 +211,7 @@ func (a *App) layoutSidebarRow(gtx layout.Context, r sbRow) layout.Dimensions {
 						case r.mentions:
 							return oneLine(a.sans(14, fg, "Mentions")).Layout(gtx)
 						case r.header:
-							return oneLine(a.bold(14, a.col.Fg, r.net.label())).Layout(gtx)
+							return oneLine(a.bold(14, a.col.Fg, r.net.Label())).Layout(gtx)
 						case bold:
 							return oneLine(a.bold(14, a.col.Fg, r.name)).Layout(gtx)
 						}
@@ -256,11 +256,11 @@ func (a *App) bufferTitle() (title, sub string) {
 	}
 	switch {
 	case a.sel.name == "Server":
-		return n.label(), n.status
+		return n.Label(), n.Status
 	case isChannel(a.sel.name):
 		return a.sel.name, b.Topic
 	}
-	return a.sel.name, "Private conversation on " + n.label()
+	return a.sel.name, "Private conversation on " + n.Label()
 }
 
 func (a *App) layoutHeader(gtx layout.Context) layout.Dimensions {
@@ -505,12 +505,12 @@ func (a *App) layoutNicklist(gtx layout.Context) layout.Dimensions {
 	gtx.Constraints = layout.Exact(image.Pt(w, gtx.Constraints.Max.Y))
 	fill(gtx, a.col.Panel, gtx.Constraints.Max)
 	n, _ := a.currentBuffer()
-	members := n.state.Roster.Members(a.sel.name)
+	members := n.State.Roster.Members(a.sel.name)
 	rows := groupedNickRows(members)
 	layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(inset(14, 12, 10, 8, func(gtx layout.Context) layout.Dimensions {
 			title := fmt.Sprintf("Members · %d", len(members))
-			if !n.state.Roster.Has(a.sel.name) {
+			if !n.State.Roster.Has(a.sel.name) {
 				title = "Not in this channel"
 			}
 			return a.sans(13, a.col.Muted, title).Layout(gtx)
@@ -545,7 +545,7 @@ func (a *App) layoutNickRow(gtx layout.Context, n *network, r nickRow) layout.Di
 		sym = " "
 	}
 	label := m.Nick
-	if n.state.Roster.Same(m.Nick, n.state.Nick) {
+	if n.State.Roster.Same(m.Nick, n.State.Nick) {
 		label += " (you)"
 	}
 	if m.Away {

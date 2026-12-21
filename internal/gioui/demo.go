@@ -14,13 +14,13 @@ import (
 func (a *App) loadDemo() {
 	y, mo, day := time.Now().Date()
 	now := time.Date(y, mo, day, 11, 0, 0, 0, time.Local)
-	libera := a.networkFor(core.Profile{ID: "demo-libera", Name: "Libera", Address: "irc.libera.chat:6697", Nick: "alex", Reconnect: true})
-	oftc := a.networkFor(core.Profile{ID: "demo-oftc", Name: "OFTC", Address: "irc.oftc.net:6697", Nick: "alex", Reconnect: true})
+	libera := a.netOf(a.mgr.Add(core.Profile{ID: "demo-libera", Name: "Libera", Address: "irc.libera.chat:6697", Nick: "alex", Reconnect: true}))
+	oftc := a.netOf(a.mgr.Add(core.Profile{ID: "demo-oftc", Name: "OFTC", Address: "irc.oftc.net:6697", Nick: "alex", Reconnect: true}))
 	for _, n := range []*network{libera, oftc} {
-		n.ready = true
-		n.status = "alex · connected"
-		n.state.Nick = "alex"
-		n.state.Roster.Apply(irc.Message{Command: "005", Params: []string{"alex", "PREFIX=(qaohv)~&@%+", "supported"}}, "alex")
+		n.Ready = true
+		n.Status = "alex · connected"
+		n.State.Nick = "alex"
+		n.State.Roster.Apply(irc.Message{Command: "005", Params: []string{"alex", "PREFIX=(qaohv)~&@%+", "supported"}}, "alex")
 	}
 	at := func(min int, sec int) time.Time {
 		return now.Add(-time.Hour).Add(time.Duration(min)*time.Minute + time.Duration(sec)*time.Second)
@@ -62,42 +62,42 @@ func (a *App) loadDemo() {
 		{47, 38, "Robin", "And a proper desktop feel around it.", true, false},
 	}
 	feed := func(n *network, buffer string, lines []msg) {
-		b := n.state.Buffer(buffer)
+		b := n.State.Buffer(buffer)
 		for _, m := range lines {
 			b.Add(core.Entry{Text: "<" + m.nick + "> " + m.text, At: at(m.min, m.sec), Unread: m.unread, Highlight: m.hl})
 		}
 	}
 	feed(libera, "#irkki", irkki)
-	b := libera.state.Buffer("#irkki")
+	b := libera.State.Buffer("#irkki")
 	b.Topic = "A calmer place to build something good."
 	b.Add(core.Entry{Text: "* Theo joined #irkki", At: at(41, 50), Kind: core.EventJoin})
 	b.Add(core.Entry{Text: "* Sam sets mode +v Theo", At: at(41, 55), Kind: core.EventMode})
 	b.Add(core.Entry{Text: "* Robin waves hello", At: at(47, 40), Unread: true})
 	b.Entries[len(b.Entries)-1].Unread = true
 
-	dev := libera.state.Buffer("#development")
+	dev := libera.State.Buffer("#development")
 	dev.Topic = "Build, review, ship"
 	var devLines []msg
 	for i := 0; i < 12; i++ {
 		devLines = append(devLines, msg{50 + (i*10)/60, (i * 10) % 60, []string{"Kai", "Jonas", "Emma", "Sam"}[i%4], "CI is green on the gio-ui branch (run " + string(rune('A'+i)) + ").", true, i == 7})
 	}
 	feed(libera, "#development", devLines)
-	libera.state.Buffer("#general")
-	libera.state.Buffer("#off-topic")
+	libera.State.Buffer("#general")
+	libera.State.Buffer("#off-topic")
 	feed(libera, "Mira", []msg{{20, 0, "Mira", "Did you see the new layout?", false, false}, {20, 30, "alex", "Yes, it looks great.", false, false}})
 	feed(libera, "Jonas", []msg{{30, 0, "Jonas", "ping", false, false}})
-	libera.state.Buffer("Server").Add(core.Entry{Text: "*** Welcome to Libera.Chat", At: at(0, 0)})
-	libera.state.Buffer("Server").Add(core.Entry{Text: "Connected to Libera", At: at(0, 1)})
+	libera.State.Buffer("Server").Add(core.Entry{Text: "*** Welcome to Libera.Chat", At: at(0, 0)})
+	libera.State.Buffer("Server").Add(core.Entry{Text: "Connected to Libera", At: at(0, 1)})
 	feed(oftc, "#debian", []msg{{10, 0, "dpkg", "Reminder: the freeze starts next week.", true, false}})
-	oftc.state.Buffer("#debian").Topic = "Debian support"
+	oftc.State.Buffer("#debian").Topic = "Debian support"
 
 	members := []irc.Member{
 		{Nick: "Mira", Prefix: "~"}, {Nick: "Emma", Prefix: "@"}, {Nick: "Jonas", Prefix: "@"},
 		{Nick: "Kai", Prefix: "+"}, {Nick: "alex"}, {Nick: "Ari"}, {Nick: "Iris"}, {Nick: "Lina"},
 		{Nick: "Noah"}, {Nick: "Robin"}, {Nick: "Sam"}, {Nick: "Theo"},
 	}
-	libera.state.Roster.ReplaceMembers("#irkki", members)
-	libera.state.Roster.ReplaceMembers("#development", members[:6])
-	libera.lastSpoke["emma"] = now
+	libera.State.Roster.ReplaceMembers("#irkki", members)
+	libera.State.Roster.ReplaceMembers("#development", members[:6])
+	libera.LastSpoke["emma"] = now
 	a.selectBuffer(libera, "#irkki")
 }

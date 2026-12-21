@@ -1,48 +1,22 @@
 package gioui
 
 import (
-	"sort"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/irc"
+	"github.com/rnocx/irkki/internal/session"
 )
 
 // This file holds the toolkit-independent logic of the client: buffer
 // ordering, transcript line splitting, nicklist grouping and tab completion.
 // None of it touches Gio, so it is cheap to unit test.
 
-func isChannel(s string) bool { return strings.HasPrefix(s, "#") || strings.HasPrefix(s, "&") }
+func isChannel(s string) bool { return session.IsChannel(s) }
 
-// orderBuffers puts Server first, then channels, then private conversations.
-// Inside each group buffers are sorted by name, ignoring case and the channel
-// sigil, and then the saved order (if any) is applied on top.
 func orderBuffers(names, saved []string, fold func(string) string) []string {
-	group := func(n string) int {
-		switch {
-		case n == "Server":
-			return 0
-		case isChannel(n):
-			return 1
-		}
-		return 2
-	}
-	key := func(n string) string { return strings.TrimLeft(fold(n), "#&") }
-	out := append([]string(nil), names...)
-	sort.SliceStable(out, func(i, j int) bool {
-		gi, gj := group(out[i]), group(out[j])
-		if gi != gj {
-			return gi < gj
-		}
-		return key(out[i]) < key(out[j])
-	})
-	if len(saved) > 0 {
-		out = core.ApplyOrder(out, saved, fold)
-		// Server always leads, whatever a saved order says.
-		sort.SliceStable(out, func(i, j int) bool { return out[i] == "Server" && out[j] != "Server" })
-	}
-	return out
+	return session.OrderBuffers(names, saved, fold)
 }
 
 // lineKind says how a transcript line is drawn.

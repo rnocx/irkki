@@ -141,7 +141,7 @@ func (a *App) refreshSwitcher() {
 	refs := a.allBuffers()
 	labels := make([]string, len(refs))
 	for i, r := range refs {
-		labels[i] = r.net.label() + " · " + r.name
+		labels[i] = r.net.Label() + " · " + r.name
 	}
 	order := core.RankFuzzy(s.ed.Text(), labels)
 	s.results, s.labels = s.results[:0], s.labels[:0]
@@ -218,7 +218,7 @@ func (a *App) switcherRow(gtx layout.Context, i int) layout.Dimensions {
 		a.pickSwitcher(i)
 	}
 	r := s.results[i]
-	b := r.net.state.Buffer(r.name)
+	b := r.net.State.Buffer(r.name)
 	return s.rows[i].Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		row := func(gtx layout.Context) layout.Dimensions {
 			return layout.Inset{Left: 10, Right: 10, Top: 6, Bottom: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -278,13 +278,13 @@ func (a *App) openConnect(id string) {
 		}
 	}
 	// Profiles that only live in this session (e.g. the demo) are listed too.
-	for _, n := range a.nets {
+	for _, n := range a.networks() {
 		found := false
 		for _, p := range c.saved {
-			found = found || p.ID == n.profile.ID
+			found = found || p.ID == n.Profile.ID
 		}
-		if !found && n.profile.ID != "" && !a.demo {
-			c.saved = append(c.saved, n.profile)
+		if !found && n.Profile.ID != "" && !a.demo {
+			c.saved = append(c.saved, n.Profile)
 		}
 	}
 	if len(c.chips) < len(c.saved) {
@@ -300,7 +300,7 @@ func (a *App) openConnect(id string) {
 			c.sel = i
 		}
 	}
-	if c.sel < 0 && id == "" && len(c.saved) > 0 && len(a.nets) == 0 {
+	if c.sel < 0 && id == "" && len(c.saved) > 0 && len(a.networks()) == 0 {
 		c.sel = 0
 	}
 	a.loadProfileFields()
@@ -398,8 +398,8 @@ func (a *App) submitConnect(connect bool) {
 			if connect {
 				a.connectProfile(p, secret)
 			} else {
-				n := a.networkFor(p)
-				n.profile = p
+				n := a.netOf(a.mgr.Add(p))
+				n.Profile = p
 			}
 		})
 	}()
@@ -408,15 +408,15 @@ func (a *App) submitConnect(connect bool) {
 // persistProfile writes the profile (and, if asked, its password) to the
 // config file and credential store. It blocks, so it runs off the UI goroutine.
 func (a *App) persistProfile(old core.Profile, p *core.Profile, secret *string, connect bool) error {
-	a.mu.Lock()
+	a.mgr.Lock()
 	store, storeErr := a.store, a.storeErr
-	a.mu.Unlock()
+	a.mgr.Unlock()
 	if store == nil && storeErr == nil {
 		s, _, err := core.ResolveCredentialStore()
-		a.mu.Lock()
+		a.mgr.Lock()
 		a.store, a.storeErr = s, err
 		store, storeErr = s, err
-		a.mu.Unlock()
+		a.mgr.Unlock()
 	}
 	if store == nil && (p.RememberPassword || old.RememberPassword) && storeErr != nil {
 		return storeErr
@@ -452,8 +452,8 @@ func (a *App) deleteSavedProfile() {
 		return
 	}
 	p := c.saved[c.sel]
-	for _, n := range a.nets {
-		if n.profile.ID == p.ID && (n.client != nil || n.ready) {
+	for _, n := range a.networks() {
+		if n.Profile.ID == p.ID && (n.Client != nil || n.Ready) {
 			c.err = "Disconnect that network before deleting its saved profile."
 			return
 		}
@@ -476,9 +476,9 @@ func (a *App) deleteSavedProfile() {
 				c.err = err.Error()
 				return
 			}
-			for i, n := range a.nets {
-				if n.profile.ID == p.ID {
-					a.nets = append(a.nets[:i], a.nets[i+1:]...)
+			for _, n := range a.networks() {
+				if n.Profile.ID == p.ID {
+					a.mgr.Remove(n.Network)
 					break
 				}
 			}
