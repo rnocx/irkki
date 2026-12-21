@@ -36,6 +36,13 @@ The official scripts have their own GitHub Actions workflow in `rnocx/irkki-scri
 
 The table in [commands.md](commands.md) is generated from the command registry. After you change the registry, run `UPDATE_README=1 go test ./internal/command` and commit the result.
 
+
+## Desktop client layers
+
+`internal/gioui` draws the window and nothing else. Connections live in `internal/session`, which imports neither Gio nor Fyne: a `Manager` owns the networks (direct IRC, soju and ZNC children, WeeChat Relay and Injected servers grouped per IRC server), folds events into `core.State`, and handles IRCv3 history and read markers, typing, ignore rules, the SQLite log, per-buffer flags and the saved layout. The window takes the manager lock while it draws, and goroutines reach shared state only through `Manager.Update`. The terminal client still drives `core.State` and `irc.Client` itself; it could adopt `internal/session` later. `internal/crashlog` and `internal/openurl` are small, toolkit-free helpers.
+
+Gio has no window-icon API, so the launcher icon comes from the desktop entry (Linux, matched by the `local.irkki.irc` application ID) or the app bundle (macOS, `packaging/irkki.icns`).
+
 ## Optional OTR builds
 
 The Lua OTR controller needs CGO and the system libotr. `-tags libotr` links it

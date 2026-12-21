@@ -299,9 +299,31 @@ type connectDialog struct {
 	chips                                  []widget.Clickable
 	newChip, connectBtn, saveBtn           widget.Clickable
 	cancelBtn, deleteBtn                   widget.Clickable
+	kind                                   int // index into connKinds
+	kindChips                              [5]widget.Clickable
 	err                                    string
 	busy                                   bool
 }
+
+// connKinds are the connection types the dialog can create.
+var connKinds = []struct{ label, backend, bouncer string }{
+	{"Direct IRC", "", ""},
+	{"soju bouncer", "", "soju"},
+	{"ZNC bouncer", "", "znc"},
+	{"WeeChat relay", "weechat", ""},
+	{"Injected API", "injected-api", ""},
+}
+
+func kindOf(p core.Profile) int {
+	for i, k := range connKinds {
+		if k.backend == p.Backend && k.bouncer == p.Bouncer {
+			return i
+		}
+	}
+	return 0
+}
+
+func (c *connectDialog) relay() bool { return connKinds[c.kind].backend != "" }
 
 func newProfileID() string {
 	b := make([]byte, 8)
@@ -365,6 +387,7 @@ func (a *App) loadProfileFields() {
 	c.tls.Value = !p.DisableTLS
 	c.remember.Value = p.RememberPassword
 	c.reconnect.Value = p.Reconnect
+	c.kind = kindOf(p)
 	c.err = ""
 }
 
@@ -387,7 +410,17 @@ func (c *connectDialog) buildProfile() (core.Profile, error) {
 	p.DisableTLS = !c.tls.Value
 	p.RememberPassword = c.remember.Value
 	p.Reconnect = c.reconnect.Value
-	if _, _, err := net.SplitHostPort(p.Address); err != nil || p.Name == "" || p.Nick == "" || strings.ContainsAny(p.Nick, " \r\n\x00:") {
+	p.Backend, p.Bouncer = connKinds[c.kind].backend, connKinds[c.kind].bouncer
+	if c.relay() {
+		// A relay is reached by URL and has no IRC nickname of its own.
+		if p.Name == "" || !strings.Contains(p.Address, "://") {
+			return p, errors.New("enter a name and the relay URL, such as wss://host:9001/api")
+		}
+		if p.Nick == "" {
+			p.Nick = "irkki"
+		}
+		p.Channels, p.SASLUser = nil, ""
+	} else if _, _, err := net.SplitHostPort(p.Address); err != nil || p.Name == "" || p.Nick == "" || strings.ContainsAny(p.Nick, " \r\n\x00:") {
 		return p, errors.New("enter a name, host:port and valid nickname")
 	}
 	if len(p.Channels) > 20 {
@@ -609,9 +642,11 @@ func (a *App) layoutConnect(gtx layout.Context) {
 			a.bold(17, a.col.Fg, "Connections").Layout,
 			spacer(0, 10),
 			a.chipRow,
+			spacer(0, 8),
+			a.kindRow,
 			spacer(0, 14),
 			a.formRow("Name", a.field(&c.name, "Network name")),
-			a.formRow("Host:port", a.field(&c.addr, "irc.libera.chat:6697")),
+			a.formRow(map[bool]string{false: "Host:port", true: "Relay URL"}[c.relay()], a.field(&c.addr, map[bool]string{false: "irc.libera.chat:6697", true: "wss://host:9001/api"}[c.relay()])),
 			a.formRow("", a.check(&c.tls, "Enable TLS")),
 			a.formRow("Nickname", a.field(&c.nick, "nickname")),
 			a.formRow("Account username", a.field(&c.sasl, "SASL account (optional)")),
@@ -659,6 +694,32 @@ func passHint(c *connectDialog) string {
 		return "saved · leave blank to reuse"
 	}
 	return "optional"
+}
+
+// kindRow picks the connection type.
+func (a *App) kindRow(gtx layout.Context) layout.Dimensions {
+	c := &a.connect
+	children := make([]layout.FlexChild, len(connKinds))
+	for i, k := range connKinds {
+		i, k := i, k
+		children[i] = layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			if c.kindChips[i].Clicked(gtx) {
+				c.kind = i
+			}
+			return layout.Inset{Right: 8, Bottom: 4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return c.kindChips[i].Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					bg, fg := a.col.Panel, a.col.Muted
+					if c.kind == i {
+						bg, fg = a.col.Selection, a.col.Accent
+					}
+					return background(gtx, bg, 12, func(gtx layout.Context) layout.Dimensions {
+						return layout.Inset{Left: 10, Right: 10, Top: 3, Bottom: 3}.Layout(gtx, a.sans(12, fg, k.label).Layout)
+					})
+				})
+			})
+		})
+	}
+	return layout.Flex{}.Layout(gtx, children...)
 }
 
 // chipRow lists saved connections as selectable chips.
