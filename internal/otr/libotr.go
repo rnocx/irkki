@@ -41,6 +41,22 @@ func (d *nativeDriver) close() {
 	C.irkki_otr_free(d.ptr)
 	d.ptr = nil
 }
+
+// session is the state of the session with peer. The status operation only
+// reports, so it is safe to ask at any time.
+func (d *nativeDriver) session(peer string) Lock {
+	packets, err := d.run("status", peer, "", 80)
+	if err != nil {
+		return LockNone
+	}
+	for _, p := range packets {
+		if l := lockIn(p.text); p.kind == 3 && l != LockNone {
+			return l
+		}
+	}
+	return LockNone
+}
+
 func (d *nativeDriver) run(op, peer, text string, budget int) ([]packet, error) {
 	nativeMu.Lock()
 	defer nativeMu.Unlock()

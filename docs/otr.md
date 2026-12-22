@@ -79,6 +79,11 @@ notifications are suppressed. The native backend fragments protocol messages
 to fit IRC's line budget and paces frames to avoid flooding the server.
 Ciphertext echoes are hidden; local plaintext echoes remain.
 
+In the desktop client the header of a private conversation shows the state of
+the session as soon as negotiation completes, whoever started it, even before a
+message has arrived. "encrypted, not verified: verify to send" means the session
+is up and your messages are held until you verify: use **Verify…** there.
+
 When someone else starts OTR with you, Irkki accepts on its own. You don't need
 to type `/otr start`. From that moment plaintext to them is blocked, and your own
 messages are held until you verify their fingerprint. A stray `?OTR Error` line

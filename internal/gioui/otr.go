@@ -92,9 +92,15 @@ func (a *App) otrControls(n *network, name string) bool {
 	return ok
 }
 
-// peerLock is the lock of the latest line from the peer, which is what the
-// engine reported for the session.
+// peerLock is the state of the session with the peer. A session can be up with
+// no line in it yet, as when we start one, so the connection is asked first;
+// otherwise it is the lock of the latest line.
 func (a *App) peerLock(n *network, name string) otr.Lock {
+	if c, ok := n.Client.(interface{ OTRSession(string) (otr.Lock, bool) }); ok {
+		if lock, known := c.OTRSession(name); known {
+			return lock
+		}
+	}
 	b := n.State.Buffer(name)
 	for i := len(b.Entries) - 1; i >= 0; i-- {
 		if b.Entries[i].Lock != otr.LockNone {
@@ -166,6 +172,9 @@ func (a *App) layoutOTRHeader(gtx layout.Context) layout.Dimensions {
 	words := padlockWords(lock)
 	if words == "" {
 		words = "OTR available"
+	}
+	if lock == otr.LockUnverified {
+		words += ": verify to send"
 	}
 	btn := func(id, label string, run func()) layout.FlexChild {
 		return layout.Rigid(func(gtx layout.Context) layout.Dimensions {

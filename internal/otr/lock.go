@@ -55,12 +55,20 @@ func (a *Account) Trust(peer string) Lock {
 		return LockNone
 	}
 	for _, n := range notices {
-		switch {
-		case strings.Contains(n, "UNVERIFIED"):
-			return LockUnverified
-		case strings.Contains(n, ": verified;"):
-			return LockVerified
+		if l := lockIn(n); l != LockNone {
+			return l
 		}
+	}
+	return LockNone
+}
+
+// lockIn reads the session state out of an engine's status notice.
+func lockIn(notice string) Lock {
+	switch {
+	case strings.Contains(notice, "UNVERIFIED"):
+		return LockUnverified
+	case strings.Contains(notice, ": verified;"):
+		return LockVerified
 	}
 	return LockNone
 }

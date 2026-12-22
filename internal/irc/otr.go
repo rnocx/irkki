@@ -225,6 +225,16 @@ func otrNotices(peer string, notices []string) []Event {
 	return out
 }
 
+// OTRSession is the state of the session with peer, for a conversation's header.
+// Unlike OTRLock it describes the session, not how a line will be marked, and it
+// never waits for the engine.
+func (c *Client) OTRSession(peer string) (otr.Lock, bool) {
+	if c.otr == nil {
+		return otr.LockNone, false
+	}
+	return c.otr.Session(peer)
+}
+
 // OTRLock is what to show next to a line we are about to send to peer. While
 // encryption is required a send only goes out encrypted and verified, so
 // that's what it shows; a send that is refused is marked failed instead.
