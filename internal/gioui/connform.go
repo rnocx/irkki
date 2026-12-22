@@ -13,6 +13,7 @@ import (
 	"gioui.org/widget"
 
 	"github.com/rnocx/irkki/internal/core"
+	"github.com/rnocx/irkki/internal/injected"
 )
 
 // The tabs of the Connections window's editor.
@@ -185,7 +186,22 @@ func (f *connForm) build(base core.Profile, taken func(name string) bool) (core.
 	}
 
 	server := strings.TrimSpace(f.server.Text())
-	if f.relay() {
+	if f.relay() && core.IsInjectedBackend(k.backend) {
+		// The developer pages give https://injected-irc.com/api/v1; a bare
+		// host or host:port works too.
+		p.Address = server
+		if server == "" {
+			missing("server", tabGeneral, "Enter the Injected server, such as https://injected-irc.com/api/v1.")
+		} else if addr, err := injected.NormalizeAddress(server, !f.tls.Value); err != nil {
+			add("server", tabGeneral, "Enter the Injected server, such as https://injected-irc.com/api/v1.")
+		} else {
+			p.Address = addr
+		}
+		if p.Nick == "" {
+			p.Nick = "irkki"
+		}
+		p.Channels, p.SASLUser = nil, ""
+	} else if f.relay() {
 		p.Address = server
 		u, err := url.Parse(server)
 		switch {
