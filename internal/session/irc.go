@@ -32,6 +32,15 @@ func (n *Network) handleIRC(gen int, e irc.Event) {
 	if m.Command == "" {
 		return
 	}
+	if m.Command == "CHATHISTORY" && len(m.Params) >= 2 && m.Params[0] == "TARGETS" {
+		// A conversation with lines we have not seen, such as a private
+		// message the bouncer took while we were away.
+		if target := m.Params[1]; !n.Closed.Has(n.State.Roster, target) {
+			n.applySavedRead(n.State.Buffer(target))
+			n.RequestHistory(target, false)
+		}
+		return
+	}
 	if n.listMessage(m) {
 		return
 	}
@@ -110,6 +119,10 @@ func (n *Network) registered(gen int) {
 	n.Diag.Connected(n.IRC)
 	n.emit("connect")
 	n.Retry.Reset()
+	if p := n.Profile; n.IRC != nil && p.Bouncer == "" && p.NetworkID == "" &&
+		(n.IRC.HasCapability("soju.im/bouncer-networks") || n.IRC.HasCapability("draft/bouncer-networks")) {
+		n.detected = "soju"
+	}
 	n.Status = "Connected as " + n.State.Nick
 	n.finishRecovery(n.Gen)
 	if retried {
@@ -125,15 +138,43 @@ func (n *Network) registered(gen int) {
 		// A reconnect must resend the acknowledged read boundary.
 		n.syncRead(b)
 	}
-	if n.IRC != nil && n.Profile.Bouncer == "soju" && n.Profile.NetworkID == "" {
-		n.discoverSoju()
+	if n.control() {
+		if n.BouncerKind() == "znc" {
+			n.discoverZNC()
+		} else {
+			n.discoverSoju()
+		}
 		return
 	}
-	if n.IRC != nil && n.Profile.Bouncer == "znc" && n.Profile.NetworkID == "" {
-		n.discoverZNC()
-		return
-	}
+	n.requestMissed(gen)
 	n.autojoin(gen)
+}
+
+// requestMissed asks for what was said while we were away: the list of
+// conversations with chathistory, or a replay from ZNC's playback module.
+func (n *Network) requestMissed(gen int) {
+	c := n.IRC
+	if c == nil {
+		return
+	}
+	var ask func() error
+	switch {
+	case c.HasHistory():
+		ask = c.HistoryTargets
+	case c.HasCapability("znc.in/playback"):
+		ask = c.Playback
+	default:
+		return
+	}
+	go func() {
+		if err := ask(); err != nil {
+			n.m.Update(func() {
+				if n.Gen == gen {
+					n.Notice("Server", "History: "+err.Error())
+				}
+			})
+		}
+	}()
 }
 
 // autojoin joins the profile's channels plus the ones open from last time, one

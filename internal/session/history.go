@@ -120,7 +120,9 @@ func (n *Network) historyBatch(batch *irc.HistoryBatch) {
 		if roster.Same(target, n.State.Nick) {
 			target = m.Nick()
 		}
-		if batch.Target != "" {
+		if batch.Target != "" && !roster.Same(target, batch.Target) {
+			// Rewritten only when needed: a line without a msgid is matched
+			// with its live copy by its parameters.
 			target = batch.Target
 			m.Params = append([]string(nil), m.Params...)
 			m.Params[0] = target

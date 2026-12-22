@@ -46,7 +46,7 @@ func (n *Network) finishRecovery(gen int) {
 	}
 	r.Active = false
 	r.RetryAt = time.Time{}
-	if n.Profile.Bouncer != "" && n.Profile.NetworkID == "" {
+	if n.BouncerKind() != "" && n.Profile.NetworkID == "" {
 		*r = core.Recovery{} // a bouncer control login carries no chat
 		return
 	}

@@ -26,6 +26,7 @@ func (m *Manager) Connect(p core.Profile, password, totp string) *Network {
 
 func (n *Network) connect(p core.Profile, password, totp string) {
 	n.Disconnect()
+	n.dropChangedChildren(p)
 	n.userOff, n.retrying, n.retryPaused = false, false, false
 	if password == "" {
 		password = p.Password
@@ -228,6 +229,7 @@ func (n *Network) teardown() {
 		n.Client.Close()
 	}
 	n.Client, n.IRC, n.Relay = nil, nil, nil
+	n.failRequests(errors.New("the connection to the bouncer closed"))
 	n.relayS = nil
 	n.Gen++
 	n.Ready = false

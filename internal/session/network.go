@@ -97,6 +97,12 @@ type Network struct {
 	// List is the channel list being gathered by /list, or the last one.
 	List  *ChannelList
 	disco *discovery
+	// detected is "soju" when a plain IRC profile turned out to be a soju
+	// account. It stays out of the saved profile.
+	detected string
+	// identity is the account the current children belong to.
+	identity string
+	requests []*upstreamRequest
 }
 
 type saveState struct {
@@ -172,6 +178,7 @@ func (n *Network) reset(p core.Profile) {
 	n.Typing = core.NewTyping(n.State.Roster.Fold)
 	n.sender = core.TypingSender{}
 	n.disco = nil
+	n.detected = ""
 	n.State.HighlightWords = append([]string(nil), n.m.Prefs.HighlightWords...)
 	n.State.OnAlert = func(buffer string, e core.Entry) {
 		if n.Muted(buffer) {
@@ -308,7 +315,7 @@ func (n *Network) Open(name string) {
 }
 
 func (n *Network) monitor(nick string, on bool) {
-	if nick == "Server" || IsChannel(nick) || n.IRC == nil || n.Profile.Bouncer != "" {
+	if nick == "Server" || IsChannel(nick) || n.IRC == nil || n.BouncerKind() != "" {
 		return
 	}
 	c := n.IRC
