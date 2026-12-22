@@ -4,6 +4,7 @@ package injected
 // https://injected-irc.com/developers.html, over TLS and the SSE wire format.
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -39,6 +40,11 @@ type fakeInjected struct {
 	markers map[string]int64
 	calls   []fakeCall
 	nets    []string
+	// Set for a test with two accounts: the nickname of this one, the queries
+	// it lists, and what to do with a line it was asked to send.
+	nick    string
+	queries []string
+	posted  func(path string, body map[string]any)
 }
 
 type fakeMessage struct {
@@ -85,7 +91,7 @@ func (f *fakeInjected) network(id string) map[string]any {
 		"nickname": "me", "username": "me", "realname": "Me", "saslUsername": nil, "hasPassword": false, "hasSaslPassword": false,
 		"autoConnect": true, "autoJoinChannels": []string{"#go"}, "performCommandCount": 0, "keepNick": false, "bouncer": false,
 		"floodProtection": map[string]any{"enabled": true, "burstCount": 4, "burstInterval": 1500},
-		"state":           map[string]any{"status": "connected", "nickname": "me_", "modes": "i", "isOper": false, "channelCount": 1, "lastError": nil},
+		"state":           map[string]any{"status": "connected", "nickname": cmp.Or(f.nick, "me_"), "modes": "i", "isOper": false, "channelCount": 1, "lastError": nil},
 		"addedLater":      map[string]any{"ignore": true},
 	}
 }
@@ -123,6 +129,9 @@ func (f *fakeInjected) serve(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, fakeCall{r.Method, path, body})
+	if f.posted != nil && r.Method == http.MethodPost {
+		f.posted(path, body)
+	}
 	w.Header().Set("X-RateLimit-Remaining", "100")
 	// An epoch reset time must not be mistaken for seconds to wait.
 	w.Header().Set("X-RateLimit-Reset", strconv.FormatInt(time.Now().Unix()+60, 10))
@@ -178,7 +187,11 @@ func (f *fakeInjected) networkRoute(w http.ResponseWriter, r *http.Request, acti
 			map[string]any{"nick": "me_", "prefix": "", "modes": []string{}, "ident": "m", "hostname": "host"},
 		}})
 	case "GET buffers":
-		reply(200, map[string]any{"channels": []string{"#go"}, "queries": []string{"alice"}})
+		queries := f.queries
+		if queries == nil {
+			queries = []string{"alice"}
+		}
+		reply(200, map[string]any{"channels": []string{"#go"}, "queries": queries})
 	case "GET messages":
 		all := f.history[query.Get("target")]
 		limit, err := strconv.Atoi(query.Get("limit"))
