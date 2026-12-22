@@ -129,6 +129,9 @@ func (a *App) layoutPopup(gtx layout.Context) {
 	})
 	call := rec.Stop()
 	at := m.at
+	if m.above > 0 {
+		at = image.Pt(at.X-dims.Size.X+gtx.Dp(16), size.Y-m.above-dims.Size.Y-gtx.Dp(2))
+	}
 	at.X = max(gtx.Dp(8), min(at.X, size.X-dims.Size.X-gtx.Dp(8)))
 	at.Y = max(gtx.Dp(8), min(at.Y, size.Y-dims.Size.Y-gtx.Dp(8)))
 	defer op.Offset(at).Push(gtx.Ops).Pop()

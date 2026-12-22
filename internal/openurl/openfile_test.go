@@ -32,3 +32,19 @@ func TestFileCommand(t *testing.T) {
 		}
 	}
 }
+
+func TestEditorCommand(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "config.toml")
+	if err := os.WriteFile(file, []byte("x"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for goos, want := range map[string][]string{
+		"darwin": {"open", "-t", "--", file},
+		"linux":  {"xdg-open", file},
+	} {
+		cmd, err := editorCommand(goos, file)
+		if err != nil || !reflect.DeepEqual(cmd.Args, want) {
+			t.Errorf("%s: %v, %v", goos, cmd, err)
+		}
+	}
+}

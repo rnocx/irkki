@@ -138,6 +138,9 @@ type App struct {
 	notice           *noticeState
 	help             widget.Clickable
 	plus             widget.Clickable
+	cog              widget.Clickable // the footer's settings button
+	disconnectBtn    widget.Clickable
+	footerH          int // the drawn height of the sidebar footer, in pixels
 	send             widget.Clickable
 	draftSend        widget.Clickable
 	draftEdit        widget.Clickable

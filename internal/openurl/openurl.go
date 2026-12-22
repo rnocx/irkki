@@ -49,6 +49,35 @@ func OpenFile(path string) error {
 	return nil
 }
 
+// OpenInEditor opens a local file in the system's text editor, under the same
+// rules as OpenFile. onFail, when not nil, is told if the opener exits with an
+// error after it has started.
+func OpenInEditor(path string, onFail func(error)) error {
+	cmd, err := editorCommand(runtime.GOOS, path)
+	if err != nil {
+		return err
+	}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	go func() {
+		if err := cmd.Wait(); err != nil && onFail != nil {
+			onFail(err)
+		}
+	}()
+	return nil
+}
+
+// editorCommand is fileCommand, except on macOS, where "-t" asks for the text
+// editor: there may be no application for the file's extension.
+func editorCommand(goos, path string) (*exec.Cmd, error) {
+	cmd, err := fileCommand(goos, path)
+	if err == nil && goos == "darwin" {
+		cmd = exec.Command("open", "-t", "--", path)
+	}
+	return cmd, err
+}
+
 // fileCommand builds the opener for goos. It is separate so tests can check
 // the arguments without starting anything.
 func fileCommand(goos, path string) (*exec.Cmd, error) {

@@ -4,7 +4,7 @@ Everything lives behind `F2` or `/settings`. The terminal client opens one scree
 
 Jump to a section with `/settings chat`, `/settings layout` and so on. The older menu with a separate dialog per section is still there as `/settings classic`.
 
-The desktop client opens **Settings** as an overlay with the tabs **Appearance**, **Layout**, **Sidebar**, **Notifications**, **Sharing** and **History**. Every change applies at once and is saved to `config.toml`. `/settings` (or `/settings layout` and the like, which pick the tab) and `F2` open it. Keyboard shortcuts, highlight words and ignores, and Catch up channels have their own dialogs (`/keybinds`, **Highlight words and ignores…** in Layout, `/catchup filter`). The desktop-only choices are listed under [Desktop settings](#desktop-settings).
+The desktop client opens **Settings** as an overlay with the tabs **Appearance**, **Layout**, **Sidebar**, **Notifications**, **Sharing** and **History**. Every change applies at once and is saved to `config.toml`. `/settings` (or `/settings layout` and the like, which pick the tab) `F2`, `Ctrl+,` (`Cmd+,` on macOS) and the cogwheel at the bottom of the sidebar open it. The cogwheel's menu also has **Catch up channels…** and **Open config file**, which opens `config.toml` in the system's text editor; the button beside it disconnects the current network. Keyboard shortcuts, highlight words and ignores, and Catch up channels have their own dialogs (`/keybinds`, **Highlight words and ignores…** in Layout, `/catchup filter`). The desktop-only choices are listed under [Desktop settings](#desktop-settings).
 
 ## Chat history
 

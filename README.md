@@ -64,7 +64,7 @@ irkki
 
 ## First five minutes
 
-Press `Ctrl+N`, type a server such as `irc.libera.chat:6697` and a nickname, then pick **Connect**. Once you're in, `/join #channel` gets you a channel and Enter sends what you type. `Ctrl+P` jumps between buffers, `F2` opens settings, and `/help` lists every command.
+Press `Ctrl+N`, type a server such as `irc.libera.chat:6697` and a nickname, then pick **Connect**. Once you're in, `/join #channel` gets you a channel and Enter sends what you type. `Ctrl+P` jumps between buffers, `F2` or the cogwheel under the sidebar opens settings, and `/help` lists every command.
 
 | Key | Action |
 | --- | --- |
@@ -79,7 +79,7 @@ Press `Ctrl+N`, type a server such as `irc.libera.chat:6697` and a nickname, the
 | `Ctrl+B` / `Ctrl+U` | Toggle buffers / nicklist |
 | `Ctrl+W` | Close buffer |
 | `Ctrl+C` / `Ctrl+Shift+L` | Desktop: copy the selected lines / copy the whole buffer |
-| `F2` | Settings |
+| `F2`, `Ctrl+,` / `Cmd+,` (desktop) | Settings |
 | `F4` | Switch split panes in the terminal |
 | `Ctrl+Q` | Quit |
 

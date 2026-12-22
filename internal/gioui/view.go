@@ -243,7 +243,15 @@ func (a *App) layoutSidebarFooter(gtx layout.Context) layout.Dimensions {
 			a.flash = ""
 		}
 	}
-	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+	if a.cog.Clicked(gtx) {
+		a.openSettingsMenu()
+	}
+	target := a.statusNetwork()
+	if a.disconnectBtn.Clicked(gtx) && target != nil {
+		a.disconnect(target)
+		a.wantFocus = true
+	}
+	dims := layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return hline(gtx, a.col.Border) }),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			if a.scripts.status == "" {
@@ -251,10 +259,22 @@ func (a *App) layoutSidebarFooter(gtx layout.Context) layout.Dimensions {
 			}
 			return inset(16, 8, 12, 0, oneLine(a.sans(12, a.col.Accent, a.scripts.status)).Layout)(gtx)
 		}),
-		layout.Rigid(inset(16, 10, 12, 12, func(gtx layout.Context) layout.Dimensions {
-			return oneLine(a.sans(12, a.col.Fg, status)).Layout(gtx)
+		layout.Rigid(inset(16, 6, 8, 8, func(gtx layout.Context) layout.Dimensions {
+			// The buttons are measured first, so a long status is cut short
+			// and never pushes them off a narrow sidebar.
+			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+				layout.Flexed(1, inset(0, 0, 6, 0, oneLine(a.sans(12, a.col.Fg, status)).Layout)),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return a.footerButton(gtx, &a.disconnectBtn, disconnectIcon, "Disconnect", target != nil)
+				}),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return a.footerButton(gtx, &a.cog, settingsIcon, "Settings", true)
+				}),
+			)
 		})),
 	)
+	a.footerH = dims.Size.Y
+	return dims
 }
 
 // statusNetwork is the network the footer talks about: the current one.

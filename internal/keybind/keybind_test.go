@@ -3,6 +3,7 @@ package keybind
 import (
 	"encoding/json"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -199,5 +200,31 @@ func TestDefaultsAdaptToOperatingSystem(t *testing.T) {
 	}
 	if got := s.Format("linux"); got != "Alt+Super+P" {
 		t.Fatalf("linux format = %q", got)
+	}
+}
+
+func TestDesktopSettingsComma(t *testing.T) {
+	for _, goos := range []string{"linux", "darwin"} {
+		keys := DefaultsForOS(false, goos)["settings"]
+		if !slices.Contains(keys, "F2") || !slices.Contains(keys, "Ctrl+,") || goos == "darwin" && !slices.Contains(keys, "Cmd+,") {
+			t.Errorf("%s settings keys = %v", goos, keys)
+		}
+	}
+	// A saved copy of the old default gains the comma; a clash keeps F2 only.
+	old, err := Decode([]byte(`{"settings":["F2"]}`), false)
+	if err != nil || !slices.Contains(old["settings"], "Ctrl+,") {
+		t.Fatalf("migrated = %v, %v", old["settings"], err)
+	}
+	taken, err := Decode([]byte(`{"settings":["F2"],"search":["Ctrl+,"]}`), false)
+	if err != nil || !slices.Equal(taken["settings"], []string{"F2"}) {
+		t.Fatalf("clash = %v, %v", taken["settings"], err)
+	}
+}
+
+func TestSplitCommaKey(t *testing.T) {
+	for _, in := range [][]string{{"F2", "Cmd+,", "Ctrl+,"}, {"Ctrl+,"}, {"Ctrl+,", "F2"}} {
+		if got := Split(strings.Join(in, ", ")); !slices.Equal(got, in) {
+			t.Errorf("Split = %q, want %q", got, in)
+		}
 	}
 }

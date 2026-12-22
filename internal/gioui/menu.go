@@ -31,6 +31,9 @@ type menuState struct {
 	// popup menus open at the pointer (a right click) instead of centred.
 	popup bool
 	at    image.Point
+	// above, when set, puts the menu's bottom edge this many pixels over the
+	// window's, ending at the pointer: a menu dropped up from a footer button.
+	above int
 }
 
 func (a *App) openMenu(title string, items []menuItem) {

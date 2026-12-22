@@ -21,7 +21,7 @@
 | `Page Up/Down` | Scroll the chat. New messages won't drag you back down |
 | `Ctrl+End` | Follow live messages again |
 | `Ctrl+B` or `Alt+B`, `Ctrl+U` | Toggle the buffer list and the nicklist |
-| `F2` | Open Settings on desktop |
+| `F2`, `Ctrl+,` (`Cmd+,` on macOS) | Open Settings on desktop |
 | `Ctrl+C`, `Ctrl+Shift+L` | On desktop: copy the selected lines (`Cmd+C` on macOS), or copy the whole buffer to the clipboard |
 | `Up/Down` | Recall the last 100 inputs in this buffer |
 | `Tab` | Complete nicks, channels, commands and emoji. `Shift+Tab` cycles backward |
