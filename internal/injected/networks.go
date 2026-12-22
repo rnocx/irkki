@@ -162,13 +162,7 @@ func (c *Client) DeleteNetwork(ctx context.Context, id string) error {
 		return err
 	}
 	c.mu.Lock()
-	delete(c.servers, id)
-	delete(c.nicks, id)
-	for _, b := range c.buffers {
-		if b.server == id {
-			c.remove(b)
-		}
-	}
+	c.removeNetwork(id)
 	c.mu.Unlock()
 	return nil
 }
@@ -209,6 +203,8 @@ type apiClient struct {
 	remaining  int
 	windowEnds time.Time
 	haveWindow bool
+	// Zero means the defaults for the event stream; tests shorten them.
+	retryBase, idle time.Duration
 }
 
 // apiError keeps the HTTP status so callers can tell rejected credentials from

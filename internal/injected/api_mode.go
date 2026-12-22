@@ -1,18 +1,13 @@
 package injected
 
 import (
-	"bufio"
 	"context"
 	"crypto/tls"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"net/url"
-	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -118,107 +113,6 @@ func ConnectAPI(ctx context.Context, cfg relay.Config) (*Client, error) {
 	return c, nil
 }
 
-var apiEvents = []string{"message", "notice", "join", "part", "quit", "kick", "nick", "topic", "mode", "typing", "read-state", "connection-state", "channels-sync", "user-list", "channel-info", "error", "raw", "invite", "whois", "ctcp", "wallops", "snotice", "motd", "list", "ban-list", "invite-list", "except-list"}
-
-func (c *Client) runAPI() {
-	defer func() {
-		if c.done != nil {
-			select {
-			case <-c.done:
-			default:
-				close(c.done)
-			}
-		}
-	}()
-	events := strings.Join(apiEvents, ",")
-	req, err := http.NewRequestWithContext(c.ctx, http.MethodGet, c.api.base+"/api/v1/events?events="+url.QueryEscape(events), nil)
-	if err != nil {
-		c.emitError(err)
-		return
-	}
-	req.Header.Set("Authorization", "Bearer "+c.api.token)
-	req.Header.Set("Accept", "text/event-stream")
-	response, err := c.openEventStream(req)
-	if err != nil {
-		if c.ctx.Err() == nil {
-			c.emitError(errors.New("Injected live event stream disconnected"))
-		}
-		return
-	}
-	defer response.Body.Close()
-	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		if response.StatusCode == http.StatusUnauthorized {
-			c.emitError(&irc.AuthError{Reason: "Injected API token is expired or revoked"})
-		} else {
-			c.api.observeLimits(response)
-			c.emitError(fmt.Errorf("Injected event stream returned HTTP %d", response.StatusCode))
-		}
-		return
-	}
-	// The stream is open before any history request. Read it immediately while
-	// hydration runs, merging live and historical lines by their stable identity.
-	c.mu.Lock()
-	c.apiHydrating = true
-	c.mu.Unlock()
-	go c.hydrateAPI()
-	var name, data string
-	overflow := false
-	flush := func() {
-		if name == "" || data == "" {
-			name, data = "", ""
-			return
-		}
-		if slices.Contains(apiEvents, name) {
-			mapped := "irc:event:" + name
-			c.mu.Lock()
-			if c.apiHydrating {
-				if len(c.apiPending) >= 4096 {
-					c.mu.Unlock()
-					c.emitError(errors.New("Injected initial sync exceeded the event buffer; reconnect to resync"))
-					overflow = true
-					return
-				}
-				c.apiPending = append(c.apiPending, apiEvent{mapped, json.RawMessage(data)})
-			} else {
-				c.handle(mapped, json.RawMessage(data))
-			}
-			c.mu.Unlock()
-		}
-		name, data = "", ""
-	}
-	scanner := bufio.NewScanner(response.Body)
-	scanner.Buffer(make([]byte, 4096), 1024*1024)
-	for scanner.Scan() {
-		line := scanner.Text()
-		switch {
-		case strings.HasPrefix(line, "event:"):
-			name = strings.TrimPrefix(strings.TrimPrefix(line, "event:"), " ")
-		case strings.HasPrefix(line, "data:"):
-			if data != "" {
-				data += "\n"
-			}
-			data += strings.TrimPrefix(strings.TrimPrefix(line, "data:"), " ")
-		case line == "":
-			flush()
-			if overflow {
-				return
-			}
-		}
-	}
-	if c.ctx.Err() == nil {
-		err := scanner.Err()
-		if err == nil {
-			err = io.EOF
-		}
-		c.emitError(fmt.Errorf("Injected event stream failed: %w", err))
-	}
-}
-
-type apiEvent struct {
-	name string
-	data json.RawMessage
-}
-
 func (c *Client) hydrateAPI() {
 	c.mu.Lock()
 	servers := make([]string, 0, len(c.servers))
@@ -229,17 +123,7 @@ func (c *Client) hydrateAPI() {
 	// Networks are independent, so a few load side by side. The pacer still
 	// holds the total to the server's budget.
 	forEachParallel(c.ctx, apiNetworkWorkers, servers, c.hydrateNetwork)
-	if c.ctx.Err() != nil {
-		return
-	}
-	c.mu.Lock()
-	c.apiHydrating = false
-	c.syncReady = true
-	for _, event := range c.apiPending {
-		c.handle(event.name, event.data)
-	}
-	c.apiPending = nil
-	c.mu.Unlock()
+	c.finishSync()
 }
 
 func (c *Client) hydrateNetwork(server string) {
@@ -283,16 +167,27 @@ func (c *Client) hydrateNetwork(server string) {
 	base := "/api/v1/networks/" + url.PathEscape(server)
 	var lists sync.WaitGroup
 	lists.Add(2)
+	failed := func(what string, err error) {
+		var status *apiError
+		if c.ctx.Err() != nil || errors.As(err, &status) && status.code == "not_connected" {
+			return
+		}
+		c.mu.Lock()
+		c.notice(server, "Injected: could not load "+what+": "+err.Error())
+		c.mu.Unlock()
+	}
 	go func() {
 		defer lists.Done()
-		if c.api.request(c.ctx, http.MethodGet, base+"/channels", nil, &channels) != nil {
+		if err := c.api.request(c.ctx, http.MethodGet, base+"/channels", nil, &channels); err != nil {
 			channels.Channels = nil
+			failed("channels", err)
 		}
 	}()
 	go func() {
 		defer lists.Done()
-		if c.api.request(c.ctx, http.MethodGet, base+"/buffers", nil, &buffers) != nil {
+		if err := c.api.request(c.ctx, http.MethodGet, base+"/buffers", nil, &buffers); err != nil {
 			buffers.Queries = nil
+			failed("conversations", err)
 		}
 	}()
 	lists.Wait()
@@ -331,6 +226,8 @@ func (c *Client) hydrateNetwork(server string) {
 	forEachParallel(c.ctx, apiHydrationWorkers, opened, func(id relay.ID) {
 		if response, err := c.apiHistory(id, 100); err == nil {
 			c.queue(response)
+		} else {
+			failed("history", err)
 		}
 		c.apiBackfillUnread(id)
 	})
@@ -584,20 +481,16 @@ func (c *Client) apiHistoryPage(id relay.ID, count int, older bool) (relay.Respo
 		defer c.mu.Unlock()
 		return wireResponse("buffer", id, c.snapshot(b), ""), nil
 	}
-	var result struct {
-		Messages   []map[string]json.RawMessage `json:"messages"`
-		NextBefore json.RawMessage              `json:"nextBefore"`
+	before := ""
+	if older && page.loaded {
+		before = page.cursor
 	}
-	path := "/api/v1/networks/" + url.PathEscape(server) + "/messages?target=" + url.QueryEscape(target) + "&limit=" + strconv.Itoa(min(500, max(1, count)))
-	if older && page.loaded && page.cursor != "" {
-		path += "&before=" + url.QueryEscape(page.cursor)
-	}
-	if err := c.api.request(c.ctx, http.MethodGet, path, nil, &result); err != nil {
+	messages, cursor, err := c.fetchHistory(server, target, count, before)
+	if err != nil {
 		return relay.Response{}, err
 	}
 	if !page.loaded || older {
 		page.loaded = true
-		cursor := scalar(result.NextBefore)
 		page.exhausted = cursor == ""
 		if cursor != "" {
 			page.cursor = cursor
@@ -609,18 +502,11 @@ func (c *Client) apiHistoryPage(id relay.ID, count int, older bool) (relay.Respo
 		return relay.Response{}, errors.New("Injected buffer no longer exists")
 	}
 	var newest int64
-	for _, message := range result.Messages {
-		if isTimeString(message["timestamp"]) {
-			c.stringTimes.Store(true)
-		}
+	for _, message := range messages {
 		c.line(b, message, true)
 		newest = max(newest, number(message, "timestamp"))
 	}
-	slices.SortStableFunc(b.wire.Lines, func(a, b relay.Line) int {
-		at, _ := time.Parse(time.RFC3339Nano, a.Date)
-		bt, _ := time.Parse(time.RFC3339Nano, b.Date)
-		return at.Compare(bt)
-	})
+	c.sortLines(b)
 	if b.floor == 0 && c.lastseen[server+":"+strings.ToLower(target)] == 0 && !c.readPending[server] {
 		b.floor = newest
 	}
@@ -812,21 +698,4 @@ func (c *Client) apiInput(id relay.ID, text string) error {
 		return errors.New("select a channel or private buffer")
 	}
 	return say(target, text, false)
-}
-
-func (c *Client) openEventStream(req *http.Request) (*http.Response, error) {
-	for {
-		if err := c.api.wait(c.ctx, false); err != nil {
-			return nil, err
-		}
-		response, err := c.api.httpClient.Do(req)
-		if err != nil {
-			return nil, err
-		}
-		c.api.observeLimits(response)
-		if response.StatusCode != http.StatusTooManyRequests {
-			return response, nil
-		}
-		response.Body.Close()
-	}
 }
