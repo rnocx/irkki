@@ -35,7 +35,9 @@ type settingsState struct {
 	nickSuf    widget.Editor
 	imageBtn   widget.Clickable
 	desktopBtn widget.Clickable
-	layoutList widget.List
+	body       widget.List // the open tab's page
+	bodyTab    int
+	panelH     int // the height the panel may take, in pixels
 	share      sharingForm
 	themeBtn   widget.Clickable
 	fontBtn    widget.Clickable
@@ -217,50 +219,58 @@ func (a *App) layoutSettings(gtx layout.Context) {
 	if s.sizeUp.Clicked(gtx) {
 		a.changeFont(string(monoTypeface), a.fontSize()+1)
 	}
-	if a.modal(gtx, 680, 50, func(gtx layout.Context) layout.Dimensions {
-		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-			layout.Rigid(a.bold(17, a.col.Fg, "Settings").Layout),
-			layout.Rigid(spacer(0, 10)),
-			layout.Rigid(a.settingsTabs),
-			layout.Rigid(spacer(0, 12)),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				switch s.tab {
-				case 0:
-					return a.settingsAppearance(gtx)
-				case 1:
-					return a.settingsLayout(gtx)
-				case 2:
-					return a.settingsSidebar(gtx)
-				case 3:
-					return a.settingsNotifications(gtx)
-				case 4:
-					return a.settingsSharing(gtx)
-				}
-				return a.settingsHistory(gtx)
-			}),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				if s.note == "" {
-					return layout.Dimensions{}
-				}
-				return layout.Inset{Top: 4}.Layout(gtx, a.sans(12, a.col.Muted, s.note).Layout)
-			}),
-			layout.Rigid(spacer(0, 12)),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return rightAlign(gtx, a.button(&s.close, "Close", true))
-			}),
-		)
-	}) {
+	if a.modal(gtx, 680, 50, a.settingsPanel) {
 		a.closeSettings()
 	}
 }
 
+// settingsPanel is the title and tabs, the open tab's page, and Close. The
+// page scrolls, so every control stays reachable at large text sizes and in
+// short windows.
+func (a *App) settingsPanel(gtx layout.Context) layout.Dimensions {
+	s := &a.settings
+	s.panelH = gtx.Constraints.Max.Y
+	if s.bodyTab != s.tab {
+		s.bodyTab, s.body.Position = s.tab, layout.Position{}
+	}
+	var page []layout.Widget
+	switch s.tab {
+	case 0:
+		page = []layout.Widget{a.settingsAppearance}
+	case 1:
+		page = a.settingsLayout()
+	case 2:
+		page = []layout.Widget{a.settingsSidebar}
+	case 3:
+		page = []layout.Widget{a.settingsNotifications}
+	case 4:
+		page = []layout.Widget{a.settingsSharing}
+	default:
+		page = []layout.Widget{a.settingsHistory}
+	}
+	header := []layout.Widget{
+		a.bold(17, a.col.Fg, "Settings").Layout,
+		spacer(0, 10),
+		a.settingsTabs,
+		spacer(0, 12),
+	}
+	var footer []layout.Widget
+	if s.note != "" {
+		footer = append(footer, inset(0, 4, 0, 0, a.sans(12, a.col.Muted, s.note).Layout))
+	}
+	footer = append(footer, spacer(0, 12), func(gtx layout.Context) layout.Dimensions {
+		return rightAlign(gtx, a.button(&s.close, "Close", true))
+	})
+	return a.headBodyFoot(gtx, header, page, footer, &s.body)
+}
+
 func (a *App) settingsTabs(gtx layout.Context) layout.Dimensions {
 	s := &a.settings
-	children := make([]layout.FlexChild, len(settingTabs))
+	children := make([]layout.Widget, len(settingTabs))
 	for i, name := range settingTabs {
 		i, name := i, name
-		children[i] = layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		children[i] = func(gtx layout.Context) layout.Dimensions {
+			return layout.Inset{Right: 8, Bottom: 2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				return s.tabBtn[i].Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					bg, fg := a.col.Panel, a.col.Fg
 					if s.tab == i {
@@ -271,9 +281,9 @@ func (a *App) settingsTabs(gtx layout.Context) layout.Dimensions {
 					})
 				})
 			})
-		})
+		}
 	}
-	return layout.Flex{}.Layout(gtx, children...)
+	return flow(gtx, children)
 }
 
 // chip is a selectable pill, used for fonts and notification modes.
@@ -304,7 +314,9 @@ func (a *App) settingsAppearance(gtx layout.Context) layout.Dimensions {
 		layout.Rigid(a.bold(13, a.col.Muted, "Theme").Layout),
 		layout.Rigid(spacer(0, 6)),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			gtx.Constraints.Max.Y = gtx.Dp(190)
+			// Shorter in a short panel, so the font controls under it stay
+			// within reach.
+			gtx.Constraints.Max.Y = max(gtx.Dp(80), min(gtx.Dp(190), s.panelH/4))
 			return material.List(a.th, &s.themeList).Layout(gtx, len(s.themes), func(gtx layout.Context, i int) layout.Dimensions {
 				name := s.themes[i]
 				p := s.catalog[name]
@@ -420,7 +432,7 @@ func (a *App) settingsWallpaper(gtx layout.Context) layout.Dimensions {
 	)
 }
 
-func (a *App) settingsLayout(gtx layout.Context) layout.Dimensions {
+func (a *App) settingsLayout() []layout.Widget {
 	save := func(f func(*core.ThemeSettings)) { a.saveTheme(f) }
 	items := []layout.Widget{
 		func(gtx layout.Context) layout.Dimensions {
@@ -520,7 +532,7 @@ func (a *App) settingsLayout(gtx layout.Context) layout.Dimensions {
 			)
 		},
 	}
-	return a.scrolled(gtx, &a.settings.layoutList, items, 105)
+	return items
 }
 
 // nickAffixes edits nick_prefix and nick_suffix, the text around a speaker's

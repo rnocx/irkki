@@ -712,58 +712,20 @@ func (a *App) layoutLine(gtx layout.Context, e core.Entry, source string, nickCo
 				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 					// Each row is its own selectable text: click and drag to
 					// select, Ctrl/Cmd+C to copy.
-					if rich {
-						return a.formattedText(raw, bodyCol)(gtx)
+					text := func(gtx layout.Context) layout.Dimensions {
+						if rich {
+							return a.formattedText(raw, bodyCol)(gtx)
+						}
+						lbl := a.mono(chatSize, bodyCol, body)
+						lbl.Alignment = text.Start
+						lbl.State = a.selectable(key)
+						lbl.SelectionColor = a.col.Lit
+						return lbl.Layout(gtx)
 					}
-					lbl := a.mono(chatSize, bodyCol, body)
-					lbl.Alignment = text.Start
-					lbl.State = a.selectable(key)
-					lbl.SelectionColor = a.col.Lit
-					return lbl.Layout(gtx)
-				}),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					if len(links) == 0 {
-						return layout.Dimensions{}
+						return text(gtx)
 					}
-					children := make([]layout.FlexChild, len(links))
-					for i, link := range links {
-						link := link
-						btn := a.click("link:" + key + strconv.Itoa(i))
-						if btn.Clicked(gtx) {
-							openLink(link)
-						}
-						pbtn := a.click("preview:" + key + strconv.Itoa(i))
-						if pbtn.Clicked(gtx) {
-							a.showPreview(link, isImageURL(link))
-						}
-						children[i] = layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return layout.Inset{Left: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-								chip := func(btn *widget.Clickable, label string) layout.Widget {
-									return func(gtx layout.Context) layout.Dimensions {
-										return btn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-											bg := a.col.Hover
-											if btn.Hovered() {
-												bg = a.col.Lit
-											}
-											return background(gtx, bg, 8, func(gtx layout.Context) layout.Dimensions {
-												return layout.Inset{Left: 8, Right: 8, Top: 1, Bottom: 1}.Layout(gtx, oneLine(a.sans(12, a.col.LitFg, label)).Layout)
-											})
-										})
-									}
-								}
-								kids := []layout.FlexChild{layout.Rigid(chip(btn, "open "+openurl.Short(link, 28)))}
-								if previews {
-									label := "preview"
-									if isImageURL(link) {
-										label = "image"
-									}
-									kids = append(kids, layout.Rigid(spacer(4, 0)), layout.Rigid(chip(pbtn, label)))
-								}
-								return layout.Flex{}.Layout(gtx, kids...)
-							})
-						})
-					}
-					return layout.Flex{}.Layout(gtx, children...)
+					return besideOrBelow(gtx, monoWidth(gtx, chatSize, minBodyCols), text, a.linkChips(key, links, previews))
 				}),
 			)
 		})
@@ -780,6 +742,77 @@ func (a *App) layoutLine(gtx layout.Context, e core.Entry, source string, nickCo
 		return a.layoutRow(gtx, hook, func(gtx layout.Context) layout.Dimensions { return background(gtx, a.col.Highlight, 4, row) })
 	}
 	return a.layoutRow(gtx, hook, row)
+}
+
+// minBodyCols is the width, in transcript columns, a message keeps before its
+// link chips move under it.
+const minBodyCols = 30
+
+// linkChips is the open and preview buttons of a line's links, wrapping when
+// they do not fit on one line.
+func (a *App) linkChips(key string, links []string, previews bool) layout.Widget {
+	chip := func(btn *widget.Clickable, label string, left unit.Dp) layout.Widget {
+		return inset(left, 0, 0, 0, func(gtx layout.Context) layout.Dimensions {
+			return btn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				bg := a.col.Hover
+				if btn.Hovered() {
+					bg = a.col.Lit
+				}
+				return background(gtx, bg, 8, func(gtx layout.Context) layout.Dimensions {
+					return layout.Inset{Left: 8, Right: 8, Top: 1, Bottom: 1}.Layout(gtx, oneLine(a.sans(12, a.col.LitFg, label)).Layout)
+				})
+			})
+		})
+	}
+	return func(gtx layout.Context) layout.Dimensions {
+		var chips []layout.Widget
+		for i, link := range links {
+			btn := a.click("link:" + key + strconv.Itoa(i))
+			if btn.Clicked(gtx) {
+				openLink(link)
+			}
+			pbtn := a.click("preview:" + key + strconv.Itoa(i))
+			if pbtn.Clicked(gtx) {
+				a.showPreview(link, isImageURL(link))
+			}
+			chips = append(chips, chip(btn, "open "+openurl.Short(link, 28), 8))
+			if previews {
+				label := "preview"
+				if isImageURL(link) {
+					label = "image"
+				}
+				chips = append(chips, chip(pbtn, label, 4))
+			}
+		}
+		return flow(gtx, chips)
+	}
+}
+
+// besideOrBelow puts side to the right of body when that leaves body at least
+// minBody pixels, and under it when not.
+func besideOrBelow(gtx layout.Context, minBody int, body, side layout.Widget) layout.Dimensions {
+	full := gtx.Constraints.Max.X
+	m := op.Record(gtx.Ops)
+	sgtx := gtx
+	sgtx.Constraints.Min = image.Point{}
+	sd := side(sgtx)
+	sideOps := m.Stop()
+	below := full-sd.Size.X < minBody
+	bgtx := gtx
+	if !below {
+		bgtx.Constraints.Max.X = full - sd.Size.X
+		bgtx.Constraints.Min.X = bgtx.Constraints.Max.X
+	}
+	bd := body(bgtx)
+	at := image.Pt(bd.Size.X, 0)
+	size := image.Pt(bd.Size.X+sd.Size.X, max(bd.Size.Y, sd.Size.Y))
+	if below {
+		at = image.Pt(0, bd.Size.Y)
+		size = image.Pt(max(bd.Size.X, sd.Size.X), bd.Size.Y+sd.Size.Y)
+	}
+	defer op.Offset(at).Push(gtx.Ops).Pop()
+	sideOps.Add(gtx.Ops)
+	return layout.Dimensions{Size: size, Baseline: bd.Baseline}
 }
 
 // ---- input -----------------------------------------------------------------

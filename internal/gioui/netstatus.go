@@ -96,11 +96,20 @@ func (a *App) layoutNetstatus(gtx layout.Context) {
 		m = op.Record(gtx.Ops)
 		foot := a.netstatActions(gtx, n, snap)
 		footOps := m.Stop()
+		page := a.netstatPage(n, snap)
+		if gtx.Constraints.Max.Y-head.Size.Y-foot.Size.Y-3*gap < gtx.Dp(120) {
+			// A short window or large text: the picker scrolls with the
+			// page, so the buttons under it stay on screen.
+			page = append([]layout.Widget{a.netstatPicker, a.netstatTabs}, page...)
+			m = op.Record(gtx.Ops)
+			head = a.bold(17, a.col.Fg, "Network status").Layout(gtx)
+			headOps = m.Stop()
+		}
 		lgtx := gtx
 		lgtx.Constraints.Max.Y = max(gtx.Dp(120), gtx.Constraints.Max.Y-head.Size.Y-foot.Size.Y-3*gap)
 		headOps.Add(gtx.Ops)
 		st := op.Offset(image.Pt(0, head.Size.Y+gap)).Push(gtx.Ops)
-		body := a.scrolled(lgtx, &s.list, a.netstatPage(n, snap), 0)
+		body := a.scrolled(lgtx, &s.list, page, 0)
 		st.Pop()
 		st = op.Offset(image.Pt(0, head.Size.Y+body.Size.Y+2*gap)).Push(gtx.Ops)
 		footOps.Add(gtx.Ops)

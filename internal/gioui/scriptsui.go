@@ -135,21 +135,18 @@ type scrBtn struct {
 }
 
 func (a *App) buttonBar(gtx layout.Context, bs []scrBtn) layout.Dimensions {
-	var children []layout.FlexChild
+	children := make([]layout.Widget, len(bs))
 	for i, b := range bs {
-		b := b
-		if i > 0 {
-			children = append(children, layout.Rigid(spacer(6, 0)))
-		}
-		children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+		children[i] = inset(0, 0, 6, 4, func(gtx layout.Context) layout.Dimensions {
 			clicked, dims := a.scriptButton(gtx, b.id, b.label, b.enabled, b.primary)
 			if clicked {
 				b.run()
 			}
 			return dims
-		}))
+		})
 	}
-	return layout.Flex{}.Layout(gtx, children...)
+	// Wraps, so no button is squeezed at large text sizes.
+	return flow(gtx, children)
 }
 
 func (a *App) layoutScripts(gtx layout.Context) {

@@ -473,20 +473,32 @@ func (a *App) connHeader(gtx layout.Context, r connRow) layout.Dimensions {
 			return layout.Inset{Left: 8}.Layout(gtx, a.button(b, act.label(), primary))
 		})
 	}
+	title := []layout.FlexChild{
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return a.avatar(gtx, name, 48) }),
+		layout.Rigid(spacer(14, 0)),
+		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+				layout.Rigid(ellipsize(a.bold(20, a.col.Fg, name)).Layout),
+				layout.Rigid(spacer(0, 4)),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions { return a.stateLabel(gtx, status, t, 13) }),
+			)
+		}),
+	}
+	actions := []layout.FlexChild{btn(&c.extra, extra, false), btn(&c.secondary, sec, false), btn(&c.primary, prim, true)}
 	return layout.Inset{Left: 28, Right: 28, Top: 22}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return a.avatar(gtx, name, 48) }),
-			layout.Rigid(spacer(14, 0)),
-			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-					layout.Rigid(ellipsize(a.bold(20, a.col.Fg, name)).Layout),
-					layout.Rigid(spacer(0, 4)),
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions { return a.stateLabel(gtx, status, t, 13) }),
-				)
+		row := layout.Flex{Alignment: layout.Middle}
+		if gtx.Constraints.Max.X >= gtx.Dp(440) {
+			return row.Layout(gtx, append(title, actions...)...)
+		}
+		// Too narrow for the name and the buttons side by side.
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return row.Layout(gtx, title...) }),
+			layout.Rigid(spacer(0, 10)),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return rightAlign(gtx, func(gtx layout.Context) layout.Dimensions {
+					return layout.Flex{}.Layout(gtx, actions...)
+				})
 			}),
-			btn(&c.extra, extra, false),
-			btn(&c.secondary, sec, false),
-			btn(&c.primary, prim, true),
 		)
 	})
 }
