@@ -36,7 +36,10 @@ func TestLiveAPIShapes(t *testing.T) {
 	if err != nil {
 		watch = 30 * time.Second
 	}
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	// Keep the real OTR keys out of it, on macOS (HOME) and Linux alike.
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("XDG_CONFIG_HOME", dir)
 	ctx, cancel := context.WithTimeout(context.Background(), watch+3*time.Minute)
 	defer cancel()
 	c, err := ConnectAPI(ctx, relay.Config{URL: address, Password: token})
