@@ -6,6 +6,8 @@ import (
 	"net"
 	"testing"
 	"time"
+
+	"github.com/rnocx/irkki/internal/otr"
 )
 
 func TestZNCPassRejectionStopsReconnect(t *testing.T) {
@@ -26,5 +28,13 @@ func TestZNCPassRejectionStopsReconnect(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("authentication error not delivered")
+	}
+}
+
+// Bouncer modules are not nicknames: talking to one must not go through OTR.
+func TestBouncerModulesBypassOTR(t *testing.T) {
+	c := &Client{config: Config{Bouncer: "znc"}, otr: &otr.Account{}}
+	if handled, _, err := c.sendOTR("*status", "ListNetworks", false, []string{"ListNetworks"}); handled || err != nil {
+		t.Fatalf("handled=%v err=%v", handled, err)
 	}
 }

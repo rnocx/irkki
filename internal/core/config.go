@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 
 	"github.com/BurntSushi/toml"
 )
@@ -21,6 +22,7 @@ type Config struct {
 	BufferLayouts     []BufferLayout    `toml:"buffer_layouts,omitempty"`
 	Profiles          []Profile         `toml:"profiles"`
 	Theme             ThemeSettings     `toml:"theme"`
+	Desktop           *DesktopSettings  `toml:"desktop,omitempty"`
 	Sharing           *SharingSettings  `toml:"sharing,omitempty"`
 	History           *HistorySettings  `toml:"history,omitempty"`
 }
@@ -81,6 +83,75 @@ type ThemeSettings struct {
 	ClassicLayout   bool             `toml:"classic_layout"`
 	Widths          [2]int           `toml:"widths,omitempty"`
 	CustomThemes    []CustomTheme    `toml:"custom_themes,omitempty"`
+}
+
+// DefaultDesktopScrollback is the desktop client's scrollback when
+// [desktop] scrollback_lines is not set.
+const DefaultDesktopScrollback = 10000
+
+// DesktopScrollback is the per-buffer line limit the desktop client uses for
+// d (which may be nil): the default when unset, otherwise clamped to range.
+func DesktopScrollback(d *DesktopSettings) int {
+	if d == nil || d.ScrollbackLines == 0 {
+		return DefaultDesktopScrollback
+	}
+	return ClampScrollback(d.ScrollbackLines)
+}
+
+// DesktopSettings holds what only the desktop client uses. It lives in its own
+// table so the terminal client, which rewrites [theme] wholesale, cannot drop it.
+type DesktopSettings struct {
+	Font string `toml:"font,omitempty"`
+	// FontFile is a TTF or OTF file chosen as the font; Font then holds its
+	// "Custom: name".
+	FontFile string `toml:"font_file,omitempty"`
+	FontSize int    `toml:"font_size,omitempty"`
+	// HidePreviews removes the "preview" buttons from links. Previews are
+	// never fetched until one is pressed, whatever this says.
+	HidePreviews bool `toml:"hide_link_previews,omitempty"`
+	// PlainChat draws IRC colour and style codes as plain text instead of
+	// bold, italic and colours.
+	PlainChat bool `toml:"plain_chat,omitempty"`
+	// IndividualEvents lists every join, part and quit line instead of folding
+	// runs of them into one summary row.
+	IndividualEvents bool `toml:"individual_events,omitempty"`
+	// QuietEvents keeps join, part, quit and nick lines to people who spoke
+	// in the last five minutes.
+	QuietEvents bool `toml:"quiet_events,omitempty"`
+	// SidebarWidth and NicklistWidth are the dragged panel widths in dp, 0 for
+	// the defaults.
+	SidebarWidth  int `toml:"sidebar_width,omitempty"`
+	NicklistWidth int `toml:"nicklist_width,omitempty"`
+	// SidebarTabs shows one network's buffers at a time in the sidebar (the
+	// others fold to their header) instead of every network's tree.
+	SidebarTabs bool `toml:"sidebar_tabs,omitempty"`
+	// HideMentionsRow, HideCatchupRow, HideSavedRow and HideScriptsRow remove
+	// those rows from the top of the sidebar. The views stay reachable by key
+	// and command.
+	HideMentionsRow bool `toml:"hide_mentions_row,omitempty"`
+	HideCatchupRow  bool `toml:"hide_catchup_row,omitempty"`
+	HideSavedRow    bool `toml:"hide_saved_row,omitempty"`
+	HideScriptsRow  bool `toml:"hide_scripts_row,omitempty"`
+	// FlatNicklist lists channel members in one run, without the rank
+	// headings. PlainNicklist draws their names in the text colour instead of
+	// a colour per nick. Both are the Fyne client's nicklist options.
+	FlatNicklist  bool `toml:"flat_nicklist,omitempty"`
+	PlainNicklist bool `toml:"plain_nicklist,omitempty"`
+	// FlatNetworkList draws the networks of a bouncer or relay level with
+	// their connection instead of indented under it.
+	FlatNetworkList bool `toml:"flat_network_list,omitempty"`
+	// HideTimestamps removes the time column from the transcript.
+	HideTimestamps bool `toml:"hide_timestamps,omitempty"`
+	// ScrollbackLines is how many lines each buffer keeps in memory, 100 to
+	// 100000; zero means the default (10000). The terminal client has its own
+	// fixed limit and ignores this.
+	ScrollbackLines int `toml:"scrollback_lines,omitempty"`
+	// AdaptivePalette tints the theme with colours read from the desktop
+	// wallpaper.
+	AdaptivePalette bool `toml:"adaptive_palette,omitempty"`
+	// AdaptiveImage is an image to take those colours from instead of the
+	// desktop wallpaper.
+	AdaptiveImage string `toml:"adaptive_image,omitempty"`
 }
 
 type CustomTheme struct {
@@ -225,5 +296,25 @@ func saveConfigAt(path string, cfg Config) error {
 	if closeErr != nil {
 		return closeErr
 	}
-	return os.Rename(tmp, path)
+	if err := os.Rename(tmp, path); err != nil {
+		return err
+	}
+	if hook := configWriteHook.Load(); hook != nil {
+		(*hook)(path)
+	}
+	return nil
+}
+
+var configWriteHook atomic.Pointer[func(path string)]
+
+// OnConfigWrite registers f to run after this process has written
+// config.toml, so a client that watches the file can tell its own saves from
+// a hand edit. It replaces any earlier hook; nil removes it. f runs with the
+// settings lock held and must not save settings.
+func OnConfigWrite(f func(path string)) {
+	if f == nil {
+		configWriteHook.Store(nil)
+		return
+	}
+	configWriteHook.Store(&f)
 }

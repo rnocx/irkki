@@ -106,6 +106,11 @@ func (c *Client) sendOTR(target, text string, action bool, parts []string) (hand
 	if c.otr == nil {
 		return false, false, nil
 	}
+	// *status and the other modules of a bouncer are not nicknames anyone can
+	// take, and speak no OTR.
+	if c.config.Bouncer != "" && strings.HasPrefix(target, "*") {
+		return false, false, nil
+	}
 	if !otr.Peer(target) {
 		if !strings.HasPrefix(target, "#") && !strings.HasPrefix(target, "&") {
 			return true, false, fmt.Errorf("OTR-enabled connections require a plain nickname or channel target")
@@ -218,6 +223,16 @@ func otrNotices(peer string, notices []string) []Event {
 		}
 	}
 	return out
+}
+
+// OTRSession is the state of the session with peer, for a conversation's header.
+// Unlike OTRLock it describes the session, not how a line will be marked, and it
+// never waits for the engine.
+func (c *Client) OTRSession(peer string) (otr.Lock, bool) {
+	if c.otr == nil {
+		return otr.LockNone, false
+	}
+	return c.otr.Session(peer)
 }
 
 // OTRLock is what to show next to a line we are about to send to peer. While

@@ -1,0 +1,515 @@
+//go:build cgo && !ci
+
+package gioui
+
+import (
+	"context"
+	"fmt"
+	"gioui.org/font"
+	"image"
+	"net/http"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"gioui.org/app"
+	"gioui.org/layout"
+	"gioui.org/widget"
+	"gioui.org/widget/material"
+	"gioui.org/x/explorer"
+
+	"github.com/rnocx/irkki/internal/appearance"
+
+	"github.com/rnocx/irkki/internal/core"
+	"github.com/rnocx/irkki/internal/credentials"
+	"github.com/rnocx/irkki/internal/irc"
+	"github.com/rnocx/irkki/internal/keybind"
+	"github.com/rnocx/irkki/internal/session"
+	"github.com/rnocx/irkki/internal/tunnel"
+)
+
+// network is one connection as the window sees it: the toolkit-neutral
+// session plus the view state (folded sections, scroll positions) that only
+// matters to drawing.
+type network struct {
+	*session.Network
+	collapsed bool
+	lastAlert time.Time
+	wasUp     bool // connected on the last frame, for outage detection
+	views     map[string]*bufView
+	demoPing  []irc.PingSample // latency samples for demo mode and tests
+	// saved holds a profile edited in Connections while the network was live.
+	// The running session keeps its own settings; the saved ones apply the
+	// next time it connects.
+	saved *core.Profile
+}
+
+// edited is the profile as the user last saved it, which differs from
+// Profile while a live connection waits for its next connect.
+func (n *network) edited() core.Profile {
+	if n.saved != nil {
+		return *n.saved
+	}
+	return n.Profile
+}
+
+// adoptSaved makes the saved settings the running ones. Call it right before
+// connecting.
+func (n *network) adoptSaved() {
+	if n.saved != nil {
+		copyEdited(&n.Profile, *n.saved)
+		n.saved = nil
+	}
+}
+
+// bufView is per-buffer view state: scroll position, divider, draft, history.
+type bufView struct {
+	list        widget.List
+	divider     time.Time
+	hasDivider  bool
+	draft       string
+	history     []string
+	histIdx     int
+	histScratch string
+	groups      map[int]*eventGroup // folded join/part/quit runs, by first entry
+	openGroups  map[string]bool     // runs the user opened, by first entry key
+	openAll     bool
+	held        bool // an unsent draft waiting for review
+	visible     []int
+	fits        bool
+	visFor      visKey
+	dropped     int    // core.Buffer.Dropped when visible was last built
+	nickCols    int    // nickColumn of the entries when visible was built
+	nickFor     visKey // the visFor that nickCols belongs to
+	jumpKey     string // scroll to this line on the next frame
+	rows        *rowSel
+}
+
+type visKey struct {
+	n          int
+	dropped    int
+	first      time.Time
+	hideEvents bool
+	grouped    bool
+}
+
+type selection struct {
+	net  *network // nil selects the global Mentions view
+	name string
+}
+
+// App is the whole desktop client. One mutex guards every field: Gio frames
+// and the network goroutines both take it, so no state is touched without it.
+type App struct {
+	// bench is set only while IRKKI_BENCH runs the desktop benchmark.
+	bench *benchHost
+	mgr   *session.Manager
+	win   atomic.Pointer[app.Window]
+	wrap  map[*session.Network]*network
+	th    *material.Theme
+	// textSize is the configured font size, which scales the interface
+	// (scale.go); zero means the default.
+	textSize int
+	// faces is every font the shaper knows; a custom font file is added to it.
+	faces []font.FontFace
+	col   colors
+
+	sel selection
+
+	showBuffers, showNicks bool
+	sideW, nickW           float32 // panel widths in dp, as asked for
+	sideDiv, nickDiv       divider
+	showEvents             bool
+	individualEvents       bool // list every join/part/quit line instead of grouping runs
+
+	input     widget.Editor
+	comp      completer
+	wantFocus bool
+	copyNext  bool // copy the transcript on the next frame
+
+	sidebar  widget.List
+	nicklist widget.List
+	clicks   map[string]*widget.Clickable
+	selects  map[string]*widget.Selectable
+	collapse map[*network]*widget.Clickable
+
+	switcher         switcherState
+	connect          connectDialog
+	notice           *noticeState
+	help             widget.Clickable
+	plus             widget.Clickable
+	cog              widget.Clickable // the footer's settings button
+	disconnectBtn    widget.Clickable
+	footerH          int // the drawn height of the sidebar footer, in pixels
+	send             widget.Clickable
+	draftSend        widget.Clickable
+	draftEdit        widget.Clickable
+	recoverDetail    widget.Clickable
+	recoverClose     widget.Clickable
+	attach           widget.Clickable
+	scrim, panelTag  struct{ _ byte }
+	rootTag          struct{ _ byte }
+	mouse            image.Point // last pointer position in window pixels
+	ctxTaken         bool        // a right click was handled this frame
+	focusTag         any
+	focusRetry       int   // frames left to retry a focus request for a widget not drawn yet
+	stops, lastStops []any // editors of the open overlay in drawing order, this frame and the last (Tab stops)
+	mentionList      widget.List
+	mentions         []mentionLine
+
+	store         credentials.Store
+	vault         *credentials.Vault
+	storeErr      error
+	prompt        *promptState
+	dlg           *dialogState
+	scripts       scriptState
+	catchUp       catchSettings
+	catchTab      int
+	catchList     widget.List
+	catchBtn      catchButtons
+	saved         map[string]struct{}
+	keys          keybind.Bindings
+	menu          *menuState
+	browser       browserState
+	savedList     widget.List
+	flash         string // a short script notice for the footer
+	flashAt       time.Time
+	transfer      *transferJob // running upload
+	pasteJob      *transferJob // running paced paste
+	pasteTag      struct{ _ byte }
+	pasteWanted   bool
+	pasteForce    bool // /paste with no argument: review whatever is on the clipboard
+	pasteSpacing  time.Duration
+	clipOut       string
+	expl          *explorer.Explorer
+	http          *http.Client // nil means the default; tests use a local server
+	pickedCleanup func()
+	settings      settingsState
+	netstat       netstatState
+	search        searchState
+	searcher      searchFunc
+	customThemes  []appearance.CustomTheme
+	themeName     string
+	colorNicks    bool
+	flatNicklist  bool // no rank headings in the nicklist
+	plainNicklist bool // nicklist names in the text colour
+	flatNetworks  bool // bouncer and relay networks level with their connection
+	notifyMode    string
+	linkPreviews  bool
+	customFont    string // typeface name of the loaded font file, or ""
+	fontFile      string // its path
+	startupNotes  []string
+	adaptive      adaptiveState
+	wallpaperPath func() (string, error) // replaced in tests
+	nickPrefix    string                 // text before a speaker's nick, from [theme]
+	nickSuffix    string
+	showModes     bool // put the speaker's status symbol before the nick
+	hideStamps    bool // no time column in the transcript
+	sidebarTabs   bool // the sidebar opens one network at a time
+	hideRows      struct{ mentions, catchup, saved, scripts bool }
+	saves         saveQueue // ordered writes to config.toml
+	cfgWatch      configWatch
+	reloads       int       // times config.toml was re-read after an edit
+	title         string    // the window title last set
+	drag          *bufDrag  // a buffer row being dragged
+	tabNet        *network  // the network the tabbed sidebar has open
+	plainChat     bool      // draw IRC colour and style codes as plain text
+	previewer     previewer // nil means internal/preview
+	previewJobs   int
+	notifier      func(mode, title, body string)                                    // replaced in tests
+	tunnelTester  func(ctx context.Context, cfg tunnel.Config, target string) error // replaced in tests
+
+	demo    bool
+	demoOTR bool // demo only: show OTR controls without libotr
+}
+
+// mentionLine is one line of the global Mentions view.
+type mentionLine struct {
+	net    *network
+	buffer string
+	entry  core.Entry
+}
+
+func (a *App) click(key string) *widget.Clickable {
+	if c, ok := a.clicks[key]; ok {
+		return c
+	}
+	c := new(widget.Clickable)
+	a.clicks[key] = c
+	return c
+}
+
+// update runs fn under the lock on behalf of a background goroutine and asks
+// for a new frame. It is the only way goroutines reach shared state.
+func (a *App) update(fn func()) { a.mgr.Update(fn) }
+
+// networks lists the networks in sidebar order, wrapping new ones (bouncer
+// children, relay groups) the first time the window sees them.
+func (a *App) networks() []*network {
+	out := make([]*network, 0, len(a.mgr.Nets))
+	for _, sn := range a.mgr.Nets {
+		out = append(out, a.netOf(sn))
+	}
+	return out
+}
+
+// listedNetworks is what the sidebar shows: networks that are connected,
+// connecting or waiting to reconnect, and the children of those. Saved
+// profiles that are offline live in the Connections window only.
+func (a *App) listedNetworks() []*network {
+	var out []*network
+	for _, n := range a.networks() {
+		if n.Listed() {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// keepSelectionListed moves the selection off a network that left the sidebar
+// (disconnected by the user, or dropped with no retry) to the next listed
+// network, or to Mentions when none is left. Its buffers stay in memory.
+func (a *App) keepSelectionListed() {
+	if a.sel.net == nil || a.sel.net.Listed() {
+		return
+	}
+	if l := a.listedNetworks(); len(l) > 0 {
+		a.selectBuffer(l[0], "Server")
+		return
+	}
+	a.selectBuffer(nil, "")
+}
+
+func (a *App) netOf(sn *session.Network) *network {
+	if sn == nil {
+		return nil
+	}
+	n, ok := a.wrap[sn]
+	if !ok {
+		n = &network{Network: sn, views: map[string]*bufView{}}
+		a.wrap[sn] = n
+	}
+	return n
+}
+
+func (n *network) view(name string) *bufView {
+	key := n.State.Roster.Fold(name)
+	v, ok := n.views[key]
+	if !ok {
+		v = &bufView{histIdx: -1}
+		v.list.Axis = layout.Vertical
+		v.list.ScrollToEnd = true
+		n.views[key] = v
+	}
+	return v
+}
+
+func (a *App) currentBuffer() (*network, *core.Buffer) {
+	if a.sel.net == nil {
+		return nil, nil
+	}
+	return a.sel.net, a.sel.net.State.Buffer(a.sel.name)
+}
+
+// totals returns unread and mention counts for the sidebar badges.
+func bufferCounts(b *core.Buffer) (unread, mentions int) { return b.Unread, b.Highlights }
+
+// selectBuffer makes a buffer current, remembering the unread boundary so the
+// "New messages" marker can be drawn, and marks the buffer read.
+func (a *App) selectBuffer(n *network, name string) {
+	a.saveDraft()
+	a.sel = selection{n, name}
+	a.comp.reset()
+	if n == nil {
+		a.mgr.SetViewing(nil, "")
+		a.mentions = a.collectMentions()
+		a.input.SetText("")
+		a.wantFocus = true
+		return
+	}
+	n.Reopen(name)
+	b := n.State.Buffer(name)
+	v := n.view(name)
+	v.hasDivider = false
+	v.visFor = visKey{}
+	for _, e := range b.Entries {
+		if e.Unread {
+			v.divider, v.hasDivider = e.At, true
+			break
+		}
+	}
+	v.list.ScrollToEnd = true
+	v.list.Position.BeforeEnd = false
+	a.input.SetText(v.draft)
+	a.input.SetCaret(len([]rune(v.draft)), len([]rune(v.draft)))
+	a.mgr.SetViewing(n.Network, name)
+	a.markSelectedRead()
+	a.wantFocus = true
+	if len(b.Entries) < 20 && name != "Server" {
+		n.RequestHistory(name, false)
+	}
+}
+
+func (a *App) saveDraft() {
+	if n, _ := a.currentBuffer(); n != nil {
+		n.view(a.sel.name).draft = a.input.Text()
+		n.TypingStop()
+	}
+}
+
+// markSelectedRead marks everything in the buffer on screen as read, as long
+// as the window has focus: lines that arrive while it is in the background
+// stay unread.
+func (a *App) markSelectedRead() {
+	if n, _ := a.currentBuffer(); n != nil && a.mgr.Focused {
+		n.MarkRead(a.sel.name)
+	}
+}
+
+func (a *App) collectMentions() []mentionLine {
+	var out []mentionLine
+	for _, n := range a.networks() {
+		for _, b := range n.State.Buffers {
+			for _, e := range b.Entries {
+				if e.Highlight {
+					out = append(out, mentionLine{n, b.Name, e})
+				}
+			}
+		}
+	}
+	// Oldest first, like every buffer.
+	sortMentions(out)
+	if len(out) > 500 {
+		out = out[len(out)-500:]
+	}
+	return out
+}
+
+func (a *App) totalMentions() int {
+	total := 0
+	for _, n := range a.networks() {
+		for _, b := range n.State.Buffers {
+			total += b.Highlights
+		}
+	}
+	return total
+}
+
+// bufferRef identifies a buffer anywhere, for the switcher and navigation.
+type bufferRef struct {
+	net  *network
+	name string
+}
+
+// allBuffers lists every visible buffer across networks in sidebar order.
+func (a *App) allBuffers() []bufferRef {
+	var out []bufferRef
+	for _, n := range a.listedNetworks() {
+		for _, name := range n.Buffers() {
+			out = append(out, bufferRef{n, name})
+		}
+	}
+	return out
+}
+
+func (a *App) indexOf(refs []bufferRef) int {
+	for i, r := range refs {
+		if r.net == a.sel.net && a.sel.net != nil && a.sel.net.State.Roster.Same(r.name, a.sel.name) {
+			return i
+		}
+	}
+	return -1
+}
+
+// step moves the selection by delta through the sidebar order, wrapping.
+func (a *App) step(delta int) {
+	refs := a.allBuffers()
+	if len(refs) == 0 {
+		return
+	}
+	i := a.indexOf(refs)
+	if i < 0 {
+		i = 0
+		if delta < 0 {
+			i = len(refs)
+		}
+	}
+	i = (i + delta + len(refs)) % len(refs)
+	a.selectBuffer(refs[i].net, refs[i].name)
+}
+
+// nextUnread jumps to the next buffer with unread lines; mentionsOnly limits it
+// to buffers with mentions.
+func (a *App) nextUnread(mentionsOnly bool) {
+	refs := a.allBuffers()
+	start := a.indexOf(refs)
+	for k := 1; k <= len(refs); k++ {
+		r := refs[(start+k+len(refs))%len(refs)]
+		b := r.net.State.Buffer(r.name)
+		if (mentionsOnly && b.Highlights > 0) || (!mentionsOnly && b.Unread > 0) {
+			a.selectBuffer(r.net, r.name)
+			return
+		}
+	}
+}
+
+// closeBuffer closes the current buffer: it parts a channel and hides the
+// conversation. Closing Server disconnects the network.
+func (a *App) closeBuffer() {
+	n, _ := a.currentBuffer()
+	if n == nil {
+		return
+	}
+	name := a.sel.name
+	n.CloseBuffer(name)
+	if name != "Server" {
+		a.selectBuffer(n, "Server")
+	}
+}
+
+// totalUnread counts unread lines in every buffer that is not muted. Mentions
+// are counted separately, so a muted buffer still contributes only those.
+func (a *App) totalUnread() int {
+	total := 0
+	for _, n := range a.networks() {
+		for _, name := range n.Buffers() {
+			if !n.Muted(name) {
+				u, _ := bufferCounts(n.State.Buffer(name))
+				total += u
+			}
+		}
+	}
+	return total
+}
+
+// windowTitle is the title of the window: the name, with the mention and
+// unread counts in front when there are any.
+func windowTitle(mentions, unread int) string {
+	var parts []string
+	if mentions > 0 {
+		parts = append(parts, fmt.Sprintf("%d mentions", mentions))
+		if mentions == 1 {
+			parts[0] = "1 mention"
+		}
+	}
+	if unread > 0 {
+		parts = append(parts, fmt.Sprintf("%d unread", unread))
+	}
+	if len(parts) == 0 {
+		return "Irkki"
+	}
+	return "(" + strings.Join(parts, ", ") + ") Irkki"
+}
+
+// updateTitle puts the counts in the window title. It asks the window only
+// when the text changes, never once per frame.
+func (a *App) updateTitle() {
+	t := windowTitle(a.totalMentions(), a.totalUnread())
+	if t == a.title {
+		return
+	}
+	a.title = t
+	if w := a.win.Load(); w != nil {
+		w.Option(app.Title(t))
+	}
+}

@@ -22,6 +22,17 @@ func networkFields(n Network) map[string]any {
 	for _, key := range []string{"id", "state", "bouncer", "services", "hasPassword", "hasSaslPassword", "performCommandCount"} {
 		delete(fields, key)
 	}
+	// A new network leaves optional settings out instead of sending them empty.
+	if n.ID == "" {
+		for _, key := range []string{"name", "username", "realname", "saslUsername"} {
+			if fields[key] == "" {
+				delete(fields, key)
+			}
+		}
+		if n.FloodProtection == (FloodProtection{}) {
+			delete(fields, "floodProtection")
+		}
+	}
 	// nil means the field was not returned, not that it should be cleared.
 	if n.PerformCommands == nil {
 		delete(fields, "performCommands")
@@ -139,9 +150,7 @@ func (a *apiClient) observeLimits(r *http.Response) {
 		delay = retryDelay(r.Header)
 	}
 	if r.Header.Get("X-RateLimit-Remaining") == "0" {
-		if reset, err := strconv.ParseFloat(r.Header.Get("X-RateLimit-Reset"), 64); err == nil && reset > 0 {
-			delay = max(delay, time.Duration(reset*float64(time.Second)))
-		}
+		delay = max(delay, resetDelay(r.Header))
 	}
 	if delay > 0 {
 		a.mu.Lock()
@@ -152,6 +161,28 @@ func (a *apiClient) observeLimits(r *http.Response) {
 	}
 }
 
+// resetDelay reads X-RateLimit-Reset. The documentation does not give its
+// unit, so a value too large to be a delay is read as an epoch time, and the
+// result is capped: a misread header must never stall the client for good.
+func resetDelay(h http.Header) time.Duration {
+	value, err := strconv.ParseFloat(h.Get("X-RateLimit-Reset"), 64)
+	if err != nil || !(value > 0) {
+		return 0
+	}
+	var delay time.Duration
+	switch {
+	case value > 1e12:
+		delay = time.Until(time.UnixMilli(int64(value)))
+	case value > 1e9:
+		delay = time.Until(time.Unix(int64(value), 0))
+	default:
+		delay = time.Duration(min(value, maxRateReset.Seconds()) * float64(time.Second))
+	}
+	return min(max(delay, 0), maxRateReset)
+}
+
+const maxRateReset = 2 * time.Minute
+
 // observeWindow records the server's remaining budget. A response can arrive
 // after later requests have already spent some of it, so within one window the
 // lower number wins.
@@ -160,8 +191,8 @@ func (a *apiClient) observeWindow(r *http.Response) {
 	if err != nil || left < 0 {
 		return
 	}
-	reset, err := strconv.ParseFloat(r.Header.Get("X-RateLimit-Reset"), 64)
-	if err != nil || reset <= 0 {
+	reset := resetDelay(r.Header)
+	if reset <= 0 {
 		return
 	}
 	now := time.Now()
@@ -172,7 +203,7 @@ func (a *apiClient) observeWindow(r *http.Response) {
 	} else {
 		a.remaining = min(a.remaining, left)
 	}
-	a.windowEnds = now.Add(time.Duration(reset * float64(time.Second)))
+	a.windowEnds = now.Add(reset)
 	a.haveWindow = true
 }
 

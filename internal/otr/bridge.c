@@ -297,6 +297,16 @@ int irkki_otr_run(irkki_otr *o,const char *op,const char *peer,const char *text,
             add(o,3,"","OTRv3 negotiation started; plaintext sends are blocked");
         }
     }
+    else if(!strcmp(op,"forget")) {
+        struct start **link=&o->starts;
+        while(*link && strcmp((*link)->peer,peer))link=&(*link)->next;
+        if(*link) {
+            struct start *s=*link;
+            *link=s->next;
+            free(s->peer);
+            free(s);
+        }
+    }
     else if(!strcmp(op,"stop"))otrl_message_disconnect_all_instances(o->us,&ops,o,account,protocol,peer);
     else if(!strcmp(op,"status"))status(o,ctx);
     else if(!strcmp(op,"verify")) {

@@ -44,7 +44,7 @@ Every slash command, and which frontend has it. In Irkki's terminal client,
 | `/status` | customize the Classic status bar | Terminal |
 | `/search [from:nick] [in:#channel] [net:network] words` | search the saved chat history across your networks | Both |
 | `/typing [show\|send] [on\|off]` | show who is typing, and choose whether others see when you are (sending is off by default) | Both |
-| `/notify [off\|desktop\|terminal\|bell\|test]` | alert on mentions and private messages: a desktop notification, a terminal notification (works over SSH) or the bell | Terminal |
+| `/notify [off\|desktop\|terminal\|bell\|test]` | alert on mentions and private messages: a desktop notification, a terminal notification (works over SSH) or the bell | Both |
 | `/mute [on\|off]` | keep this buffer quiet: no alerts or unread count, mentions still show | Both |
 | `/hideevents [on\|off]` | hide join/part/quit lines in this buffer only | Both |
 | `/quiet` | limit membership events to recent speakers or turn the filter off | Desktop |
@@ -62,6 +62,7 @@ Every slash command, and which frontend has it. In Irkki's terminal client,
 | `/settings [appearance\|chat\|layout\|notifications\|keys\|connections\|sharing\|history\|classic]` | open settings, or jump straight to a section | Both |
 | `/save` | save profiles, layout, theme, and other configuration | Both |
 | `/theme` | shortcut for /settings appearance | Terminal |
+| `/config [path]` | open config.toml in your editor, or print its path | Desktop |
 | `/keybinds` | shortcut for /settings keys | Both |
 | `/width [buffers\|nicks N]` | resize a sidebar (10-60 columns), or open layout settings with no arguments | Terminal |
 | `/op nickname` | give channel operator status | Both |

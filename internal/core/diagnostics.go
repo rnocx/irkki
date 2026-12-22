@@ -66,6 +66,10 @@ func (d *Diagnostics) End(c *irc.Client, err error) {
 	}
 }
 
+// OfflineSince is when the connection last ended in this run, or the zero
+// time if it has not been connected yet.
+func (d *Diagnostics) OfflineSince() time.Time { return d.offline }
+
 func (d *Diagnostics) Retry(delay time.Duration) {
 	if delay == 0 {
 		d.record("Retry canceled")

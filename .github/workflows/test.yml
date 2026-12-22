@@ -15,17 +15,22 @@ jobs:
         with:
           go-version-file: go.mod
           cache-dependency-path: go.sum
-      - name: Install Fyne build dependencies
+      - name: Install Gio build dependencies
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y gcc libgl1-mesa-dev xorg-dev libxkbcommon-dev libwayland-dev
+          sudo apt-get install -y gcc pkg-config libwayland-dev libx11-dev libx11-xcb-dev libxkbcommon-x11-dev libgles2-mesa-dev libegl1-mesa-dev libffi-dev libxcursor-dev libvulkan-dev
       - run: git clone --depth 1 https://github.com/rnocx/irkki-scripts ../irkki-scripts
       - run: go test -race -v -tags ci ./...
       - run: go vet -tags ci ./...
       - run: go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 -tags ci ./...
       - run: go build ./cmd/irkki
       - run: go build -tags ci ./cmd/irkki
+      # The tests above use -tags ci, which leaves the desktop client out.
+      # These run it (and the connection layer it sits on) with Gio linked in;
+      # they open no window and need no display.
+      - run: go test -race ./internal/gioui ./internal/session
+      - run: go vet ./internal/gioui ./cmd/irkki
 
   # The OTR build needs the native libotr, so it gets its own job.
   otr:
@@ -42,10 +47,17 @@ jobs:
         with:
           go-version-file: go.mod
           cache-dependency-path: go.sum
+      - name: Install Gio build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc pkg-config libwayland-dev libx11-dev libx11-xcb-dev libxkbcommon-x11-dev libgles2-mesa-dev libegl1-mesa-dev libffi-dev libxcursor-dev libvulkan-dev
       - uses: ./.github/actions/libotr-deps
       - run: git clone --depth 1 https://github.com/rnocx/irkki-scripts ../irkki-scripts
       - name: OTRv3 (libotr)
-        run: go test -race -p 2 -tags 'ci libotr' ./internal/otr ./internal/irc ./internal/injected ./internal/script ./internal/scripthost ./internal/tui ./internal/ui
+        run: |
+          go test -race -p 2 -tags 'ci libotr' ./internal/otr ./internal/irc ./internal/injected ./internal/script ./internal/scripthost ./internal/tui
+          go test -race -p 2 -tags libotr ./internal/gioui
       - uses: ./.github/actions/signal-deps
       - name: Signal protocol (libsignal)
         env:

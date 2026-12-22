@@ -4,7 +4,7 @@
 #   scripts/install.sh [--binary PATH] [--prefix DIR] [--apps DIR] [--uninstall]
 #
 # Without --binary it builds ./cmd/irkki from this checkout, which needs Go
-# and the Fyne build dependencies (a C compiler, and on Linux the OpenGL and X11
+# and the Gio build dependencies (a C compiler, and on Linux the OpenGL and X11
 # or Wayland development packages).
 #
 # Linux:  <prefix>/bin/irkki, a desktop entry and the icon under

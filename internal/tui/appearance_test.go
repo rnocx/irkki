@@ -162,3 +162,25 @@ func TestUnderlineStopsAtSpanAndLineBoundaries(t *testing.T) {
 		}
 	}
 }
+
+func TestVisualSaveKeepsDesktopSettings(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	if err := core.UpdateConfig(func(cfg *core.Config) error {
+		cfg.Desktop = &core.DesktopSettings{Font: "Fira Code", FontSize: 16}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	a := renderFixture(t)
+	a.persist = true
+	a.visual.ColorNicks = false
+	a.saveVisual()
+	cfg, err := core.LoadConfig()
+	if err != nil && !core.MissingProfiles(err) {
+		t.Fatal(err)
+	}
+	if cfg.Desktop == nil || cfg.Desktop.Font != "Fira Code" || cfg.Desktop.FontSize != 16 {
+		t.Fatalf("terminal save dropped the desktop settings: %+v", cfg.Desktop)
+	}
+}

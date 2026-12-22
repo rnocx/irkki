@@ -12,6 +12,12 @@ import (
 	"golang.org/x/term"
 )
 
+// The Windows executable icon is a resource linked from rsrc_windows_amd64.syso,
+// made from packaging/irkki.ico. Regenerate it after changing the icon with
+// go generate ./cmd/irkki and commit the result.
+//
+//go:generate go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --icon ../../packaging/irkki.ico --manifest cli --product-name Irkki --file-description "Irkki IRC client" --original-filename irkki.exe --out rsrc
+
 // version is set at release time with -ldflags "-X main.version=...". The
 // internal/version package also takes -X for its own Version and BuildDate.
 var version = "dev"

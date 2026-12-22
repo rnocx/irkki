@@ -158,7 +158,7 @@ func DefaultsForOS(terminal bool, goos string) Bindings {
 			"next":        {"Cmd+Down", "Ctrl+Down"},
 			"mentions":    {"Cmd+Shift+M", "Ctrl+Shift+M"},
 			"connections": {"Cmd+N", "Ctrl+N", "Cmd+Shift+C", "Ctrl+Shift+C"},
-			"settings":    {"F2"},
+			"settings":    {"F2", "Cmd+,", "Ctrl+,"},
 			"close":       {"Cmd+W", "Ctrl+W"},
 		}
 	} else {
@@ -172,7 +172,7 @@ func DefaultsForOS(terminal bool, goos string) Bindings {
 			"next":        {"Ctrl+Down", "Super+Down"},
 			"mentions":    {"Ctrl+Shift+M", "Super+Shift+M"},
 			"connections": {"Ctrl+N", "Super+N", "Ctrl+Shift+C", "Super+Shift+C"},
-			"settings":    {"F2"},
+			"settings":    {"F2", "Ctrl+,"},
 			"close":       {"Ctrl+W", "Super+W"},
 		}
 	}
@@ -245,6 +245,7 @@ func Decode(data []byte, terminal bool) (Bindings, error) {
 		}
 		if !terminal {
 			b.migrateDesktopPanelDefaults()
+			b.migrateDesktopSettingsDefault()
 		}
 	}
 	if err := b.Validate(terminal); err != nil {
@@ -274,6 +275,19 @@ func (b Bindings) migrateDesktopPanelDefaults() {
 	}
 }
 
+// migrateDesktopSettingsDefault gives a saved snapshot of the old default, F2
+// alone, the comma shortcut too, unless another action already uses it.
+func (b Bindings) migrateDesktopSettingsDefault() {
+	old := []string{"F2"}
+	if !slices.Equal(b["settings"], old) {
+		return
+	}
+	b["settings"] = Defaults(false)["settings"]
+	if b.Validate(false) != nil {
+		b["settings"] = old
+	}
+}
+
 func (b Bindings) Match(s Stroke) string {
 	for name, keys := range b {
 		for _, text := range keys {
@@ -285,10 +299,16 @@ func (b Bindings) Match(s Stroke) string {
 	}
 	return ""
 }
+
+// Split reads a comma-separated list of shortcuts. A comma right after a "+"
+// is the key itself, as in "Ctrl+,".
 func Split(text string) []string {
 	out := []string{}
 	for _, key := range strings.Split(text, ",") {
 		key = strings.TrimSpace(key)
+		if strings.HasSuffix(key, "+") {
+			key += ","
+		}
 		if key != "" {
 			out = append(out, key)
 		}

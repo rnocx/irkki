@@ -1,0 +1,517 @@
+//go:build cgo && !ci
+
+package gioui
+
+import (
+	"fmt"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/rnocx/irkki/internal/command"
+	"github.com/rnocx/irkki/internal/core"
+	"github.com/rnocx/irkki/internal/irc"
+	"github.com/rnocx/irkki/internal/scripthost"
+	"github.com/rnocx/irkki/internal/session"
+	"github.com/rnocx/irkki/internal/version"
+)
+
+func (a *App) commandNames() []string {
+	names := command.Names(false)
+	if a.scripts.mgr != nil {
+		names = append(names, scripthost.CommandNames(a.scripts.mgr)...)
+	}
+	sort.Strings(names)
+	return names
+}
+
+func sortMentions(m []mentionLine) {
+	sort.SliceStable(m, func(i, j int) bool { return m[i].entry.At.Before(m[j].entry.At) })
+}
+
+// localNotice writes a note into the current buffer (Server for Mentions).
+func (a *App) localNotice(text string) {
+	n, _ := a.currentBuffer()
+	if n == nil {
+		l := a.listedNetworks()
+		if len(l) == 0 {
+			a.showNotice("Not connected", text)
+			return
+		}
+		n = l[0]
+		a.notice = nil
+		n.Notice("Server", text)
+		return
+	}
+	for _, l := range strings.Split(strings.TrimRight(text, "\n"), "\n") {
+		n.Notice(a.sel.name, l)
+	}
+}
+
+// submit handles a line typed in the input box: chat text or a slash command.
+// Caller holds a.mgr.
+func (a *App) submit(text string) {
+	text = strings.TrimRight(text, "\r\n")
+	if strings.TrimSpace(text) == "" {
+		return
+	}
+	if n, _ := a.currentBuffer(); n != nil {
+		v := n.view(a.sel.name)
+		if len(v.history) == 0 || v.history[len(v.history)-1] != text {
+			v.history = append(v.history, text)
+		}
+		v.histIdx, v.histScratch, v.draft = -1, "", ""
+		n.TypingStop()
+	}
+	a.comp.reset()
+	inv := command.Parse(text)
+	if inv.Name == "" {
+		if n, _ := a.currentBuffer(); n != nil && a.sel.name != "Server" && a.scriptInput(n, text) {
+			return
+		}
+		if inv.Literal {
+			text = text[1:]
+		}
+		a.sendChat(text, false)
+		return
+	}
+	// On a WeeChat relay /otr is WeeChat's, even if a script registered it.
+	if a.weechatOTR(text, inv.Name) {
+		return
+	}
+	if spec, ok := command.Lookup(inv.Name); ok {
+		if err := spec.Check(inv); err != nil {
+			a.localNotice(err.Error())
+			return
+		}
+	}
+	a.runCommand(inv)
+}
+
+// weechatOTR forwards /otr to WeeChat's plugin, or says why it can't.
+func (a *App) weechatOTR(text, name string) bool {
+	n, _ := a.currentBuffer()
+	if n == nil || !core.WeeChatOwnsCommand(n.Profile.Backend, name) {
+		return false
+	}
+	buffer, gen := a.sel.name, n.Gen
+	handled, err := n.WeeChatOTR(buffer, text, func(err error) {
+		a.update(func() {
+			if n.Gen == gen {
+				n.Notice(buffer, "[OTR] "+err.Error())
+			}
+		})
+	})
+	if err != nil {
+		n.Notice(buffer, "[OTR] "+err.Error())
+	}
+	return handled
+}
+
+func (a *App) sendChat(text string, action bool) {
+	n, _ := a.currentBuffer()
+	if n == nil || a.sel.name == "Server" {
+		a.localNotice("Select a channel or conversation first.")
+		return
+	}
+	a.sendTo(n, a.sel.name, text, action)
+}
+
+// sendTo sends a chat line and, when the server will not echo it back, shows
+// it locally. The write happens off the UI goroutine.
+func (a *App) sendTo(n *network, target, text string, action bool) {
+	if n.Client == nil || !n.Ready {
+		n.Notice(target, "Not connected.")
+		return
+	}
+	c, gen := n.Client, n.Gen
+	go func() {
+		echo, err := c.SendChat(target, text, action)
+		lock := outgoingLock(c, target)
+		a.update(func() {
+			if n.Gen != gen {
+				return
+			}
+			if err != nil {
+				n.Notice(target, "Cannot send: "+err.Error())
+				return
+			}
+			if echo {
+				return // the server's echo is the authoritative copy
+			}
+			line := "<" + n.State.Nick + "> " + text
+			if action {
+				line = "* " + n.State.Nick + " " + text
+			}
+			n.State.Buffer(target).Add(core.Entry{Text: line, At: time.Now(), Lock: lock})
+			if a.sel.net == n && n.State.Roster.Same(a.sel.name, target) {
+				a.markSelectedRead()
+			}
+		})
+	}()
+}
+
+// do runs an IRC call off the UI goroutine and reports an error as a notice.
+func (a *App) do(n *network, fn func(c session.Client) error) {
+	if n == nil || n.Client == nil || !n.Ready {
+		a.localNotice("Not connected.")
+		return
+	}
+	c, gen, buf := n.Client, n.Gen, a.sel.name
+	go func() {
+		if err := fn(c); err != nil {
+			a.update(func() {
+				if n.Gen == gen {
+					n.Notice(buf, err.Error())
+				}
+			})
+		}
+	}()
+}
+
+func (a *App) runCommand(inv command.Invocation) {
+	n, _ := a.currentBuffer()
+	rest, fields := inv.Rest, inv.Fields
+	switch inv.Name {
+	case "/help":
+		if len(fields) == 1 {
+			if d, ok := command.Detail(fields[0]); ok {
+				a.localNotice(d)
+			} else {
+				a.localNotice("Unknown command " + fields[0])
+			}
+			return
+		}
+		a.localNotice(command.HelpGrouped(false))
+	case "/clear":
+		if n != nil {
+			b := n.State.Buffer(a.sel.name)
+			b.Entries, b.Lines = nil, nil
+			b.Unread, b.Highlights = 0, 0
+		}
+	case "/close":
+		if a.sel.net == nil && isWindowPane(a.sel.name) {
+			a.dropWindow(strings.TrimPrefix(a.sel.name, windowPrefix))
+			return
+		}
+		a.closeBuffer()
+	case "/mentions":
+		a.selectBuffer(nil, "")
+	case "/events":
+		a.eventsCommand(rest)
+	case "/quiet":
+		a.quietCommand(rest)
+	case "/version":
+		a.localNotice(version.Get().String())
+	case "/connect":
+		a.openConnect("")
+	case "/disconnect":
+		if n != nil {
+			a.disconnect(n)
+		}
+	case "/reconnect":
+		if n != nil {
+			a.connectSaved(n)
+		}
+	case "/join":
+		if n == nil {
+			a.localNotice("Select a network first.")
+			return
+		}
+		n.Closed.Reopen(n.State.Roster, fields[0])
+		n.JoinFocus = fields[0]
+		key := ""
+		if len(fields) > 1 {
+			key = fields[1]
+		}
+		a.do(n, func(c session.Client) error { return c.JoinKey(fields[0], key) })
+	case "/part":
+		if n == nil {
+			return
+		}
+		channel, reason := a.sel.name, rest
+		if len(fields) > 0 && isChannel(fields[0]) {
+			channel = fields[0]
+			reason = strings.TrimSpace(strings.TrimPrefix(rest, fields[0]))
+		}
+		a.do(n, func(c session.Client) error { return c.Part(channel, reason) })
+	case "/query", "/msg":
+		if n == nil {
+			a.localNotice("Select a network first.")
+			return
+		}
+		target := fields[0]
+		n.Open(target)
+		a.selectBuffer(n, target)
+		if inv.Name == "/msg" {
+			a.sendTo(n, target, strings.TrimSpace(strings.TrimPrefix(rest, target)), false)
+		}
+	case "/me":
+		a.sendChat(rest, true)
+	case "/nick":
+		a.do(n, func(c session.Client) error { return c.Nick(fields[0]) })
+	case "/whois":
+		a.do(n, func(c session.Client) error { return c.Whois(fields[0]) })
+	case "/list":
+		a.openBrowser(n, rest)
+	case "/topic":
+		if n == nil || !isChannel(a.sel.name) {
+			a.localNotice("Select a channel first.")
+			return
+		}
+		channel := a.sel.name
+		switch rest {
+		case "":
+			a.do(n, func(c session.Client) error { return c.Topic(channel) })
+		case "-":
+			a.do(n, func(c session.Client) error { return c.SetTopic(channel, "") })
+		default:
+			a.do(n, func(c session.Client) error { return c.SetTopic(channel, rest) })
+		}
+	case "/buffer":
+		a.openBufferManager(n)
+	case "/netstatus":
+		a.netstatus()
+	case "/cap":
+		a.capCommand(fields)
+	case "/userinfo":
+		if len(fields) == 0 {
+			a.localNotice("Usage: /userinfo nickname")
+			return
+		}
+		a.userInfo(fields[0])
+	case "/save":
+		a.localNotice("Everything is saved as you change it: profiles, layout, theme and settings.")
+	case "/keybinds":
+		a.openKeybindings()
+	case "/config":
+		a.configCommand(rest)
+	case "/settings", "/theme":
+		if strings.HasPrefix("keys", strings.ToLower(rest)) && rest != "" || strings.HasPrefix(strings.ToLower(rest), "keybind") {
+			a.openKeybindings()
+			return
+		}
+		section := rest
+		if inv.Name == "/theme" {
+			section = "appearance"
+		}
+		a.openSettings(section)
+	case "/search":
+		a.openSearch(true, rest)
+	case "/find":
+		a.openSearch(false, "")
+		a.search.ed.SetText(rest)
+		a.runFind()
+	case "/mute", "/hideevents":
+		a.bufferFlagCommand(inv.Name[1:], rest)
+	case "/hide":
+		if n == nil || a.sel.name == "Server" {
+			a.localNotice("/hide applies to a channel or query")
+			return
+		}
+		n.SetHidden(a.sel.name, true)
+		a.selectBuffer(n, "Server")
+	case "/move":
+		pos, err := strconv.Atoi(fields[0])
+		if n == nil || a.sel.name == "Server" || err != nil || pos < 1 {
+			a.localNotice("Usage: /move N (N is 1 or more) in a channel or query")
+			return
+		}
+		n.Move(a.sel.name, pos-1)
+	case "/ignore", "/unignore":
+		a.ignoreCommand(inv.Name == "/unignore", rest)
+	case "/typing":
+		a.typingCommand(fields)
+	case "/history":
+		if n == nil || a.sel.name == "Server" {
+			a.localNotice("/history loads older lines of a channel or query")
+			return
+		}
+		if !n.CanLoadOlder(a.sel.name) {
+			a.localNotice("No older history is available here.")
+			return
+		}
+		n.RequestHistory(a.sel.name, true)
+	case "/networks":
+		if n == nil {
+			a.localNotice("Select a network first.")
+			return
+		}
+		root := n
+		if n.Parent != nil {
+			root = a.netOf(n.Parent)
+		}
+		root.Discover()
+		if root.BouncerKind() != "" && root.Listed() {
+			a.openNetworks(root)
+		}
+	case "/vault":
+		a.vaultCommand(rest)
+	case "/op", "/deop", "/voice", "/devoice", "/kick", "/ban", "/unban", "/ctcp":
+		action, _, err := irc.ParseTool(a.sel.name, inv.Normalized())
+		if err != nil {
+			a.localNotice(err.Error())
+			return
+		}
+		a.do(n, func(c session.Client) error { return c.Tool(action) })
+	case "/saved":
+		a.savedCommand(fields)
+	case "/catchup":
+		a.catchupCommand(fields)
+	case "/script":
+		a.scriptCommand("/script " + rest)
+	case "/paste":
+		a.pasteCommand(rest)
+	case "/share":
+		a.shareCommand(rest)
+	case "/away":
+		// Not in the shared registry: scripts may already define /away, and
+		// the registry reserves its names against them.
+		a.do(n, func(c session.Client) error { return c.Away(strings.TrimSpace(rest)) })
+		if n != nil && n.Client != nil && n.Ready {
+			if strings.TrimSpace(rest) == "" {
+				a.localNotice("You are no longer marked away.")
+			} else {
+				a.localNotice("Marked away: " + strings.TrimSpace(rest))
+			}
+		}
+	case "/notify":
+		a.notifyCommand(fields)
+	default:
+		if a.scriptCommandLine(n, inv.Name, rest) {
+			return
+		}
+		if spec, ok := command.Lookup(inv.Name); ok && spec.Where&command.GUI != 0 {
+			a.localNotice(fmt.Sprintf("%s is not yet available in the Gio client.", inv.Name))
+			return
+		}
+		a.localNotice(fmt.Sprintf("Unknown command %s. Type /help for the list.", inv.Name))
+	}
+}
+
+// bufferFlagCommand handles /mute and /hideevents for the buffer on screen.
+func (a *App) bufferFlagCommand(name, arg string) {
+	n, _ := a.currentBuffer()
+	if n == nil || a.sel.name == "Server" {
+		a.localNotice("/" + name + " applies to a channel or query")
+		return
+	}
+	flag, label := core.FlagMute, "Muted"
+	if name == "hideevents" {
+		flag, label = core.FlagHideEvents, "Hiding join/part/quit lines"
+	}
+	on, ok := core.ParseToggle(strings.TrimSpace(arg), n.Profile.BufferFlag(n.State.Roster, a.sel.name, flag))
+	if !ok {
+		a.localNotice("Usage: /" + name + " [on|off]")
+		return
+	}
+	n.SetFlag(a.sel.name, flag, on)
+	state := "off"
+	if on {
+		state = "on"
+	}
+	a.localNotice(label + " " + a.sel.name + ": " + state)
+}
+
+// ignoreCommand edits the ignore list, which every client shares through
+// config.toml.
+func (a *App) ignoreCommand(remove bool, rule string) {
+	n, _ := a.currentBuffer()
+	rules := a.mgr.Prefs.IgnoreRules
+	rule = strings.TrimSpace(rule)
+	if rule == "" {
+		if len(rules) == 0 {
+			a.localNotice("Nobody is ignored.")
+		} else {
+			a.localNotice("Ignoring: " + strings.Join(rules, ", "))
+		}
+		return
+	}
+	roster := irc.NewRoster()
+	if n != nil {
+		roster = n.State.Roster
+	}
+	out, ok := core.EditIgnores(roster, rules, rule, remove)
+	if !ok {
+		a.localNotice("Invalid ignore rule " + rule)
+		return
+	}
+	a.mgr.Prefs.IgnoreRules = out
+	if a.mgr.Persist {
+		go func() {
+			_ = core.UpdateConfig(func(cfg *core.Config) error { cfg.IgnoreRules = append([]string(nil), out...); return nil })
+		}()
+	}
+	if remove {
+		a.localNotice("No longer ignoring " + rule)
+	} else {
+		a.localNotice("Ignoring " + rule)
+	}
+}
+
+// typingCommand handles /typing [show|send] [on|off].
+func (a *App) typingCommand(fields []string) {
+	p := &a.mgr.Prefs
+	state := func() string {
+		return "Typing: showing " + onOff(p.ShowTyping) + ", sending " + onOff(p.SendTyping)
+	}
+	if len(fields) == 0 {
+		a.localNotice(state())
+		return
+	}
+	toggle := ""
+	if len(fields) > 1 {
+		toggle = fields[1]
+	}
+	switch strings.ToLower(fields[0]) {
+	case "show":
+		if on, ok := core.ParseToggle(toggle, p.ShowTyping); ok && len(fields) <= 2 {
+			p.ShowTyping = on
+			a.saveTyping()
+			a.localNotice(state())
+			return
+		}
+	case "send":
+		if on, ok := core.ParseToggle(toggle, p.SendTyping); ok && len(fields) <= 2 {
+			p.SendTyping = on
+			a.saveTyping()
+			a.localNotice(state())
+			return
+		}
+	}
+	a.localNotice("Usage: /typing [show|send] [on|off]")
+}
+
+func onOff(b bool) string {
+	if b {
+		return "on"
+	}
+	return "off"
+}
+
+// vaultCommand handles /vault [lock|unlock].
+func (a *App) vaultCommand(arg string) {
+	go func() {
+		_, vault, err := a.resolveStore()
+		a.update(func() {
+			switch {
+			case err != nil:
+				a.localNotice(err.Error())
+			case vault == nil:
+				a.localNotice("Passwords are kept in the system credential store; there is no vault to lock.")
+			case strings.TrimSpace(arg) == "lock":
+				vault.Lock()
+				a.localNotice("Saved passwords are locked.")
+			case strings.TrimSpace(arg) == "" || strings.TrimSpace(arg) == "unlock":
+				a.unlockVault(vault, func(ok bool) {
+					if ok {
+						a.localNotice("Saved passwords are unlocked.")
+					}
+				})
+			default:
+				a.localNotice("Usage: /vault [lock|unlock]")
+			}
+		})
+	}()
+}

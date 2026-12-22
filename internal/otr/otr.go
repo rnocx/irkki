@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	"github.com/gofrs/flock"
@@ -54,6 +55,51 @@ type Account struct {
 	sig driver
 	// proto remembers which engine each contact uses. Absent means OTR.
 	proto map[string]string
+	// sessions is the last known state of each contact's session, readable
+	// without mu so a frontend can draw it while the engine is busy.
+	sessions sync.Map
+	// started is when we last sent each contact a request to start.
+	started map[string]time.Time
+}
+
+// crossWindow is how long after our own request a request from the same contact
+// still counts as having crossed it on the wire.
+const crossWindow = 30 * time.Second
+
+// Session reports the state of the session with peer as of the last operation or
+// protocol frame: encrypted (verified or not), LockPlain for a protected contact
+// without a session, or LockNone once protection is off. known is false for a
+// contact this connection has not negotiated with. It never blocks.
+func (a *Account) Session(peer string) (lock Lock, known bool) {
+	v, ok := a.sessions.Load(Fold(peer))
+	if !ok {
+		return LockNone, false
+	}
+	return v.(Lock), true
+}
+
+// noteSession records what Session reports. The caller holds mu. It asks the
+// driver directly: showing a state must not count as having shown the user a
+// fingerprint, which /otr trust relies on.
+func (a *Account) noteSession(peer string) {
+	lock := LockNone
+	if drv := a.driverFor(peer); drv != nil {
+		if s, ok := drv.(interface{ session(string) Lock }); ok {
+			lock = s.session(strings.ToLower(peer))
+		}
+	}
+	if lock == LockNone {
+		p, err := a.policy()
+		if err != nil {
+			return
+		}
+		if p[Fold(peer)] {
+			lock = LockPlain
+		} else if _, known := a.sessions.Load(Fold(peer)); !known {
+			return
+		}
+	}
+	a.sessions.Store(Fold(peer), lock)
 }
 
 // Stopped reports whether the user ended the session with peer and chose to
@@ -236,6 +282,12 @@ func (a *Account) reset() {
 		a.sig.close()
 		a.sig = nil
 	}
+	a.sessions.Range(func(k, v any) bool {
+		if v.(Lock) != LockNone {
+			a.sessions.Store(k, LockPlain)
+		}
+		return true
+	})
 }
 
 // protocols loads which engine each contact uses. It fails closed like the
@@ -473,6 +525,7 @@ func (a *Account) Control(op, peer, arg string, budget int, write func(string, s
 	default:
 		return nil, errors.New("unknown OTR operation")
 	}
+	defer a.noteSession(peer)
 	proto, err := a.protoOf(peer)
 	if err != nil {
 		return nil, err
@@ -588,6 +641,12 @@ func (a *Account) Control(op, peer, arg string, budget int, write func(string, s
 		return nil, err
 	}
 	_, notices, err := a.dispatch(op, peer, arg, budget, write)
+	if err == nil && op == "start" {
+		if a.started == nil {
+			a.started = map[string]time.Time{}
+		}
+		a.started[Fold(peer)] = time.Now()
+	}
 	if err == nil && op == "stop" {
 		a.markStopped(peer, p)
 		notices = append(notices, "OTR stopped. Messages to "+peer+" will be sent as plaintext and marked unencrypted. Use /otr start to encrypt again, or /otr off to stop marking them")
@@ -694,6 +753,15 @@ func (a *Account) Receive(peer, text string, budget int, write func(string, stri
 			return "", nil, err
 		}
 	}
+	// Our request only crossed theirs if it is recent. An old one that nobody
+	// answered must not make the engine ignore them now.
+	if at, ok := a.started[Fold(peer)]; ok && proto != ProtoSignal && time.Since(at) > crossWindow {
+		delete(a.started, Fold(peer))
+		if _, err = a.engine.run("forget", strings.ToLower(peer), "", budget); err != nil {
+			return "", nil, err
+		}
+	}
+	defer a.noteSession(peer)
 	plain, notices, err := a.dispatch("receive", peer, text, budget, write)
 	return plain, append(accepted, notices...), err
 }

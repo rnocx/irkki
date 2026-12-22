@@ -6,6 +6,7 @@ import (
 	"github.com/rnocx/irkki/internal/otr"
 	"github.com/rnocx/irkki/internal/relay"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -17,6 +18,9 @@ type echoRecord struct {
 	line          relay.Line
 }
 type Client struct {
+	// Set once the server is seen sending timestamps as ISO 8601 strings, so
+	// read markers are written back in the same form.
+	stringTimes  atomic.Bool
 	accountName  string
 	discovering  map[string]bool
 	apiHydrating bool
@@ -44,6 +48,7 @@ type Client struct {
 	api          *apiClient
 	otrMu        sync.Mutex
 	otrs         map[string]*otrState
+	privates     sync.Map          // buffer id to privateRef, readable without mu
 	ownPrefix    map[string]string // our nick!user@host per network, once seen
 	prefixAsked  map[string]bool   // networks where we already asked the server for it
 	otrSeen      map[string]time.Time
@@ -110,14 +115,10 @@ func (c *Client) Run(events chan<- relay.Event) {
 	}
 }
 func str(v map[string]json.RawMessage, key string) string {
-	var s string
-	json.Unmarshal(v[key], &s)
-	return s
+	return scalar(v[key])
 }
 func number(v map[string]json.RawMessage, key string) int64 {
-	var n int64
-	json.Unmarshal(v[key], &n)
-	return n
+	return millis(v[key])
 }
 func wireResponse(kind string, id relay.ID, value any, eventName string) relay.Response {
 	body, _ := json.Marshal(value)

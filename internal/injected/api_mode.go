@@ -1,18 +1,13 @@
 package injected
 
 import (
-	"bufio"
 	"context"
 	"crypto/tls"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"net/url"
-	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -28,17 +23,13 @@ func ConnectAPI(ctx context.Context, cfg relay.Config) (*Client, error) {
 	if strings.TrimSpace(cfg.Password) == "" || strings.ContainsAny(cfg.Password, "\r\n\x00") {
 		return nil, &irc.AuthError{Reason: "Enter an Injected API token"}
 	}
-	address := cfg.URL
-	if strings.Contains(address, "://") {
-		return nil, errors.New("enter Injected host:port, normally injected-irc.com:443")
+	address, err := NormalizeAddress(cfg.URL, cfg.AllowPlain)
+	if err != nil {
+		return nil, err
 	}
-	host, port, err := net.SplitHostPort(address)
-	portNumber, portErr := strconv.Atoi(port)
-	if err != nil || host == "" || portErr != nil || portNumber < 1 || portNumber > 65535 || strings.ContainsAny(address, "\r\n\x00%/?#") {
+	host, _, err := net.SplitHostPort(address)
+	if err != nil {
 		return nil, errors.New("enter Injected host:port")
-	}
-	if !cfg.AllowPlain && portNumber == 80 {
-		return nil, errors.New("Injected API tokens require TLS")
 	}
 	scheme := "https"
 	if cfg.AllowPlain {
@@ -53,7 +44,7 @@ func ConnectAPI(ctx context.Context, cfg relay.Config) (*Client, error) {
 			tlsConfig.ServerName = host
 		}
 	}
-	transport := &http.Transport{TLSClientConfig: tlsConfig, DialContext: cfg.DialContext}
+	transport := &http.Transport{TLSClientConfig: tlsConfig, DialContext: cfg.DialContext, TLSHandshakeTimeout: 15 * time.Second, ResponseHeaderTimeout: requestTimeout}
 	httpClient := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	api := &apiClient{base: scheme + "://" + address, token: strings.TrimSpace(cfg.Password), httpClient: httpClient, paced: true}
 	var me struct {
@@ -98,120 +89,28 @@ func ConnectAPI(ctx context.Context, cfg relay.Config) (*Client, error) {
 		lastseen: map[string]int64{},
 	}
 	for _, network := range response.Networks {
+		if network.ID == "" {
+			continue
+		}
 		data, _ := json.Marshal(network)
 		c.servers[network.ID] = data
-		c.nicks[network.ID] = network.Nickname
+		nick := network.State.Nickname
+		if nick == "" {
+			nick = network.Nickname
+		}
+		c.nicks[network.ID] = nick
 		c.open(network.ID, "@status")
 	}
 	// Know who is protected before the first event arrives, so a message or a
 	// rename never has to wait on the worker to be handled correctly.
 	for _, network := range response.Networks {
-		if st, err := c.otrFor(network.ID, network.Nickname); err == nil {
+		if nick := c.nicks[network.ID]; nick == "" {
+			continue
+		} else if st, err := c.otrFor(network.ID, nick); err == nil {
 			st.load()
 		}
 	}
 	return c, nil
-}
-
-var apiEvents = []string{"message", "notice", "join", "part", "quit", "kick", "nick", "topic", "mode", "typing", "read-state", "connection-state", "channels-sync", "user-list", "channel-info", "error", "raw", "invite", "whois", "ctcp", "wallops", "snotice", "motd", "list", "ban-list", "invite-list", "except-list"}
-
-func (c *Client) runAPI() {
-	defer func() {
-		if c.done != nil {
-			select {
-			case <-c.done:
-			default:
-				close(c.done)
-			}
-		}
-	}()
-	events := strings.Join(apiEvents, ",")
-	req, err := http.NewRequestWithContext(c.ctx, http.MethodGet, c.api.base+"/api/v1/events?events="+url.QueryEscape(events), nil)
-	if err != nil {
-		c.emitError(err)
-		return
-	}
-	req.Header.Set("Authorization", "Bearer "+c.api.token)
-	req.Header.Set("Accept", "text/event-stream")
-	response, err := c.openEventStream(req)
-	if err != nil {
-		if c.ctx.Err() == nil {
-			c.emitError(errors.New("Injected live event stream disconnected"))
-		}
-		return
-	}
-	defer response.Body.Close()
-	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		if response.StatusCode == http.StatusUnauthorized {
-			c.emitError(&irc.AuthError{Reason: "Injected API token is expired or revoked"})
-		} else {
-			c.api.observeLimits(response)
-			c.emitError(fmt.Errorf("Injected event stream returned HTTP %d", response.StatusCode))
-		}
-		return
-	}
-	// The stream is open before any history request. Read it immediately while
-	// hydration runs, merging live and historical lines by their stable identity.
-	c.mu.Lock()
-	c.apiHydrating = true
-	c.mu.Unlock()
-	go c.hydrateAPI()
-	var name, data string
-	overflow := false
-	flush := func() {
-		if name == "" || data == "" {
-			name, data = "", ""
-			return
-		}
-		if slices.Contains(apiEvents, name) {
-			mapped := "irc:event:" + name
-			c.mu.Lock()
-			if c.apiHydrating {
-				if len(c.apiPending) >= 4096 {
-					c.mu.Unlock()
-					c.emitError(errors.New("Injected initial sync exceeded the event buffer; reconnect to resync"))
-					overflow = true
-					return
-				}
-				c.apiPending = append(c.apiPending, apiEvent{mapped, json.RawMessage(data)})
-			} else {
-				c.handle(mapped, json.RawMessage(data))
-			}
-			c.mu.Unlock()
-		}
-		name, data = "", ""
-	}
-	scanner := bufio.NewScanner(response.Body)
-	scanner.Buffer(make([]byte, 4096), 1024*1024)
-	for scanner.Scan() {
-		line := scanner.Text()
-		switch {
-		case strings.HasPrefix(line, "event:"):
-			name = strings.TrimPrefix(strings.TrimPrefix(line, "event:"), " ")
-		case strings.HasPrefix(line, "data:"):
-			if data != "" {
-				data += "\n"
-			}
-			data += strings.TrimPrefix(strings.TrimPrefix(line, "data:"), " ")
-		case line == "":
-			flush()
-			if overflow {
-				return
-			}
-		}
-	}
-	if c.ctx.Err() == nil {
-		err := scanner.Err()
-		if err == nil {
-			err = io.EOF
-		}
-		c.emitError(fmt.Errorf("Injected event stream failed: %w", err))
-	}
-}
-
-type apiEvent struct {
-	name string
-	data json.RawMessage
 }
 
 func (c *Client) hydrateAPI() {
@@ -224,17 +123,7 @@ func (c *Client) hydrateAPI() {
 	// Networks are independent, so a few load side by side. The pacer still
 	// holds the total to the server's budget.
 	forEachParallel(c.ctx, apiNetworkWorkers, servers, c.hydrateNetwork)
-	if c.ctx.Err() != nil {
-		return
-	}
-	c.mu.Lock()
-	c.apiHydrating = false
-	c.syncReady = true
-	for _, event := range c.apiPending {
-		c.handle(event.name, event.data)
-	}
-	c.apiPending = nil
-	c.mu.Unlock()
+	c.finishSync()
 }
 
 func (c *Client) hydrateNetwork(server string) {
@@ -269,10 +158,7 @@ func (c *Client) hydrateNetwork(server string) {
 	// time. Member lists come last: the nicklist only matters once a channel is
 	// on screen, and channels-sync already carries them when a network connects.
 	var channels struct {
-		Channels []struct {
-			Name  string `json:"name"`
-			Topic string `json:"topic"`
-		} `json:"channels"`
+		Channels json.RawMessage `json:"channels"`
 	}
 	var buffers struct {
 		Channels []string `json:"channels"`
@@ -281,16 +167,27 @@ func (c *Client) hydrateNetwork(server string) {
 	base := "/api/v1/networks/" + url.PathEscape(server)
 	var lists sync.WaitGroup
 	lists.Add(2)
+	failed := func(what string, err error) {
+		var status *apiError
+		if c.ctx.Err() != nil || errors.As(err, &status) && status.code == "not_connected" {
+			return
+		}
+		c.mu.Lock()
+		c.notice(server, "Injected: could not load "+what+": "+err.Error())
+		c.mu.Unlock()
+	}
 	go func() {
 		defer lists.Done()
-		if c.api.request(c.ctx, http.MethodGet, base+"/channels", nil, &channels) != nil {
+		if err := c.api.request(c.ctx, http.MethodGet, base+"/channels", nil, &channels); err != nil {
 			channels.Channels = nil
+			failed("channels", err)
 		}
 	}()
 	go func() {
 		defer lists.Done()
-		if c.api.request(c.ctx, http.MethodGet, base+"/buffers", nil, &buffers) != nil {
+		if err := c.api.request(c.ctx, http.MethodGet, base+"/buffers", nil, &buffers); err != nil {
 			buffers.Queries = nil
+			failed("conversations", err)
 		}
 	}()
 	lists.Wait()
@@ -313,9 +210,12 @@ func (c *Client) hydrateNetwork(server string) {
 			targets = append(targets, target)
 		}
 	}
-	for _, channel := range channels.Channels {
-		targets = append(targets, channel.Name)
-		topics[channel.Name] = channel.Topic
+	joined, _ := namedList(channels.Channels)
+	for _, channel := range joined {
+		targets = append(targets, channel.name)
+		if channel.topic != nil {
+			topics[channel.name] = *channel.topic
+		}
 	}
 	opened := make([]relay.ID, 0, len(targets))
 	for _, target := range targets {
@@ -326,12 +226,14 @@ func (c *Client) hydrateNetwork(server string) {
 	forEachParallel(c.ctx, apiHydrationWorkers, opened, func(id relay.ID) {
 		if response, err := c.apiHistory(id, 100); err == nil {
 			c.queue(response)
+		} else {
+			failed("history", err)
 		}
 		c.apiBackfillUnread(id)
 	})
-	names := make([]string, 0, len(channels.Channels))
-	for _, channel := range channels.Channels {
-		names = append(names, channel.Name)
+	names := make([]string, 0, len(joined))
+	for _, channel := range joined {
+		names = append(names, channel.name)
 	}
 	go func() {
 		forEachParallel(c.ctx, apiHydrationWorkers, names, func(name string) { c.apiMembers(server, name) })
@@ -348,15 +250,13 @@ const apiQueryRecency = 7 * 24 * time.Hour
 // counts as stale rather than unread.
 func (c *Client) apiQueryLive(server, target string) bool {
 	var result struct {
-		Messages []struct {
-			Timestamp int64 `json:"timestamp"`
-		} `json:"messages"`
+		Messages []map[string]json.RawMessage `json:"messages"`
 	}
 	path := "/api/v1/networks/" + url.PathEscape(server) + "/messages?limit=1&target=" + url.QueryEscape(target)
 	if err := c.api.request(c.ctx, http.MethodGet, path, nil, &result); err != nil || len(result.Messages) == 0 {
 		return false
 	}
-	last := result.Messages[len(result.Messages)-1].Timestamp
+	last := number(result.Messages[len(result.Messages)-1], "timestamp")
 	c.mu.Lock()
 	seen := c.lastseen[server+":"+strings.ToLower(target)]
 	c.mu.Unlock()
@@ -426,10 +326,7 @@ func forEachParallel[T any](ctx context.Context, n int, items []T, fn func(T)) {
 // counts for the network stay at zero instead of guessing from history.
 func (c *Client) apiReadState(server string) bool {
 	var result struct {
-		ReadState []struct {
-			Target            string `json:"target"`
-			LastReadTimestamp int64  `json:"lastReadTimestamp"`
-		} `json:"readState"`
+		ReadState []map[string]json.RawMessage `json:"readState"`
 	}
 	path := "/api/v1/networks/" + url.PathEscape(server) + "/read-state"
 	if err := c.api.request(c.ctx, http.MethodGet, path, nil, &result); err != nil {
@@ -440,11 +337,15 @@ func (c *Client) apiReadState(server string) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for _, marker := range result.ReadState {
-		if marker.Target == "" {
+		target := str(marker, "target")
+		if target == "" {
 			continue
 		}
-		key := server + ":" + strings.ToLower(marker.Target)
-		c.lastseen[key] = max(c.lastseen[key], marker.LastReadTimestamp)
+		if isTimeString(marker["lastReadTimestamp"]) {
+			c.stringTimes.Store(true)
+		}
+		key := server + ":" + strings.ToLower(target)
+		c.lastseen[key] = max(c.lastseen[key], number(marker, "lastReadTimestamp"))
 	}
 	return true
 }
@@ -477,17 +378,19 @@ func (c *Client) apiReadAt(id relay.ID, at time.Time) error {
 	c.mu.Unlock()
 
 	body := map[string]any{"target": target, "lastReadTimestamp": boundary}
+	if c.stringTimes.Load() {
+		body["lastReadTimestamp"] = time.UnixMilli(boundary).UTC().Format("2006-01-02T15:04:05.000Z07:00")
+	}
 	path := "/api/v1/networks/" + url.PathEscape(server) + "/read-state"
 	var result struct {
-		LastReadTimestamp int64 `json:"lastReadTimestamp"`
+		LastReadTimestamp json.RawMessage `json:"lastReadTimestamp"`
 	}
 	if err := c.api.request(c.ctx, http.MethodPut, path, body, &result); err != nil {
 		return err
 	}
 	c.mu.Lock()
-	if result.LastReadTimestamp > 0 {
-		c.lastseen[key] = max(c.lastseen[key], result.LastReadTimestamp)
-	}
+	// The write was accepted, so remember it even if the reply omits the value.
+	c.lastseen[key] = max(c.lastseen[key], boundary, millis(result.LastReadTimestamp))
 	c.hotlist()
 	c.mu.Unlock()
 	return nil
@@ -513,27 +416,19 @@ func (c *Client) apiOpen(server, target, topic string) (relay.ID, bool) {
 
 func (c *Client) apiMembers(server, channel string) {
 	var result struct {
-		Members []struct {
-			Nick   string   `json:"nick"`
-			Prefix string   `json:"prefix"`
-			Modes  []string `json:"modes"`
-		} `json:"members"`
+		Members json.RawMessage `json:"members"`
 	}
 	path := "/api/v1/networks/" + url.PathEscape(server) + "/members?channel=" + url.QueryEscape(channel)
 	if err := c.api.request(c.ctx, http.MethodGet, path, nil, &result); err != nil {
 		return
 	}
+	members, ok := memberList(result.Members)
+	if !ok {
+		return
+	}
 	c.mu.Lock()
-	b := c.buffers[c.keys[server+"\x00"+fold(channel)]]
-	if b != nil {
-		b.memberModes = map[string]string{}
-		nicks := make([]relay.Nick, 0, len(result.Members))
-		for _, member := range result.Members {
-			b.memberModes[fold(member.Nick)] = strings.Join(member.Modes, "")
-			nicks = append(nicks, relay.Nick{Name: member.Nick, Prefix: member.Prefix, Visible: true})
-		}
-		b.wire.Root = relay.Group{ID: b.wire.ID, Nicks: nicks}
-		c.queue(wireResponse("buffer", b.wire.ID, c.snapshot(b), "nicklist_changed"))
+	if b := c.buffers[c.keys[server+"\x00"+fold(channel)]]; b != nil {
+		c.setMembers(b, members)
 	}
 	c.mu.Unlock()
 }
@@ -586,22 +481,19 @@ func (c *Client) apiHistoryPage(id relay.ID, count int, older bool) (relay.Respo
 		defer c.mu.Unlock()
 		return wireResponse("buffer", id, c.snapshot(b), ""), nil
 	}
-	var result struct {
-		Messages   []map[string]json.RawMessage `json:"messages"`
-		NextBefore *string                      `json:"nextBefore"`
+	before := ""
+	if older && page.loaded {
+		before = page.cursor
 	}
-	path := "/api/v1/networks/" + url.PathEscape(server) + "/messages?target=" + url.QueryEscape(target) + "&limit=" + strconv.Itoa(min(500, max(1, count)))
-	if older && page.loaded && page.cursor != "" {
-		path += "&before=" + url.QueryEscape(page.cursor)
-	}
-	if err := c.api.request(c.ctx, http.MethodGet, path, nil, &result); err != nil {
+	messages, cursor, err := c.fetchHistory(server, target, count, before)
+	if err != nil {
 		return relay.Response{}, err
 	}
 	if !page.loaded || older {
 		page.loaded = true
-		page.exhausted = result.NextBefore == nil
-		if result.NextBefore != nil {
-			page.cursor = *result.NextBefore
+		page.exhausted = cursor == ""
+		if cursor != "" {
+			page.cursor = cursor
 		}
 	}
 	c.mu.Lock()
@@ -610,15 +502,11 @@ func (c *Client) apiHistoryPage(id relay.ID, count int, older bool) (relay.Respo
 		return relay.Response{}, errors.New("Injected buffer no longer exists")
 	}
 	var newest int64
-	for _, message := range result.Messages {
+	for _, message := range messages {
 		c.line(b, message, true)
 		newest = max(newest, number(message, "timestamp"))
 	}
-	slices.SortStableFunc(b.wire.Lines, func(a, b relay.Line) int {
-		at, _ := time.Parse(time.RFC3339Nano, a.Date)
-		bt, _ := time.Parse(time.RFC3339Nano, b.Date)
-		return at.Compare(bt)
-	})
+	c.sortLines(b)
 	if b.floor == 0 && c.lastseen[server+":"+strings.ToLower(target)] == 0 && !c.readPending[server] {
 		b.floor = newest
 	}
@@ -810,21 +698,4 @@ func (c *Client) apiInput(id relay.ID, text string) error {
 		return errors.New("select a channel or private buffer")
 	}
 	return say(target, text, false)
-}
-
-func (c *Client) openEventStream(req *http.Request) (*http.Response, error) {
-	for {
-		if err := c.api.wait(c.ctx, false); err != nil {
-			return nil, err
-		}
-		response, err := c.api.httpClient.Do(req)
-		if err != nil {
-			return nil, err
-		}
-		c.api.observeLimits(response)
-		if response.StatusCode != http.StatusTooManyRequests {
-			return response, nil
-		}
-		response.Body.Close()
-	}
 }

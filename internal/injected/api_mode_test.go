@@ -28,7 +28,7 @@ func TestAPICleanStreamEOFReachesFrontend(t *testing.T) {
 		done: make(chan struct{}), events: make(chan relay.Event, 16),
 		servers: map[string]json.RawMessage{},
 	}
-	c.api = &apiClient{base: "http://test.invalid", httpClient: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+	c.api = &apiClient{base: "http://test.invalid", retryBase: time.Millisecond, httpClient: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("")), Header: make(http.Header)}, nil
 	})}}
 	events := make(chan relay.Event)

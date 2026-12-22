@@ -55,6 +55,9 @@ type Profile struct {
 	ParentID  string   `toml:"parent_id,omitempty" json:"ParentID,omitempty"`
 	Channels  []string `toml:"channels,omitempty" json:"Channels,omitempty"`
 	Reconnect bool     `toml:"reconnect,omitempty" json:"Reconnect,omitempty"`
+	// ConnectOnStart makes the desktop client connect this profile when it
+	// starts. The terminal client ignores it.
+	ConnectOnStart bool `toml:"connect_on_start,omitempty" json:"ConnectOnStart,omitempty"`
 }
 
 func ProfilesPath() (string, error) {

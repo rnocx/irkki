@@ -190,6 +190,18 @@ func groups(n string) string {
 	return b.String()
 }
 
+// session is the state of the session with peer, without marking its safety
+// number as shown.
+func (d *signalDriver) session(peer string) Lock {
+	switch {
+	case d.st == nil || !d.st.HasSession(peer):
+		return LockNone
+	case d.isVerified(peer):
+		return LockVerified
+	}
+	return LockUnverified
+}
+
 func (d *signalDriver) status(peer string) ([]packet, error) {
 	if !d.st.HasSession(peer) {
 		return []packet{notice("Signal: no session with %s yet; plaintext sends are blocked. Use /otr start signal", peer)}, nil

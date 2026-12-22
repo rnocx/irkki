@@ -45,7 +45,11 @@ func (a *app) sojuMessage(parent *network, m irc.Message, password string) {
 	if parent.profile.Bouncer != "soju" || parent.profile.NetworkID != "" || m.Command != "BOUNCER" {
 		return
 	}
-	found, ok := core.ParseSojuNetwork(m.Params)
+	var prev core.DiscoveredNetwork
+	if len(m.Params) > 1 {
+		prev = parent.sojuNetworks[m.Params[1]]
+	}
+	found, ok := core.ApplySojuNetwork(prev, m.Params)
 	if !ok {
 		return
 	}

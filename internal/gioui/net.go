@@ -1,0 +1,177 @@
+//go:build cgo && !ci
+
+package gioui
+
+import (
+	"errors"
+	"image/color"
+	"strings"
+
+	"github.com/rnocx/irkki/internal/core"
+	"github.com/rnocx/irkki/internal/credentials"
+	"github.com/rnocx/irkki/internal/session"
+)
+
+// newManager builds the session layer and wires its callbacks to the window.
+// Every callback runs with the manager lock held.
+func (a *App) newManager() {
+	m := session.NewManager()
+	a.mgr = m
+	m.Notify = func() {
+		if w := a.win.Load(); w != nil {
+			w.Invalidate()
+		}
+	}
+	m.OnAlert = a.onAlert
+	m.OnOwnJoin = func(sn *session.Network, channel string) {
+		n := a.netOf(sn)
+		wasServer := a.sel.net == n && a.sel.name == "Server"
+		if (n.JoinFocus != "" && n.State.Roster.Same(n.JoinFocus, channel)) || wasServer {
+			n.JoinFocus = ""
+			a.selectBuffer(n, channel)
+		}
+	}
+	m.OnNetworkRemoved = func(sn *session.Network) {
+		n := a.netOf(sn)
+		if a.sel.net == n {
+			if sn.Parent != nil {
+				a.selectBuffer(a.netOf(sn.Parent), "Server")
+			} else {
+				a.selectBuffer(nil, "")
+			}
+		}
+		delete(a.wrap, sn)
+	}
+}
+
+// addSavedProfiles lists configured networks in the sidebar, offline.
+func (a *App) addSavedProfiles(profiles []core.Profile) {
+	for _, p := range profiles {
+		if p.ParentID != "" {
+			continue
+		}
+		n := a.netOf(a.mgr.Add(p))
+		n.Notice("Server", "Not connected. Press Ctrl+N to connect.")
+	}
+}
+
+// connectProfile starts (or restarts) a session for the profile.
+func (a *App) connectProfile(p core.Profile, password string) {
+	n := a.netOf(a.mgr.Connect(p, password, ""))
+	a.selectBuffer(n, "Server")
+}
+
+// connectSaved (re)connects a network from its saved profile. A password kept
+// in the credential store is fetched first; when that store is the encrypted
+// file and still locked, the master-password prompt comes up before dialing,
+// and cancelling it aborts without connecting.
+func (a *App) connectSaved(n *network) {
+	n.adoptSaved()
+	p, secret := n.Profile, n.Secret
+	if !(p.RememberPassword || p.RememberSSH) || (secret != "" && !p.RememberSSH) {
+		a.connectProfile(p, secret)
+		return
+	}
+	go func() {
+		store, vault, err := a.resolveStore()
+		a.update(func() {
+			fail := func(err error) { n.Notice("Server", "Cannot read the saved password: "+err.Error()) }
+			if err != nil {
+				fail(err)
+				return
+			}
+			load := func() {
+				go func() {
+					pw, ssh, err := loadSecrets(store, p)
+					a.update(func() {
+						if err != nil {
+							fail(err)
+							return
+						}
+						if secret == "" {
+							secret = pw
+						}
+						p.SSHSecret = ssh
+						a.connectProfile(p, secret)
+					})
+				}()
+			}
+			if vault != nil && !vault.Unlocked() {
+				a.unlockVault(vault, func(ok bool) {
+					if !ok {
+						n.Notice("Server", "Saved passwords are locked; not connecting.")
+						return
+					}
+					load()
+				})
+				return
+			}
+			load()
+		})
+	}()
+}
+
+// loadSecrets reads the remembered account password and SSH secret. It blocks.
+func loadSecrets(store credentials.Store, p core.Profile) (password, ssh string, err error) {
+	if store == nil {
+		return "", "", errors.New("saved-password store is unavailable")
+	}
+	if p.RememberPassword {
+		if password, err = store.Get(core.CredentialKey(p, false)); err != nil {
+			return "", "", err
+		}
+	}
+	if p.RememberSSH {
+		if ssh, err = store.Get(core.CredentialKey(p, true)); err != nil {
+			return "", "", err
+		}
+	}
+	return password, ssh, nil
+}
+
+// disconnect closes the session but keeps the transcript.
+func (a *App) disconnect(n *network) { n.UserDisconnect() }
+
+// phaseColor is the status dot colour: accent when connected, yellow while
+// connecting or waiting to reconnect, muted when offline.
+func (a *App) phaseColor(p session.Phase) color.NRGBA {
+	switch p {
+	case session.PhaseConnected:
+		return a.col.Accent
+	case session.PhaseConnecting, session.PhaseReconnecting:
+		return a.col.ANSI[3]
+	}
+	return a.col.Muted
+}
+
+func (a *App) shutdown() {
+	a.stopScripts()
+	a.mgr.Shutdown()
+}
+
+func (n *network) knownBuffers() []string {
+	var out []string
+	for _, b := range n.State.Buffers {
+		if b.Name != "Server" {
+			out = append(out, b.Name)
+		}
+	}
+	return out
+}
+
+// completionCandidates picks what Tab completes at the cursor.
+func (a *App) completionCandidates(word string, atStart bool) []string {
+	n, _ := a.currentBuffer()
+	if n == nil {
+		return nil
+	}
+	switch {
+	case strings.HasPrefix(word, "/") && atStart:
+		return matchPrefix(word, a.commandNames())
+	case isChannel(word):
+		return matchPrefix(word, n.knownBuffers())
+	case isChannel(a.sel.name):
+		return matchPrefix(word, n.Members(a.sel.name))
+	}
+	return matchPrefix(word, n.knownBuffers())
+}

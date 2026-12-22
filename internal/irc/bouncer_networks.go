@@ -14,6 +14,9 @@ type BouncerNetwork struct {
 	ID, Name, Host, Nickname, Username, Realname, Password string
 	Port                                                   int
 	TLS                                                    bool
+	// Clear names the optional attributes a change removes (nickname,
+	// username, realname); an empty field alone leaves the value as it is.
+	Clear []string
 }
 
 func (c *Client) AddBouncerNetwork(n BouncerNetwork) error {
@@ -77,6 +80,16 @@ func bouncerNetworkAttrs(n BouncerNetwork, change bool) (map[string]string, erro
 	for key, value := range map[string]string{"nickname": n.Nickname, "username": n.Username, "realname": n.Realname, "pass": n.Password} {
 		if value != "" {
 			attrs[key] = value
+		}
+	}
+	if change {
+		for _, key := range n.Clear {
+			switch key {
+			case "nickname", "username", "realname":
+				if _, set := attrs[key]; !set {
+					attrs[key] = ""
+				}
+			}
 		}
 	}
 	return attrs, nil

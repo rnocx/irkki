@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"reflect"
@@ -161,13 +162,7 @@ func (c *Client) DeleteNetwork(ctx context.Context, id string) error {
 		return err
 	}
 	c.mu.Lock()
-	delete(c.servers, id)
-	delete(c.nicks, id)
-	for _, b := range c.buffers {
-		if b.server == id {
-			c.remove(b)
-		}
-	}
+	c.removeNetwork(id)
 	c.mu.Unlock()
 	return nil
 }
@@ -208,6 +203,8 @@ type apiClient struct {
 	remaining  int
 	windowEnds time.Time
 	haveWindow bool
+	// Zero means the defaults for the event stream; tests shorten them.
+	retryBase, idle time.Duration
 }
 
 // apiError keeps the HTTP status so callers can tell rejected credentials from
@@ -248,7 +245,12 @@ func (a *apiClient) request(ctx context.Context, method, path string, body any, 
 	}
 }
 
+// requestTimeout bounds one REST call. The event stream has no overall limit.
+const requestTimeout = 30 * time.Second
+
 func (a *apiClient) requestOnce(ctx context.Context, method, path string, body any, result any) error {
+	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
+	defer cancel()
 	var reader *strings.Reader
 	if body == nil {
 		reader = strings.NewReader("")
@@ -269,26 +271,12 @@ func (a *apiClient) requestOnce(ctx context.Context, method, path string, body a
 	}
 	response, err := a.httpClient.Do(req)
 	if err != nil {
-		return errors.New("cannot reach Injected API; check endpoint, TLS and SSH settings")
+		return fmt.Errorf("cannot reach Injected API; check endpoint, TLS and SSH settings: %w", withoutURL(err))
 	}
 	defer response.Body.Close()
 	a.observeLimits(response)
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		var failure struct {
-			Error string `json:"error"`
-			Code  string `json:"code"`
-		}
-		_ = json.NewDecoder(response.Body).Decode(&failure)
-		if failure.Code == "insufficient_scope" {
-			return &apiError{status: response.StatusCode, code: failure.Code, message: "Injected API token needs the required scope for this action"}
-		}
-		if response.StatusCode == http.StatusUnauthorized {
-			return &irc.AuthError{Reason: "Injected API token is expired or revoked"}
-		}
-		if failure.Error != "" {
-			return &apiError{status: response.StatusCode, code: failure.Code, retryAfter: retryDelay(response.Header), message: "Injected API: " + failure.Error}
-		}
-		return &apiError{status: response.StatusCode, code: failure.Code, retryAfter: retryDelay(response.Header), message: fmt.Sprintf("Injected API returned HTTP %d", response.StatusCode)}
+		return responseError(response)
 	}
 	if result == nil {
 		return nil
@@ -297,7 +285,48 @@ func (a *apiClient) requestOnce(ctx context.Context, method, path string, body a
 		return nil
 	}
 	if err := json.NewDecoder(response.Body).Decode(result); err != nil {
-		return errors.New("Injected returned an invalid API response")
+		// A write can succeed with nothing to say.
+		if errors.Is(err, io.EOF) && method != http.MethodGet {
+			return nil
+		}
+		endpoint, _, _ := strings.Cut(path, "?")
+		return fmt.Errorf("Injected returned an invalid API response to %s %s: %w", method, endpoint, err)
 	}
 	return nil
+}
+
+// responseError turns a non-2xx response and its {error, code} body into an
+// error.
+func responseError(response *http.Response) error {
+	var failure struct {
+		Error string `json:"error"`
+		Code  string `json:"code"`
+	}
+	_ = json.NewDecoder(io.LimitReader(response.Body, 64<<10)).Decode(&failure)
+	result := &apiError{status: response.StatusCode, code: failure.Code, retryAfter: retryDelay(response.Header)}
+	switch {
+	case failure.Code == "insufficient_scope":
+		result.message = "Injected API token needs the required scope for this action"
+	case response.StatusCode == http.StatusUnauthorized:
+		return &irc.AuthError{Reason: "Injected API token is expired or revoked"}
+	case response.StatusCode >= 300 && response.StatusCode < 400:
+		// Redirects are not followed, so the token only goes where the user
+		// pointed it. Say where the server wanted us instead.
+		result.message = fmt.Sprintf("Injected API redirected (HTTP %d) to %s; enter that host as the server address", response.StatusCode, response.Header.Get("Location"))
+	case failure.Error != "":
+		result.message = "Injected API: " + failure.Error
+	default:
+		result.message = fmt.Sprintf("Injected API returned HTTP %d", response.StatusCode)
+	}
+	return result
+}
+
+// withoutURL drops the request URL, which names channels and people, from a
+// transport error.
+func withoutURL(err error) error {
+	var wrapped *url.Error
+	if errors.As(err, &wrapped) {
+		return wrapped.Err
+	}
+	return err
 }

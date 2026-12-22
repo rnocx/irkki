@@ -48,9 +48,13 @@ func (r *Recovery) TrackSince(key, name string, since time.Time) {
 
 func (t *RecoveryTarget) Finish(before, after []Entry, fullPage bool) {
 	t.Waiting = false
-	seen := make(map[Entry]bool, len(before))
+	// Only lines from the outage on can count as recovered, so older ones need
+	// not be remembered (a buffer can hold 100,000 lines).
+	seen := make(map[Entry]bool)
 	for _, e := range before {
-		seen[e] = true
+		if !e.At.Before(t.Since) {
+			seen[e] = true
+		}
 	}
 	for _, e := range after {
 		if seen[e] || e.At.Before(t.Since) {

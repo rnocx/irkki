@@ -3,28 +3,19 @@
 package main
 
 import (
-	_ "embed"
-
-	"fyne.io/fyne/v2"
-	"fyne.io/fyne/v2/app"
-	"github.com/rnocx/irkki/internal/ui"
+	"github.com/rnocx/irkki/internal/bench"
+	"github.com/rnocx/irkki/internal/crashlog"
+	"github.com/rnocx/irkki/internal/gioui"
 )
-
-// icon.png is rendered from packaging/irkki.svg by packaging/mkicons.go.
-//
-//go:embed icon.png
-var icon []byte
 
 const desktopAvailable = true
 
 func runGUI() error {
-	crash, crashPath := ui.StartCrashLog()
-	a := app.NewWithID("local.irkki.irc")
-	a.SetIcon(fyne.NewStaticResource("irkki.png", icon))
-	w := ui.NewShared(a)
-	ui.ShowCrashReport(w, crash, crashPath)
-	stopFreezeDiagnostics := startFreezeDiagnostics(a)
-	defer stopFreezeDiagnostics()
-	w.ShowAndRun()
-	return nil
+	if out := bench.Output(); out != "" {
+		return gioui.RunBench(out) // hidden benchmark; never touches the user's configuration
+	}
+	// A desktop launch has no terminal, so a crash is written to crash.log and
+	// shown on the next start.
+	report, path := crashlog.Start()
+	return gioui.Run(gioui.Options{CrashReport: report, CrashPath: path})
 }

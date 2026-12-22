@@ -29,6 +29,10 @@ If the AppImage reports a FUSE error, run it in extract-and-run mode.
 APPIMAGE_EXTRACT_AND_RUN=1 ./Irkki.AppImage --gui
 ```
 
+### The desktop window
+
+The desktop client opens the **Connections** window first, unless a profile is set to **Connect when Irkki starts**. Pick a saved profile and choose **Connect**, or add one with **+ New connection**; it saves as you type (the **SSH & TLS** tab holds the tunnel, certificate authority and TLS name, and **Advanced** the local address). The sidebar then lists the networks you are connected to, with their channels and private chats; `Ctrl+N` brings the dialog back for the others. `Ctrl+P` switches buffers, `F2` opens **Settings**, and `/help` lists the commands. There is no menu bar: keys, slash commands, **Settings** and right-click menus cover what menus would. [Using Irkki](usage.md#desktop-chat-and-search) describes the desktop transcript, and [Configuration](configuration.md#desktop-settings) lists its settings.
+
 The rest of this guide describes the terminal client.
 
 ## Connect

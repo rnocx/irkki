@@ -67,3 +67,25 @@ func TestChildProfile(t *testing.T) {
 		t.Fatal("child shares the parent's read-marker map")
 	}
 }
+
+func TestSojuChangeNotificationKeepsOtherAttributes(t *testing.T) {
+	n, ok := ApplySojuNetwork(DiscoveredNetwork{}, []string{"NETWORK", "4", `name=Libera;host=h;port=6667;tls=0;nickname=a;state=connected`})
+	if !ok || n.TLS || n.Port != 6667 {
+		t.Fatalf("first: %+v", n)
+	}
+	n, ok = ApplySojuNetwork(n, []string{"NETWORK", "4", `state=disconnected;error=timed\sout;nickname`})
+	if !ok || n.Name != "Libera" || n.Host != "h" || n.TLS || n.Nickname != "" || n.Error != "timed out" || n.State != "disconnected" {
+		t.Errorf("merged: %+v", n)
+	}
+	if other, _ := ApplySojuNetwork(n, []string{"NETWORK", "5", "state=connected"}); other.Host != "" || other.Name != "5" || !other.TLS {
+		t.Errorf("another network inherited attributes: %+v", other)
+	}
+}
+
+func TestZNCLogin(t *testing.T) {
+	for _, c := range [][3]string{{"alex", "", "alex@irkki-control"}, {"alex@laptop", "", "alex@laptop-control"}, {"alex", "oftc", "alex/oftc"}} {
+		if got := ZNCLogin(c[0], c[1]); got != c[2] {
+			t.Errorf("ZNCLogin(%q, %q) = %q, want %q", c[0], c[1], got, c[2])
+		}
+	}
+}

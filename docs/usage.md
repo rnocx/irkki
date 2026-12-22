@@ -9,18 +9,20 @@
 | `F4` or `/focus` | Switch to the other writable pane |
 | `/unsplit` | Keep the active buffer and close the split |
 | `Ctrl+F`, `/find [words]` | Find messages in the current buffer in Classic or on desktop |
-| `Ctrl+N` | Open Connections in either client |
+| `Ctrl+N` | Open Connections in either client. On desktop `Ctrl+Shift+C` does the same |
 | `Alt+1` to `Alt+9`, `Alt+0` | Jump to buffer 1 to 9, and 10. `Esc` then the digit works too |
-| `Alt+Left` / `Alt+Right`, `F5` / `F6` | Previous / next buffer, wrapping at the ends |
+| `Alt+Left` / `Alt+Right`, `F5` / `F6` | Previous / next buffer, wrapping at the ends. On desktop `Ctrl+Up` / `Ctrl+Down` do the same |
 | `Alt+/`, `Alt+L`, bare `/go` | Back to the buffer you were just in |
 | `/go 12`, `/go libera #chan` | Jump to buffer 12, or to the best match for a name |
-| `Ctrl+G`, `Alt+A`, `/next` | Next unread buffer |
-| `Ctrl+Y`, `/mentions` | Next buffer with a mention or private message |
+| `Ctrl+G`, `Alt+A`, `/next` | Next unread buffer. On desktop `Ctrl+G` and `Ctrl+K` |
+| `Ctrl+Y`, `/mentions` | Next buffer with a mention or private message. On desktop `/mentions` and `Ctrl+Shift+M` open the Mentions view |
 | `Ctrl+W`, `/close` | Close the buffer. On a Server buffer this closes the network |
 | `Shift+Tab` | Focus the buffer tree |
 | `Page Up/Down` | Scroll the chat. New messages won't drag you back down |
 | `Ctrl+End` | Follow live messages again |
 | `Ctrl+B` or `Alt+B`, `Ctrl+U` | Toggle the buffer list and the nicklist |
+| `F2`, `Ctrl+,` (`Cmd+,` on macOS) | Open Settings on desktop |
+| `Ctrl+C`, `Ctrl+Shift+L` | On desktop: copy the selected lines (`Cmd+C` on macOS), or copy the whole buffer to the clipboard |
 | `Up/Down` | Recall the last 100 inputs in this buffer |
 | `Tab` | Complete nicks, channels, commands and emoji. `Shift+Tab` cycles backward |
 
@@ -28,35 +30,38 @@ Buffers are numbered in the order the buffer list shows them, with every network
 
 Drafts survive buffer switches but live in memory only, as does input history. Closing a channel parts it, and it stays closed across reconnects until you `/join` or `/query` it again. `/move 1` puts the current buffer first, and the order is saved per network.
 
-On desktop, the member list starts hidden. Click **Members** in a channel header to show the list, then **Hide members** to close it. Irkki remembers your choice. You can also use **View → Show Networks** or **View → Show Members**. The menu shows the active keyboard shortcuts. The members sidebar is available in channels. `Ctrl+N` opens Connections and `Ctrl+U` toggles the nicklist in both clients. The desktop client also takes `Cmd+N` and `Cmd+U` on macOS, and `Super+N` and `Super+U` elsewhere.
+On desktop the member list shows in every channel. `Ctrl+U` hides or shows it and `Ctrl+B` does the same for the sidebar; both are also under **Settings → Layout**. Drag the divider beside a panel to resize it (double-click the divider to restore the default width). Irkki remembers the widths and which panels are hidden. In a narrow window the panels give way before the transcript does. `Ctrl+N` opens Connections and `Ctrl+U` toggles the nicklist in both clients. The desktop client also takes `Cmd+N` and `Cmd+U` on macOS, and `Super+N` and `Super+U` elsewhere. The desktop client has no menu bar, so everything that was in a menu is on a key, a slash command, **Settings** (`F2`) or a right-click menu. `/keybinds` edits the desktop keys, which are kept in `desktop-keybindings.json`.
+
+The desktop sidebar lists the networks that are in use: connected, connecting, or waiting to reconnect after a drop, with their bouncer networks and relay servers. A saved profile that is offline is not listed. Press `Ctrl+N` to open [**Connections**](connections.md#the-desktop-connections-window), which lists every saved profile with its state, edits it as you type and connects the one you pick. Profiles with **Connect when Irkki starts** connect at launch; the window opens at start only when none does. When you `/disconnect`, close a Server buffer with `Ctrl+W`, or a connection ends with reconnect off, the network leaves the sidebar; its buffers and transcripts come back when it connects again. In **Settings → Sidebar** you can open one network's buffers at a time (the others fold to their name) and hide the Mentions, Catch up, Saved and script window rows above the networks. Right-click a network, a buffer or a nickname for its menu, and drag a buffer up or down to reorder it within its network; the order is saved.
 
 ## Desktop chat and search
 
-The desktop transcript uses a compact `14:32 <nick> message` layout. New installations start at size 12. Change it in **Settings → Appearance**. Drag across lines and press Ctrl+C or Cmd+C to copy them. Double-click a message for text selection and press Escape to return. Right-click a nickname for IRC commands such as WHOIS.
+The desktop transcript has three columns: the time (`14:32:05`), the nickname and the message. Messages use the monospace chat font, size 14 by default. Change the font, its size and the theme in **Settings → Appearance**; the theme list also takes Ghostty theme files, and **Choose font file…** loads a TTF or OTF font. **Match the colours to the desktop wallpaper** replaces the theme with colours taken from your wallpaper (or from an image you choose); the window itself stays opaque, since Gio windows cannot be translucent. IRC colours and styles (bold, italic, underline, strike-through, mIRC and hex colours) are drawn; turn them off in **Settings → Layout** to see the plain text.
 
-**IRC events.** Desktop starts in **Grouped** mode. Two or more consecutive joins, parts or quits share a summary such as `2 joins · 1 part · 1 quit`. Click the summary to reveal timestamps and any supplied part or quit reasons. Click it again to fold the lines. **Expand all** and **Collapse all** apply to the current channel. Single events stay visible. A chat message, highlight, mode change, day boundary, unread divider or recovered history marker starts a new group.
+In **Settings → Layout**, **Show a timestamp before each line** removes the time column, **Show the speaker's status symbol** puts the highest rank (`~ & @ % +`) before each nick, and the two **Around the nick** fields add up to four characters of text before and after it. With both empty a nick is shown bare; enter `<` and `>` for `<alex>`. The same keys (`nick_prefix`, `nick_suffix`, `show_modes`) are read by the terminal client. The window title shows the number of mentions and unread lines, for example `(2 mentions, 9 unread) Irkki`.
 
-Use **IRC events** above the channel or in **Settings → Chat** to choose **Grouped**, **Individual** or **Hidden**. The desktop remembers your choice across networks and restarts. Searching and opening a saved line reveal the matching event inside a folded group. Hidden events stay in scrollback and become searchable when shown again.
+Click and drag inside a message to select text. To select whole lines, press on the time or nick column and drag over other rows, or click one line and Shift+click another. `Ctrl+C` (`Cmd+C` on macOS) copies the selected lines as `HH:MM:SS <nick> text`, and Escape clears the selection. `Ctrl+Shift+L` copies the whole buffer. Right-click a line to copy it, save it, message its author, search for the author or open a link in it. Click or right-click a nickname, in the transcript or the member list, for the nickname menu (message, whois, user info, mention, search messages from them, copy, ignore, CTCP queries and channel actions such as op, voice, kick and ban). The input line completes nicks, channels, commands and emoji with `Tab`.
 
-**Saved messages.** Click a timestamp to save a line. Its time changes color and becomes bold. Click it again to remove the bookmark. Open **Saved** in the unified sidebar, choose **View → Saved messages** or type `/saved`. Click a result to jump to the line or choose **Remove**. Bookmarks work with Catch up turned off. They last until the line leaves scrollback, you close the buffer or you quit. If timestamps are hidden, enable **Show timestamps** in **Settings → Chat** to save new lines.
+**IRC events.** Desktop starts in **Grouped** mode. Two or more consecutive joins, parts or quits share a summary such as `2 joins · 1 part · 1 quit`. Click the summary to reveal timestamps and any supplied part or quit reasons. Click it again to fold the lines. Single events stay visible. A chat message, highlight, day boundary or the unread divider starts a new group.
 
-**Catch up.** Open the cogwheel menu and choose **Catch up channels**, or type `/catchup filter`. Check **Enable Catch up** and save. Classic and desktop share this setting and the channel list. Catch up starts off. Open it from the unified sidebar, **View → Catch up** or `/catchup`.
+Choose the mode in **Settings → Layout** or with `/events [on|off|grouped|individual|hidden|expand|collapse]`: **Grouped** folds runs, **Individual** lists every line and **Hidden** drops them. `/events expand` and `/events collapse` open or fold every group in the current channel. `/quiet` limits join, part, quit and nick lines to people who spoke in the last five minutes. The desktop remembers your choice across networks and restarts. Searching and opening a saved line reveal the matching event inside a folded group. Hidden events stay in scrollback and become searchable when shown again.
+
+**Saved messages.** Click a timestamp to save a line. Its time changes color and becomes bold. Click it again to remove the bookmark. Open **Saved** in the sidebar or type `/saved`. Click a result to jump to the line or choose **Remove**. Bookmarks work with Catch up turned off. They last until the line leaves scrollback, you close the buffer or you quit. If timestamps are hidden, enable **Show a timestamp before each line** in **Settings → Layout** to save lines with a click, or use **Save** in a line's right-click menu.
+
+**Catch up.** Type `/catchup filter`. Check **Enable Catch up** and save. Classic and desktop share this setting and the channel list. Catch up starts off. Open it from the **Catch up** row in the sidebar or with `/catchup`.
 
 - **Unread** previews the first available unread line per conversation, with highlights first. A muted conversation appears only for highlights. Opening the list preserves unread counts. Picking a conversation uses normal read behavior.
 - **Mentions** shows loaded highlights and incoming private messages, newest first.
 - **Saved** keeps all your bookmarks regardless of the filter.
 
-Use **Channels** to switch between all conversations, only selected channels or excluding selected channels. Each channel belongs to a specific network. **Only selected channels** excludes private messages and shows nothing if the selection is empty. The other modes include private messages. Filters leave normal unread badges, alerts and the separate Mentions pane unchanged.
+Use **Channels** to switch between all conversations, only selected channels or excluding selected channels. Each channel belongs to a specific network. **Only selected channels** excludes private messages and shows nothing if the selection is empty. The other modes include private messages. Filters leave normal unread badges, alerts and the separate Mentions view unchanged.
 
-**Search.** Click the magnifying glass in the channel header, press Ctrl+F or type `/find reconnect`. Click a nickname in chat to find that author's lines. Choose **All networks** in the search pane or open **View → Search all networks**. Search covers messages loaded in memory. Use `/search` for saved history.
+**Search.** Press `Ctrl+F` or type `/find reconnect` to find lines in the open buffer. A line matches when it contains every word you typed. Matches update as you type, and Enter or a click jumps to the original line. Use `/search` for the saved history of every network (see [Chat history](configuration.md#chat-history)). It takes filters, and `/search` alone shows its usage. Escape closes search.
 
-| Search | Matches |
+| `/search` filter | Matches |
 | --- | --- |
 | `from:mira reconnect` | Lines by mira containing reconnect |
-| `in:#linux network:oftc` | Lines from #linux on a network whose name contains oftc |
-| `has:link` | Lines containing HTTP or HTTPS links |
-
-Use the arrows to move through matches. Enter or a click opens the original line. Use **← Search** in the header to return to your results. Escape closes search.
+| `in:#linux net:oftc` | Lines from #linux on a network whose name contains oftc |
 
 ## Classic terminal controls
 
@@ -96,17 +101,17 @@ Use Left and Right or Tab to change tabs, Up and Down to select a result, and En
 
 ## Network diagnostics in both clients
 
-Open `/netstatus` or select the online count. Choose a network and use **Overview**, **Capabilities**, **Server log** or **Report**. Select **Refresh** to update the snapshot. See [network diagnostics](connections.md#network-diagnostics) for the latency graph, sparkline and report contents.
+Open `/netstatus`. Choose a network and use **Overview**, **Capabilities**, **Server log** or **Report**. In Classic select **Refresh** to update the snapshot; the desktop window updates once a second. See [network diagnostics](connections.md#network-diagnostics) for the latency graph, sparkline and report contents.
 
 For a connected network in Classic, choose **Connection** and then **Reconnect** or **Disconnect**. Desktop shows these controls in **Overview**. For a virtual desktop relay network, select the parent relay to manage its connection.
 
 ## Desktop connection recovery
 
-After a connection drops, you can still read cached conversations. Type in a channel or query and press Enter to keep a draft locally. Irkki never automatically sends it. Once connected, check the network and recipient above the input. **Send now** sends the draft after the channel has rejoined. **Keep editing** returns to normal editing and Enter will send.
+After a connection drops, you can still read cached conversations. The network stays in the sidebar with a yellow dot while Irkki retries. Type in a channel or query and press Enter to keep a draft locally; the input says "Draft kept · nothing sent". Irkki never sends it automatically. Once the network is back, the buffer shows an **Unsent draft → Network / #channel** bar above the input. **Send** sends the draft once the channel has rejoined. **Keep editing** returns to normal editing, and Enter sends again.
 
-Click the online count, choose **View → Network status** or type `/netstatus`. Use **Reconnect** to retry immediately or **Cancel retry** to stop a pending countdown. Reopen network status and choose **Resume retry** to restart the wait. Open **Server** for connection messages.
+When the connection returns, a bar under the channel header says what came back, for example `Back online · 16 recovered across 2 buffers · possible gaps since 10:51`. Irkki remembers the newest line of every buffer when the link drops and counts the lines the server replays after that (IRCv3 chat history, or ZNC playback). A server without history, a failed request, or no answer within 30 seconds marks a buffer as a possible gap. **Dismiss** clears the bar. **Details** opens `/netstatus`, where each recovered buffer has a **Review** button that jumps to its first recovered line. Relay history is not tracked.
 
-When the server supplies history, **Review** jumps to the first newly recovered message in that conversation. A missing history capability, timeout or limited batch can leave gaps. Relay history may also be incomplete. **Dismiss notice** clears the banner.
+In `/netstatus`, **Reconnect** retries at once and **Disconnect** stops the connection and takes the network out of the sidebar. **Cancel retry** (while a retry is pending) stops the countdown but leaves the network in the sidebar, offline ("Offline · retry canceled"); **Resume retry** then continues the backoff where it stopped. The Connections window (`Ctrl+N`) has the same **Resume retry** button. **Server** opens the connection messages. A relay's child networks have no controls of their own; use the parent relay.
 
 ## Connection recovery in Classic
 
@@ -134,9 +139,9 @@ the recovery banner. Catch up is independent and remains optional.
 
 ## Desktop scripts
 
-Choose **View → Scripts** or type `/script`. Under **Local**, select an installed script and click **Edit**. **Browse** lets you inspect catalog entries and dependencies. In **Editor**, use **Try event** to test a draft in isolation and **Apply & reload** to save and run it. Closing the pane preserves one draft until you quit.
+Type `/script`. Under **Local**, select an installed script and click **Edit**. **Browse** lets you inspect catalog entries and dependencies. In **Editor**, use **Try event** to test a draft in isolation and **Apply & reload** to save and run it. Closing the pane preserves one draft until you quit.
 
-Click a script status label to open **Events** or press F8 from chat. **Settings** controls label visibility and F7–F9 assignments shared with Classic. The [Lua guide](writing-scripts.md) walks through creating a reconnect counter and a window action.
+Press F8 from chat to open **Events**. **Settings** controls label visibility and F7–F9 assignments shared with Classic. Script windows appear as rows in the sidebar; hide them under **Settings → Sidebar**. The [Lua guide](writing-scripts.md) walks through creating a reconnect counter and a window action.
 
 ## Scripts in Classic
 
@@ -225,20 +230,20 @@ The [full command reference](commands.md) has the rest, including moderation and
 /search net:libera from:bob
 ```
 
-The terminal client opens a read-only Search window with the newest hit at the bottom. The desktop client shows the hits in a dialog you can select and copy from. Irkki starts saving when you first connect after updating, so older conversations aren't searchable unless the server replays them. See [Chat history](configuration.md#chat-history) for what is stored and how to turn it off.
+The terminal client opens a read-only Search window with the newest hit at the bottom. The desktop client lists the hits in a search window; click one to open its buffer. Irkki starts saving when you first connect after updating, so older conversations aren't searchable unless the server replays them. See [Chat history](configuration.md#chat-history) for what is stored and how to turn it off.
 
 ## Typing notifications
 
 Irkki shows who is typing in a channel or private chat. In the terminal client
 it appears in the status bar above the input ("alice is typing…", up to three
 names, then a count) and the previous text returns when they stop. A message such as an
-error keeps the bar for a few seconds first. In the desktop client it replaces the hint line under the composer.
+error keeps the bar for a few seconds first. In the desktop client it appears in a row above the input.
 A notification clears when the person sends a message, leaves, or stops for a few
 seconds.
 
 Telling other people when you are typing is off by default, since it reveals when
 you are writing a message. Turn it on with `/typing send on` or in the layout
-(terminal) or chat (desktop) settings. Irkki then sends a notification while you
+(terminal) or **Settings → Layout** (desktop) settings. Irkki then sends a notification while you
 type in a channel or query, never for slash commands and never in the Server
 buffer. Showing and sending are separate:
 

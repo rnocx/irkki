@@ -29,6 +29,7 @@ func TestBufferFastAppendMatchesRebuild(t *testing.T) {
 		want.Entries = append(want.Entries, e)
 		want.rebuild()
 	}
+	got.ids, got.idsN = nil, 0 // the duplicate index is a cache, not state
 	if !reflect.DeepEqual(got, want) {
 		t.Fatal("append changed bounded transcript order or counters")
 	}

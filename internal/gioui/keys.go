@@ -1,0 +1,341 @@
+//go:build cgo && !ci
+
+package gioui
+
+import (
+	"strings"
+
+	"gioui.org/io/event"
+	"gioui.org/io/key"
+	"gioui.org/layout"
+	"gioui.org/widget"
+)
+
+// shortcut is one global key binding.
+type shortcut struct {
+	name key.Name
+	mods key.Modifiers
+	run  func(a *App)
+}
+
+func (a *App) shortcuts() []shortcut {
+	// These stay fixed: they are the terminal client's keys, which the desktop
+	// client has always answered to as well.
+	list := []shortcut{
+		{"G", key.ModCtrl, func(a *App) { a.nextUnread(false) }},
+		{"Y", key.ModCtrl, func(a *App) { a.nextUnread(true) }},
+		{key.NameF5, 0, func(a *App) { a.step(-1) }},
+		{key.NameF6, 0, func(a *App) { a.step(1) }},
+		{key.NameLeftArrow, key.ModAlt, func(a *App) { a.step(-1) }},
+		{key.NameRightArrow, key.ModAlt, func(a *App) { a.step(1) }},
+	}
+	// The rest follow the configured key bindings (/keybinds).
+	list = append(list, a.boundShortcuts()...)
+	list = append(list, a.scriptKeyShortcuts()...)
+	// Copies the whole buffer. It cannot be Ctrl+Shift+C: that opens Connections.
+	list = append(list, shortcut{"L", key.ModShortcut | key.ModShift, func(a *App) { a.copyNext = true }})
+	return list
+}
+
+// handleKeys drains the keyboard events this frame. It runs before any editor
+// is laid out so that these bindings win over the editors' own filters.
+func (a *App) handleKeys(gtx layout.Context) {
+	overlay := a.overlayOpen()
+	sc := a.shortcuts()
+	filters := make([]event.Filter, 0, len(sc)+6)
+	for _, s := range sc {
+		filters = append(filters, key.Filter{Name: s.name, Required: s.mods})
+	}
+	filters = append(filters, key.Filter{Name: key.NameEscape})
+	copyText := !overlay && !a.hasRowSelection() && a.input.SelectionLen() == 0 && a.selectedRowText() != ""
+	if !overlay && (a.hasRowSelection() || copyText) {
+		filters = append(filters, key.Filter{Name: "C", Required: key.ModShortcut})
+	}
+	if a.connect.open && a.dlg == nil {
+		filters = append(filters, key.Filter{Name: "F", Required: key.ModShortcut})
+		if !gtx.Focused(&a.connect.form.channels) { // the autojoin box needs its own arrows
+			filters = append(filters, key.Filter{Name: key.NameUpArrow}, key.Filter{Name: key.NameDownArrow})
+		}
+	}
+	if overlay && !a.switcher.open {
+		// Tab walks the fields of the overlay; without this filter it would
+		// go to whatever Gio finds next, buttons and rows included.
+		filters = append(filters, key.Filter{Name: key.NameTab, Optional: key.ModShift})
+	}
+	if a.switcher.open {
+		filters = append(filters,
+			key.Filter{Focus: &a.switcher.ed, Name: key.NameUpArrow},
+			key.Filter{Focus: &a.switcher.ed, Name: key.NameDownArrow},
+			key.Filter{Focus: &a.switcher.ed, Name: "P", Required: key.ModCtrl})
+	} else if !overlay {
+		filters = append(filters,
+			key.Filter{Focus: &a.input, Name: "V", Required: key.ModShortcut},
+			key.Filter{Focus: &a.input, Name: key.NameTab, Optional: key.ModShift},
+			key.Filter{Focus: &a.input, Name: key.NameUpArrow},
+			key.Filter{Focus: &a.input, Name: key.NameDownArrow},
+			key.Filter{Focus: &a.input, Name: key.NamePageUp},
+			key.Filter{Focus: &a.input, Name: key.NamePageDown},
+		)
+	}
+	for {
+		ev, ok := gtx.Event(filters...)
+		if !ok {
+			return
+		}
+		ke, ok := ev.(key.Event)
+		if !ok || ke.State != key.Press {
+			continue
+		}
+		a.dispatchKey(gtx, ke, sc, overlay)
+	}
+}
+
+func (a *App) dispatchKey(gtx layout.Context, ke key.Event, sc []shortcut, overlay bool) {
+	if ke.Name == "C" && ke.Modifiers == key.ModShortcut && !overlay && a.hasRowSelection() {
+		a.copyRowSelection(gtx)
+		return
+	}
+	if ke.Name == "C" && ke.Modifiers == key.ModShortcut && !overlay && a.input.SelectionLen() == 0 && a.copyRowText(gtx) {
+		return
+	}
+	if ke.Name == key.NameEscape {
+		if !overlay && a.hasRowSelection() {
+			a.clearRowSelection()
+			a.wantFocus = true
+			return
+		}
+		switch {
+		case a.prompt != nil:
+			a.closePrompt(true)
+		case a.menu != nil:
+			a.closeMenu()
+		case a.browser.open:
+			a.closeBrowser()
+		case a.netstat.open:
+			a.closeNetstatus()
+		case a.dlg != nil:
+			a.dismissDialog()
+		case a.scripts.ui.open:
+			a.closeScripts()
+		case a.settings.open:
+			a.closeSettings()
+		case a.search.open:
+			a.closeSearch()
+		case a.notice != nil:
+			a.notice = nil
+			a.wantFocus = true
+		case a.connect.open:
+			a.connectEscape()
+		case a.switcher.open:
+			a.closeSwitcher()
+		}
+		return
+	}
+	if a.connect.open && a.dlg == nil && !a.switcher.open && a.connectKey(ke) {
+		return
+	}
+	if a.switcher.open {
+		s := &a.switcher
+		switch {
+		case ke.Name == key.NameUpArrow:
+			s.sel = max(0, s.sel-1)
+			return
+		case ke.Name == key.NameDownArrow:
+			s.sel = min(len(s.results)-1, s.sel+1)
+			return
+		case ke.Name == "P" && ke.Modifiers.Contain(key.ModCtrl):
+			a.closeSwitcher()
+			return
+		}
+	}
+	for _, s := range sc {
+		if s.name == ke.Name && ke.Modifiers == s.mods {
+			// Alt+Left/Right and the like must not fire while an overlay owns
+			// the keyboard, except the ones that toggle overlays.
+			if overlay && !(ke.Name == "N" || ke.Name == "P") {
+				return
+			}
+			s.run(a)
+			return
+		}
+	}
+	if overlay {
+		if ke.Name == key.NameTab && !a.switcher.open && ke.Modifiers&^key.ModShift == 0 {
+			a.tabStop(gtx, ke.Modifiers.Contain(key.ModShift))
+		}
+		return
+	}
+	switch ke.Name {
+	case "V":
+		if ke.Modifiers.Contain(key.ModShortcut) {
+			a.requestPaste()
+		}
+	case key.NameTab:
+		a.tabComplete(ke.Modifiers.Contain(key.ModShift))
+	case key.NameUpArrow:
+		a.historyStep(-1)
+	case key.NameDownArrow:
+		a.historyStep(1)
+	case key.NamePageUp, key.NamePageDown:
+		if n, _ := a.currentBuffer(); n != nil {
+			v := n.view(a.sel.name)
+			if ke.Name == key.NamePageUp {
+				v.list.ScrollBy(-0.8)
+			} else {
+				v.list.ScrollBy(0.8)
+			}
+		}
+	}
+}
+
+// tabStop moves the keyboard focus to the next (or previous) editor of the open
+// overlay, in the order they are drawn, and wraps around at the ends. With the
+// focus on something that is not an editor it goes to the first (or last).
+func (a *App) tabStop(gtx layout.Context, back bool) {
+	if d := a.dlg; d != nil && d.scrollRows {
+		a.tabScrollingRows(gtx, d, back)
+		return
+	}
+	n := len(a.lastStops)
+	if n == 0 {
+		return
+	}
+	cur := -1
+	for i, t := range a.lastStops {
+		if gtx.Focused(t) {
+			cur = i
+		}
+	}
+	next := 0
+	switch {
+	case cur < 0 && back:
+		next = n - 1
+	case cur < 0:
+	case back:
+		next = (cur + n - 1) % n
+	default:
+		next = (cur + 1) % n
+	}
+	a.focusTag = a.lastStops[next]
+	if ed, ok := a.focusTag.(*widget.Editor); ok && ed.SingleLine {
+		ed.SetCaret(ed.Len(), 0) // arriving by Tab selects the whole value
+	}
+}
+
+// tabScrollingRows is tabStop for a dialog whose rows scroll: only the rows
+// on screen exist this frame, so the walk is over all the rows, and the list
+// scrolls to the one that gets the focus.
+func (a *App) tabScrollingRows(gtx layout.Context, d *dialogState, back bool) {
+	var rows []int
+	for i, r := range d.rows {
+		if r.ed != nil {
+			rows = append(rows, i)
+		}
+	}
+	if len(rows) == 0 {
+		return
+	}
+	cur := -1
+	for k, i := range rows {
+		if gtx.Focused(d.rows[i].ed) {
+			cur = k
+		}
+	}
+	k := 0
+	switch {
+	case cur < 0 && back:
+		k = len(rows) - 1
+	case cur < 0:
+	case back:
+		k = (cur + len(rows) - 1) % len(rows)
+	default:
+		k = (cur + 1) % len(rows)
+	}
+	ed := d.rows[rows[k]].ed
+	d.rowList.ScrollTo(rows[k])
+	a.focusTag, a.focusRetry = ed, 4 // the row may not be drawn until the list has scrolled
+	ed.SetCaret(ed.Len(), 0)
+}
+
+// tabComplete completes the word at the caret: a nick, channel or command.
+func (a *App) tabComplete(back bool) {
+	text := a.input.Text()
+	_, caret := a.input.Selection()
+	out, pos, ok := a.comp.complete(text, caret, back, a.completionCandidates)
+	if !ok {
+		return
+	}
+	a.input.SetText(out)
+	a.input.SetCaret(pos, pos)
+}
+
+// historyStep walks the per-buffer input history. -1 goes to older lines.
+func (a *App) historyStep(dir int) {
+	n, _ := a.currentBuffer()
+	if n == nil {
+		return
+	}
+	v := n.view(a.sel.name)
+	if len(v.history) == 0 {
+		return
+	}
+	switch {
+	case dir < 0 && v.histIdx == -1:
+		v.histScratch = a.input.Text()
+		v.histIdx = len(v.history) - 1
+	case dir < 0 && v.histIdx > 0:
+		v.histIdx--
+	case dir > 0 && v.histIdx >= 0:
+		v.histIdx++
+	default:
+		return
+	}
+	text := v.histScratch
+	if v.histIdx >= len(v.history) {
+		v.histIdx = -1
+	} else {
+		text = v.history[v.histIdx]
+	}
+	a.input.SetText(text)
+	end := len([]rune(text))
+	a.input.SetCaret(end, end)
+}
+
+// submitInput sends the input line and clears it.
+func (a *App) submitInput() {
+	text := a.input.Text()
+	if strings.TrimSpace(text) == "" {
+		a.input.SetText("")
+		return
+	}
+	if a.holdOnSubmit(text) {
+		return
+	}
+	a.input.SetText("")
+	if a.sel.net == nil {
+		// Mentions is read-only; commands still work.
+		if !strings.HasPrefix(text, "/") {
+			a.localNotice("Mentions is read-only. Select a channel to talk.")
+			return
+		}
+	}
+	a.submit(text)
+}
+
+var _ widget.Editor
+
+// connectKey handles the keys of the Connections window: Up and Down move
+// through the list, Ctrl+F goes to the filter. It reports whether it used the key.
+func (a *App) connectKey(ke key.Event) bool {
+	switch {
+	case ke.Name == key.NameUpArrow && ke.Modifiers == 0:
+		a.moveSel(-1)
+	case ke.Name == key.NameDownArrow && ke.Modifiers == 0:
+		a.moveSel(1)
+	case ke.Name == "F" && ke.Modifiers == key.ModShortcut:
+		a.focusTag = &a.connect.filter
+	default:
+		return false
+	}
+	return true
+}

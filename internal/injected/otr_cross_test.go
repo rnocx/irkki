@@ -167,6 +167,13 @@ func TestOTRDirectIRCAndInjectedNegotiateEitherWay(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			// Both headers read the session from the connection, before any
+			// chat line exists and whoever asked for it.
+			eventually(t, "both sides showing an unverified session", func() bool {
+				d, _ := direct.OTRSession("inj")
+				i, _ := inj.OTRSession(toDirect.wire.ID)
+				return d == otr.LockUnverified && i == otr.LockUnverified
+			})
 			// Each side compares the fingerprint it was shown, then trusts it.
 			trusted := map[string]bool{}
 			deadline := time.Now().Add(60 * time.Second)
@@ -199,6 +206,14 @@ func TestOTRDirectIRCAndInjectedNegotiateEitherWay(t *testing.T) {
 			if len(trusted) < 2 {
 				net.mu.Lock()
 				t.Fatalf("handshake never gave both sides a fingerprint (trusted=%v, %d frames crossed)", trusted, len(net.frames))
+			}
+			for name, got := range map[string]func() (otr.Lock, bool){
+				"direct":   func() (otr.Lock, bool) { return direct.OTRSession("inj") },
+				"injected": func() (otr.Lock, bool) { return inj.OTRSession(toDirect.wire.ID) },
+			} {
+				if lock, _ := got(); lock != otr.LockVerified {
+					t.Fatalf("%s session after trust = %q", name, lock)
+				}
 			}
 			// Chat both ways.
 			for until := time.Now().Add(30 * time.Second); time.Now().Before(until); time.Sleep(200 * time.Millisecond) {

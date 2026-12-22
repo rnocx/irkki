@@ -1,0 +1,498 @@
+package injected
+
+// The live event stream. Injected does not replay events, so after a drop the
+// client opens a new stream and fills the gap from history.
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/rnocx/irkki/internal/irc"
+	"github.com/rnocx/irkki/internal/relay"
+)
+
+var apiEvents = []string{"message", "notice", "join", "part", "quit", "kick", "nick", "topic", "mode", "typing", "read-state", "connection-state", "channels-sync", "user-list", "channel-info", "error", "raw", "invite", "whois", "ctcp", "wallops", "snotice", "motd", "list", "ban-list", "invite-list", "except-list"}
+
+const (
+	streamRetryBase = time.Second
+	streamRetryMax  = 30 * time.Second
+	// streamRetries is how many reconnects in a row may fail before the
+	// session is reported lost and the frontend starts over.
+	streamRetries = 5
+	// streamIdle is three missed keep-alives; the server pings every 25 s.
+	streamIdle = 75 * time.Second
+	// streamHealthy is how long a stream must last to reset the failure count.
+	streamHealthy = 30 * time.Second
+	// A channels-sync carries every member of every channel on one line.
+	maxEventBytes = 16 << 20
+	// streamBusyWait is the least wait when all five streams are taken.
+	streamBusyWait = 5 * time.Second
+)
+
+var errSyncOverflow = errors.New("Injected initial sync exceeded the event buffer; reconnect to resync")
+
+type apiEvent struct {
+	name string
+	data json.RawMessage
+}
+
+type streamState struct {
+	opened bool          // a stream has been established before
+	resync chan struct{} // asks the syncer to fill a gap
+}
+
+func (c *Client) runAPI() {
+	defer func() {
+		if c.done != nil {
+			select {
+			case <-c.done:
+			default:
+				close(c.done)
+			}
+		}
+	}()
+	base := c.api.retryBase
+	if base <= 0 {
+		base = streamRetryBase
+	}
+	state := &streamState{resync: make(chan struct{}, 1)}
+	failures := 0
+	for {
+		started := time.Now()
+		received, err := c.readStream(state)
+		if c.ctx.Err() != nil {
+			return
+		}
+		// The first connection is the frontend's to retry, and nothing makes a
+		// rejected token or request better by asking again.
+		if !state.opened || fatalStreamError(err) {
+			c.emitError(err)
+			return
+		}
+		if received && time.Since(started) >= streamHealthy {
+			failures = 0
+		}
+		failures++
+		if failures > streamRetries {
+			c.emitError(fmt.Errorf("Injected event stream failed: %w", err))
+			return
+		}
+		if failures == 1 {
+			c.mu.Lock()
+			c.notice("", "Injected: live connection lost, reconnecting")
+			c.mu.Unlock()
+		}
+		if waitAPI(c.ctx, min(base<<(failures-1), streamRetryMax)) != nil {
+			return
+		}
+	}
+}
+
+func fatalStreamError(err error) bool {
+	var auth *irc.AuthError
+	var status *apiError
+	if errors.As(err, &auth) || errors.Is(err, errSyncOverflow) {
+		return true
+	}
+	return errors.As(err, &status) && status.status >= 400 && status.status < 500 && status.status != http.StatusRequestTimeout && status.status != http.StatusTooManyRequests
+}
+
+// readStream holds one event stream open until it ends. received reports
+// whether the server sent anything on it.
+func (c *Client) readStream(state *streamState) (received bool, err error) {
+	ctx, cancel := context.WithCancel(c.ctx)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.api.base+"/api/v1/events?events="+url.QueryEscape(strings.Join(apiEvents, ",")), nil)
+	if err != nil {
+		return false, err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.api.token)
+	req.Header.Set("Accept", "text/event-stream")
+	req.Header.Set("Accept-Encoding", "identity")
+	req.Header.Set("Cache-Control", "no-cache")
+	response, err := c.openEventStream(req)
+	if err != nil {
+		return false, fmt.Errorf("Injected live event stream disconnected: %w", withoutURL(err))
+	}
+	defer response.Body.Close()
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		return false, responseError(response)
+	}
+
+	// The stream is open before any history request. Read it immediately while
+	// history loads, merging live and historical lines by their stable identity.
+	c.mu.Lock()
+	c.apiHydrating = true
+	c.mu.Unlock()
+	if !state.opened {
+		state.opened = true
+		go c.syncLoop(state.resync)
+	} else {
+		select {
+		case state.resync <- struct{}{}:
+		default:
+		}
+	}
+
+	idle := c.api.idle
+	if idle <= 0 {
+		idle = streamIdle
+	}
+	// A connection that died silently delivers no error, only silence.
+	watchdog := time.AfterFunc(idle, cancel)
+	defer watchdog.Stop()
+
+	var name, data string
+	scanner := bufio.NewScanner(response.Body)
+	scanner.Buffer(make([]byte, 4096), maxEventBytes)
+	for scanner.Scan() {
+		watchdog.Reset(idle)
+		received = true
+		line := scanner.Text()
+		switch {
+		case strings.HasPrefix(line, "event:"):
+			name = strings.TrimPrefix(strings.TrimPrefix(line, "event:"), " ")
+		case strings.HasPrefix(line, "data:"):
+			if data != "" {
+				data += "\n"
+			}
+			data += strings.TrimPrefix(strings.TrimPrefix(line, "data:"), " ")
+		case line == "":
+			if name != "" && data != "" && !c.dispatch(name, data) {
+				return received, errSyncOverflow
+			}
+			name, data = "", ""
+		}
+	}
+	err = scanner.Err()
+	if err == nil {
+		err = io.EOF
+	} else if ctx.Err() != nil && c.ctx.Err() == nil {
+		err = errors.New("no data or keep-alive received")
+	}
+	return received, fmt.Errorf("Injected event stream failed: %w", withoutURL(err))
+}
+
+// dispatch delivers one event, or holds it while history is loading. It
+// returns false when too many are waiting.
+func (c *Client) dispatch(name, data string) bool {
+	if !slices.Contains(apiEvents, name) {
+		return true // ready, and anything added to the API later
+	}
+	mapped := "irc:event:" + name
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.apiHydrating {
+		c.handle(mapped, json.RawMessage(data))
+		return true
+	}
+	if len(c.apiPending) >= 4096 {
+		return false
+	}
+	c.apiPending = append(c.apiPending, apiEvent{mapped, json.RawMessage(data)})
+	return true
+}
+
+func (c *Client) openEventStream(req *http.Request) (*http.Response, error) {
+	told := false
+	for {
+		if err := c.api.wait(c.ctx, false); err != nil {
+			return nil, err
+		}
+		response, err := c.api.httpClient.Do(req)
+		if err != nil {
+			return nil, err
+		}
+		if response.StatusCode != http.StatusTooManyRequests {
+			c.api.observeLimits(response)
+			return response, nil
+		}
+		var failure struct {
+			Code string `json:"code"`
+		}
+		_ = json.NewDecoder(io.LimitReader(response.Body, 64<<10)).Decode(&failure)
+		response.Body.Close()
+		if failure.Code != "too_many_streams" {
+			c.api.observeLimits(response)
+			continue
+		}
+		// Only the stream is refused, so this must not pause other requests.
+		if !told {
+			told = true
+			c.mu.Lock()
+			c.notice("", "Injected: this API token already has 5 live connections; waiting for one to close")
+			c.mu.Unlock()
+		}
+		least := streamBusyWait
+		if c.api.retryBase > 0 {
+			least = c.api.retryBase
+		}
+		if err := waitAPI(c.ctx, max(retryDelay(response.Header), least)); err != nil {
+			return nil, err
+		}
+	}
+}
+
+// notice writes a client status line to one network's status buffer, or to all
+// of them when server is empty. The caller holds c.mu.
+func (c *Client) notice(server, text string) {
+	servers := []string{server}
+	if server == "" {
+		servers = servers[:0]
+		for id := range c.servers {
+			servers = append(servers, id)
+		}
+	}
+	for _, id := range servers {
+		b := c.open(id, "@status")
+		if b == nil {
+			continue
+		}
+		// A local note is not network activity: it must not move read markers
+		// or the point history is backfilled from.
+		latest := b.latest
+		c.eventLine(b, "irc_notice", text, nil)
+		b.latest = latest
+	}
+}
+
+// syncLoop loads the initial state, then fills the gap after each reconnect.
+func (c *Client) syncLoop(resync <-chan struct{}) {
+	c.hydrateAPI()
+	for {
+		select {
+		case <-c.ctx.Done():
+			return
+		case <-c.done:
+			return
+		case <-resync:
+			c.mu.Lock()
+			c.apiHydrating = true
+			c.mu.Unlock()
+			c.resync()
+			c.finishSync()
+		}
+	}
+}
+
+// finishSync releases the events held while history loaded.
+func (c *Client) finishSync() {
+	if c.ctx.Err() != nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.apiHydrating = false
+	c.syncReady = true
+	for _, event := range c.apiPending {
+		c.handle(event.name, event.data)
+	}
+	c.apiPending = nil
+}
+
+// resync brings networks, channels, read markers and history up to date after
+// events were missed.
+func (c *Client) resync() {
+	c.mu.Lock()
+	known := map[string]bool{}
+	for server := range c.servers {
+		known[server] = true
+	}
+	c.mu.Unlock()
+	networks, err := c.ListNetworks(c.ctx)
+	if err != nil {
+		c.mu.Lock()
+		c.notice("", "Injected: could not refresh networks: "+err.Error())
+		c.mu.Unlock()
+		return
+	}
+	var existing []Network
+	listed := map[string]bool{}
+	for _, network := range networks {
+		listed[network.ID] = true
+		if known[network.ID] {
+			existing = append(existing, network)
+		} else {
+			c.registerNetwork(network) // hydrates it too
+		}
+	}
+	c.mu.Lock()
+	for server := range known {
+		if !listed[server] {
+			c.removeNetwork(server)
+		}
+	}
+	c.mu.Unlock()
+	forEachParallel(c.ctx, apiNetworkWorkers, existing, c.resyncNetwork)
+}
+
+func (c *Client) resyncNetwork(network Network) {
+	server := network.ID
+	c.mu.Lock()
+	c.handle("irc:event:connection-state", mustJSON(map[string]any{"serverId": server, "status": network.State.Status, "nickname": network.State.Nickname}))
+	c.mu.Unlock()
+	c.registerNetwork(network)
+	c.apiReadState(server)
+
+	base := "/api/v1/networks/" + url.PathEscape(server)
+	var channels struct {
+		Channels json.RawMessage `json:"channels"`
+	}
+	var joined []namedEntry
+	listed := false
+	if err := c.api.request(c.ctx, http.MethodGet, base+"/channels", nil, &channels); err == nil {
+		joined, listed = namedList(channels.Channels)
+	}
+	current := map[string]bool{}
+	for _, channel := range joined {
+		current[fold(channel.name)] = true
+		topic := ""
+		if channel.topic != nil {
+			topic = *channel.topic
+		}
+		c.apiOpen(server, channel.name, topic)
+	}
+
+	var buffers struct {
+		Queries json.RawMessage `json:"queries"`
+	}
+	_ = c.api.request(c.ctx, http.MethodGet, base+"/buffers", nil, &buffers)
+
+	var open []relay.ID
+	c.mu.Lock()
+	for id, b := range c.buffers {
+		if b.server != server {
+			continue
+		}
+		// Channels left while we weren't listening. A disconnected network
+		// lists none, which says nothing about what to close.
+		if listed && network.State.Status == "connected" && b.wire.Local["type"] == "channel" && !current[fold(b.target)] {
+			c.remove(b)
+			continue
+		}
+		open = append(open, id)
+	}
+	var closed []string
+	for _, query := range stringList(buffers.Queries) {
+		if _, ok := c.keys[server+"\x00"+fold(query)]; !ok {
+			closed = append(closed, query)
+		}
+	}
+	c.mu.Unlock()
+	// Conversations that started during the gap.
+	for _, query := range closed {
+		if c.apiQueryLive(server, query) {
+			if id, ok := c.apiOpen(server, query, ""); ok {
+				open = append(open, id)
+			}
+		}
+	}
+	forEachParallel(c.ctx, apiHydrationWorkers, open, c.backfill)
+	forEachParallel(c.ctx, apiHydrationWorkers, joined, func(channel namedEntry) { c.apiMembers(server, channel.name) })
+}
+
+// backfillPages bounds how far back a reconnect reads in one buffer.
+const backfillPages = 5
+
+// backfill merges the history written since the newest line we hold.
+func (c *Client) backfill(id relay.ID) {
+	c.mu.Lock()
+	b := c.buffers[id]
+	if b == nil {
+		c.mu.Unlock()
+		return
+	}
+	server, target, since := b.server, b.target, b.latest
+	c.mu.Unlock()
+	cursor, limit := "", 100
+	for range backfillPages {
+		messages, next, err := c.fetchHistory(server, target, limit, cursor)
+		if err != nil {
+			if c.ctx.Err() == nil {
+				c.mu.Lock()
+				c.notice(server, "Injected: could not reload history for "+target+": "+err.Error())
+				c.mu.Unlock()
+			}
+			return
+		}
+		var oldest int64
+		c.mu.Lock()
+		if c.buffers[id] != b {
+			c.mu.Unlock()
+			return
+		}
+		for _, message := range messages {
+			at := number(message, "timestamp")
+			if oldest == 0 || at < oldest {
+				oldest = at
+			}
+			// Joins and the like that arrived live are worded differently here.
+			if since > 0 && at <= since && !messageKind(str(message, "type")) {
+				continue
+			}
+			c.line(b, message, true)
+		}
+		c.sortLines(b)
+		c.mu.Unlock()
+		if since == 0 || oldest <= since || next == "" {
+			break
+		}
+		cursor, limit = next, 500
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.buffers[id] != b {
+		return
+	}
+	c.hotlist()
+	c.queue(wireResponse("buffer", id, c.snapshot(b), ""))
+}
+
+// fetchHistory reads one page of a buffer's history, newest page first.
+func (c *Client) fetchHistory(server, target string, limit int, before string) ([]map[string]json.RawMessage, string, error) {
+	var result struct {
+		Messages   []map[string]json.RawMessage `json:"messages"`
+		NextBefore json.RawMessage              `json:"nextBefore"`
+	}
+	path := "/api/v1/networks/" + url.PathEscape(server) + "/messages?target=" + url.QueryEscape(target) + "&limit=" + fmt.Sprint(min(500, max(1, limit)))
+	if before != "" {
+		path += "&before=" + url.QueryEscape(before)
+	}
+	if err := c.api.request(c.ctx, http.MethodGet, path, nil, &result); err != nil {
+		return nil, "", err
+	}
+	for _, message := range result.Messages {
+		if isTimeString(message["timestamp"]) {
+			c.stringTimes.Store(true)
+		}
+	}
+	return result.Messages, scalar(result.NextBefore), nil
+}
+
+func (c *Client) sortLines(b *buffer) {
+	slices.SortStableFunc(b.wire.Lines, func(a, b relay.Line) int {
+		at, _ := time.Parse(time.RFC3339Nano, a.Date)
+		bt, _ := time.Parse(time.RFC3339Nano, b.Date)
+		return at.Compare(bt)
+	})
+}
+
+// removeNetwork drops a network and its buffers. The caller holds c.mu.
+func (c *Client) removeNetwork(id string) {
+	delete(c.servers, id)
+	delete(c.nicks, id)
+	for _, b := range c.buffers {
+		if b.server == id {
+			c.remove(b)
+		}
+	}
+}

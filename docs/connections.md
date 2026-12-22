@@ -2,13 +2,35 @@
 
 Open Connections with `Ctrl+N`. Profiles live in [config.toml](configuration.md#files), which never holds passwords, API tokens, or one-time codes.
 
+## The desktop Connections window
+
+The window has two panes. The left one lists every saved connection under **Active** (connected, connecting, retrying, or a retry you paused) and **Saved** (offline). Each row shows the name, its type (IRC, soju, ZNC, WeeChat, Injected), `nick @ host` and its state: **Online**, **Connecting**, **Retrying**, **Paused** or **Offline**. The filter at the top matches the name, host, nickname and type. **+ New connection** at the bottom starts a new one. The subtitle counts the connections that are online and the ones that are only saved.
+
+Select a row and the right pane edits it. The header shows the state ("Connected · 14 channels · 38 ms", "Reconnecting in 12 s · attempt 3", "Offline · disconnected 5 min ago") and two buttons:
+
+| State | Main button | Second button |
+| --- | --- | --- |
+| Offline | **Connect** | **Duplicate** (a copy without passwords) |
+| Online, connecting or retrying | **Open** (closes the window and shows the Server buffer) | **Disconnect** |
+| Retry paused | **Resume retry** | **Disconnect**, and **Open** |
+
+The tabs are **General** (type, name, nickname, server, port, TLS, connect when Irkki starts, reconnect), **Login** (account or bouncer login, relay password or API token, save the password), **Channels** (autojoin, one per line), for a bouncer or relay **Networks** (the networks it serves, with their state), **SSH & TLS** and **Advanced** (the local address to connect from, the profile ID and delete).
+
+**There is no Save button.** Edits save by themselves about 0.6 seconds after you stop typing, and the strip at the bottom says "Changes save as you type". A value that is not valid is not saved: the field shows why, its tab gets a red dot, and the strip says "Not saved". A new connection is saved once it has a name and a server. Changes to a connection that is running are saved at once but apply the next time it connects. A saved password is tied to its server, so changing the server asks for the password again. If the saved passwords are in the encrypted file and it is locked, the change waits behind an **Unlock saved passwords** button on the Login tab.
+
+Delete a connection with **Delete profile** (it asks first). A connection that is online has to be disconnected first. Saved passwords stay in the credential store.
+
+Keys: `Up` and `Down` move through the list, `Enter` does the main button, `Ctrl+F` (or `Cmd+F`) focuses the filter, `Esc` closes the window (or backs out of a delete). `Ctrl+N` and `Ctrl+Shift+C` open it.
+
+**Connect when Irkki starts** makes the profile connect at launch (`connect_on_start = true` in its `[[profiles]]` block). Irkki opens this window at start only when no profile connects by itself.
+
 ## Direct IRC
 
 Enter `host:port`, a nickname and, if you have one, an account username and password. With a password set, Irkki authenticates over SASL PLAIN. If SASL fails the connection stops, and Irkki won't join unauthenticated. Autojoin channels and the reconnect choice are stored in the profile, and Irkki rejoins up to 20 saved channels.
 
 ## Network diagnostics
 
-Type `/netstatus` or select the online network count. In Classic, use **Network** and **View** to pick a connection and a page. Tab moves between controls. Enter opens a list and the arrow keys move through it. On desktop, use the network selector and the tabs. **Refresh** takes a new snapshot.
+Type `/netstatus` or, in Classic, select the online network count. In Classic, use **Network** and **View** to pick a connection and a page. Tab moves between controls. Enter opens a list and the arrow keys move through it. **Refresh** takes a new snapshot. On desktop the window has a button per connected network and a tab per page, and it updates once a second, so there is no Refresh. The desktop overview ends with the recovered buffers of the last reconnect (see [desktop recovery](usage.md#desktop-connection-recovery)).
 
 - **Overview** shows the server, transport, nickname, joined or cached channel count, uptime or time offline, successful reconnects, last server reply and history support. Direct IRC reports the negotiated TLS version when available. Reconnects count successful registrations after the first in the current network session.
 - **Capabilities** lists the IRCv3 features negotiated with the server and describes what they do. When offline, it shows the last available list.
@@ -17,13 +39,13 @@ Type `/netstatus` or select the online network count. In Classic, use **Network*
 
 ### Reading latency
 
-Classic shows a sparkline and desktop draws a graph of the last 12 completed IRC keepalive checks, oldest first. Heights are relative to the highest round trip in that sample. A missed reply appears as `×` in Classic and a break in the graph on desktop. **High latency** means the latest reply took at least one second. A slow reply alone does not trigger a reconnect.
+Classic shows a sparkline and desktop draws a graph (a line with a dot per reply, scaled from zero to the slowest reply) of the last completed IRC keepalive checks, oldest first. Heights are relative to the highest round trip in that sample. A missed reply appears as `×` in Classic and as a red dot on the baseline with a break in the line on desktop. **High latency** means the latest reply took at least one second. A slow reply alone does not trigger a reconnect.
 
 **Last reply** measures time since any parsed IRC server message. Latency measures the round trip of Irkki’s own keepalive. A dash means no current measurement is available. While disconnected, the graph can still show the last connection’s samples. A successful reconnect starts a new sample window. Relay services may manage history themselves and do not expose the upstream IRC connection’s ping samples or capabilities.
 
 ## Connection loss and reconnecting
 
-When an IRC, bouncer, relay, or SSH connection drops, both clients put a notice at the top of the main window with the failure and the retry status. It stays up with the network sidebar collapsed, and while you read another network.
+When an IRC, bouncer, relay, or SSH connection drops, the terminal client puts a notice at the top of the main window with the failure and the retry status. It stays up with the network sidebar collapsed, and while you read another network. The desktop client keeps the network in its sidebar with a yellow dot, shows the retry status in the footer while you look at that network, and writes the reason and the countdown to its Server buffer.
 
 After an unexpected drop, Classic and the desktop client keep channel and query buffers open with cached messages and unsent drafts. Live membership and typing indicators clear. Use `/netstatus` to check for recovered messages or possible gaps. See the [desktop recovery controls](usage.md#desktop-connection-recovery) and [Classic recovery controls](usage.md#connection-recovery-in-classic). Losing a bouncer control connection takes its child networks offline too.
 
@@ -37,15 +59,15 @@ A silently dead network takes a timeout to notice. SSH sends a keepalive every 1
 
 ## soju and ZNC
 
-Pick **soju (all networks)** or **ZNC (all networks)**, enter the bouncer's address and your bouncer account, and leave `/network` off the username. Irkki lists your upstream networks and opens a connection for each one, up to 32. Each gets its own buffers, history, drafts and unread state. The account connection stays behind as a control group, and `/networks` refreshes the list. Disconnecting the control connection takes its children down too.
+Pick **soju** or **ZNC** as the type, enter the bouncer's address and your bouncer account, and leave `/network` off the username. Irkki lists your upstream networks and opens a connection for each one, up to 32. Each gets its own buffers, history, drafts and unread state. The account connection stays behind as a control group, and `/networks` refreshes the list. Disconnecting the control connection takes its children down too.
 
-soju discovery uses `soju.im/bouncer-networks` or its draft equivalent. Children authenticate and bind to their network before registration finishes. On a connected soju account, the GUI and `/networks` can create, edit and delete upstream networks using soju's `BOUNCER ADDNETWORK`, `CHANGENETWORK` and `DELNETWORK` messages. ZNC uses PASS authentication with a separate control login for discovery and replays history through `znc.in/playback` where it's available. ZNC can't push changes to its network list, so run `/networks` after you edit it.
+soju discovery uses `soju.im/bouncer-networks` or its draft equivalent. Children authenticate and bind to their network before registration finishes. On a connected soju account you can add, edit and remove upstream networks in the desktop client (the **Networks** tab of Connections, which `/networks` opens, or the right-click menu of the account and of its networks) and in the TUI (`/networks`), using soju's `BOUNCER ADDNETWORK`, `CHANGENETWORK` and `DELNETWORK` messages. The desktop client can also disconnect Irkki from one network and connect it again; that does not change the account on soju. ZNC uses PASS authentication with a separate control login for discovery and replays history through `znc.in/playback` where it's available. ZNC can't push changes to its network list, so run `/networks` after you edit it.
 
 To use a single network, choose Direct IRC and enter that network's login.
 
 ## Choosing the local address
 
-If the machine has several addresses, set **More… → SSH / TLS → Bind IP / interface** (desktop: **Connect from IP / interface**) to pick the one Irkki connects from. Enter an IP address such as `203.0.113.5`, or an interface name such as `eth1`, which stands for that interface's current addresses (IPv4 first, link-local addresses skipped). Leave it blank to let the system choose.
+If the machine has several addresses, set **More… → SSH / TLS → Bind IP / interface** (desktop: **Advanced** tab, **Connect from**) to pick the one Irkki connects from. Enter an IP address such as `203.0.113.5`, or an interface name such as `eth1`, which stands for that interface's current addresses (IPv4 first, link-local addresses skipped). Leave it blank to let the system choose.
 
 It applies to direct IRC, bouncers, WeeChat Relay and Injected. Through an SSH tunnel it sets the address OpenSSH connects to the SSH host from (`ssh -b`), so give an IP address or an interface with an address. Bouncer networks inherit it from their account connection.
 
@@ -53,7 +75,7 @@ Irkki never falls back. If the address isn't on this machine, or can't reach the
 
 ## SSH tunnels
 
-Under **More… → SSH / TLS**, set an SSH host or a `~/.ssh/config` alias. Irkki runs your system OpenSSH with stdio forwarding (`-W`), so it opens no local port. Agents, `IdentityFile` and `ProxyJump` all work. You can also set a port, a key file, a known-hosts file and a password or passphrase.
+Under **More… → SSH / TLS** (desktop: the **SSH & TLS** tab), set an SSH host or a `~/.ssh/config` alias. Irkki runs your system OpenSSH with stdio forwarding (`-W`), so it opens no local port. Agents, `IdentityFile` and `ProxyJump` all work. You can also set a port, a key file, a known-hosts file and a password or passphrase.
 
 Irkki never auto-accepts an unknown host key, so connect once with plain `ssh` first. Secrets reach OpenSSH through an askpass helper and stay off the command line. If the tunnel fails there is no fallback to a direct connection. **Test tunnel** checks the SSH login and the destination TCP connection within 20 seconds, but it says nothing about TLS or your IRC login. Bouncer children inherit the parent's SSH and TLS settings.
 
@@ -78,7 +100,7 @@ With TOTP on, Irkki asks for a fresh code on every connect and never stores it. 
 
 ## Injected
 
-Choose **Injected** and paste an API token from Injected's **Account settings → API tokens**. Irkki uses Injected's documented REST and SSE API, so it never sees your account password. Use the GUI's **manage Injected networks** action or `/networks` in the TUI to create, edit, delete, connect, disconnect and reconnect remote network configurations. OTR private conversations work here with Irkki's own `/otr` (see [OTR](otr.md#injected)).
+Choose **Injected** and paste an API token from Injected's **Account settings → API tokens**. Irkki uses Injected's documented REST and SSE API, so it never sees your account password. The server is `injected-irc.com:443`; the API URL `https://injected-irc.com/api/v1` is accepted too. If the live stream drops, Irkki reconnects and reloads what it missed from history. Use the GUI's **manage Injected networks** action or `/networks` in the TUI to create, edit, delete, connect, disconnect and reconnect remote network configurations. OTR private conversations work here with Irkki's own `/otr` (see [OTR](otr.md#injected)).
 
 Profiles saved by older versions for the browser-session transport are switched to the API on load. The old session token is dropped, so the next connect asks for an API token. Everything else (name, networks, buffer order, read markers) carries over.
 
@@ -104,4 +126,4 @@ On a machine with no keychain service, such as a server or a minimal Linux insta
 - **Commands.** `/vault` shows its state, `/vault lock` forgets the key until you enter it again, `/vault unlock` asks now, and `/vault passwd` changes the master password.
 - **Forgotten master password.** It cannot be recovered. Delete `credentials.enc` and enter your passwords again.
 
-The desktop app does not use the encrypted file yet.
+The desktop client uses the encrypted file as well. It asks for the master password when a connect needs it, and `/vault lock` and `/vault unlock` work there; `/vault passwd` is terminal only.

@@ -16,14 +16,44 @@ type Buffer struct {
 	Highlights int
 	Name       string
 	Lines      []string
-	Unread     int
-	Topic      string
+	// Dropped counts the entries trimmed off the front so far. A frontend that
+	// keeps a position as an index into Entries subtracts what changed.
+	Dropped int
+	Unread  int
+	Topic   string
 	// Backend-reported unread/mention counts that no loaded entry accounts for
 	// (a hotlist can cover lines older than the retained history).
 	extraUnread, extraHighlights int
 	owner                        *State
+	// ids counts the entries per id so Add can reject a duplicate without
+	// scanning; idsN is len(Entries) when it was last in step.
+	ids  map[string]int32
+	idsN int
 }
+
+// DefaultScrollback is how many entries a buffer keeps unless the frontend
+// sets State.Scrollback. The terminal client always uses it.
+const DefaultScrollback = 1000
+
+// Scrollback limits for a frontend that lets the user choose.
+const (
+	MinScrollback = 100
+	MaxScrollback = 100000
+)
+
+// ClampScrollback returns n limited to MinScrollback..MaxScrollback, or
+// DefaultScrollback for zero (unset).
+func ClampScrollback(n int) int {
+	if n == 0 {
+		return DefaultScrollback
+	}
+	return min(max(n, MinScrollback), MaxScrollback)
+}
+
 type State struct {
+	// Scrollback is the most entries each buffer keeps; zero means
+	// DefaultScrollback. Change it with SetScrollback so buffers are trimmed.
+	Scrollback     int
 	Nick           string
 	Roster         *irc.Roster
 	Buffers        []*Buffer
@@ -41,6 +71,24 @@ func NewState(nick string) *State {
 	s.Buffer("Server")
 	return s
 }
+
+// Limit is the most entries a buffer of this state keeps.
+func (s *State) Limit() int {
+	if s == nil || s.Scrollback <= 0 {
+		return DefaultScrollback
+	}
+	return s.Scrollback
+}
+
+// SetScrollback changes the per-buffer limit and trims every buffer that now
+// holds more, dropping the oldest entries.
+func (s *State) SetScrollback(n int) {
+	s.Scrollback = n
+	for _, b := range s.Buffers {
+		b.trim()
+	}
+}
+
 func (s *State) Buffer(name string) *Buffer {
 	for _, b := range s.Buffers {
 		if s.Roster.Same(b.Name, name) {
@@ -69,10 +117,11 @@ func (b *Buffer) Add(e Entry) bool {
 	if e.At.IsZero() {
 		e.At = time.Now()
 	}
-	for _, old := range b.Entries {
-		if e.ID != "" && old.ID == e.ID {
-			return false
-		}
+	// A line without an id is never a duplicate, and the others are looked up
+	// in an index: scanning a 100,000-line buffer for every received line cost
+	// more than the rest of the ingest.
+	if e.ID != "" && b.hasID(e.ID) {
+		return false
 	}
 	wanted := e.Unread
 	if !e.At.After(b.ReadAt) && !e.Live {
@@ -83,6 +132,10 @@ func (b *Buffer) Add(e Entry) bool {
 	}
 	inOrder := len(b.Entries) == 0 || !e.At.Before(b.Entries[len(b.Entries)-1].At)
 	b.Entries = append(b.Entries, e)
+	if b.idsN == len(b.Entries)-1 && b.ids != nil {
+		b.noteID(e.ID, 1)
+		b.idsN++
+	}
 	if !inOrder {
 		b.rebuild()
 		b.alert(e)
@@ -95,19 +148,43 @@ func (b *Buffer) Add(e Entry) bool {
 			b.Highlights++
 		}
 	}
-	if len(b.Entries) > 1000 {
-		old := b.Entries[0]
+	b.trim()
+	b.alert(e)
+	return true
+}
+
+// trim drops the oldest entries beyond the state's limit and keeps the unread
+// and highlight counts in step. It copies when the buffer shrinks a lot, so
+// lowering the limit gives the memory back.
+func (b *Buffer) trim() {
+	limit := b.owner.Limit()
+	drop := len(b.Entries) - limit
+	if drop <= 0 {
+		return
+	}
+	b.Dropped += drop
+	synced := b.ids != nil && b.idsN == len(b.Entries)
+	for _, old := range b.Entries[:drop] {
+		if synced {
+			b.noteID(old.ID, -1)
+		}
 		if old.Unread {
 			b.Unread--
 			if old.Highlight {
 				b.Highlights--
 			}
 		}
-		b.Entries = b.Entries[1:]
-		b.Lines = b.Lines[1:]
 	}
-	b.alert(e)
-	return true
+	if synced {
+		b.idsN -= drop
+	}
+	if drop > limit {
+		b.Entries = append([]Entry(nil), b.Entries[drop:]...)
+		b.Lines = append([]string(nil), b.Lines[drop:]...)
+		return
+	}
+	b.Entries = b.Entries[drop:]
+	b.Lines = b.Lines[drop:]
 }
 
 func (b *Buffer) alert(e Entry) {
@@ -134,14 +211,44 @@ func (b *Buffer) Replace(id string, e Entry) bool {
 }
 func (b *Buffer) rebuild() {
 	sort.SliceStable(b.Entries, func(i, j int) bool { return b.Entries[i].At.Before(b.Entries[j].At) })
-	if len(b.Entries) > 1000 {
-		b.Entries = b.Entries[len(b.Entries)-1000:]
+	if limit := b.owner.Limit(); len(b.Entries) > limit {
+		b.Dropped += len(b.Entries) - limit
+		b.Entries = b.Entries[len(b.Entries)-limit:]
 	}
 	b.Lines = b.Lines[:0]
 	for _, e := range b.Entries {
 		b.Lines = append(b.Lines, e.Text)
 	}
+	b.ids = nil // the order or the ids changed; the index is rebuilt on demand
 	b.recount()
+}
+
+// hasID reports whether an entry with this id is in the buffer. The index is
+// built on first use and again whenever the entries were changed behind its
+// back (code outside this file clears Entries directly), which shows as a
+// different length.
+func (b *Buffer) hasID(id string) bool {
+	if b.ids == nil || b.idsN != len(b.Entries) {
+		b.ids = make(map[string]int32, len(b.Entries))
+		for _, e := range b.Entries {
+			if e.ID != "" {
+				b.ids[e.ID]++
+			}
+		}
+		b.idsN = len(b.Entries)
+	}
+	return b.ids[id] > 0
+}
+
+func (b *Buffer) noteID(id string, delta int32) {
+	if id == "" {
+		return
+	}
+	if b.ids[id]+delta <= 0 {
+		delete(b.ids, id)
+		return
+	}
+	b.ids[id] += delta
 }
 
 func (b *Buffer) recount() {
