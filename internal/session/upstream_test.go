@@ -6,7 +6,9 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/irc"
 )
 
@@ -320,4 +322,20 @@ func TestHistoryTargetsOpensMissedConversations(t *testing.T) {
 	m.Unlock()
 	t.Cleanup(m.Shutdown)
 	waitFor(t, m, "history request", func() bool { return srv.received("CHATHISTORY LATEST carol") })
+}
+
+func TestReplayedLinesPastTheReadPositionAreUnread(t *testing.T) {
+	m := NewManager()
+	alerts := 0
+	m.OnAlert = func(*Network, string, core.Entry) { alerts++ }
+	n := m.Add(core.Profile{ID: "x", Nick: "me", ReadMarkers: map[string]time.Time{"#go": time.Date(2026, 1, 2, 10, 0, 0, 0, time.UTC)}})
+	n.historyBatch(&irc.HistoryBatch{Target: "#go", Kind: "znc.in/playback", Messages: []irc.Message{
+		mustParse(t, "@time=2026-01-02T09:00:00.000Z :bob!b@h PRIVMSG #go :seen"),
+		mustParse(t, "@time=2026-01-02T11:00:00.000Z :bob!b@h PRIVMSG #go :me: missed"),
+		mustParse(t, "@time=2026-01-02T11:01:00.000Z :me!m@h PRIVMSG #go :my own"),
+	}})
+	b := n.State.Buffer("#go")
+	if b.Unread != 1 || b.Highlights != 1 || alerts != 0 {
+		t.Errorf("unread=%d highlights=%d alerts=%d", b.Unread, b.Highlights, alerts)
+	}
 }

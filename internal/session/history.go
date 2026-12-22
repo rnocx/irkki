@@ -160,9 +160,16 @@ func (n *Network) historyBatch(batch *irc.HistoryBatch) {
 		if t := n.Recovery.Targets[roster.Fold(target)]; t != nil && t.Waiting {
 			before = append(before, b.Entries...)
 		}
+		// Lines newer than the read position were missed, so they count as
+		// unread; older ones asked for by scrolling up do not. A replay does
+		// not raise desktop notifications.
+		missed := !n.before[roster.Fold(target)] && !b.ReadAt.IsZero()
+		alert := n.State.OnAlert
+		n.State.OnAlert = nil
 		for _, m := range grouped[target] {
-			n.State.Message(m, true)
+			n.State.Message(m, !missed)
 		}
+		n.State.OnAlert = alert
 		n.recovered(target, before, b.Entries, len(grouped[target]) >= 100)
 		if first != nil {
 			for i, e := range b.Entries {
