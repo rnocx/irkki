@@ -61,13 +61,13 @@ The desktop client keeps its own choices in a `[desktop]` table, so the terminal
 [desktop]
 font = "JetBrains Mono"        # a bundled font (JetBrains Mono, Iosevka Term, Fira Code, Cascadia Code) or "Custom: name"
 font_file = "/path/to/font.ttf" # a TTF or OTF file chosen with Choose font file…
-font_size = 14                 # 10 to 24
+font_size = 14                 # 10 to 24; scales the whole interface
 hide_link_previews = false     # true removes the preview button from links
 plain_chat = false             # true draws IRC colour and style codes as plain text
 individual_events = false      # true lists every join, part and quit instead of folding runs
 quiet_events = false           # true keeps membership lines to people who spoke in the last 5 minutes
 scrollback_lines = 10000       # lines kept per buffer, 100 to 100000 (unset means 10000)
-sidebar_width = 216            # dp; drag the divider to change it
+sidebar_width = 216            # dp at font_size 14; drag the divider to change it
 nicklist_width = 176
 sidebar_tabs = false           # true opens one network's buffers at a time
 hide_mentions_row = false      # true hides the Mentions row above the networks
@@ -81,6 +81,8 @@ flat_network_list = false      # true lists bouncer and relay networks level wit
 adaptive_palette = false       # true takes the theme colours from the wallpaper
 adaptive_image = ""            # an image to use instead of the desktop wallpaper
 ```
+
+`font_size` is the size of the transcript, and everything else follows it in proportion: the sidebar, nicklist, input, dialogs and menus, their spacing and icons, the side panel widths and the smallest size of the window (640 × 400 at 14 and below, larger above it). Change it under **Settings → Appearance** or in the file; it applies at once. A value outside 10 to 24 is clamped, and removing the key goes back to 14.
 
 `scrollback_lines` is how many lines each buffer keeps in memory (the old fixed limit was 1,000). Set it in **Settings → Layout** or in the file; it applies at once, and lowering it drops the oldest lines of open buffers immediately. A value outside 100 to 100000 is clamped. Memory grows with it, roughly in proportion to the lines kept across all buffers (see [benchmark.md](benchmark.md#scrollback-measurements)). Bookmarks, search jumps and selections that point at a line that has been trimmed away are dropped or report that the line is no longer in scrollback. The terminal client keeps its own fixed limit of 1,000 lines per buffer and ignores this key; the on-disk history (`[history]`) is not affected.
 
