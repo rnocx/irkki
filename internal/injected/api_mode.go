@@ -49,7 +49,7 @@ func ConnectAPI(ctx context.Context, cfg relay.Config) (*Client, error) {
 			tlsConfig.ServerName = host
 		}
 	}
-	transport := &http.Transport{TLSClientConfig: tlsConfig, DialContext: cfg.DialContext}
+	transport := &http.Transport{TLSClientConfig: tlsConfig, DialContext: cfg.DialContext, TLSHandshakeTimeout: 15 * time.Second, ResponseHeaderTimeout: requestTimeout}
 	httpClient := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	api := &apiClient{base: scheme + "://" + address, token: strings.TrimSpace(cfg.Password), httpClient: httpClient, paced: true}
 	var me struct {
