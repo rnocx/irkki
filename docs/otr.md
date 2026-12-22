@@ -79,10 +79,14 @@ notifications are suppressed. The native backend fragments protocol messages
 to fit IRC's line budget and paces frames to avoid flooding the server.
 Ciphertext echoes are hidden; local plaintext echoes remain.
 
-In the desktop client the header of a private conversation shows the state of
+In the desktop client, on direct IRC and Injected, the header of a private conversation shows the state of
 the session as soon as negotiation completes, whoever started it, even before a
 message has arrived. "encrypted, not verified: verify to send" means the session
 is up and your messages are held until you verify: use **Verify…** there.
+
+The buffer list and the buffer switcher draw the same padlock beside a private
+conversation while its session is encrypted: green once verified, amber until
+then. A conversation in plaintext has none.
 
 When someone else starts OTR with you, Irkki accepts on its own. You don't need
 to type `/otr start`. From that moment plaintext to them is blocked, and your own
@@ -123,7 +127,9 @@ WeeChat's plugin has its own subcommands (`start`, `refresh`, `finish`, `end`,
 `status`, `trust`, `distrust`, `smp`, `log`, `policy`, `fingerprint`; see
 `/help otr` in WeeChat). They are not the ones in the table below, and `otr.lua`
 is not involved: on a WeeChat profile Irkki ignores a loaded `otr.lua` and
-forwards the line. The plugin has libotr 4.1.1 built in.
+forwards the line. The plugin has libotr 4.1.1 built in. The desktop client
+shows no **Start OTR** button and no padlock in a WeeChat conversation; type the
+commands there.
 
 The encryption runs inside WeeChat, so what Irkki receives is already
 decrypted: messages, history and every other client attached to that WeeChat
@@ -143,6 +149,10 @@ OTR works on Injected profiles too, with Irkki's own encryption, so the same
 build and the same `/otr` commands apply. Open a private conversation and run
 `/otr start`. Each network of your Injected account has its own keys and
 contacts, kept next to the direct IRC ones (see below).
+
+The desktop client's header buttons and padlocks work there as they do on direct
+IRC. Opening a conversation with `/query` or **Message** opens it on the
+backend as well, so **Start OTR** works straight away.
 
 Every way of writing to a protected person goes through OTR: plain chat, `/me`,
 `/msg` and `/query`. `/notice` and raw `PRIVMSG` or `NOTICE` lines to that
