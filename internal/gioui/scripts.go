@@ -174,7 +174,7 @@ func (a *App) refreshScriptContext() {
 				}
 			}
 		}
-		if enc, ok := n.Client.(script.OTRSession); ok {
+		if enc := n.OTR(); enc != nil {
 			nc.OTR = enc
 		}
 		c.Networks = append(c.Networks, nc)

@@ -76,30 +76,20 @@ func (a *App) padlock(gtx layout.Context, l otr.Lock, size unit.Dp) layout.Dimen
 	return layout.Dimensions{Size: image.Pt(px, px)}
 }
 
-// otrClient is what a connection must offer for the controls. Direct IRC
-// clients do; relay sessions do not.
-type otrClient interface {
-	OTRRequire(peer string)
-	OTRControl(peer, operation, fingerprint string) ([]string, error)
-}
-
 // otrControls reports whether the header should offer OTR for this buffer.
 func (a *App) otrControls(n *network, name string) bool {
 	if !(otrBuilt || a.demoOTR) || n == nil || n.Client == nil || name == "Server" || isChannel(name) {
 		return false
 	}
-	_, ok := n.Client.(otrClient)
-	return ok
+	return n.OTR() != nil
 }
 
 // peerLock is the state of the session with the peer. A session can be up with
 // no line in it yet, as when we start one, so the connection is asked first;
 // otherwise it is the lock of the latest line.
 func (a *App) peerLock(n *network, name string) otr.Lock {
-	if c, ok := n.Client.(interface{ OTRSession(string) (otr.Lock, bool) }); ok {
-		if lock, known := c.OTRSession(name); known {
-			return lock
-		}
+	if lock, known := sessionLock(n, name); known {
+		return lock
 	}
 	b := n.State.Buffer(name)
 	for i := len(b.Entries) - 1; i >= 0; i-- {
@@ -110,12 +100,21 @@ func (a *App) peerLock(n *network, name string) otr.Lock {
 	return otr.LockNone
 }
 
+// sessionLock is what the connection itself knows about the session with a
+// person. It never waits for the engine, so it can be asked while drawing.
+func sessionLock(n *network, name string) (otr.Lock, bool) {
+	if c, ok := n.OTR().(interface{ OTRSession(string) (otr.Lock, bool) }); ok {
+		return c.OTRSession(name)
+	}
+	return otr.LockNone, false
+}
+
 // otrOp runs an OTR operation off the window goroutine (key generation and
 // writes can block) and shows the engine's notices in the conversation.
 func (a *App) otrOp(n *network, peer, op, arg string) {
-	c, ok := n.Client.(otrClient)
-	if !ok {
-		a.localNotice("OTR runs on connected direct IRC profiles.")
+	c := n.OTR()
+	if c == nil {
+		a.localNotice("OTR runs on connected direct IRC and Injected profiles.")
 		return
 	}
 	gen := n.Gen

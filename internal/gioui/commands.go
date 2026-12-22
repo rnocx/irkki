@@ -76,6 +76,10 @@ func (a *App) submit(text string) {
 		a.sendChat(text, false)
 		return
 	}
+	// On a WeeChat relay /otr is WeeChat's, even if a script registered it.
+	if a.weechatOTR(text, inv.Name) {
+		return
+	}
 	if spec, ok := command.Lookup(inv.Name); ok {
 		if err := spec.Check(inv); err != nil {
 			a.localNotice(err.Error())
@@ -83,6 +87,26 @@ func (a *App) submit(text string) {
 		}
 	}
 	a.runCommand(inv)
+}
+
+// weechatOTR forwards /otr to WeeChat's plugin, or says why it can't.
+func (a *App) weechatOTR(text, name string) bool {
+	n, _ := a.currentBuffer()
+	if n == nil || !core.WeeChatOwnsCommand(n.Profile.Backend, name) {
+		return false
+	}
+	buffer, gen := a.sel.name, n.Gen
+	handled, err := n.WeeChatOTR(buffer, text, func(err error) {
+		a.update(func() {
+			if n.Gen == gen {
+				n.Notice(buffer, "[OTR] "+err.Error())
+			}
+		})
+	})
+	if err != nil {
+		n.Notice(buffer, "[OTR] "+err.Error())
+	}
+	return handled
 }
 
 func (a *App) sendChat(text string, action bool) {

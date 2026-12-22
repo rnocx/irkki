@@ -311,6 +311,12 @@ func (n *Network) Open(name string) {
 	n.applySavedRead(n.State.Buffer(name))
 	if !IsChannel(name) {
 		n.monitor(name, true)
+		// A relay only has, and only encrypts, the conversations it has open.
+		if c, ok := n.Client.(*relayClient); ok && n.Ready {
+			if _, open := c.buffer(name); !open {
+				go func() { _ = c.openQuery(name) }()
+			}
+		}
 	}
 }
 

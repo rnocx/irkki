@@ -7,9 +7,12 @@ import (
 	"testing"
 	"time"
 
+	"errors"
 	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/irc"
+	"github.com/rnocx/irkki/internal/otr"
 	"github.com/rnocx/irkki/internal/relay"
+	"slices"
 )
 
 func mustParse(t *testing.T, line string) irc.Message {
@@ -36,6 +39,11 @@ func (s *stubRelay) Input(id relay.ID, text string) error {
 	defer s.mu.Unlock()
 	s.inputs = append(s.inputs, id.String()+":"+text)
 	return nil
+}
+func (s *stubRelay) sent() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return strings.Join(s.inputs, "|")
 }
 func (s *stubRelay) Read(id relay.ID) error {
 	s.mu.Lock()
@@ -195,5 +203,104 @@ func TestRelayBufferLookupForFilters(t *testing.T) {
 	m.Unlock()
 	if _, _, ok := n.relayS.lookup(2); ok {
 		t.Error("closed buffer still resolves")
+	}
+}
+
+// nativeStub is a WeeChat session of a given age.
+type nativeStub struct {
+	*stubRelay
+	have    bool
+	version string
+}
+
+func (s nativeStub) NativeOTR() (bool, string) { return s.have, s.version }
+
+// On WeeChat Irkki runs no OTR of its own, so a window must not offer it, and
+// a typed /otr belongs to WeeChat's plugin when it can have one.
+func TestWeeChatOTRIsLeftToWeeChat(t *testing.T) {
+	for _, have := range []bool{true, false} {
+		m, n, stub := relayNetwork(t)
+		session := nativeStub{stub, have, "4.10.0"}
+		m.Lock()
+		n.relayS.session = session
+		n.Client = n.newRelayClient(true)
+		local := map[string]string{"channel": "bob", "type": "private"}
+		n.relayResponse(relay.Response{Type: "buffers", Body: body(t, []relay.Buffer{{ID: 7, Name: "irc.libera.bob", ShortName: "bob", Local: local}})})
+		if n.OTR() != nil {
+			t.Fatal("a WeeChat buffer offers Irkki's own OTR")
+		}
+		handled, err := n.WeeChatOTR("bob", "/otr start", func(err error) { t.Error(err) })
+		m.Unlock()
+		if !handled {
+			t.Fatal("/otr was not taken for WeeChat")
+		}
+		if !have {
+			if err == nil || !strings.Contains(err.Error(), "4.10.0") || stub.sent() != "" {
+				t.Fatalf("old WeeChat: err=%v sent=%q", err, stub.sent())
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, m, "/otr reaching WeeChat", func() bool { return stub.sent() == "7:/otr start" })
+	}
+}
+
+// A conversation opened in the window is opened on the relay too, or there is
+// nothing there to send to or encrypt.
+func TestOpeningAQueryOpensItOnTheRelay(t *testing.T) {
+	m, n, stub := relayNetwork(t)
+	m.Lock()
+	n.relayResponse(relay.Response{Type: "buffers", Body: body(t, []relay.Buffer{{ID: 1, Name: "core.weechat", Local: map[string]string{}}})})
+	n.Open("#go")
+	n.Open("bob")
+	m.Unlock()
+	waitFor(t, m, "/query reaching the relay", func() bool { return stub.sent() == "1:/query bob" })
+}
+
+// encryptingStub is a session that encrypts for itself, as Injected does.
+type encryptingStub struct {
+	*stubRelay
+	required []relay.ID
+	control  []string
+}
+
+func (s *encryptingStub) OTRRequire(id relay.ID) { s.required = append(s.required, id) }
+func (s *encryptingStub) OTRControl(id relay.ID, op, arg string) ([]string, error) {
+	s.control = append(s.control, id.String()+":"+op+":"+arg)
+	return nil, nil
+}
+func (s *encryptingStub) OTRSession(id relay.ID) (otr.Lock, bool) {
+	return otr.LockVerified, id == 7
+}
+
+// A window knows people by nickname; the session that encrypts knows buffers.
+func TestInjectedOTRIsKeyedByNickname(t *testing.T) {
+	m, n, stub := relayNetwork(t)
+	session := &encryptingStub{stubRelay: stub}
+	m.Lock()
+	defer m.Unlock()
+	n.relayS.session = session
+	n.Client = n.newRelayClient(true)
+	local := map[string]string{"channel": "bob", "type": "private"}
+	n.relayResponse(relay.Response{Type: "buffers", Body: body(t, []relay.Buffer{{ID: 7, Name: "injected.1.bob", ShortName: "bob", Local: local}})})
+	controls := n.OTR()
+	if controls == nil {
+		t.Fatal("no OTR on a session that encrypts")
+	}
+	controls.OTRRequire("Bob")
+	if _, err := controls.OTRControl("bob", "start", "signal"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(session.required, []relay.ID{7}) || !slices.Equal(session.control, []string{"7:start:signal"}) {
+		t.Fatalf("required=%v control=%v", session.required, session.control)
+	}
+	state := controls.(interface{ OTRSession(string) (otr.Lock, bool) })
+	if lock, known := state.OTRSession("BOB"); !known || lock != otr.LockVerified {
+		t.Fatalf("session = %q %v", lock, known)
+	}
+	if _, err := controls.OTRControl("carol", "trust", ""); !errors.Is(err, relay.ErrNoOTRBuffer) {
+		t.Fatalf("an unknown person: %v", err)
 	}
 }
