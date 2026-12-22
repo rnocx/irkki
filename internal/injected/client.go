@@ -48,6 +48,7 @@ type Client struct {
 	api          *apiClient
 	otrMu        sync.Mutex
 	otrs         map[string]*otrState
+	privates     sync.Map          // buffer id to privateRef, readable without mu
 	ownPrefix    map[string]string // our nick!user@host per network, once seen
 	prefixAsked  map[string]bool   // networks where we already asked the server for it
 	otrSeen      map[string]time.Time

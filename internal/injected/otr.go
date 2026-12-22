@@ -575,17 +575,40 @@ func (c *Client) otrNick(server, old, next string) {
 	})
 }
 
+// privateRef is what a private conversation's encryption calls need to know,
+// kept apart from the buffers so the window can ask while mu is held.
+type privateRef struct{ server, peer, nick string }
+
 // OTRRequire blocks plaintext to a person immediately, before the worker
-// starts the handshake.
+// starts the handshake. It never takes the client lock, so a window may call it.
 func (c *Client) OTRRequire(id relay.ID) {
-	server, peer, nick, ok := c.otrPeer(id)
+	v, ok := c.privates.Load(id)
 	if !ok {
 		return
 	}
-	if st, err := c.otrFor(server, nick); err == nil {
-		st.acct.Require(peer)
-		st.remember(peer, true)
+	ref := v.(privateRef)
+	if st, err := c.otrFor(ref.server, ref.nick); err == nil {
+		st.acct.Require(ref.peer)
+		st.remember(ref.peer, true)
 	}
+}
+
+// OTRSession is the state of the session in a private conversation, for its
+// header and the buffer list. Like the direct IRC client's it never waits for
+// the engine or the client lock; known is false before any negotiation.
+func (c *Client) OTRSession(id relay.ID) (otr.Lock, bool) {
+	v, ok := c.privates.Load(id)
+	if !ok {
+		return otr.LockNone, false
+	}
+	ref := v.(privateRef)
+	c.otrMu.Lock()
+	st := c.otrs[ref.server]
+	c.otrMu.Unlock()
+	if st == nil {
+		return otr.LockNone, false
+	}
+	return st.acct.Session(ref.peer)
 }
 
 // OTRControl runs /otr start, stop, off, status or verify for one private

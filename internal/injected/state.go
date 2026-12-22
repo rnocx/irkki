@@ -72,6 +72,9 @@ func (c *Client) open(server, target string) *buffer {
 	b := &buffer{server: server, target: target, seen: map[string]relay.ID{}, wire: relay.Buffer{ID: bufferID, Name: "injected." + server + "." + fold(target), ShortName: name + " / " + target, Local: map[string]string{"plugin": "irc", "server": name, "server_id": server, "nick": c.nicks[server], "channel": target, "type": kind}}}
 	c.buffers[b.wire.ID] = b
 	c.keys[key] = b.wire.ID
+	if kind == "private" && otr.Peer(target) {
+		c.privates.Store(b.wire.ID, privateRef{server: server, peer: target, nick: c.nicks[server]})
+	}
 	c.queue(wireResponse("buffer", b.wire.ID, b.wire, "buffer_opened"))
 	return b
 }
@@ -298,6 +301,7 @@ func (c *Client) setMembers(b *buffer, users []member) {
 func (c *Client) remove(b *buffer) {
 	delete(c.keys, b.server+"\x00"+fold(b.target))
 	delete(c.buffers, b.wire.ID)
+	c.privates.Delete(b.wire.ID)
 	c.queue(wireResponse("buffer", b.wire.ID, b.wire, "buffer_closed"))
 }
 
