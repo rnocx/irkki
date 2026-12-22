@@ -20,9 +20,11 @@ const (
 type DiscoveredNetwork struct {
 	ID, Name, State                              string
 	Host, Nickname, Username, Realname, Password string
-	Port                                         int
-	TLS                                          bool
-	Removed                                      bool
+	// Error is why the bouncer could not reach the network, when it says so.
+	Error   string
+	Port    int
+	TLS     bool
+	Removed bool
 }
 
 // ValidNetworkToken reports whether a bouncer-supplied network identifier is
@@ -34,24 +36,69 @@ func ValidNetworkToken(s string) bool {
 // ParseSojuNetwork interprets BOUNCER NETWORK params (NETWORK <id> <attrs|*>).
 // ok is false for malformed lines and unsafe identifiers.
 func ParseSojuNetwork(params []string) (DiscoveredNetwork, bool) {
+	return ApplySojuNetwork(DiscoveredNetwork{}, params)
+}
+
+// ApplySojuNetwork folds a BOUNCER NETWORK line into what is already known
+// about that network. A change notification carries only the attributes that
+// changed, so the others keep their value; an attribute with no value was
+// removed. prev is ignored unless it is the same network.
+func ApplySojuNetwork(prev DiscoveredNetwork, params []string) (DiscoveredNetwork, bool) {
 	if len(params) < 3 || !strings.EqualFold(params[0], "NETWORK") || !ValidNetworkToken(params[1]) {
 		return DiscoveredNetwork{}, false
 	}
-	n := DiscoveredNetwork{ID: params[1]}
-	if params[2] == "*" {
-		n.Removed = true
-		return n, true
+	n := prev
+	if n.ID != params[1] {
+		n = DiscoveredNetwork{ID: params[1], TLS: true}
 	}
-	attrs := irc.BouncerAttributes(params[2])
-	n.Name, n.State = attrs["name"], attrs["state"]
-	n.Host, n.Nickname = attrs["host"], attrs["nickname"]
-	n.Username, n.Realname, n.Password = attrs["username"], attrs["realname"], attrs["pass"]
-	n.Port, _ = strconv.Atoi(attrs["port"])
-	n.TLS = attrs["tls"] != "0"
+	if params[2] == "*" {
+		return DiscoveredNetwork{ID: n.ID, Name: n.Name, Removed: true}, true
+	}
+	for key, value := range irc.BouncerAttributes(params[2]) {
+		switch key {
+		case "name":
+			n.Name = value
+		case "state":
+			n.State = value
+			if value == "connected" {
+				n.Error = ""
+			}
+		case "error":
+			n.Error = value
+		case "host":
+			n.Host = value
+		case "port":
+			n.Port, _ = strconv.Atoi(value)
+		case "tls":
+			n.TLS = value != "0"
+		case "nickname":
+			n.Nickname = value
+		case "username":
+			n.Username = value
+		case "realname":
+			n.Realname = value
+		case "pass":
+			n.Password = value
+		}
+	}
 	if n.Name == "" {
 		n.Name = n.ID
 	}
 	return n, true
+}
+
+// ZNCLogin is the user part of the PASS line ZNC expects: user/network for one
+// network, and for the control connection that lists them a client identifier,
+// so ZNC tracks its playback apart from the real clients'.
+func ZNCLogin(user, network string) string {
+	if network != "" {
+		return user + "/" + network
+	}
+	name, client, hasClient := strings.Cut(user, "@")
+	if !hasClient {
+		client = "irkki"
+	}
+	return name + "@" + client + "-control"
 }
 
 // ParseZNCNetworks reads the *status ListNetworks table.
