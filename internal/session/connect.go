@@ -72,6 +72,11 @@ func (n *Network) dialIRC(ctx context.Context, gen int, p core.Profile, password
 		// refuses as targets; it carries no private chat of its own.
 		cfg.OTRAccount = ""
 	}
+	if p.Bouncer == "znc" && p.SASLUser != "" {
+		// ZNC picks the network from the PASS line, not from SASL or BIND.
+		cfg.ServerPassword = core.ZNCLogin(p.SASLUser, p.NetworkID) + ":" + password
+		cfg.SASLUser, cfg.SASLPassword, cfg.BindNetwork = "", "", ""
+	}
 	client, err := irc.Connect(ctx, cfg)
 	if err != nil {
 		n.failed(gen, err)
