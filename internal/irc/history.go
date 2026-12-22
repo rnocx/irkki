@@ -210,6 +210,18 @@ func (c *Client) BouncerNetworks() error {
 	}
 	return c.write("BOUNCER LISTNETWORKS")
 }
+
+// BouncerNetworksSync lists the networks and pings after the request, so the
+// PONG that carries tokenID marks the end of the list.
+func (c *Client) BouncerNetworksSync(tokenID string) error {
+	if !token(tokenID) {
+		return errors.New("invalid discovery token")
+	}
+	if err := c.BouncerNetworks(); err != nil {
+		return err
+	}
+	return c.write("PING :" + tokenID)
+}
 func (c *Client) ZNCNetworks(tokenID string) error {
 	if !token(tokenID) {
 		return errors.New("invalid discovery token")
@@ -223,7 +235,8 @@ func (c *Client) Playback() error {
 	if !c.HasCapability("znc.in/playback") {
 		return nil
 	}
-	return c.Privmsg("*playback", "PLAY * 0")
+	// A module is not a person: the line must not go through OTR.
+	return c.write("PRIVMSG *playback :PLAY * 0")
 }
 
 // BouncerAttributes use the same escaping as IRCv3 message tags.

@@ -106,6 +106,11 @@ func (c *Client) sendOTR(target, text string, action bool, parts []string) (hand
 	if c.otr == nil {
 		return false, false, nil
 	}
+	// *status and the other modules of a bouncer are not nicknames anyone can
+	// take, and speak no OTR.
+	if c.config.Bouncer != "" && strings.HasPrefix(target, "*") {
+		return false, false, nil
+	}
 	if !otr.Peer(target) {
 		if !strings.HasPrefix(target, "#") && !strings.HasPrefix(target, "&") {
 			return true, false, fmt.Errorf("OTR-enabled connections require a plain nickname or channel target")
