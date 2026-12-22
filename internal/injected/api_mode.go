@@ -28,17 +28,13 @@ func ConnectAPI(ctx context.Context, cfg relay.Config) (*Client, error) {
 	if strings.TrimSpace(cfg.Password) == "" || strings.ContainsAny(cfg.Password, "\r\n\x00") {
 		return nil, &irc.AuthError{Reason: "Enter an Injected API token"}
 	}
-	address := cfg.URL
-	if strings.Contains(address, "://") {
-		return nil, errors.New("enter Injected host:port, normally injected-irc.com:443")
+	address, err := NormalizeAddress(cfg.URL, cfg.AllowPlain)
+	if err != nil {
+		return nil, err
 	}
-	host, port, err := net.SplitHostPort(address)
-	portNumber, portErr := strconv.Atoi(port)
-	if err != nil || host == "" || portErr != nil || portNumber < 1 || portNumber > 65535 || strings.ContainsAny(address, "\r\n\x00%/?#") {
+	host, _, err := net.SplitHostPort(address)
+	if err != nil {
 		return nil, errors.New("enter Injected host:port")
-	}
-	if !cfg.AllowPlain && portNumber == 80 {
-		return nil, errors.New("Injected API tokens require TLS")
 	}
 	scheme := "https"
 	if cfg.AllowPlain {

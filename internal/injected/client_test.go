@@ -23,7 +23,7 @@ func TestAPIAuthFailureDoesNotExposeTokenAndRejectsBadEndpoints(t *testing.T) {
 	if _, err := ConnectAPI(context.Background(), relay.Config{URL: "example.com:80", Password: "token-canary"}); err == nil {
 		t.Fatal("sent a token over plaintext port 80")
 	}
-	for _, address := range []string{"evil/%:443", "x:bad", "x:0", "https://x"} {
+	for _, address := range []string{"evil/%:443", "x:bad", "x:0", "ftp://x", "https://x/other", "https://user@x", "x:443?token=1"} {
 		if _, err := ConnectAPI(context.Background(), relay.Config{URL: address, Password: "token-canary"}); err == nil {
 			t.Fatal("invalid endpoint accepted")
 		}
@@ -73,6 +73,23 @@ func TestEventTagMapsHistoryTypes(t *testing.T) {
 	for kind, want := range map[string]string{"join": "irc_join", "PART": "irc_part", "quit": "irc_quit", "mode": "irc_mode", "privmsg": ""} {
 		if got := eventTag(kind); got != want {
 			t.Fatal(kind, got)
+		}
+	}
+}
+
+func TestNormalizeAddressAcceptsAPIURLs(t *testing.T) {
+	for in, want := range map[string]string{
+		"injected-irc.com:443":             "injected-irc.com:443",
+		"injected-irc.com":                 "injected-irc.com:443",
+		" https://injected-irc.com ":       "injected-irc.com:443",
+		"https://injected-irc.com/":        "injected-irc.com:443",
+		"https://injected-irc.com/api/v1":  "injected-irc.com:443",
+		"https://injected-irc.com/api/v1/": "injected-irc.com:443",
+		"http://injected-irc.com/api/v1":   "injected-irc.com:443",
+		"[::1]:8443":                       "[::1]:8443",
+	} {
+		if got, err := NormalizeAddress(in, false); err != nil || got != want {
+			t.Errorf("%q = %q, %v; want %q", in, got, err, want)
 		}
 	}
 }
