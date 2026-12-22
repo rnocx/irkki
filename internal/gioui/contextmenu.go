@@ -207,6 +207,7 @@ func (a *App) openNetworkContext(n *network) {
 	if !a.sidebarTabs {
 		items = append(items, menuItem{label: toggle, run: func() { n.collapsed = !n.collapsed }})
 	}
+	items = append(items, a.bouncerMenu(n)...)
 	items = append(items,
 		menuItem{label: "Reconnect", run: func() { a.connectSaved(n) }},
 		menuItem{label: "Disconnect", run: func() { a.disconnect(n) }},

@@ -216,6 +216,9 @@ func (a *App) loadDemoBouncers(at func(int, int) time.Time, _ any) {
 		c := a.netOf(a.mgr.Add(p))
 		c.Parent = parent.Network
 		c.State.Nick = "alex"
+		if num, ok := strings.CutPrefix(id, "soju/"); ok {
+			c.Profile.NetworkID, c.Profile.Bouncer = num, "soju"
+		}
 		c.UpstreamState, c.Ready = state, ready
 		c.Status = "alex · upstream " + state
 		c.State.Roster.Apply(irc.Message{Command: "005", Params: []string{"alex", "PREFIX=(qaohv)~&@%+", "supported"}}, "alex")
@@ -229,6 +232,11 @@ func (a *App) loadDemoBouncers(at func(int, int) time.Time, _ any) {
 	soju.Notice("Server", "Bouncer network: Libera · connected")
 	soju.Notice("Server", "Bouncer network: Hackint · connected")
 	soju.Notice("Server", "Bouncer network: Rizon · disconnected")
+	soju.ShowUpstreams(
+		core.DiscoveredNetwork{ID: "1", Name: "Libera", State: "connected", Host: "irc.libera.chat", TLS: true, Nickname: "alex"},
+		core.DiscoveredNetwork{ID: "2", Name: "Hackint", State: "connected", Host: "irc.hackint.org", Port: 6697, TLS: true, Nickname: "alex"},
+		core.DiscoveredNetwork{ID: "3", Name: "Rizon", State: "disconnected", Host: "irc.rizon.net", Port: 6667, Nickname: "alex_", Error: "dial tcp: connection refused"},
+	)
 	lib := child(soju, "soju/1", "Libera", "connected", true)
 	lib.State.Buffer("#golang").Topic = "The Go programming language"
 	line(lib, "#golang", 30, 0, "gopher", "generics landed in so many places by now", false)
@@ -347,6 +355,18 @@ func (a *App) demoConnections(what string) {
 	}
 	if q := os.Getenv("IRKKI_GIO_DEMO_FILTER"); q != "" {
 		a.connect.filter.SetText(q)
+	}
+	if d := os.Getenv("IRKKI_GIO_DEMO_UPSTREAM"); d != "" {
+		// A dialog of the soju network list: add, edit or remove.
+		soju := a.netOf(a.mgr.Network("demo-soju"))
+		switch d {
+		case "add":
+			a.openUpstreamEditor(soju, "")
+		case "edit":
+			a.openUpstreamEditor(soju, "3")
+		case "remove":
+			a.confirmRemoveUpstream(soju, "3")
+		}
 	}
 	if os.Getenv("IRKKI_GIO_DEMO_CONNERR") != "" {
 		a.connect.form.nick.SetText("bad nick")

@@ -393,7 +393,7 @@ func (a *App) connStatus(r connRow) (string, tone) {
 	switch {
 	case r.phase == session.PhaseConnected:
 		parts := []string{"Connected"}
-		if k := kindOf(n.edited()); k == 1 || k == 2 || k == 3 {
+		if a.hasNetworks(r) {
 			if kids := len(a.mgr.Children(n.Network)); kids > 0 {
 				parts = append(parts, plural(kids, "network", "networks"))
 			}
@@ -516,7 +516,9 @@ func (a *App) connTabs(gtx layout.Context) layout.Dimensions {
 	}
 	return layout.Inset{Left: 28, Right: 28, Top: 18}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		m := op.Record(gtx.Ops)
-		d := c.tabList.List.Layout(gtx, tabCount, func(gtx layout.Context, i int) layout.Dimensions {
+		tabs := a.visibleTabs()
+		d := c.tabList.List.Layout(gtx, len(tabs), func(gtx layout.Context, at int) layout.Dimensions {
+			i := tabs[at]
 			return c.tabBtns[i].Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				fg := a.col.Muted
 				if c.tab == i {
@@ -759,6 +761,11 @@ func (a *App) tabItems(r connRow) []layout.Widget {
 		return a.sshItems(r)
 	case tabAdvanced:
 		return a.advancedItems(r)
+	case tabNetworks:
+		if a.hasNetworks(r) {
+			return a.networkItems(r)
+		}
+		a.connect.tab = tabGeneral
 	}
 	return a.generalItems(r)
 }
@@ -874,58 +881,12 @@ func (a *App) channelItems(r connRow) []layout.Widget {
 		items = append(items,
 			a.lf("Autojoin channels", "channels", a.area(&f.channels, "#channel\n#another", 120)),
 			a.note(hintIf(f.kind == 0, "One channel per line, up to 20. They are joined each time this connection registers.",
-				"One channel per line, up to 20. These are joined on the bouncer's own connection; each network keeps its channels on the bouncer.")),
+				"A bouncer keeps the channels of each network itself, so Irkki joins nothing on the account connection.")),
 		)
 	} else {
 		items = append(items, a.note("A relay joins and lists its own channels, so there is nothing to autojoin here."))
 	}
-	if k := f.kind; k == 1 || k == 2 || k == 3 {
-		items = append(items, a.networksList(r))
-	}
 	return items
-}
-
-// networksList shows the networks a bouncer or relay serves, with the state
-// of each.
-func (a *App) networksList(r connRow) layout.Widget {
-	return func(gtx layout.Context) layout.Dimensions {
-		var kids []*network
-		if r.n != nil {
-			for _, k := range a.mgr.Children(r.n.Network) {
-				kids = append(kids, a.netOf(k))
-			}
-		}
-		rows := []layout.FlexChild{layout.Rigid(a.bold(13, a.col.Fg, "Networks").Layout), layout.Rigid(spacer(0, 8))}
-		if len(kids) == 0 {
-			msg := "Connect to list the networks this account serves."
-			if r.phase == session.PhaseConnected {
-				msg = "No networks yet. They appear here as the server reports them."
-			}
-			rows = append(rows, layout.Rigid(a.note(msg)))
-			return layout.Flex{Axis: layout.Vertical}.Layout(gtx, rows...)
-		}
-		for _, k := range kids {
-			k := k
-			state, t := connState(k.Phase(), false)
-			if k.Parent != nil && !k.Ready {
-				state, t = "Offline", toneIdle
-				if k.UpstreamState != "" && !strings.EqualFold(k.UpstreamState, "disconnected") {
-					state, t = strings.ToUpper(k.UpstreamState[:1])+k.UpstreamState[1:], toneWarn
-				}
-			}
-			rows = append(rows, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return layout.Inset{Bottom: 6}.Layout(gtx, a.card(func(gtx layout.Context) layout.Dimensions {
-					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions { return a.avatar(gtx, k.Label(), 26) }),
-						layout.Rigid(spacer(10, 0)),
-						layout.Flexed(1, ellipsize(a.sans(13, a.col.Fg, k.Label())).Layout),
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions { return a.stateLabel(gtx, state, t, 12) }),
-					)
-				}))
-			}))
-		}
-		return layout.Flex{Axis: layout.Vertical}.Layout(gtx, rows...)
-	}
 }
 
 func (a *App) sshItems(r connRow) []layout.Widget {

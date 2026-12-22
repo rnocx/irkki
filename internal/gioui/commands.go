@@ -319,6 +319,9 @@ func (a *App) runCommand(inv command.Invocation) {
 			root = a.netOf(n.Parent)
 		}
 		root.Discover()
+		if root.BouncerKind() != "" && root.Listed() {
+			a.openNetworks(root)
+		}
 	case "/vault":
 		a.vaultCommand(rest)
 	case "/op", "/deop", "/voice", "/devoice", "/kick", "/ban", "/unban", "/ctcp":

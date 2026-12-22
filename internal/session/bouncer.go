@@ -19,6 +19,8 @@ type discovery struct {
 	// seen collects the IDs of a soju listing in progress.
 	seen map[string]bool
 	seq  int
+	// demo marks a list made up by ShowUpstreams.
+	demo bool
 }
 
 // upstreamRequest is a network change soju has not answered yet.
@@ -397,6 +399,7 @@ func (n *Network) Upstream(id string) (core.DiscoveredNetwork, bool) {
 // tests can show it.
 func (n *Network) ShowUpstreams(list ...core.DiscoveredNetwork) {
 	d := n.discovery()
+	d.demo = true
 	for _, u := range list {
 		d.networks[u.ID] = u
 	}
@@ -426,6 +429,9 @@ func (n *Network) AttachUpstream(id string) {
 // CanManageNetworks reports whether networks can be added, changed and removed
 // here: a connected soju account.
 func (n *Network) CanManageNetworks() bool {
+	if n.disco != nil && n.disco.demo {
+		return n.Ready && n.BouncerKind() == "soju"
+	}
 	return n.Ready && n.control() && n.BouncerKind() == "soju" &&
 		(n.IRC.HasCapability("soju.im/bouncer-networks") || n.IRC.HasCapability("draft/bouncer-networks"))
 }
@@ -450,6 +456,12 @@ func (n *Network) request(verb, id string, done func(error), send func(*irc.Clie
 	if !n.CanManageNetworks() {
 		if done != nil {
 			done(errors.New("connect to a soju account first"))
+		}
+		return
+	}
+	if n.IRC == nil {
+		if done != nil {
+			done(errors.New("this is a demonstration; there is no server"))
 		}
 		return
 	}

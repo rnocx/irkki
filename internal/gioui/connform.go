@@ -23,10 +23,11 @@ const (
 	tabChannels
 	tabSSH
 	tabAdvanced
+	tabNetworks // only for bouncers and relays; see visibleTabs
 	tabCount
 )
 
-var tabNames = [tabCount]string{"General", "Login", "Channels", "SSH & TLS", "Advanced"}
+var tabNames = [tabCount]string{"General", "Login", "Channels", "SSH & TLS", "Advanced", "Networks"}
 
 // connKinds are the connection types a profile can have. tag is the short
 // name on the list rows.

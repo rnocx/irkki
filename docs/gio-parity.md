@@ -83,7 +83,7 @@ Status: **Done** works like the old client or better. **Partial** works with a s
 | script_tools.go, scripts.go | Scripts studio, hooks, key bindings | Done | Local, Browse, Editor, Events, Settings tabs; script commands; status items. |
 | scriptwin.go | Script windows | Done | New, with buttons. |
 | settings.go, sharing_settings.go | Settings dialog | Done | Appearance, Layout, Sidebar, Notifications, Sharing, History. Highlight words and ignores, key bindings, Catch up channels are dialogs. |
-| soju_networks.go | soju network list | Done | |
+| soju_networks.go | soju network list, add, edit, delete | Done | Connections, Networks tab, and the sidebar menus (`internal/gioui/bouncer.go`). |
 | timeline.go | Read markers, history | Done | Session layer. |
 | tools.go | Channel tools (`/op`, `/kick`, `/ctcp`) | Done | Also in the nickname menu. |
 | transcript_cache.go | Row cache | n/a | Gio draws only visible rows. |

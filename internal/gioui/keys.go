@@ -51,7 +51,7 @@ func (a *App) handleKeys(gtx layout.Context) {
 	if !overlay && (a.hasRowSelection() || copyText) {
 		filters = append(filters, key.Filter{Name: "C", Required: key.ModShortcut})
 	}
-	if a.connect.open {
+	if a.connect.open && a.dlg == nil {
 		filters = append(filters, key.Filter{Name: "F", Required: key.ModShortcut})
 		if !gtx.Focused(&a.connect.form.channels) { // the autojoin box needs its own arrows
 			filters = append(filters, key.Filter{Name: key.NameUpArrow}, key.Filter{Name: key.NameDownArrow})
@@ -131,7 +131,7 @@ func (a *App) dispatchKey(gtx layout.Context, ke key.Event, sc []shortcut, overl
 		}
 		return
 	}
-	if a.connect.open && !a.switcher.open && a.connectKey(ke) {
+	if a.connect.open && a.dlg == nil && !a.switcher.open && a.connectKey(ke) {
 		return
 	}
 	if a.switcher.open {
