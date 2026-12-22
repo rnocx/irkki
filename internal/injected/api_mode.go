@@ -94,15 +94,24 @@ func ConnectAPI(ctx context.Context, cfg relay.Config) (*Client, error) {
 		lastseen: map[string]int64{},
 	}
 	for _, network := range response.Networks {
+		if network.ID == "" {
+			continue
+		}
 		data, _ := json.Marshal(network)
 		c.servers[network.ID] = data
-		c.nicks[network.ID] = network.Nickname
+		nick := network.State.Nickname
+		if nick == "" {
+			nick = network.Nickname
+		}
+		c.nicks[network.ID] = nick
 		c.open(network.ID, "@status")
 	}
 	// Know who is protected before the first event arrives, so a message or a
 	// rename never has to wait on the worker to be handled correctly.
 	for _, network := range response.Networks {
-		if st, err := c.otrFor(network.ID, network.Nickname); err == nil {
+		if nick := c.nicks[network.ID]; nick == "" {
+			continue
+		} else if st, err := c.otrFor(network.ID, nick); err == nil {
 			st.load()
 		}
 	}
@@ -265,10 +274,7 @@ func (c *Client) hydrateNetwork(server string) {
 	// time. Member lists come last: the nicklist only matters once a channel is
 	// on screen, and channels-sync already carries them when a network connects.
 	var channels struct {
-		Channels []struct {
-			Name  string `json:"name"`
-			Topic string `json:"topic"`
-		} `json:"channels"`
+		Channels json.RawMessage `json:"channels"`
 	}
 	var buffers struct {
 		Channels []string `json:"channels"`
@@ -309,9 +315,12 @@ func (c *Client) hydrateNetwork(server string) {
 			targets = append(targets, target)
 		}
 	}
-	for _, channel := range channels.Channels {
-		targets = append(targets, channel.Name)
-		topics[channel.Name] = channel.Topic
+	joined, _ := namedList(channels.Channels)
+	for _, channel := range joined {
+		targets = append(targets, channel.name)
+		if channel.topic != nil {
+			topics[channel.name] = *channel.topic
+		}
 	}
 	opened := make([]relay.ID, 0, len(targets))
 	for _, target := range targets {
@@ -325,9 +334,9 @@ func (c *Client) hydrateNetwork(server string) {
 		}
 		c.apiBackfillUnread(id)
 	})
-	names := make([]string, 0, len(channels.Channels))
-	for _, channel := range channels.Channels {
-		names = append(names, channel.Name)
+	names := make([]string, 0, len(joined))
+	for _, channel := range joined {
+		names = append(names, channel.name)
 	}
 	go func() {
 		forEachParallel(c.ctx, apiHydrationWorkers, names, func(name string) { c.apiMembers(server, name) })
@@ -344,15 +353,13 @@ const apiQueryRecency = 7 * 24 * time.Hour
 // counts as stale rather than unread.
 func (c *Client) apiQueryLive(server, target string) bool {
 	var result struct {
-		Messages []struct {
-			Timestamp int64 `json:"timestamp"`
-		} `json:"messages"`
+		Messages []map[string]json.RawMessage `json:"messages"`
 	}
 	path := "/api/v1/networks/" + url.PathEscape(server) + "/messages?limit=1&target=" + url.QueryEscape(target)
 	if err := c.api.request(c.ctx, http.MethodGet, path, nil, &result); err != nil || len(result.Messages) == 0 {
 		return false
 	}
-	last := result.Messages[len(result.Messages)-1].Timestamp
+	last := number(result.Messages[len(result.Messages)-1], "timestamp")
 	c.mu.Lock()
 	seen := c.lastseen[server+":"+strings.ToLower(target)]
 	c.mu.Unlock()
@@ -422,10 +429,7 @@ func forEachParallel[T any](ctx context.Context, n int, items []T, fn func(T)) {
 // counts for the network stay at zero instead of guessing from history.
 func (c *Client) apiReadState(server string) bool {
 	var result struct {
-		ReadState []struct {
-			Target            string `json:"target"`
-			LastReadTimestamp int64  `json:"lastReadTimestamp"`
-		} `json:"readState"`
+		ReadState []map[string]json.RawMessage `json:"readState"`
 	}
 	path := "/api/v1/networks/" + url.PathEscape(server) + "/read-state"
 	if err := c.api.request(c.ctx, http.MethodGet, path, nil, &result); err != nil {
@@ -436,11 +440,15 @@ func (c *Client) apiReadState(server string) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for _, marker := range result.ReadState {
-		if marker.Target == "" {
+		target := str(marker, "target")
+		if target == "" {
 			continue
 		}
-		key := server + ":" + strings.ToLower(marker.Target)
-		c.lastseen[key] = max(c.lastseen[key], marker.LastReadTimestamp)
+		if isTimeString(marker["lastReadTimestamp"]) {
+			c.stringTimes.Store(true)
+		}
+		key := server + ":" + strings.ToLower(target)
+		c.lastseen[key] = max(c.lastseen[key], number(marker, "lastReadTimestamp"))
 	}
 	return true
 }
@@ -473,17 +481,19 @@ func (c *Client) apiReadAt(id relay.ID, at time.Time) error {
 	c.mu.Unlock()
 
 	body := map[string]any{"target": target, "lastReadTimestamp": boundary}
+	if c.stringTimes.Load() {
+		body["lastReadTimestamp"] = time.UnixMilli(boundary).UTC().Format("2006-01-02T15:04:05.000Z07:00")
+	}
 	path := "/api/v1/networks/" + url.PathEscape(server) + "/read-state"
 	var result struct {
-		LastReadTimestamp int64 `json:"lastReadTimestamp"`
+		LastReadTimestamp json.RawMessage `json:"lastReadTimestamp"`
 	}
 	if err := c.api.request(c.ctx, http.MethodPut, path, body, &result); err != nil {
 		return err
 	}
 	c.mu.Lock()
-	if result.LastReadTimestamp > 0 {
-		c.lastseen[key] = max(c.lastseen[key], result.LastReadTimestamp)
-	}
+	// The write was accepted, so remember it even if the reply omits the value.
+	c.lastseen[key] = max(c.lastseen[key], boundary, millis(result.LastReadTimestamp))
 	c.hotlist()
 	c.mu.Unlock()
 	return nil
@@ -509,27 +519,19 @@ func (c *Client) apiOpen(server, target, topic string) (relay.ID, bool) {
 
 func (c *Client) apiMembers(server, channel string) {
 	var result struct {
-		Members []struct {
-			Nick   string   `json:"nick"`
-			Prefix string   `json:"prefix"`
-			Modes  []string `json:"modes"`
-		} `json:"members"`
+		Members json.RawMessage `json:"members"`
 	}
 	path := "/api/v1/networks/" + url.PathEscape(server) + "/members?channel=" + url.QueryEscape(channel)
 	if err := c.api.request(c.ctx, http.MethodGet, path, nil, &result); err != nil {
 		return
 	}
+	members, ok := memberList(result.Members)
+	if !ok {
+		return
+	}
 	c.mu.Lock()
-	b := c.buffers[c.keys[server+"\x00"+fold(channel)]]
-	if b != nil {
-		b.memberModes = map[string]string{}
-		nicks := make([]relay.Nick, 0, len(result.Members))
-		for _, member := range result.Members {
-			b.memberModes[fold(member.Nick)] = strings.Join(member.Modes, "")
-			nicks = append(nicks, relay.Nick{Name: member.Nick, Prefix: member.Prefix, Visible: true})
-		}
-		b.wire.Root = relay.Group{ID: b.wire.ID, Nicks: nicks}
-		c.queue(wireResponse("buffer", b.wire.ID, c.snapshot(b), "nicklist_changed"))
+	if b := c.buffers[c.keys[server+"\x00"+fold(channel)]]; b != nil {
+		c.setMembers(b, members)
 	}
 	c.mu.Unlock()
 }
@@ -584,7 +586,7 @@ func (c *Client) apiHistoryPage(id relay.ID, count int, older bool) (relay.Respo
 	}
 	var result struct {
 		Messages   []map[string]json.RawMessage `json:"messages"`
-		NextBefore *string                      `json:"nextBefore"`
+		NextBefore json.RawMessage              `json:"nextBefore"`
 	}
 	path := "/api/v1/networks/" + url.PathEscape(server) + "/messages?target=" + url.QueryEscape(target) + "&limit=" + strconv.Itoa(min(500, max(1, count)))
 	if older && page.loaded && page.cursor != "" {
@@ -595,9 +597,10 @@ func (c *Client) apiHistoryPage(id relay.ID, count int, older bool) (relay.Respo
 	}
 	if !page.loaded || older {
 		page.loaded = true
-		page.exhausted = result.NextBefore == nil
-		if result.NextBefore != nil {
-			page.cursor = *result.NextBefore
+		cursor := scalar(result.NextBefore)
+		page.exhausted = cursor == ""
+		if cursor != "" {
+			page.cursor = cursor
 		}
 	}
 	c.mu.Lock()
@@ -607,6 +610,9 @@ func (c *Client) apiHistoryPage(id relay.ID, count int, older bool) (relay.Respo
 	}
 	var newest int64
 	for _, message := range result.Messages {
+		if isTimeString(message["timestamp"]) {
+			c.stringTimes.Store(true)
+		}
 		c.line(b, message, true)
 		newest = max(newest, number(message, "timestamp"))
 	}

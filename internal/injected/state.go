@@ -86,11 +86,6 @@ func timestamp(v map[string]json.RawMessage) time.Time {
 	if ms := number(v, "timestamp"); ms > 0 {
 		return time.UnixMilli(ms).UTC()
 	}
-	if s := str(v, "timestamp"); s != "" {
-		if t, e := time.Parse(time.RFC3339Nano, s); e == nil {
-			return t.UTC()
-		}
-	}
 	return time.Now().UTC()
 }
 func (c *Client) line(b *buffer, v map[string]json.RawMessage, history bool) (relay.Line, bool) {
@@ -277,24 +272,25 @@ func (c *Client) hotlist() {
 	c.queue(wireResponse("hotlist", 0, items, ""))
 }
 func (c *Client) users(b *buffer, raw json.RawMessage) {
-	var users []struct {
-		Nick, Prefix string
-		Modes        []string
-		Away         bool
-	}
-	if json.Unmarshal(raw, &users) != nil {
+	users, ok := memberList(raw)
+	if !ok {
 		return
 	}
+	c.setMembers(b, users)
+}
+
+// setMembers replaces a channel's member list. The caller holds c.mu.
+func (c *Client) setMembers(b *buffer, users []member) {
 	nicks := []relay.Nick{}
 	b.memberModes = map[string]string{}
 	for _, u := range users {
 		if len(nicks) >= 10000 {
 			break
 		}
-		if u.Modes != nil {
-			b.memberModes[fold(u.Nick)] = strings.Join(u.Modes, "")
+		if u.modes != nil {
+			b.memberModes[fold(u.nick)] = *u.modes
 		}
-		nicks = append(nicks, relay.Nick{Name: u.Nick, Prefix: u.Prefix, Visible: true})
+		nicks = append(nicks, relay.Nick{Name: u.nick, Prefix: u.prefix, Visible: true})
 	}
 	b.wire.Root = relay.Group{ID: b.wire.ID, Nicks: nicks}
 	c.queue(wireResponse("buffer", b.wire.ID, c.snapshot(b), "nicklist_changed"))
@@ -348,6 +344,9 @@ func (c *Client) handle(name string, raw json.RawMessage) {
 			b.wire.Local["nick"] = c.nicks[server]
 			b.wire.Title = "Network " + str(v, "status")
 			c.queue(wireResponse("buffer", b.wire.ID, c.snapshot(b), "buffer_updated"))
+			if reason := str(v, "error"); reason != "" {
+				c.eventLine(b, "irc_error", "Network "+str(v, "status")+": "+reason, v)
+			}
 		}
 	case "irc:event:read-state":
 		target := str(v, "target")
@@ -357,25 +356,25 @@ func (c *Client) handle(name string, raw json.RawMessage) {
 			c.hotlist()
 		}
 	case "irc:event:channels-sync":
-		var channels []string
-		json.Unmarshal(v["channels"], &channels)
+		channels, listed := namedList(v["channels"])
 		var users, topics map[string]json.RawMessage
 		json.Unmarshal(v["users"], &users)
 		json.Unmarshal(v["topics"], &topics)
 		current := map[string]bool{}
-		for _, target := range channels {
-			if target == "" {
-				continue
-			}
-			b := c.open(server, target)
+		for _, channel := range channels {
+			b := c.open(server, channel.name)
 			if b == nil {
 				continue
 			}
-			current[fold(target)] = true
-			c.users(b, users[strings.ToLower(target)])
-			var topic map[string]json.RawMessage
-			json.Unmarshal(topics[strings.ToLower(target)], &topic)
-			b.wire.Title = str(topic, "topic")
+			current[fold(channel.name)] = true
+			c.users(b, lookupName(users, channel.name))
+			topic, found := topicText(lookupName(topics, channel.name))
+			if !found && channel.topic != nil {
+				topic, found = *channel.topic, true
+			}
+			if found {
+				b.wire.Title = topic
+			}
 			c.queue(wireResponse("buffer", b.wire.ID, c.snapshot(b), "buffer_updated"))
 			id := b.wire.ID
 			go func() {
@@ -384,6 +383,10 @@ func (c *Client) handle(name string, raw json.RawMessage) {
 					c.queue(r)
 				}
 			}()
+		}
+		// Only a list we understood may close channels.
+		if !listed {
+			return
 		}
 		for _, b := range c.buffers {
 			if b.server == server && b.wire.Local["type"] == "channel" && !current[fold(b.target)] {
@@ -564,7 +567,7 @@ func (c *Client) handle(name string, raw json.RawMessage) {
 		if target == "" {
 			return
 		}
-		modes := str(v, "modes")
+		modes := text(v["modes"])
 		for _, key := range []string{"mode", "modeString"} {
 			if modes == "" {
 				modes = str(v, key)
@@ -581,6 +584,10 @@ func (c *Client) handle(name string, raw json.RawMessage) {
 		} else if args := str(v, "args"); args != "" {
 			modes += " " + args
 			params = strings.Fields(args)
+		}
+		// A mode on our own nickname is a user mode, not a conversation.
+		if own := c.nicks[server]; own != "" && fold(target) == fold(own) {
+			target = "@status"
 		}
 		if b := c.open(server, target); b != nil {
 			who := str(v, "nick")
@@ -615,6 +622,9 @@ func (c *Client) handle(name string, raw json.RawMessage) {
 		b := c.open(server, "@status")
 		if b != nil {
 			message := str(v, "error")
+			if target == "" {
+				target = str(v, "nick")
+			}
 			if reason := str(v, "reason"); reason != "" && reason != message {
 				message += ": " + reason
 			}
