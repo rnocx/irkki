@@ -157,6 +157,7 @@ func (a *App) loadDemo() {
 		// Show the OTR controls without libotr: a stand-in connection.
 		a.demoOTR = true
 		libera.Client = demoOTRClient{}
+		libera.State.Buffer("Jonas").Entries[0].Lock = otr.LockUnverified
 	}
 	if dir := os.Getenv("IRKKI_GIO_DEMO_SCRIPTS"); dir != "" {
 		a.startScriptsIn(dir)
@@ -328,6 +329,17 @@ func (demoOTRClient) OTRControl(peer, op, _ string) ([]string, error) {
 	return []string{"demo: " + op + " with " + peer}, nil
 }
 func (demoOTRClient) OTRLock(string) otr.Lock { return otr.LockVerified }
+
+// OTRSession gives the demo one verified and one unverified conversation.
+func (demoOTRClient) OTRSession(peer string) (otr.Lock, bool) {
+	switch strings.ToLower(peer) {
+	case "mira":
+		return otr.LockVerified, true
+	case "jonas":
+		return otr.LockUnverified, true
+	}
+	return otr.LockNone, false
+}
 
 // demoConnections opens the Connections window on a spread of states, for
 // screenshots. what is "1" for the first profile, "new" for a new connection,

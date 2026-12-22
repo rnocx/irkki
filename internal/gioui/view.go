@@ -411,6 +411,12 @@ func (a *App) layoutSidebarRowBody(gtx layout.Context, r sbRow, btn *widget.Clic
 						return oneLine(a.sans(14, fg, r.name)).Layout(gtx)
 					}),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						if r.header || r.mentions || r.net == nil {
+							return layout.Dimensions{}
+						}
+						return a.listPadlock(gtx, r.net, r.name)
+					}),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						switch {
 						case r.hl > 0:
 							return a.badge(gtx, r.hl, true)

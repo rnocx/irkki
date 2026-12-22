@@ -275,6 +275,7 @@ func (a *App) switcherRow(gtx layout.Context, i int) layout.Dimensions {
 					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 						return oneLine(a.mono(14, a.col.Fg, s.labels[i])).Layout(gtx)
 					}),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions { return a.listPadlock(gtx, r.net, r.name) }),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						switch {
 						case b.Highlights > 0:

@@ -109,6 +109,31 @@ func sessionLock(n *network, name string) (otr.Lock, bool) {
 	return otr.LockNone, false
 }
 
+// bufferLock is the padlock of a conversation in a list of buffers: set only
+// for a private one whose session is encrypted right now. Unlike peerLock it
+// never falls back to old lines, so a closed session leaves no lock behind.
+func (a *App) bufferLock(n *network, name string) otr.Lock {
+	if !a.otrControls(n, name) {
+		return otr.LockNone
+	}
+	if l, _ := sessionLock(n, name); l == otr.LockVerified || l == otr.LockUnverified {
+		return l
+	}
+	return otr.LockNone
+}
+
+// listPadlock draws bufferLock beside a name in the sidebar or the switcher,
+// or takes no room at all.
+func (a *App) listPadlock(gtx layout.Context, n *network, name string) layout.Dimensions {
+	l := a.bufferLock(n, name)
+	if l == otr.LockNone {
+		return layout.Dimensions{}
+	}
+	return layout.Inset{Left: 6, Right: 4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return a.padlock(gtx, l, 13)
+	})
+}
+
 // otrOp runs an OTR operation off the window goroutine (key generation and
 // writes can block) and shows the engine's notices in the conversation.
 func (a *App) otrOp(n *network, peer, op, arg string) {
