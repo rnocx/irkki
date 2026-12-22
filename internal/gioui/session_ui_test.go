@@ -183,24 +183,24 @@ func TestSettingsApplyThemeFontAndLayout(t *testing.T) {
 	a := demoApp(t)
 	a.mgr.Lock()
 	defer a.mgr.Unlock()
-	oldFace, oldSize := monoTypeface, chatSize
-	defer func() { monoTypeface, chatSize = oldFace, oldSize }()
+	oldFace := monoTypeface
+	defer func() { monoTypeface = oldFace }()
 	before := a.col.Bg
 	a.changeTheme("Dracula")
 	if a.col.Bg == before || a.themeName != "Dracula" {
 		t.Errorf("theme not applied: %v %q", a.col.Bg, a.themeName)
 	}
 	a.changeFont("Fira Code", 16)
-	if monoTypeface != "Fira Code" || chatSize != 16 {
-		t.Errorf("font: %q %v", monoTypeface, chatSize)
+	if monoTypeface != "Fira Code" || a.fontSize() != 16 {
+		t.Errorf("font: %q %v", monoTypeface, a.fontSize())
 	}
-	a.changeFont("Not A Font", 99) // unknown faces and absurd sizes are ignored
-	if monoTypeface != "Fira Code" || chatSize != 16 {
-		t.Errorf("bad font accepted: %q %v", monoTypeface, chatSize)
+	a.changeFont("Not A Font", 16) // unknown faces are ignored
+	if monoTypeface != "Fira Code" || a.fontSize() != 16 {
+		t.Errorf("bad font accepted: %q %v", monoTypeface, a.fontSize())
 	}
 	a.applyConfig(core.Config{Theme: core.ThemeSettings{Name: "Irkki", HideNicks: true, HideEvents: true, ColorNicks: true}, Desktop: &core.DesktopSettings{FontSize: 12}})
-	if a.showNicks || a.showEvents || !a.showBuffers || chatSize != 12 {
-		t.Errorf("config not applied: nicks=%v events=%v buffers=%v size=%v", a.showNicks, a.showEvents, a.showBuffers, chatSize)
+	if a.showNicks || a.showEvents || !a.showBuffers || a.fontSize() != 12 {
+		t.Errorf("config not applied: nicks=%v events=%v buffers=%v size=%v", a.showNicks, a.showEvents, a.showBuffers, a.fontSize())
 	}
 	a.openSettings("notif")
 	if a.settings.tab != 3 || !a.overlayOpen() {

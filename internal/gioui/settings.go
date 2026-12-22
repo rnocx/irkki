@@ -132,6 +132,7 @@ func (a *App) applyConfig(cfg core.Config) {
 			a.nickW = clampPanel(float32(d.NicklistWidth))
 		}
 	}
+	a.textSize = defaultTextSize // a removed font_size goes back to the default
 	a.individualEvents = cfg.Desktop != nil && cfg.Desktop.IndividualEvents
 	a.mgr.Prefs.QuietEvents = cfg.Desktop != nil && cfg.Desktop.QuietEvents
 	if d := cfg.Desktop; d != nil {
@@ -163,8 +164,8 @@ func (a *App) setFont(name string, size int) {
 	if a.customFont != "" && name == a.customFont {
 		monoTypeface = font.Typeface(name)
 	}
-	if size >= 10 && size <= 24 {
-		chatSize = float32(size)
+	if size > 0 {
+		a.textSize = clampTextSize(size)
 	}
 	for _, n := range a.networks() {
 		for _, v := range n.views {
@@ -173,7 +174,9 @@ func (a *App) setFont(name string, size int) {
 	}
 }
 
-func (a *App) fontSize() int { return int(chatSize + .5) }
+// fontSize is the text size in effect: the transcript is drawn at it and the
+// rest of the interface in proportion.
+func (a *App) fontSize() int { return clampTextSize(a.textSize) }
 
 // toggle draws a checkbox bound to get/set, applying and saving on change.
 func (a *App) toggle(gtx layout.Context, key, label string, get func() bool, set func(bool)) layout.Dimensions {

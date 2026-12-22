@@ -26,8 +26,9 @@ import (
 	"github.com/rnocx/irkki/internal/openurl"
 )
 
-// chatSize is the transcript font size in sp; settings change it.
-var chatSize = float32(14)
+// chatSize is the transcript font size in sp. The interface scale (scale.go)
+// turns it into the configured size.
+const chatSize = float32(defaultTextSize)
 
 // layoutRoot draws the three panes and any overlay on top.
 func (a *App) layoutRoot(gtx layout.Context) layout.Dimensions {

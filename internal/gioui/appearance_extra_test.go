@@ -66,8 +66,8 @@ func TestImportThemeRejectsBadFiles(t *testing.T) {
 
 func TestFontFileBecomesTheTranscriptFont(t *testing.T) {
 	a := demoApp(t)
-	oldFace, oldSize := monoTypeface, chatSize
-	defer func() { monoTypeface, chatSize = oldFace, oldSize }()
+	oldFace := monoTypeface
+	defer func() { monoTypeface = oldFace }()
 	src, err := os.ReadFile("fonts/FiraCode-Regular.ttf")
 	if err != nil {
 		t.Fatal(err)

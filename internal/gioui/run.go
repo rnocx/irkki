@@ -151,7 +151,8 @@ func (a *App) loop() error {
 	}
 	w := new(app.Window)
 	a.title = "Irkki"
-	w.Option(app.Title("Irkki"), app.Size(unit.Dp(1280), unit.Dp(800)), app.MinSize(unit.Dp(640), unit.Dp(400)))
+	minSized := a.fontSize()
+	w.Option(app.Title("Irkki"), app.Size(unit.Dp(1280), unit.Dp(800)), app.MinSize(minWindow(minSized)))
 	a.win.Store(w)
 	a.mgr.Lock()
 	a.expl = explorer.NewExplorer(w)
@@ -187,8 +188,13 @@ func (a *App) loop() error {
 			if a.bench != nil {
 				tok = a.bench.next
 			}
+			size := a.fontSize()
 			a.mgr.Unlock()
 			e.Frame(gtx.Ops)
+			if size != minSized {
+				minSized = size
+				w.Option(app.MinSize(minWindow(size)))
+			}
 			if a.bench != nil {
 				a.bench.rec.Frame(began, tok)
 			}
@@ -198,6 +204,14 @@ func (a *App) loop() error {
 
 // frame is one pass over input, then drawing. Caller holds a.mgr.
 func (a *App) frame(gtx layout.Context) layout.Dimensions {
+	size := a.fontSize()
+	gtx.Metric = scaleMetric(gtx.Metric, size)
+	// A size changed while this frame was drawn shows in the next one.
+	defer func() {
+		if a.fontSize() != size {
+			gtx.Execute(op.InvalidateCmd{})
+		}
+	}()
 	a.handleKeys(gtx)
 	if a.copyNext {
 		a.copyNext = false

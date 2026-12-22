@@ -107,6 +107,9 @@ type App struct {
 	win   atomic.Pointer[app.Window]
 	wrap  map[*session.Network]*network
 	th    *material.Theme
+	// textSize is the configured font size, which scales the interface
+	// (scale.go); zero means the default.
+	textSize int
 	// faces is every font the shaper knows; a custom font file is added to it.
 	faces []font.FontFace
 	col   colors
