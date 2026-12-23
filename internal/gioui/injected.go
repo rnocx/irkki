@@ -48,16 +48,19 @@ func (a *App) injectedMenu(n *network) []menuItem {
 		return nil
 	}
 	root := a.netOf(n.Parent)
-	control := func(action session.NetworkAction) func() {
-		return func() { a.controlInjected(root, id, action) }
+	var items []menuItem
+	for _, action := range session.NetworkActions(n.UpstreamState) {
+		items = append(items, menuItem{label: actionLabel(action) + " network", run: func() { a.controlInjected(root, id, action) }})
 	}
-	return []menuItem{
-		{label: "Connect network", run: control(session.NetworkConnect)},
-		{label: "Disconnect network", run: control(session.NetworkDisconnect)},
-		{label: "Reconnect network", run: control(session.NetworkReconnect)},
-		{label: "Edit network…", rule: true, run: func() { a.withInjected(root, id, func() { a.openInjectedEditor(root, id) }) }},
-		{label: "Remove network…", run: func() { a.withInjected(root, id, func() { a.confirmRemoveInjected(root, id) }) }},
-	}
+	return append(items,
+		menuItem{label: "Edit network…", rule: true, run: func() { a.withInjected(root, id, func() { a.openInjectedEditor(root, id) }) }},
+		menuItem{label: "Remove network…", run: func() { a.withInjected(root, id, func() { a.confirmRemoveInjected(root, id) }) }},
+	)
+}
+
+// actionLabel is the word for a network action on a button or in a menu.
+func actionLabel(action session.NetworkAction) string {
+	return strings.ToUpper(string(action[:1])) + string(action[1:])
 }
 
 // withInjected runs fn once the network id is in the list, reading it first
@@ -99,17 +102,10 @@ func injectedState(s injected.NetworkState) (string, tone) {
 		return "Online", toneOK
 	case "disconnected":
 		return "Disconnected", toneIdle
+	case "error":
+		return "Error", toneBad
 	}
 	return strings.ToUpper(s.Status[:1]) + s.Status[1:], toneWarn
-}
-
-// injectedRunning reports whether Injected holds or is making a connection.
-func injectedRunning(s injected.NetworkState) bool {
-	switch strings.ToLower(s.Status) {
-	case "connected", "connecting", "reconnecting", "registering":
-		return true
-	}
-	return false
 }
 
 func injectedAddress(n injected.Network, state injected.NetworkState) string {
@@ -241,11 +237,11 @@ func (a *App) injectedCard(root *network, n session.InjectedNetwork, manage bool
 		if n.Child != nil {
 			buttons = append(buttons, a.button(open, "Open", false))
 		}
-		if injectedRunning(n.State) {
-			add(disconnect, "Disconnect")
-			add(reconnect, "Reconnect")
-		} else {
-			add(connect, "Connect")
+		clicks := map[session.NetworkAction]*widget.Clickable{
+			session.NetworkConnect: connect, session.NetworkDisconnect: disconnect, session.NetworkReconnect: reconnect,
+		}
+		for _, action := range session.NetworkActions(n.State.Status) {
+			add(clicks[action], actionLabel(action))
 		}
 		add(edit, "Edit…")
 		if manage {

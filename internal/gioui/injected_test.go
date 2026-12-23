@@ -3,6 +3,7 @@
 package gioui
 
 import (
+	"image/color"
 	"slices"
 	"strings"
 	"testing"
@@ -24,7 +25,7 @@ func TestInjectedNetworkMenusAndTab(t *testing.T) {
 	if got := itemNames(a.injectedMenu(root)); got != "Add network…,Networks…,Refresh networks" {
 		t.Errorf("account menu: %s", got)
 	}
-	if got := itemNames(a.injectedMenu(child)); got != "Connect network,Disconnect network,Reconnect network,Edit network…,Remove network…" {
+	if got := itemNames(a.injectedMenu(child)); got != "Disconnect network,Reconnect network,Edit network…,Remove network…" {
 		t.Errorf("network menu: %s", got)
 	}
 	if a.injectedMenu(a.netOf(a.mgr.Network("demo-libera"))) != nil || a.injectedMenu(a.netOf(a.mgr.Network("demo-soju"))) != nil {
@@ -125,5 +126,43 @@ func TestInjectedFormBuild(t *testing.T) {
 		if _, problem := bad.build(injected.Network{}); problem == "" {
 			t.Errorf("accepted %+v", bad)
 		}
+	}
+}
+
+func TestInjectedDotAndMenuFollowTheNetworkState(t *testing.T) {
+	a := demoApp(t)
+	a.mgr.Lock()
+	defer a.mgr.Unlock()
+	child := a.netOf(a.mgr.Network("demo-injected/relay/irc:Ergo"))
+	for _, tc := range []struct {
+		status  string
+		dot     color.NRGBA
+		actions string
+	}{
+		{"connected", a.col.Accent, "Disconnect network,Reconnect network"},
+		{"connecting", a.col.ANSI[3], "Disconnect network"},
+		{"disconnected", a.col.Muted, "Connect network"},
+		{"error", a.col.ANSI[1], "Connect network"},
+	} {
+		child.UpstreamState = tc.status
+		if got := a.dotColor(child); got != tc.dot {
+			t.Errorf("%s: dot %v, want %v", tc.status, got, tc.dot)
+		}
+		if got := itemNames(a.injectedMenu(child)); got != tc.actions+",Edit network…,Remove network…" {
+			t.Errorf("%s: menu %s", tc.status, got)
+		}
+	}
+	child.UpstreamState = "disconnected"
+	a.selectBuffer(child, "Server")
+	if _, sub := a.bufferTitle(); sub != "Disconnected on Injected" {
+		t.Errorf("header: %q", sub)
+	}
+	if got := a.snapshot(child).Status; got != "Disconnected" {
+		t.Errorf("/netstatus: %q", got)
+	}
+	// Other networks keep the dot of their own connection.
+	soju := a.netOf(a.mgr.Network("demo-soju/soju/3"))
+	if a.dotColor(soju) != a.phaseColor(soju.Phase()) {
+		t.Error("bouncer dot changed")
 	}
 }

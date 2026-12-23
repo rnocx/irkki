@@ -62,6 +62,7 @@ const (
 	toneOK   tone = iota // connected
 	toneWarn             // connecting, retrying, paused
 	toneIdle             // offline
+	toneBad              // failed
 )
 
 // connState is the short state label of a profile and its tone.
@@ -85,6 +86,8 @@ func (a *App) toneColor(t tone) color.NRGBA {
 		return a.col.Accent
 	case toneWarn:
 		return a.col.ANSI[3]
+	case toneBad:
+		return a.col.ANSI[1]
 	}
 	return a.col.Muted
 }

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/rnocx/irkki/internal/core"
+	"github.com/rnocx/irkki/internal/injected"
 )
 
 // snapshot is the diagnostics of one network, as /netstatus shows them.
@@ -32,6 +33,9 @@ func (a *App) snapshot(n *network) core.NetworkSnapshot {
 				snap.Latency = fmt.Sprintf("%d ms", last.RTT.Milliseconds())
 			}
 		}
+	}
+	if status, ok := n.UpstreamStatus(); ok && status != "connected" {
+		snap.Status, _ = injectedState(injected.NetworkState{Status: status})
 	}
 	return snap
 }

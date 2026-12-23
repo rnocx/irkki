@@ -242,7 +242,7 @@ func (a *App) layoutSidebar(gtx layout.Context, w int) layout.Dimensions {
 func (a *App) layoutSidebarFooter(gtx layout.Context) layout.Dimensions {
 	status := "not connected"
 	if n := a.statusNetwork(); n != nil {
-		status = n.Status
+		status = n.StatusText()
 	}
 	if a.flash != "" {
 		if time.Since(a.flashAt) < 6*time.Second {
@@ -387,7 +387,7 @@ func (a *App) layoutSidebarRowBody(gtx layout.Context, r sbRow, btn *widget.Clic
 						if !r.header {
 							return layout.Dimensions{}
 						}
-						c := a.phaseColor(r.net.Phase())
+						c := a.dotColor(r.net)
 						return layout.Inset{Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 							size := gtx.Dp(7)
 							fillRound(gtx, c, image.Pt(size, size), size/2)
@@ -493,6 +493,9 @@ func (a *App) bufferTitle() (title, sub string) {
 	}
 	switch {
 	case a.sel.name == "Server":
+		if _, injected := n.UpstreamStatus(); injected {
+			return n.Label(), n.StatusText()
+		}
 		if n.UpstreamState != "" {
 			return n.Label(), n.Status + " · upstream " + n.UpstreamState
 		}

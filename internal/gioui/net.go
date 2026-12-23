@@ -9,6 +9,7 @@ import (
 
 	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/credentials"
+	"github.com/rnocx/irkki/internal/injected"
 	"github.com/rnocx/irkki/internal/otr"
 	"github.com/rnocx/irkki/internal/session"
 )
@@ -156,6 +157,16 @@ func (a *App) shutdown() {
 	a.unwatchOTR()
 	a.stopScripts()
 	a.mgr.Shutdown()
+}
+
+// dotColor is the colour of a network's dot in the sidebar. A network of an
+// Injected account shows the connection Injected holds, not Irkki's to it.
+func (a *App) dotColor(n *network) color.NRGBA {
+	if status, ok := n.UpstreamStatus(); ok {
+		_, t := injectedState(injected.NetworkState{Status: status})
+		return a.toneColor(t)
+	}
+	return a.phaseColor(n.Phase())
 }
 
 func (n *network) knownBuffers() []string {

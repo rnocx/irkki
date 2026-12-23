@@ -36,6 +36,12 @@ func catchChannel(n *network, target string) core.CatchUpChannel {
 	return core.CatchUpChannel{Profile: n.Profile.ID, Buffer: target}
 }
 
+// sameCatchChannel reports whether a saved choice is for ch, a channel of n.
+func sameCatchChannel(n *network, saved, ch core.CatchUpChannel) bool {
+	former := n.FormerID()
+	return (saved.Profile == ch.Profile || former != "" && saved.Profile == former) && n.State.Roster.Same(saved.Buffer, ch.Buffer)
+}
+
 func (c catchSettings) includes(n *network, target string) bool {
 	if target == "Server" {
 		return false
@@ -45,7 +51,7 @@ func (c catchSettings) includes(n *network, target string) bool {
 	}
 	ch := catchChannel(n, target)
 	selected := isChannel(target) && slices.ContainsFunc(c.channels, func(o core.CatchUpChannel) bool {
-		return o.Profile == ch.Profile && n.State.Roster.Same(o.Buffer, ch.Buffer)
+		return sameCatchChannel(n, o, ch)
 	})
 	return selected == (c.mode == "only")
 }
@@ -272,7 +278,7 @@ func (a *App) openCatchFilter(enable bool) {
 			}
 			ch := catchChannel(n, name)
 			match := func(o core.CatchUpChannel) bool {
-				return o.Profile == ch.Profile && n.State.Roster.Same(o.Buffer, ch.Buffer)
+				return sameCatchChannel(n, o, ch)
 			}
 			add(ch, n.Label()+" / "+name, slices.ContainsFunc(remaining, match))
 			remaining = slices.DeleteFunc(remaining, match)
