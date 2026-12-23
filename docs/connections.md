@@ -14,7 +14,7 @@ Select a row and the right pane edits it. The header shows the state ("Connected
 | Online, connecting or retrying | **Open** (closes the window and shows the Server buffer) | **Disconnect** |
 | Retry paused | **Resume retry** | **Disconnect**, and **Open** |
 
-The tabs are **General** (type, name, nickname, server, port, TLS, connect when Irkki starts, reconnect), **Login** (account or bouncer login, relay password or API token, save the password), **Channels** (autojoin, one per line), for a bouncer or relay **Networks** (the networks it serves, with their state), **SSH & TLS** and **Advanced** (the local address to connect from, the profile ID and delete).
+The tabs are **General** (type, name, nickname, server, port, TLS, connect when Irkki starts, reconnect), **Login** (account or bouncer login, relay password or API token, save the password), **Channels** (autojoin, one per line), for a bouncer, relay or Injected account **Networks** (the networks it serves, with their state), **SSH & TLS** and **Advanced** (the local address to connect from, the profile ID and delete).
 
 **There is no Save button.** Edits save by themselves about 0.6 seconds after you stop typing, and the strip at the bottom says "Changes save as you type". A value that is not valid is not saved: the field shows why, its tab gets a red dot, and the strip says "Not saved". A new connection is saved once it has a name and a server. Changes to a connection that is running are saved at once but apply the next time it connects. A saved password is tied to its server, so changing the server asks for the password again. If the saved passwords are in the encrypted file and it is locked, the change waits behind an **Unlock saved passwords** button on the Login tab.
 
@@ -102,11 +102,21 @@ With TOTP on, Irkki asks for a fresh code on every connect and never stores it. 
 
 ## Injected
 
-Choose **Injected** and paste an API token from Injected's **Account settings → API tokens**. Irkki uses Injected's documented REST and SSE API, so it never sees your account password. The server is `injected-irc.com:443`; the API URL `https://injected-irc.com/api/v1` is accepted too. If the live stream drops, Irkki reconnects and reloads what it missed from history. Use the GUI's **manage Injected networks** action or `/networks` in the TUI to create, edit, delete, connect, disconnect and reconnect remote network configurations. OTR private conversations work here with Irkki's own `/otr` (see [OTR](otr.md#injected)).
+Choose **Injected** and paste an API token from Injected's **Account settings → API tokens**. Irkki uses Injected's documented REST and SSE API, so it never sees your account password. The server is `injected-irc.com:443`; the API URL `https://injected-irc.com/api/v1` is accepted too. If the live stream drops, Irkki reconnects and reloads what it missed from history. You can manage the account's networks from Irkki (see [Injected networks](#injected-networks)). OTR private conversations work here with Irkki's own `/otr` (see [OTR](otr.md#injected)).
 
 Profiles saved by older versions for the browser-session transport are switched to the API on load. The old session token is dropped, so the next connect asks for an API token. Everything else (name, networks, buffer order, read markers) carries over.
 
 API tokens need `read` access to connect. Add `send` for messages, joins, typing, and shared read markers, and `manage` to change networks. A read-only token can browse chat; reading in Irkki does not move the account's shared read markers.
+
+### Injected networks
+
+On a connected Injected account the desktop client manages the account's networks in the **Networks** tab of Connections. `/networks` opens it and reads the list again. The right-click menu of the account in the sidebar has **Add network…**, **Networks…** and **Refresh networks**; the menu of each network under it has **Connect network**, **Disconnect network**, **Reconnect network**, **Edit network…** and **Remove network…**. The TUI has the same operations under `/networks`.
+
+These act on your Injected account, so every client sees them: **Disconnect** makes Injected leave the IRC network, and **Remove** deletes the network's settings there after a confirmation. Each network shows Injected's connection state, your nickname there and its last error, and the state follows the live event stream.
+
+The desktop editor offers name, server, port, TLS, accepting an invalid certificate, nickname, username, real name, server password, SASL username and password, connect automatically, auto-join channels and perform commands. Only the fields you change are sent. Injected never returns passwords or perform commands: a field marked **set** keeps what is stored while you leave it blank, typing replaces it, and a checkbox removes the stored commands. Changing the server, port or TLS setting may clear stored secrets.
+
+Without the `manage` scope the list is read-only and the controls are disabled. Create a token with `manage` access and reconnect with it.
 
 Injected's API lists every nick you've ever exchanged messages with, but not which conversations you left open. On connect Irkki lists all of them, the ones read most recently first, up to 384 buffers in total; if there are more, the server buffer says how many are left out, and `/query nick` opens one. A private conversation you closed with `/close` stays closed until one of you writes again, you run `/query`, or Irkki restarts.
 

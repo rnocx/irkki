@@ -215,7 +215,7 @@ All of these are editable in `/keybinds`, except `Alt+1` to `Alt+0`, which are f
 | `/search [from:nick] [in:#channel] [net:network] words` | Search saved chat history. See [Searching history](#searching-history) |
 | `/go [number\|name]` | Jump to a buffer by number or name, or back to the last one |
 | `/numbers [on\|off]` | Show or hide buffer numbers in the buffer list |
-| `/networks` | Manage Injected/soju networks or refresh bouncer networks |
+| `/networks` | Manage [Injected](connections.md#injected-networks) or soju networks, or refresh bouncer networks |
 | `/events on\|off` | Show or hide join, part and quit lines |
 | `/disconnect`, `/reconnect` | Manage the current network |
 | `//text` | Send a message that starts with a slash |
