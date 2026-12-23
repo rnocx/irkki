@@ -162,6 +162,38 @@ func (n *Network) newRelayClient(owns bool) *relayClient {
 	}}
 }
 
+// named gives a relay group its current name.
+func (n *Network) named(name, byName string) {
+	n.Profile.Name = name
+	if byName != "" {
+		n.formerID = n.Parent.ID + "/relay/" + byName
+	}
+}
+
+// FormerID is the ID an Injected network's group had while it was known by
+// name, so choices saved then still apply to it. Other networks have none.
+func (n *Network) FormerID() string { return n.formerID }
+
+// adoptSettings moves what was saved for a group under its name to the key it
+// has now, on disk too.
+func (n *Network) adoptSettings(from, to string) {
+	settings, ok := n.Profile.NetworkSettings[from]
+	if !ok {
+		return
+	}
+	n.Profile.SetBufferSettings(to, settings)
+	if !n.m.Persist {
+		return
+	}
+	repo, err := core.DefaultRepository()
+	if err == nil {
+		err = repo.SaveBufferSettings(n.ID, to, settings)
+	}
+	if err != nil {
+		n.Notice("Server", "Layout and read positions were not saved: "+err.Error())
+	}
+}
+
 // adopt reconnects a per-server network created in an earlier session.
 func (n *Network) adopt(child *Network) {
 	child.relayS = n.relayS
@@ -193,11 +225,19 @@ func (n *Network) relayGroup(b relay.Buffer) *Network {
 		return n
 	}
 	key := b.Local["plugin"] + ":" + server
+	// An Injected network is told apart by its ID, so renaming it keeps its
+	// group and everything saved for it. byName is what it was kept under.
+	byName := ""
+	if serverID := b.Local["server_id"]; serverID != "" && core.IsInjectedBackend(n.Profile.Backend) {
+		byName, key = key, "id:"+serverID
+	}
 	id := n.ID + "/relay/" + key
 	if n.m.dismissed[id] {
 		return nil
 	}
+	name := n.Profile.Name + " / " + server
 	if g := rs.groups[key]; g != nil {
+		g.named(name, byName)
 		return g
 	}
 	child := n.m.Network(id)
@@ -205,11 +245,16 @@ func (n *Network) relayGroup(b relay.Buffer) *Network {
 		if len(rs.groups) >= maxRelayGroups {
 			return n
 		}
-		p := core.Profile{ID: id, ParentID: n.ID, Name: n.Profile.Name + " / " + server, Backend: n.Profile.Backend, Nick: b.Local["nick"]}
-		p.SetBufferSettings("", n.Profile.BufferSettingsFor("relay:"+key))
+		p := core.Profile{ID: id, ParentID: n.ID, Name: name, Backend: n.Profile.Backend, Nick: b.Local["nick"]}
+		saved := "relay:" + key
+		if _, ok := n.Profile.NetworkSettings[saved]; !ok && byName != "" {
+			n.adoptSettings("relay:"+byName, saved)
+		}
+		p.SetBufferSettings("", n.Profile.BufferSettingsFor(saved))
 		child = n.m.Add(p)
 		child.Parent = n
 	}
+	child.named(name, byName)
 	n.adopt(child)
 	child.State.Nick = firstNonEmpty(b.Local["nick"], child.State.Nick)
 	child.Notice("Server", "Connected to "+server+" through "+n.Label())
@@ -341,7 +386,6 @@ func (n *Network) relayBuffer(b relay.Buffer, older bool) {
 			c.forget(old.target)
 		}
 	}
-	moved, was := rs.bindings[b.ID]
 	if c, ok := group.Client.(*relayClient); ok {
 		c.bind(target, b)
 	}
@@ -351,9 +395,6 @@ func (n *Network) relayBuffer(b relay.Buffer, older bool) {
 			rs.servers = map[string]*Network{}
 		}
 		rs.servers[id] = group
-	}
-	if was && moved.net != group && rs.manager != nil {
-		n.leaveGroup(moved)
 	}
 	rs.names.Store(b.ID, relayName{group.Profile.ID, target})
 	if nick := b.Local["nick"]; nick != "" {
@@ -423,7 +464,7 @@ func (n *Network) relayResponse(r relay.Response) {
 		return
 	}
 	switch r.Type {
-	case "network-state", "network-removed", "networks-changed":
+	case "network-state", "network-removed", "networks-changed", "networks-listed":
 		n.injectedResponse(r)
 	case "version":
 		var body struct {

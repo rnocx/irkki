@@ -63,6 +63,8 @@ type Network struct {
 	NeedTOTP bool
 	// Away is our own away state, as far as the server told us.
 	Away bool
+	// formerID is set on the groups of an Injected account; see FormerID.
+	formerID string
 	// UpstreamState is the state a bouncer reported for a child network.
 	UpstreamState string
 	// RetryAt is when the pending reconnect fires, for a countdown. It is

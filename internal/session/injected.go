@@ -10,8 +10,8 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 
-	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/injected"
 	"github.com/rnocx/irkki/internal/relay"
 )
@@ -157,6 +157,11 @@ func (rs *relayState) readInjected() {
 				owner.Notice("Server", "Injected: could not list networks: "+err.Error())
 			default:
 				rs.nets.list, rs.nets.loaded, rs.nets.err = list, true, ""
+				for _, network := range list {
+					if child := rs.servers[network.ID]; child != nil && network.State.Status != "" {
+						child.UpstreamState = network.State.Status
+					}
+				}
 			}
 			for _, done := range waiting {
 				done(err)
@@ -272,6 +277,13 @@ func (n *Network) injectedResponse(r relay.Response) {
 		}
 		return
 	}
+	if r.Type == "networks-listed" {
+		var ids []string
+		if json.Unmarshal(r.Body, &ids) == nil {
+			n.dropUnlisted(ids)
+		}
+		return
+	}
 	var update injected.NetworkUpdate
 	if json.Unmarshal(r.Body, &update) != nil || update.ID == "" {
 		return
@@ -307,24 +319,50 @@ func (n *Network) injectedResponse(r relay.Response) {
 	}
 }
 
-// leaveGroup takes a buffer out of the group it was in before its network was
-// renamed, and drops the group once nothing is left in it.
-func (n *Network) leaveGroup(old *binding) {
-	rs, g := n.relayS, old.net
-	if old.target != "Server" {
-		g.State.Buffers = slices.DeleteFunc(g.State.Buffers, func(b *core.Buffer) bool {
-			return g.State.Roster.Same(b.Name, old.target)
-		})
-	}
-	if c, ok := g.Client.(*relayClient); ok {
-		c.forget(old.target)
-	}
-	for _, b := range rs.bindings {
-		if b.net == g {
-			return
+// dropUnlisted removes the groups of networks the account no longer has, such
+// as one removed on Injected's website while Irkki was not connected.
+func (n *Network) dropUnlisted(ids []string) {
+	owner := n.relayS.owner
+	prefix := owner.ID + "/relay/id:"
+	for _, child := range owner.m.Children(owner) {
+		if id, ok := strings.CutPrefix(child.ID, prefix); ok && !slices.Contains(ids, id) {
+			n.dropGroup(child)
 		}
 	}
-	n.dropGroup(g)
+}
+
+// UpstreamStatus is the state Injected reports for the network of this group,
+// in lower case. It is unknown for every other network, and while the account
+// is not connected, when Phase says what there is to say.
+func (n *Network) UpstreamStatus() (string, bool) {
+	rs := n.injectedState()
+	if rs == nil || rs.owner == n || !n.Ready || n.UpstreamState == "" {
+		return "", false
+	}
+	return strings.ToLower(n.UpstreamState), true
+}
+
+// StatusText is the line that describes the network: Status, unless Injected
+// does not hold a connection for it.
+func (n *Network) StatusText() string {
+	if status, ok := n.UpstreamStatus(); ok && status != "connected" {
+		return strings.ToUpper(status[:1]) + status[1:] + " on Injected"
+	}
+	return n.Status
+}
+
+// NetworkActions are the actions that apply to a network in the state Injected
+// reports. All of them do while the state is unknown.
+func NetworkActions(status string) []NetworkAction {
+	switch strings.ToLower(status) {
+	case "":
+		return []NetworkAction{NetworkConnect, NetworkDisconnect, NetworkReconnect}
+	case "connected":
+		return []NetworkAction{NetworkDisconnect, NetworkReconnect}
+	case "connecting", "reconnecting", "registering":
+		return []NetworkAction{NetworkDisconnect}
+	}
+	return []NetworkAction{NetworkConnect}
 }
 
 // dropGroup removes the group of a network that is gone. A later network of

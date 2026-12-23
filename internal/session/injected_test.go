@@ -163,7 +163,7 @@ func connectInjected(t *testing.T, scopes ...string) (*Manager, *Network, *injec
 		srv.Close()
 	})
 	locked(t, m, "both networks", func() bool {
-		a, b := m.Network("i1/relay/irc:Libera"), m.Network("i1/relay/irc:OFTC")
+		a, b := m.Network("i1/relay/id:1"), m.Network("i1/relay/id:2")
 		if a == nil || b == nil {
 			return false
 		}
@@ -203,7 +203,7 @@ func TestInjectedNetworkManagement(t *testing.T) {
 	}
 	m.Lock()
 	list := n.InjectedNetworks()
-	if !list.Loaded || len(list.Networks) != 2 || list.Networks[0].Child != m.Network("i1/relay/irc:Libera") || !list.Networks[0].HasPassword {
+	if !list.Loaded || len(list.Networks) != 2 || list.Networks[0].Child != m.Network("i1/relay/id:1") || !list.Networks[0].HasPassword {
 		t.Fatalf("list: %+v", list)
 	}
 	m.Unlock()
@@ -220,7 +220,7 @@ func TestInjectedNetworkManagement(t *testing.T) {
 		return x.State.Status == "connected" && x.State.LastError == ""
 	})
 
-	// A rename moves the group, and leaves none behind.
+	// A rename keeps the group under its new name.
 	m.Lock()
 	x, _ := n.InjectedNetwork("1")
 	m.Unlock()
@@ -235,13 +235,9 @@ func TestInjectedNetworkManagement(t *testing.T) {
 	}
 	f.mu.Unlock()
 	locked(t, m, "renamed group", func() bool {
-		g := m.Network("i1/relay/irc:Freenode")
-		if g == nil || m.Network("i1/relay/irc:Libera") != nil || !slices.Contains(g.AllBuffers(), "#go1") {
-			return false
-		}
-		id, _ := g.InjectedID()
+		g := m.Network("i1/relay/id:1")
 		x, _ := n.InjectedNetwork("1")
-		return id == "1" && x.Name == "Freenode" && x.Child == g
+		return g.Label() == "Injected / Freenode" && x.Name == "Freenode" && x.Child == g && len(m.Children(n)) == 2
 	})
 
 	// A new network appears as a group.
@@ -252,7 +248,7 @@ func TestInjectedNetworkManagement(t *testing.T) {
 	}
 	locked(t, m, "new group", func() bool {
 		x, ok := n.InjectedNetwork("3")
-		return ok && x.Child != nil && x.Child == m.Network("i1/relay/irc:Rizon") && slices.Contains(x.Child.AllBuffers(), "#go3")
+		return ok && x.Child != nil && x.Child == m.Network("i1/relay/id:3") && slices.Contains(x.Child.AllBuffers(), "#go3")
 	})
 
 	for _, action := range []NetworkAction{NetworkConnect, NetworkDisconnect, NetworkReconnect} {
@@ -267,7 +263,7 @@ func TestInjectedNetworkManagement(t *testing.T) {
 	}
 	locked(t, m, "removed group", func() bool {
 		_, listed := n.InjectedNetwork("3")
-		return !listed && m.Network("i1/relay/irc:Rizon") == nil
+		return !listed && m.Network("i1/relay/id:3") == nil
 	})
 	err := run(t, m, func(done func(error)) {
 		n.SaveInjected(injected.Network{Name: "Rizon", Host: "down.example", Port: 6697, Nickname: "me"}, done)
@@ -276,7 +272,7 @@ func TestInjectedNetworkManagement(t *testing.T) {
 	if !errors.As(err, &saved) {
 		t.Fatalf("saved but failed: %v", err)
 	}
-	locked(t, m, "group again", func() bool { return m.Network("i1/relay/irc:Rizon") != nil })
+	locked(t, m, "group again", func() bool { return m.Network("i1/relay/id:3") != nil })
 
 	f.mu.Lock()
 	want := []string{"PATCH /networks/1", "POST /networks", "POST /networks/2/connect", "POST /networks/2/disconnect", "POST /networks/2/reconnect", "DELETE /networks/3", "POST /networks"}
@@ -317,8 +313,198 @@ func TestInjectedWithoutManageScope(t *testing.T) {
 	}
 	m.Lock()
 	n.Disconnect()
-	if n.HasInjectedNetworks() || m.Network("i1/relay/irc:Libera").HasInjectedNetworks() {
+	if n.HasInjectedNetworks() || m.Network("i1/relay/id:1").HasInjectedNetworks() {
 		t.Error("manageable while offline")
 	}
 	m.Unlock()
+}
+
+// website changes the fake's networks as someone on the website would.
+func (f *injectedFake) website(change func()) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	change()
+}
+
+func saveInjectedProfile(t *testing.T, p core.Profile) {
+	t.Helper()
+	if err := core.SaveProfiles([]core.Profile{p}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func savedSettings(t *testing.T, network string) core.BufferSettings {
+	t.Helper()
+	repo, err := core.DefaultRepository()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, ok := repo.LoadBufferSettings("i1", network)
+	if !ok {
+		t.Fatal("profile not saved")
+	}
+	return s
+}
+
+func TestInjectedRenameKeepsSettings(t *testing.T) {
+	m, n, f := connectInjected(t, "read", "send", "manage")
+	m.Lock()
+	p := n.Profile
+	m.Unlock()
+	saveInjectedProfile(t, p)
+	removed := 0
+	m.Lock()
+	m.Persist = true
+	m.OnNetworkRemoved = func(*Network) { removed++ }
+	g := m.Network("i1/relay/id:1")
+	g.SetFlag("#go1", core.FlagMute, true)
+	g.Open("alice")
+	g.SetHidden("alice", true)
+	g.flush()
+	m.SetViewing(g, "#go1")
+	m.Unlock()
+
+	// Renamed on the website, then Refresh.
+	f.website(func() { f.nets[0]["name"] = "Freenode" })
+	if err := run(t, m, n.RefreshInjected); err != nil {
+		t.Fatal(err)
+	}
+	locked(t, m, "new name", func() bool { return g.Label() == "Injected / Freenode" })
+	m.Lock()
+	viewing, buffer := m.Viewing()
+	if m.Network("i1/relay/id:1") != g || viewing != g || buffer != "#go1" || removed != 0 {
+		t.Errorf("group replaced: viewing %v %q, removed %d", viewing == g, buffer, removed)
+	}
+	if !g.Muted("#go1") || !g.IsHidden("alice") {
+		t.Error("settings lost")
+	}
+	if former := g.FormerID(); former != "i1/relay/irc:Freenode" {
+		t.Errorf("former ID %q", former)
+	}
+	g.SetFlag("#go1", core.FlagHideEvents, true)
+	g.flush()
+	n.Disconnect()
+	m.Unlock()
+	if s := savedSettings(t, "relay:id:1"); !s.Muted["#go1"] || !s.Quiet["#go1"] || !s.Hidden["alice"] {
+		t.Errorf("saved: %+v", s)
+	}
+
+	// Renamed again while Irkki was closed.
+	f.website(func() { f.nets[0]["name"] = "OtherName" })
+	repo, err := core.DefaultRepository()
+	if err != nil {
+		t.Fatal(err)
+	}
+	profiles, err := repo.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	later := NewManager()
+	later.Lock()
+	again := later.Connect(profiles[0], "inj_pat_test", "")
+	later.Unlock()
+	t.Cleanup(func() { later.Lock(); again.Disconnect(); later.Unlock() })
+	locked(t, later, "settings after a restart", func() bool {
+		g := later.Network("i1/relay/id:1")
+		return g != nil && g.Label() == "Injected / OtherName" && g.Muted("#go1") && g.Quiet("#go1")
+	})
+}
+
+func TestInjectedSettingsSavedByNameAreAdopted(t *testing.T) {
+	// connectInjected chooses the config directory, so the profile is given
+	// to a second connection.
+	m, n, _ := connectInjected(t, "read")
+	m.Lock()
+	p := n.Profile
+	n.Disconnect()
+	m.Unlock()
+	p.NetworkSettings = map[string]core.BufferSettings{"relay:irc:Libera": {Muted: map[string]bool{"#go1": true}}}
+	saveInjectedProfile(t, p)
+	later := NewManager()
+	later.Persist = true
+	later.Lock()
+	again := later.Connect(p, "inj_pat_test", "")
+	later.Unlock()
+	t.Cleanup(func() { later.Lock(); again.Disconnect(); later.Unlock() })
+	locked(t, later, "adopted settings", func() bool {
+		g := later.Network("i1/relay/id:1")
+		return g != nil && g.Muted("#go1")
+	})
+	if s := savedSettings(t, "relay:id:1"); !s.Muted["#go1"] {
+		t.Errorf("not written under the new key: %+v", s)
+	}
+}
+
+func TestInjectedWebsiteChanges(t *testing.T) {
+	m, n, f := connectInjected(t, "read", "send", "manage")
+	f.website(func() { f.nets = append(f.nets, fakeNetwork("5", "Rizon")) })
+	if err := run(t, m, n.RefreshInjected); err != nil {
+		t.Fatal(err)
+	}
+	locked(t, m, "added group", func() bool { return m.Network("i1/relay/id:5") != nil })
+	f.website(func() { f.nets = f.nets[:2] })
+	if err := run(t, m, n.RefreshInjected); err != nil {
+		t.Fatal(err)
+	}
+	locked(t, m, "removed group", func() bool { return m.Network("i1/relay/id:5") == nil })
+
+	// Removed while not connected.
+	m.Lock()
+	p := n.Profile
+	n.Disconnect()
+	m.Unlock()
+	f.website(func() { f.nets = f.nets[:1] })
+	m.Lock()
+	m.Connect(p, "inj_pat_test", "")
+	m.Unlock()
+	locked(t, m, "stale group dropped", func() bool {
+		g := m.Network("i1/relay/id:1")
+		return g.Ready && m.Network("i1/relay/id:2") == nil && len(m.Children(n)) == 1
+	})
+}
+
+func TestInjectedUpstreamStatus(t *testing.T) {
+	m, n, f := connectInjected(t, "read", "send", "manage")
+	var g *Network
+	locked(t, m, "state", func() bool {
+		g = m.Network("i1/relay/id:1")
+		status, ok := g.UpstreamStatus()
+		return ok && status == "connected"
+	})
+	for _, status := range []string{"disconnected", "connecting", "error", "connected"} {
+		f.emit("connection-state", map[string]any{"serverId": "1", "status": status})
+		locked(t, m, status, func() bool {
+			got, ok := g.UpstreamStatus()
+			want := g.Status
+			if status != "connected" {
+				want = strings.ToUpper(status[:1]) + status[1:] + " on Injected"
+			}
+			return ok && got == status && g.StatusText() == want
+		})
+	}
+	m.Lock()
+	defer m.Unlock()
+	if _, ok := n.UpstreamStatus(); ok {
+		t.Error("the account has no upstream status")
+	}
+	n.Disconnect()
+	if _, ok := g.UpstreamStatus(); ok {
+		t.Error("upstream status while the account is offline")
+	}
+}
+
+func TestNetworkActions(t *testing.T) {
+	for status, want := range map[string]string{
+		"connected": "disconnect reconnect", "Disconnected": "connect", "error": "connect",
+		"connecting": "disconnect", "reconnecting": "disconnect", "registering": "disconnect",
+		"": "connect disconnect reconnect",
+	} {
+		var got []string
+		for _, action := range NetworkActions(status) {
+			got = append(got, string(action))
+		}
+		if strings.Join(got, " ") != want {
+			t.Errorf("%q: %v", status, got)
+		}
+	}
 }
