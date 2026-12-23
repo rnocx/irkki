@@ -1,18 +1,22 @@
 package injected
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/irc"
 	"github.com/rnocx/irkki/internal/relay"
 )
@@ -112,6 +116,9 @@ func (c *Client) ListNetworks(ctx context.Context) ([]Network, error) {
 	var response struct {
 		Networks []Network `json:"networks"`
 	}
+	c.mu.Lock()
+	generation := c.generation
+	c.mu.Unlock()
 	if err := c.api.request(ctx, http.MethodGet, "/api/v1/networks", nil, &response); err != nil {
 		return nil, err
 	}
@@ -121,7 +128,124 @@ func (c *Client) ListNetworks(ctx context.Context) ([]Network, error) {
 	for i := range response.Networks {
 		response.Networks[i].original = networkFields(response.Networks[i])
 	}
+	c.applyNetworks(response.Networks, generation)
 	return response.Networks, nil
+}
+
+// listedNetworks tells the frontend which networks the account has, so it can
+// drop what it still shows for any other. The caller holds c.mu.
+func (c *Client) listedNetworks() relay.Response {
+	ids := slices.Sorted(maps.Keys(c.servers))
+	return wireResponse("networks-listed", 0, ids, "")
+}
+
+// applyNetworks brings the session's networks and buffers in step with a list
+// just read. A list requested before a later change here is left alone.
+func (c *Client) applyNetworks(list []Network, generation int) {
+	c.mu.Lock()
+	if !c.syncReady || generation != c.generation {
+		c.mu.Unlock()
+		return
+	}
+	listed := map[string]bool{}
+	for _, network := range list {
+		listed[network.ID] = true
+	}
+	changed := false
+	for id := range c.servers {
+		if !listed[id] {
+			c.removeNetwork(id)
+			changed = true
+		}
+	}
+	var update []Network
+	for _, network := range list {
+		if raw, ok := c.servers[network.ID]; network.ID != "" && (!ok || !sameSettings(raw, network) || c.mislabelled(network.ID)) {
+			// Nickname changes are the event stream's to report.
+			if nick := c.nicks[network.ID]; nick != "" {
+				network.State.Nickname = nick
+			}
+			update = append(update, network)
+		}
+	}
+	c.mu.Unlock()
+	for _, network := range update {
+		c.registerNetwork(network)
+	}
+	if !changed && len(update) == 0 {
+		return
+	}
+	// A new or removed name can change how networks that share one are told
+	// apart.
+	var stale []Network
+	c.mu.Lock()
+	for id, raw := range c.servers {
+		var network Network
+		if c.mislabelled(id) && json.Unmarshal(raw, &network) == nil {
+			network.State.Nickname = c.nicks[id]
+			stale = append(stale, network)
+		}
+	}
+	c.mu.Unlock()
+	for _, network := range stale {
+		c.registerNetwork(network)
+	}
+	c.mu.Lock()
+	c.queue(c.listedNetworks())
+	c.queue(networksChanged())
+	c.mu.Unlock()
+}
+
+// mislabelled reports whether a network's buffers carry an old name. The
+// caller holds c.mu.
+func (c *Client) mislabelled(id string) bool {
+	b := c.buffers[c.keys[id+"\x00@status"]]
+	return b != nil && b.wire.Local["server"] != c.serverName(id)
+}
+
+// sameSettings compares everything about a network but its live state.
+func sameSettings(raw json.RawMessage, network Network) bool {
+	var old Network
+	if json.Unmarshal(raw, &old) != nil {
+		return false
+	}
+	old.State, network.State = NetworkState{}, NetworkState{}
+	network.Password, network.SASLPassword = "", ""
+	a, _ := json.Marshal(old)
+	b, _ := json.Marshal(network)
+	return bytes.Equal(a, b)
+}
+
+// moved reports whether a connection-state event names a server address other
+// than the one listed. The caller holds c.mu.
+func (c *Client) moved(server string, v map[string]json.RawMessage) bool {
+	var old Network
+	if json.Unmarshal(c.servers[server], &old) != nil {
+		return false
+	}
+	var port int
+	var ssl bool
+	host := str(v, "host")
+	return host != "" && host != old.Host ||
+		json.Unmarshal(v["port"], &port) == nil && port != 0 && port != old.Port ||
+		len(v["ssl"]) > 0 && json.Unmarshal(v["ssl"], &ssl) == nil && ssl != old.SSL
+}
+
+// refreshNetworks reads the list again when the API has nothing better to do,
+// and applies it. Requests made while one is under way share it.
+func (c *Client) refreshNetworks() {
+	if !c.refreshing.CompareAndSwap(false, true) {
+		return
+	}
+	go func() {
+		defer c.refreshing.Store(false)
+		if c.api.waitBackground(c.ctx) != nil {
+			return
+		}
+		if _, err := c.ListNetworks(c.ctx); err != nil && c.ctx.Err() == nil {
+			core.Debugf("injected: could not refresh networks: %v", err)
+		}
+	}()
 }
 
 func (c *Client) SaveNetwork(ctx context.Context, network Network) error {
@@ -233,7 +357,7 @@ type apiClient struct {
 	busy           int
 	nextBackground time.Time
 	// Zero means the defaults for the event stream; tests shorten them.
-	retryBase, idle time.Duration
+	retryBase, idle, listEvery time.Duration
 }
 
 // apiError keeps the HTTP status so callers can tell rejected credentials from

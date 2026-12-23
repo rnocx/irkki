@@ -115,6 +115,7 @@ func ConnectAPI(ctx context.Context, cfg relay.Config) (*Client, error) {
 
 func (c *Client) hydrateAPI() {
 	c.mu.Lock()
+	c.queue(c.listedNetworks())
 	servers := make([]string, 0, len(c.servers))
 	for server := range c.servers {
 		servers = append(servers, server)

@@ -20,9 +20,14 @@ type echoRecord struct {
 type Client struct {
 	// Set once the server is seen sending timestamps as ISO 8601 strings, so
 	// read markers are written back in the same form.
-	stringTimes  atomic.Bool
-	accountName  string
-	discovering  map[string]bool
+	stringTimes atomic.Bool
+	accountName string
+	discovering map[string]bool
+	// generation counts changes to servers, so an older list is not applied
+	// over a newer change.
+	generation   int
+	refreshing   atomic.Bool
+	gone         map[string]bool // networks removed this session
 	apiHydrating bool
 	apiPending   []apiEvent
 	historyMu    sync.Mutex

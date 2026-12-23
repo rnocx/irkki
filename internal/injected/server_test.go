@@ -51,6 +51,10 @@ type fakeInjected struct {
 	remaining string
 	asked     []string // targets of the history requests
 	revoked   bool
+	// edit changes a network as the website would; listEvery shortens the
+	// periodic read of the list.
+	edit      func(id string, network map[string]any)
+	listEvery time.Duration
 }
 
 type fakeMessage struct {
@@ -92,7 +96,7 @@ func (f *fakeInjected) id(id string) any {
 }
 
 func (f *fakeInjected) network(id string) map[string]any {
-	return map[string]any{
+	network := map[string]any{
 		"id": f.id(id), "name": "Libera", "host": "irc.libera.chat", "port": 6697, "ssl": true, "acceptInvalidCert": false,
 		"nickname": "me", "username": "me", "realname": "Me", "saslUsername": nil, "hasPassword": false, "hasSaslPassword": false,
 		"autoConnect": true, "autoJoinChannels": []string{"#go"}, "performCommandCount": 0, "keepNick": false, "bouncer": false,
@@ -100,6 +104,10 @@ func (f *fakeInjected) network(id string) map[string]any {
 		"state":           map[string]any{"status": "connected", "nickname": cmp.Or(f.nick, "me_"), "modes": "i", "isOper": false, "channelCount": 1, "lastError": nil},
 		"addedLater":      map[string]any{"ignore": true},
 	}
+	if f.edit != nil {
+		f.edit(id, network)
+	}
+	return network
 }
 
 func (f *fakeInjected) fail(w http.ResponseWriter, status int, code string) {
@@ -415,6 +423,7 @@ func startFake(t *testing.T, f *fakeInjected) (*Client, *frontend) {
 	}
 	c.api.paced = f.paced
 	c.api.retryBase = 5 * time.Millisecond
+	c.api.listEvery = f.listEvery
 	w := &frontend{t: t, buffers: map[string]relay.Buffer{}, lines: map[relay.ID][]relay.Line{}, closed: map[string]bool{}}
 	events := make(chan relay.Event, 64)
 	done := make(chan struct{})

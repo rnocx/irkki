@@ -36,6 +36,9 @@ const (
 	maxEventBytes = 16 << 20
 	// streamBusyWait is the least wait when all five streams are taken.
 	streamBusyWait = 5 * time.Second
+	// networkListEvery is how often the network list is read again. No event
+	// reports a change made elsewhere, such as a rename on the website.
+	networkListEvery = 5 * time.Minute
 )
 
 var errSyncOverflow = errors.New("Injected initial sync exceeded the event buffer; reconnect to resync")
@@ -271,8 +274,16 @@ func (c *Client) notice(server, text string) {
 // syncLoop loads the initial state, then fills the gap after each reconnect.
 func (c *Client) syncLoop(resync <-chan struct{}) {
 	c.hydrateAPI()
+	every := c.api.listEvery
+	if every <= 0 {
+		every = networkListEvery
+	}
+	list := time.NewTicker(every)
+	defer list.Stop()
 	for {
 		select {
+		case <-list.C:
+			c.refreshNetworks()
 		case <-c.ctx.Done():
 			return
 		case <-c.done:
@@ -501,6 +512,14 @@ func (c *Client) sortLines(b *buffer) {
 
 // removeNetwork drops a network and its buffers. The caller holds c.mu.
 func (c *Client) removeNetwork(id string) {
+	if _, ok := c.servers[id]; !ok {
+		return
+	}
+	c.generation++
+	if c.gone == nil {
+		c.gone = map[string]bool{}
+	}
+	c.gone[id] = true
 	delete(c.servers, id)
 	delete(c.nicks, id)
 	for _, b := range c.buffers {

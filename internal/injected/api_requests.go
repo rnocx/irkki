@@ -259,6 +259,8 @@ func (c *Client) registerNetwork(n Network) {
 		return
 	}
 	c.servers[n.ID] = data
+	c.generation++
+	delete(c.gone, n.ID)
 	nick := n.State.Nickname
 	if nick == "" {
 		nick = n.Nickname

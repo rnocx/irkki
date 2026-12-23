@@ -30,6 +30,10 @@ func (c *Client) open(server, target string) *buffer {
 	if id, ok := c.keys[key]; ok {
 		return c.buffers[id]
 	}
+	// Loading that was under way for a removed network must not bring it back.
+	if c.gone[server] {
+		return nil
+	}
 	if len(c.buffers) >= 512 {
 		return nil
 	}
@@ -339,6 +343,9 @@ func (c *Client) handle(name string, raw json.RawMessage) {
 	}
 	switch name {
 	case "irc:event:connection-state":
+		if c.api != nil && c.moved(server, v) {
+			c.refreshNetworks()
+		}
 		if nick := str(v, "nickname"); nick != "" {
 			if previous := c.nicks[server]; previous != "" && fold(previous) != fold(nick) {
 				c.otrNick(server, previous, nick)
