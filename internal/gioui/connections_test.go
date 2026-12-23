@@ -66,7 +66,7 @@ func TestConnListGroupsAndFilters(t *testing.T) {
 		return strings.Join(out, ",")
 	}
 	act, sav := a.connRows()
-	if got := names(act); got != "Libera,OFTC,Snoonet,EFnet,Home soju,WeeChat relay" {
+	if got := names(act); got != "Libera,OFTC,Snoonet,EFnet,Home soju,WeeChat relay,Injected" {
 		t.Errorf("active: %s", got)
 	}
 	if sav != nil {
@@ -92,7 +92,7 @@ func TestConnListGroupsAndFilters(t *testing.T) {
 		}
 	}
 	a.connect.filter.SetText("")
-	if conn, saved := a.connCounts(); conn != 4 || saved != 2 {
+	if conn, saved := a.connCounts(); conn != 5 || saved != 2 {
 		t.Errorf("counts: %d connected, %d saved", conn, saved)
 	}
 }

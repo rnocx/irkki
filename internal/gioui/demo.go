@@ -4,16 +4,20 @@ package gioui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
 	"os"
+	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/history"
+	"github.com/rnocx/irkki/internal/injected"
 	"github.com/rnocx/irkki/internal/irc"
 	"github.com/rnocx/irkki/internal/otr"
 	"github.com/rnocx/irkki/internal/preview"
@@ -151,6 +155,7 @@ func (a *App) loadDemo() {
 	libera.LastSpoke["emma"] = now
 	libera.State.Roster.Apply(irc.Message{Command: "AWAY", Prefix: "Kai!k@h", Params: []string{"lunch"}}, "alex")
 	a.loadDemoBouncers(at, nil)
+	a.loadDemoInjected()
 	a.previewer = demoPreviewer{}
 	a.catchUp = catchSettings{enabled: true}
 	if os.Getenv("IRKKI_GIO_DEMO_OTR") != "" {
@@ -259,6 +264,49 @@ func (a *App) loadDemoBouncers(at func(int, int) time.Time, _ any) {
 	pm := child(relayRoot, "relay/irc:libera", "libera", "connected", true)
 	line(pm, "NickServ", 5, 0, "NickServ", "You are now identified for alex.", false)
 }
+
+// loadDemoInjected adds an Injected account with two networks, whose manager
+// is a list in memory.
+func (a *App) loadDemoInjected() {
+	root := a.netOf(a.mgr.Add(core.Profile{ID: "demo-injected", Name: "Injected", Address: "injected-irc.com:443", Nick: "alex", Backend: "injected-api"}))
+	root.Ready, root.Status = true, "Connected · Injected"
+	root.Notice("Server", "Connected to Injected")
+	groups := map[string]*session.Network{}
+	group := func(id, name, state, buffer, line string) {
+		p := core.Profile{ID: root.ID + "/relay/irc:" + name, ParentID: root.ID, Name: "Injected / " + name, Nick: "alex", Backend: "injected-api"}
+		c := a.netOf(a.mgr.Add(p))
+		c.Parent, c.State.Nick, c.Ready = root.Network, "alex", true
+		c.Status, c.UpstreamState = "Connected · "+c.Label(), state
+		c.State.Buffer(buffer).Add(core.Entry{Text: line, At: time.Now().Add(-20 * time.Minute)})
+		groups[id] = c.Network
+	}
+	group("1", "Ergo", "connected", "#ergo", "<dan> the new release is out")
+	group("2", "tilde", "disconnected", "#meta", "<ben> back tomorrow")
+	root.ShowInjected(&demoInjected{list: []injected.Network{
+		{ID: "1", Name: "Ergo", Host: "irc.ergo.chat", Port: 6697, SSL: true, Nickname: "alex", SASLUsername: "alex", HasSASLPassword: true, AutoConnect: true, AutoJoinChannels: []string{"#ergo"}, PerformCommandCount: 2, State: injected.NetworkState{Status: "connected", Nickname: "alex"}},
+		{ID: "2", Name: "tilde", Host: "irc.tilde.chat", Port: 6697, SSL: true, Nickname: "alex_t", HasPassword: true, State: injected.NetworkState{Status: "disconnected", LastError: "Closing link: ping timeout"}},
+	}}, groups)
+}
+
+// demoInjected stands in for the Injected API.
+type demoInjected struct {
+	mu   sync.Mutex
+	list []injected.Network
+}
+
+func (d *demoInjected) ListNetworks(context.Context) ([]injected.Network, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return slices.Clone(d.list), nil
+}
+
+var errDemo = errors.New("the demo has no server")
+
+func (d *demoInjected) SaveNetwork(context.Context, injected.Network) error { return errDemo }
+func (d *demoInjected) DeleteNetwork(context.Context, string) error         { return errDemo }
+func (d *demoInjected) ConnectNetwork(context.Context, string) error        { return errDemo }
+func (d *demoInjected) DisconnectNetwork(context.Context, string) error     { return errDemo }
+func (d *demoInjected) ReconnectNetwork(context.Context, string) error      { return errDemo }
 
 // demoSearch stands in for the saved log: it greps what the demo holds.
 func (a *App) demoSearch(spec core.SearchSpec, _ []core.SearchNet) ([]core.SearchHit, error) {
@@ -378,6 +426,18 @@ func (a *App) demoConnections(what string) {
 			a.openUpstreamEditor(soju, "3")
 		case "remove":
 			a.confirmRemoveUpstream(soju, "3")
+		}
+	}
+	if d := os.Getenv("IRKKI_GIO_DEMO_INJECTED"); d != "" {
+		// The add, edit or remove dialog of an Injected network.
+		root := a.netOf(a.mgr.Network("demo-injected"))
+		switch d {
+		case "add":
+			a.openInjectedEditor(root, "")
+		case "edit":
+			a.openInjectedEditor(root, "1")
+		case "remove":
+			a.confirmRemoveInjected(root, "2")
 		}
 	}
 	if os.Getenv("IRKKI_GIO_DEMO_CONNERR") != "" {

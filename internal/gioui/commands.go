@@ -352,7 +352,7 @@ func (a *App) runCommand(inv command.Invocation) {
 			root = a.netOf(n.Parent)
 		}
 		root.Discover()
-		if root.BouncerKind() != "" && root.Listed() {
+		if (root.BouncerKind() != "" || root.HasInjectedNetworks()) && root.Listed() {
 			a.openNetworks(root)
 		}
 	case "/vault":

@@ -19,7 +19,7 @@ import (
 
 // hasNetworks reports whether the profile serves other networks.
 func (a *App) hasNetworks(r connRow) bool {
-	if k := connKinds[kindOf(r.p)]; k.bouncer != "" || k.backend == "weechat" {
+	if k := connKinds[kindOf(r.p)]; k.bouncer != "" || k.backend == "weechat" || injectedProfile(r.p) {
 		return true
 	}
 	return r.n != nil && r.n.BouncerKind() != ""
@@ -39,6 +39,9 @@ func (a *App) openNetworks(root *network) {
 	a.selectConn(root.ID)
 	a.connect.tab = tabNetworks
 	a.connect.body.ScrollTo(0)
+	if root.HasInjectedNetworks() {
+		root.RefreshInjected(nil)
+	}
 }
 
 // bouncerMenu is what the menu of a sidebar network header adds for a bouncer
@@ -105,6 +108,9 @@ func upstreamAddress(u session.Upstream) string {
 }
 
 func (a *App) networkItems(r connRow) []layout.Widget {
+	if injectedProfile(r.p) {
+		return a.injectedItems(r)
+	}
 	kind := connKinds[kindOf(r.p)].bouncer
 	var list []session.Upstream
 	online := false
@@ -350,8 +356,14 @@ func (a *App) confirmRemoveUpstream(root *network, id string) {
 }
 
 // upstreamDone closes the dialog when soju accepted the change and shows its
-// refusal in it otherwise. A dialog closed meanwhile gets a notice instead.
+// refusal in it otherwise.
 func (a *App) upstreamDone(d *dialogState, retry func()) func(error) {
+	return a.networkDone("soju network", d, retry)
+}
+
+// networkDone is the answer to a dialog that changes a network. A dialog
+// closed meanwhile gets a notice instead.
+func (a *App) networkDone(title string, d *dialogState, retry func()) func(error) {
 	return func(err error) {
 		switch {
 		case err == nil:
@@ -362,7 +374,7 @@ func (a *App) upstreamDone(d *dialogState, retry func()) func(error) {
 			retry()
 			d.err = err.Error()
 		default:
-			a.showNotice("soju network", err.Error())
+			a.showNotice(title, err.Error())
 		}
 	}
 }

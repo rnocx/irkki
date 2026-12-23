@@ -214,9 +214,16 @@ func (a *App) openNetworkContext(n *network) {
 		items = append(items, menuItem{label: toggle, run: func() { n.collapsed = !n.collapsed }})
 	}
 	items = append(items, a.bouncerMenu(n)...)
+	items = append(items, a.injectedMenu(n)...)
+	// A network of an Injected account has no connection of its own here: the
+	// entries above tell Injected what to do with it.
+	if !(n.Parent != nil && n.HasInjectedNetworks()) {
+		items = append(items,
+			menuItem{label: "Reconnect", run: func() { a.connectSaved(n) }},
+			menuItem{label: "Disconnect", run: func() { a.disconnect(n) }},
+		)
+	}
 	items = append(items,
-		menuItem{label: "Reconnect", run: func() { a.connectSaved(n) }},
-		menuItem{label: "Disconnect", run: func() { a.disconnect(n) }},
 		menuItem{label: "Network status", rule: true, run: func() { a.selectBuffer(n, "Server"); a.runLine("/netstatus") }},
 		menuItem{label: "Connection settings…", run: func() { a.openConnect(n.Profile.ID) }},
 	)

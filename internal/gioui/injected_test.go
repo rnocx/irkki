@@ -1,0 +1,129 @@
+//go:build cgo && !ci
+
+package gioui
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/rnocx/irkki/internal/injected"
+	"github.com/rnocx/irkki/internal/session"
+)
+
+type readOnlyInjected struct{ demoInjected }
+
+func (*readOnlyInjected) APIScopeAllowed(scope string) bool { return scope == "read" }
+
+func TestInjectedNetworkMenusAndTab(t *testing.T) {
+	a := demoApp(t)
+	a.mgr.Lock()
+	defer a.mgr.Unlock()
+	root := a.netOf(a.mgr.Network("demo-injected"))
+	child := a.netOf(a.mgr.Network("demo-injected/relay/irc:Ergo"))
+	if got := itemNames(a.injectedMenu(root)); got != "Add network…,Networks…,Refresh networks" {
+		t.Errorf("account menu: %s", got)
+	}
+	if got := itemNames(a.injectedMenu(child)); got != "Connect network,Disconnect network,Reconnect network,Edit network…,Remove network…" {
+		t.Errorf("network menu: %s", got)
+	}
+	if a.injectedMenu(a.netOf(a.mgr.Network("demo-libera"))) != nil || a.injectedMenu(a.netOf(a.mgr.Network("demo-soju"))) != nil {
+		t.Error("Injected entries elsewhere")
+	}
+	// Its networks have no connection of their own to drop.
+	a.openNetworkContext(child)
+	for _, it := range a.menu.items {
+		if it.label == "Reconnect" || it.label == "Disconnect" {
+			t.Errorf("local %s on an Injected network", it.label)
+		}
+	}
+
+	a.selectBuffer(child, "Server")
+	a.submit("/networks")
+	if !a.connect.open || a.connect.sel != "demo-injected" || a.connect.tab != tabNetworks {
+		t.Fatalf("/networks: open=%v sel=%q tab=%d", a.connect.open, a.connect.sel, a.connect.tab)
+	}
+	if !slices.Contains(a.visibleTabs(), tabNetworks) {
+		t.Error("no Networks tab for Injected")
+	}
+
+	// A token without manage keeps the list and nothing that changes it.
+	root.ShowInjected(&readOnlyInjected{demoInjected{list: []injected.Network{{ID: "1", Name: "Ergo", Host: "irc.ergo.chat", Port: 6697}}}},
+		map[string]*session.Network{"1": child.Network})
+	if got := itemNames(a.injectedMenu(root)); got != "Networks…,Refresh networks" {
+		t.Errorf("read-only account menu: %s", got)
+	}
+	if a.injectedMenu(child) != nil {
+		t.Error("read-only network menu")
+	}
+	a.openInjectedEditor(root, "")
+	a.confirmRemoveInjected(root, "1")
+	if a.dlg != nil || a.notice == nil || !strings.Contains(a.notice.text, "manage scope") {
+		t.Error("changes offered without the manage scope")
+	}
+}
+
+func TestInjectedNetworkDialogs(t *testing.T) {
+	a := demoApp(t)
+	a.mgr.Lock()
+	defer a.mgr.Unlock()
+	root := a.netOf(a.mgr.Network("demo-injected"))
+
+	a.openInjectedEditor(root, "")
+	d := a.dlg
+	d.actions[1].run()
+	if d.err == "" || a.dlg != d {
+		t.Fatal("an empty network was accepted")
+	}
+
+	a.closeDialog()
+	a.openInjectedEditor(root, "1")
+	row := func(label string) *dlgRow {
+		for _, r := range a.dlg.rows {
+			if r.label == label {
+				return r
+			}
+		}
+		t.Fatal("no row " + label)
+		return nil
+	}
+	if row("Server").ed.Text() != "irc.ergo.chat" || row("Auto-join").ed.Text() != "#ergo" || row("SASL password").ed.Text() != "" ||
+		!strings.HasPrefix(row("SASL password").hint, "set") || !strings.Contains(row("Perform").hint, "2 commands") {
+		t.Error("editor not filled from the listed network")
+	}
+	a.closeDialog()
+
+	a.confirmRemoveInjected(root, "2")
+	if a.dlg == nil || !strings.Contains(a.dlg.paras[0], "tilde") {
+		t.Fatal("removal is not confirmed")
+	}
+}
+
+func TestInjectedFormBuild(t *testing.T) {
+	n, problem := injectedForm{host: " irc.example ", nick: "me", tls: true}.build(injected.Network{})
+	if problem != "" || n.Host != "irc.example" || n.Port != 6697 || n.AutoJoinChannels != nil || n.PerformCommands != nil {
+		t.Errorf("new: %+v %q", n, problem)
+	}
+	old := injected.Network{ID: "1", AutoJoinChannels: []string{"#a"}, PerformCommandCount: 2, HasPassword: true}
+	base := injectedForm{host: "h", port: "6667", nick: "me", autoJoin: "#a, #b"}
+	n, _ = base.build(old)
+	if n.ID != "1" || n.Password != "" || !slices.Equal(n.AutoJoinChannels, []string{"#a", "#b"}) || n.PerformCommands != nil {
+		t.Errorf("edit: %+v", n)
+	}
+	f := base
+	f.autoJoin, f.clearPerform = "", true
+	n, _ = f.build(old)
+	if n.AutoJoinChannels == nil || len(n.AutoJoinChannels) != 0 || n.PerformCommands == nil || len(n.PerformCommands) != 0 {
+		t.Errorf("clearing: %#v %#v", n.AutoJoinChannels, n.PerformCommands)
+	}
+	f = base
+	f.perform = "MODE me +i\n\n MSG NickServ hi "
+	if n, _ = f.build(old); !slices.Equal(n.PerformCommands, []string{"MODE me +i", "MSG NickServ hi"}) {
+		t.Errorf("commands: %q", n.PerformCommands)
+	}
+	for _, bad := range []injectedForm{{nick: "n"}, {host: "h"}, {host: "a b", nick: "n"}, {host: "h", port: "70000", nick: "n"}, {host: "h", nick: "a b"}} {
+		if _, problem := bad.build(injected.Network{}); problem == "" {
+			t.Errorf("accepted %+v", bad)
+		}
+	}
+}
