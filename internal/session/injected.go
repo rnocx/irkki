@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/injected"
 	"github.com/rnocx/irkki/internal/relay"
 )
@@ -90,6 +91,48 @@ func (n *Network) InjectedID() (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// InjectedGroup reports whether this is the group of one network of an
+// Injected account, connected or not. It has no connection of its own here.
+func (n *Network) InjectedGroup() bool {
+	return n.relayChild() && core.IsInjectedBackend(n.Parent.Profile.Backend)
+}
+
+// InjectedGroupName is what Injected calls the network of this group.
+func (n *Network) InjectedGroupName() string {
+	if id, ok := n.InjectedID(); ok {
+		if network, ok := n.InjectedNetwork(id); ok {
+			if network.Name != "" {
+				return network.Name
+			}
+			return network.Host
+		}
+	}
+	if n.Parent == nil {
+		return n.Label()
+	}
+	return strings.TrimPrefix(n.Label(), n.Parent.Label()+" / ")
+}
+
+// ControlInjectedGroup is ControlInjected for the network of this group. It
+// never touches the account's own session: while that is down there is nothing
+// to ask, which the group's Server buffer says.
+func (n *Network) ControlInjectedGroup(action NetworkAction, done func(error)) {
+	report := func(err error) {
+		if errors.Is(err, errNotInjected) {
+			n.Notice("Server", "Injected: "+err.Error())
+		}
+		if done != nil {
+			done(err)
+		}
+	}
+	id, ok := n.InjectedID()
+	if !ok {
+		report(errNotInjected)
+		return
+	}
+	n.ControlInjected(id, action, report)
 }
 
 // InjectedNetworks is the list read by RefreshInjected, kept up to date from

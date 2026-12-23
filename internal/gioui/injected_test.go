@@ -3,10 +3,12 @@
 package gioui
 
 import (
+	"context"
 	"image/color"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rnocx/irkki/internal/injected"
 	"github.com/rnocx/irkki/internal/session"
@@ -164,5 +166,75 @@ func TestInjectedDotAndMenuFollowTheNetworkState(t *testing.T) {
 	soju := a.netOf(a.mgr.Network("demo-soju/soju/3"))
 	if a.dotColor(soju) != a.phaseColor(soju.Phase()) {
 		t.Error("bouncer dot changed")
+	}
+}
+
+type recordingInjected struct {
+	demoInjected
+	calls chan string
+}
+
+func (r *recordingInjected) DisconnectNetwork(_ context.Context, id string) error {
+	r.calls <- "disconnect " + id
+	return nil
+}
+
+func (r *recordingInjected) ReconnectNetwork(_ context.Context, id string) error {
+	r.calls <- "reconnect " + id
+	return nil
+}
+
+func TestInjectedDisconnectAndReconnectActOnTheNetwork(t *testing.T) {
+	a := demoApp(t)
+	rec := &recordingInjected{calls: make(chan string, 8)}
+	a.mgr.Lock()
+	root := a.netOf(a.mgr.Network("demo-injected"))
+	child := a.netOf(a.mgr.Network("demo-injected/relay/irc:Ergo"))
+	root.ShowInjected(rec, map[string]*session.Network{"1": child.Network})
+	a.mgr.Unlock()
+	expect := func(want string, do func()) {
+		t.Helper()
+		a.mgr.Lock()
+		do()
+		ready, listed := root.Ready, child.Listed()
+		a.mgr.Unlock()
+		if !ready || !listed {
+			t.Errorf("%s: the account was disconnected", want)
+		}
+		select {
+		case got := <-rec.calls:
+			if got != want {
+				t.Errorf("got %q, want %q", got, want)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("nothing asked of Injected for " + want)
+		}
+	}
+	expect("disconnect 1", func() { a.disconnect(child) }) // the footer button
+	expect("disconnect 1", func() { a.selectBuffer(child, "Server"); a.submit("/disconnect") })
+	expect("reconnect 1", func() { a.submit("/reconnect") })
+	expect("disconnect 1", func() { a.closeBuffer() })
+
+	a.mgr.Lock()
+	defer a.mgr.Unlock()
+	for n, want := range map[*network]string{
+		child:                                 "Disconnect Ergo on Injected",
+		root:                                  "Disconnect from Injected",
+		a.netOf(a.mgr.Network("demo-libera")): "Disconnect",
+		a.netOf(a.mgr.Network("demo-soju/soju/3")): "Disconnect",
+	} {
+		if got := disconnectLabel(n); got != want {
+			t.Errorf("%s: label %q, want %q", n.Label(), got, want)
+		}
+	}
+	a.openBufferContext(child, "Server")
+	if got := itemNames(a.menu.items); !strings.Contains(got, "Disconnect Ergo on Injected") {
+		t.Errorf("Server menu: %s", got)
+	}
+	// The account's own Server buffer disconnects Irkki from it.
+	a.selectBuffer(root, "Server")
+	a.submit("/disconnect")
+	if root.Ready || len(rec.calls) != 0 {
+		t.Error("the account stayed connected")
 	}
 }

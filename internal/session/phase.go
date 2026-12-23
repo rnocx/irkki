@@ -62,8 +62,13 @@ func (n *Network) Listed() bool {
 
 // UserDisconnect is Disconnect for an action of the user (/disconnect, closing
 // the Server buffer): the network leaves the sidebar and does not retry. A
-// relay group is carried by its parent, so the parent disconnects.
+// relay group is carried by its parent, so the parent disconnects, except for
+// a network of an Injected account: Injected is told to disconnect that one.
 func (n *Network) UserDisconnect() {
+	if n.InjectedGroup() {
+		n.ControlInjectedGroup(NetworkDisconnect, nil)
+		return
+	}
 	if n.Parent != nil && n.relayChild() {
 		n.Parent.UserDisconnect()
 		return

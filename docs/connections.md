@@ -114,6 +114,10 @@ On a connected Injected account the desktop client manages the account's network
 
 These act on your Injected account, so every client sees them: **Disconnect** makes Injected leave the IRC network, and **Remove** deletes the network's settings there after a confirmation. Each network shows Injected's connection state, your nickname there and its last error, and the state follows the live event stream. The network's dot in the sidebar shows that state too: green when connected, yellow while connecting, grey when disconnected and red on an error.
 
+On a network under the account, the sidebar footer button, `/disconnect`, `/reconnect`, closing its Server buffer and **Disconnect** in that buffer's menu act on that network only, without a confirmation. On the account's own Server buffer they disconnect Irkki from the account, which leaves Injected connected to its networks.
+
+In the TUI's `/networks` screen, `d` asks before deleting a network: `y` deletes it, `n` or Esc keeps it.
+
 Changes made elsewhere, such as on Injected's website, show up after **Refresh networks**, after a reconnect, when a connection event names a new network or server address, and otherwise within five minutes. A renamed network keeps its place, its buffers and its hidden, muted and other buffer settings.
 
 The desktop editor offers name, server, port, TLS, accepting an invalid certificate, nickname, username, real name, server password, SASL username and password, connect automatically, auto-join channels and perform commands. Only the fields you change are sent. Injected never returns passwords or perform commands: a field marked **set** keeps what is stored while you leave it blank, typing replaces it, and a checkbox removes the stored commands. Changing the server, port or TLS setting may clear stored secrets.

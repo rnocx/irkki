@@ -508,3 +508,51 @@ func TestNetworkActions(t *testing.T) {
 		}
 	}
 }
+
+// Disconnecting one network's group is about that network, not the account.
+func TestInjectedGroupDisconnect(t *testing.T) {
+	m, account, f := connectInjected(t, "read", "send", "manage")
+	m.Lock()
+	group := m.Network("i1/relay/id:1")
+	if !group.InjectedGroup() || account.InjectedGroup() || group.InjectedGroupName() != "Libera" {
+		t.Fatalf("group=%v account=%v name=%q", group.InjectedGroup(), account.InjectedGroup(), group.InjectedGroupName())
+	}
+	m.Unlock()
+	called := func(want string) {
+		t.Helper()
+		locked(t, m, want, func() bool { f.mu.Lock(); defer f.mu.Unlock(); return slices.Contains(f.calls, want) })
+		f.mu.Lock()
+		f.calls = nil
+		f.mu.Unlock()
+		m.Lock()
+		defer m.Unlock()
+		if !account.Ready || account.Phase() != PhaseConnected || !group.Listed() {
+			t.Fatalf("account left: ready=%v phase=%v listed=%v", account.Ready, account.Phase(), group.Listed())
+		}
+	}
+	m.Lock()
+	group.UserDisconnect()
+	m.Unlock()
+	called("POST /networks/1/disconnect")
+	m.Lock()
+	group.CloseBuffer("Server")
+	m.Unlock()
+	called("POST /networks/1/disconnect")
+	if err := run(t, m, func(done func(error)) { group.ControlInjectedGroup(NetworkReconnect, done) }); err != nil {
+		t.Fatal(err)
+	}
+	called("POST /networks/1/reconnect")
+
+	// The account's own Server buffer still disconnects Irkki from it.
+	m.Lock()
+	defer m.Unlock()
+	account.CloseBuffer("Server")
+	if account.Phase() != PhaseOffline {
+		t.Fatal("account still connected")
+	}
+	// With no session there is nothing to ask, and nothing else happens.
+	group.UserDisconnect()
+	if e := group.State.Buffer("Server").Entries; !strings.Contains(e[len(e)-1].Text, "connect to the Injected account first") {
+		t.Errorf("notice: %q", e[len(e)-1].Text)
+	}
+}

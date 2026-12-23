@@ -75,6 +75,10 @@ func (a *App) connectProfile(p core.Profile, password string) {
 // file and still locked, the master-password prompt comes up before dialing,
 // and cancelling it aborts without connecting.
 func (a *App) connectSaved(n *network) {
+	if n.InjectedGroup() {
+		a.controlInjectedGroup(n, session.NetworkReconnect)
+		return
+	}
 	n.adoptSaved()
 	p, secret := n.Profile, n.Secret
 	if !(p.RememberPassword || p.RememberSSH) || (secret != "" && !p.RememberSSH) {
@@ -138,8 +142,15 @@ func loadSecrets(store credentials.Store, p core.Profile) (password, ssh string,
 	return password, ssh, nil
 }
 
-// disconnect closes the session but keeps the transcript.
-func (a *App) disconnect(n *network) { n.UserDisconnect() }
+// disconnect closes the session but keeps the transcript. For a network of an
+// Injected account it asks Injected to disconnect that network instead.
+func (a *App) disconnect(n *network) {
+	if n.InjectedGroup() {
+		a.controlInjectedGroup(n, session.NetworkDisconnect)
+		return
+	}
+	n.UserDisconnect()
+}
 
 // phaseColor is the status dot colour: accent when connected, yellow while
 // connecting or waiting to reconnect, muted when offline.

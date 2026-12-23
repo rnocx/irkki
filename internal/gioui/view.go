@@ -274,7 +274,7 @@ func (a *App) layoutSidebarFooter(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 				layout.Flexed(1, inset(0, 0, 6, 0, oneLine(a.sans(12, a.col.Fg, status)).Layout)),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return a.footerButton(gtx, &a.disconnectBtn, disconnectIcon, "Disconnect", target != nil)
+					return a.footerButton(gtx, &a.disconnectBtn, disconnectIcon, disconnectLabel(target), target != nil)
 				}),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return a.footerButton(gtx, &a.cog, settingsIcon, "Settings", true)

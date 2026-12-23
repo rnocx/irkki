@@ -169,7 +169,7 @@ func (a *App) openBufferContext(n *network, name string) {
 		items = append(items, menuItem{label: label, run: func() { n.SetFlag(name, core.FlagHideEvents, !n.Quiet(name)) }})
 	}
 	if name == "Server" {
-		items = append(items, menuItem{label: "Disconnect", rule: true, run: func() { a.disconnect(n) }})
+		items = append(items, menuItem{label: disconnectLabel(n), rule: true, run: func() { a.disconnect(n) }})
 		a.openPopup(n.Label()+" · Server", items)
 		return
 	}
@@ -217,10 +217,10 @@ func (a *App) openNetworkContext(n *network) {
 	items = append(items, a.injectedMenu(n)...)
 	// A network of an Injected account has no connection of its own here: the
 	// entries above tell Injected what to do with it.
-	if !(n.Parent != nil && n.HasInjectedNetworks()) {
+	if !n.InjectedGroup() {
 		items = append(items,
 			menuItem{label: "Reconnect", run: func() { a.connectSaved(n) }},
-			menuItem{label: "Disconnect", run: func() { a.disconnect(n) }},
+			menuItem{label: disconnectLabel(n), run: func() { a.disconnect(n) }},
 		)
 	}
 	items = append(items,

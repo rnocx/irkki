@@ -91,6 +91,26 @@ func (a *App) controlInjected(root *network, id string, action session.NetworkAc
 	})
 }
 
+func (a *App) controlInjectedGroup(n *network, action session.NetworkAction) {
+	n.ControlInjectedGroup(action, func(err error) {
+		if err != nil {
+			a.showNotice(injectedTitle, err.Error())
+		}
+	})
+}
+
+// disconnectLabel says what disconnect does to n.
+func disconnectLabel(n *network) string {
+	switch {
+	case n == nil:
+	case n.InjectedGroup():
+		return "Disconnect " + n.InjectedGroupName() + " on Injected"
+	case n.Parent == nil && injectedProfile(n.Profile):
+		return "Disconnect from Injected"
+	}
+	return "Disconnect"
+}
+
 // ---- the Networks tab --------------------------------------------------------
 
 // injectedState is the label of one network from what Injected says about it.
