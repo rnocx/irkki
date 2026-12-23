@@ -141,3 +141,35 @@ func (n *Network) WeeChatOTR(buffer, text string, report func(error)) (handled b
 	}()
 	return true, nil
 }
+
+// ForwardCommand sends a slash command the client has no use for to the backend
+// of a relay session, as input in the buffer it was typed in: WeeChat owns its
+// own command registry, and Injected accepts a fixed few. handled is false on
+// connections that are not a relay. err is why the line was not sent, when that
+// is known at once; a failure to send is passed to report later, from another
+// goroutine. The caller holds the Manager lock.
+func (n *Network) ForwardCommand(buffer, text string, report func(error)) (handled bool, err error) {
+	backend := n.relayBackend()
+	if !core.IsWeeChatBackend(backend) && !core.IsInjectedBackend(backend) {
+		return false, nil
+	}
+	if err := core.BackendCommandError(backend, text); err != nil {
+		return true, err
+	}
+	if strings.ContainsAny(text, "\r\n\x00") {
+		return true, errors.New("send one line at a time")
+	}
+	c, ok := n.Client.(*relayClient)
+	if !ok || !n.Ready {
+		return true, errors.New("not connected")
+	}
+	if err := relay.OTRCommandError(c.session, text); err != nil {
+		return true, err
+	}
+	go func() {
+		if err := c.input(buffer, text); err != nil {
+			report(err)
+		}
+	}()
+	return true, nil
+}

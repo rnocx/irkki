@@ -304,3 +304,35 @@ func TestInjectedOTRIsKeyedByNickname(t *testing.T) {
 		t.Fatalf("an unknown person: %v", err)
 	}
 }
+
+func TestForwardCommandOnRelayBackends(t *testing.T) {
+	m, n, stub := relayNetwork(t)
+	m.Lock()
+	defer m.Unlock()
+	n.Client.(*relayClient).bind("#go", relay.Buffer{ID: 2})
+	report := func(err error) { t.Error(err) }
+	if handled, err := n.ForwardCommand("#go", "/window 2", report); !handled || err != nil {
+		t.Fatalf("handled=%v err=%v", handled, err)
+	}
+	if handled, err := n.ForwardCommand("#go", "/a\nb", report); !handled || err == nil {
+		t.Errorf("a multi-line command went out: handled=%v err=%v", handled, err)
+	}
+	m.Unlock()
+	for i := 0; i < 2000 && stub.sent() == ""; i++ {
+		time.Sleep(time.Millisecond)
+	}
+	m.Lock()
+	if got := stub.sent(); got != "2:/window 2" {
+		t.Errorf("relay input %q", got)
+	}
+	// Injected has a fixed set of commands.
+	n.Profile.Backend = "injected-api"
+	n.relayS.owner.Profile.Backend = "injected-api"
+	if handled, err := n.ForwardCommand("#go", "/window 2", report); !handled || err == nil {
+		t.Errorf("injected: handled=%v err=%v", handled, err)
+	}
+	direct := m.Add(core.Profile{ID: "d", Nick: "me"})
+	if handled, _ := direct.ForwardCommand("#go", "/window 2", report); handled {
+		t.Error("a direct connection has no backend to forward to")
+	}
+}

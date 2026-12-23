@@ -80,6 +80,15 @@ func (a *App) submit(text string) {
 	if a.weechatOTR(text, inv.Name) {
 		return
 	}
+	// WeeChat has its own /help; "/help irkki ..." is how to reach ours there.
+	if n, _ := a.currentBuffer(); n != nil {
+		if forward, local := core.WeeChatHelp(n.Profile.Backend, text); forward {
+			a.forwardCommand(n, text)
+			return
+		} else if local != text {
+			inv = command.Parse(local)
+		}
+	}
 	if spec, ok := command.Lookup(inv.Name); ok {
 		if err := spec.Check(inv); err != nil {
 			a.localNotice(err.Error())
@@ -386,8 +395,28 @@ func (a *App) runCommand(inv command.Invocation) {
 			a.localNotice(fmt.Sprintf("%s is not yet available in the Gio client.", inv.Name))
 			return
 		}
+		if _, known := command.Lookup(inv.Name); !known && n != nil && a.forwardCommand(n, inv.Raw) {
+			return
+		}
 		a.localNotice(fmt.Sprintf("Unknown command %s. Type /help for the list.", inv.Name))
 	}
+}
+
+// forwardCommand hands a line to the backend of a relay connection. It reports
+// false for other connections.
+func (a *App) forwardCommand(n *network, text string) bool {
+	buffer, gen := a.sel.name, n.Gen
+	handled, err := n.ForwardCommand(buffer, text, func(err error) {
+		a.update(func() {
+			if n.Gen == gen {
+				n.Notice(buffer, err.Error())
+			}
+		})
+	})
+	if err != nil {
+		n.Notice(buffer, err.Error())
+	}
+	return handled
 }
 
 // bufferFlagCommand handles /mute and /hideevents for the buffer on screen.
