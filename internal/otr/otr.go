@@ -58,6 +58,9 @@ type Account struct {
 	// sessions is the last known state of each contact's session, readable
 	// without mu so a frontend can draw it while the engine is busy.
 	sessions sync.Map
+	// live holds, under mu, the nickname of each contact in sessions that the
+	// engine had an encrypted session with, so Poll can look again.
+	live map[string]string
 	// started is when we last sent each contact a request to start.
 	started map[string]time.Time
 }
@@ -99,7 +102,15 @@ func (a *Account) noteSession(peer string) {
 			return
 		}
 	}
-	a.sessions.Store(Fold(peer), lock)
+	if lock == LockVerified || lock == LockUnverified {
+		if a.live == nil {
+			a.live = map[string]string{}
+		}
+		a.live[Fold(peer)] = peer
+	} else {
+		delete(a.live, Fold(peer))
+	}
+	a.setSession(peer, lock)
 }
 
 // Stopped reports whether the user ended the session with peer and chose to
@@ -282,9 +293,10 @@ func (a *Account) reset() {
 		a.sig.close()
 		a.sig = nil
 	}
+	a.live = nil
 	a.sessions.Range(func(k, v any) bool {
 		if v.(Lock) != LockNone {
-			a.sessions.Store(k, LockPlain)
+			a.setSession(k.(string), LockPlain)
 		}
 		return true
 	})
@@ -688,6 +700,7 @@ func (a *Account) Send(peer, text string, budget int, write func(string, string)
 	if strings.ContainsRune(text, '\x01') && !(strings.HasPrefix(text, "\x01ACTION ") && strings.HasSuffix(text, "\x01") && strings.Count(text, "\x01") == 2) {
 		return true, errors.New("OTR supports encrypted chat and ACTION only")
 	}
+	defer a.noteSession(peer)
 	_, _, err = a.dispatch("send", peer, text, budget, write)
 	return true, err
 }
@@ -773,6 +786,12 @@ func (a *Account) Poll(write func(string, string) error) error {
 	if a.closed {
 		return nil
 	}
+	// The cleanup may end a session, which nothing else would report.
+	defer func() {
+		for _, peer := range a.live {
+			a.noteSession(peer)
+		}
+	}()
 	if a.sig != nil {
 		if _, err := a.sig.run("poll", "", "", 80); err != nil {
 			return err
