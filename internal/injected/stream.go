@@ -174,10 +174,13 @@ func (c *Client) readStream(state *streamState) (received bool, err error) {
 		}
 	}
 	err = scanner.Err()
-	if err == nil {
-		err = io.EOF
-	} else if ctx.Err() != nil && c.ctx.Err() == nil {
+	switch {
+	case ctx.Err() != nil && c.ctx.Err() == nil:
+		// Only the watchdog cancels here. The cancelled read can end as a
+		// plain EOF as well as with an error.
 		err = errors.New("no data or keep-alive received")
+	case err == nil:
+		err = io.EOF
 	}
 	return received, fmt.Errorf("Injected event stream failed: %w", withoutURL(err))
 }
