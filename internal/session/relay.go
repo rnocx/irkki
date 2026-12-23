@@ -13,6 +13,7 @@ import (
 	"github.com/rnocx/irkki/internal/appearance"
 	"github.com/rnocx/irkki/internal/backend"
 	"github.com/rnocx/irkki/internal/core"
+	"github.com/rnocx/irkki/internal/injected"
 	"github.com/rnocx/irkki/internal/irc"
 	"github.com/rnocx/irkki/internal/otr"
 	"github.com/rnocx/irkki/internal/relay"
@@ -41,6 +42,11 @@ type relayState struct {
 	// names maps relay buffer ids to their network id and buffer name, for the
 	// reader goroutine, which cannot take the manager lock to ask.
 	names sync.Map
+	// Injected only: the account's network list, and the group of each network
+	// by its Injected ID.
+	manager injected.NetworkManager
+	nets    injectedList
+	servers map[string]*Network
 }
 
 type relayName struct{ netID, name string }
@@ -87,6 +93,9 @@ func (n *Network) dialRelay(ctx context.Context, gen int, p core.Profile, passwo
 		}
 		n.Relay = client
 		names = &relayState{session: client, owner: n, bindings: map[relay.ID]*binding{}, groups: map[string]*Network{}, refresh: map[relay.ID]bool{}}
+		if core.IsInjectedBackend(p.Backend) {
+			names.manager, _ = client.(injected.NetworkManager)
+		}
 		n.relayS = names
 		n.Client = n.newRelayClient(true)
 		n.Ready = true
@@ -332,10 +341,20 @@ func (n *Network) relayBuffer(b relay.Buffer, older bool) {
 			c.forget(old.target)
 		}
 	}
+	moved, was := rs.bindings[b.ID]
 	if c, ok := group.Client.(*relayClient); ok {
 		c.bind(target, b)
 	}
 	rs.bindings[b.ID] = &binding{group, target, b}
+	if id := b.Local["server_id"]; id != "" && group != n && rs.manager != nil {
+		if rs.servers == nil {
+			rs.servers = map[string]*Network{}
+		}
+		rs.servers[id] = group
+	}
+	if was && moved.net != group && rs.manager != nil {
+		n.leaveGroup(moved)
+	}
 	rs.names.Store(b.ID, relayName{group.Profile.ID, target})
 	if nick := b.Local["nick"]; nick != "" {
 		group.State.Nick = nick
@@ -404,6 +423,8 @@ func (n *Network) relayResponse(r relay.Response) {
 		return
 	}
 	switch r.Type {
+	case "network-state", "network-removed", "networks-changed":
+		n.injectedResponse(r)
 	case "version":
 		var body struct {
 			Version string `json:"relay_api_version"`
