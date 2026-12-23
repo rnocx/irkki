@@ -95,6 +95,20 @@ func (a *app) selectBuffer(s selection) {
 	a.render()
 	a.refreshTyping()
 	a.ui.SetFocus(a.input)
+	if changed && s.n != nil && !isVirtual(s) && !isWindow(s) {
+		a.loadListed(s.n, s.name)
+	}
+}
+
+// loadListed asks for the history of an Injected conversation that was listed
+// without it, ahead of the client's background loading.
+func (a *app) loadListed(n *network, name string) {
+	if n.relay == nil || !core.IsInjectedBackend(n.profile.Backend) || n.historyPending[n.state.Roster.Fold(name)] {
+		return
+	}
+	if _, ok := n.remote[name]; ok && len(n.state.Buffer(name).Entries) < 20 {
+		a.requestHistory(n, name, false)
+	}
 }
 func (a *app) recordInput(text string) {
 	if a.selected.n == nil || text == "" {

@@ -193,23 +193,6 @@ func (c *Client) hydrateNetwork(server string) {
 	lists.Wait()
 	targets := []string{"@status"}
 	topics := map[string]string{}
-	// /buffers lists every nick that ever had PM history, but the web app only
-	// shows conversations you left open and the API can't say which. Open the
-	// ones that look live and let the rest appear when someone writes or you
-	// run /query.
-	live := make([]bool, len(buffers.Queries))
-	positions := make([]int, len(buffers.Queries))
-	for i := range positions {
-		positions[i] = i
-	}
-	forEachParallel(c.ctx, apiHydrationWorkers, positions, func(i int) {
-		live[i] = c.apiQueryLive(server, buffers.Queries[i])
-	})
-	for i, target := range buffers.Queries {
-		if live[i] {
-			targets = append(targets, target)
-		}
-	}
 	joined, _ := namedList(channels.Channels)
 	for _, channel := range joined {
 		targets = append(targets, channel.name)
@@ -223,14 +206,23 @@ func (c *Client) hydrateNetwork(server string) {
 			opened = append(opened, id)
 		}
 	}
+	// Every conversation is listed now, after two requests. Unread counts are
+	// measured against the read markers above as each history arrives: the
+	// status buffer and channels here, private conversations in the background.
+	queries := c.listQueries(server, buffers.Queries)
 	forEachParallel(c.ctx, apiHydrationWorkers, opened, func(id relay.ID) {
 		if response, err := c.apiHistory(id, 100); err == nil {
 			c.queue(response)
 		} else {
 			failed("history", err)
 		}
-		c.apiBackfillUnread(id)
+		c.apiBackfillUnread(id, nil)
 	})
+	lazy := make([]lazyHistory, len(queries))
+	for i, id := range queries {
+		lazy[i] = lazyHistory{id: id}
+	}
+	c.enqueueHistory(lazy...)
 	names := make([]string, 0, len(joined))
 	for _, channel := range joined {
 		names = append(names, channel.name)
@@ -240,33 +232,11 @@ func (c *Client) hydrateNetwork(server string) {
 	}()
 }
 
-// apiQueryRecency is how recent a private conversation must be to reopen at
-// startup when everything in it has been read.
-const apiQueryRecency = 7 * 24 * time.Hour
-
-// apiQueryLive reports whether a private conversation should open on connect:
-// it has messages newer than its read marker, or its last message is recent.
-// A conversation with no marker has never been read anywhere, so an old one
-// counts as stale rather than unread.
-func (c *Client) apiQueryLive(server, target string) bool {
-	var result struct {
-		Messages []map[string]json.RawMessage `json:"messages"`
-	}
-	path := "/api/v1/networks/" + url.PathEscape(server) + "/messages?limit=1&target=" + url.QueryEscape(target)
-	if err := c.api.request(c.ctx, http.MethodGet, path, nil, &result); err != nil || len(result.Messages) == 0 {
-		return false
-	}
-	last := number(result.Messages[len(result.Messages)-1], "timestamp")
-	c.mu.Lock()
-	seen := c.lastseen[server+":"+strings.ToLower(target)]
-	c.mu.Unlock()
-	return (seen > 0 && last > seen) || time.Since(time.UnixMilli(last)) < apiQueryRecency
-}
-
 // apiBackfillUnread pages further back when the first 100 messages are all
 // newer than the read marker, so a busy channel shows its real unread count
-// instead of stopping at the size of the first page.
-func (c *Client) apiBackfillUnread(id relay.ID) {
+// instead of stopping at the size of the first page. pause, when set, is
+// called before each further page and may give up.
+func (c *Client) apiBackfillUnread(id relay.ID, pause func() bool) {
 	for range 4 {
 		c.mu.Lock()
 		b := c.buffers[id]
@@ -279,6 +249,9 @@ func (c *Client) apiBackfillUnread(id relay.ID) {
 		before := len(b.wire.Lines)
 		c.mu.Unlock()
 		if marker == 0 || oldest.UnixMilli() <= marker {
+			return
+		}
+		if pause != nil && !pause() {
 			return
 		}
 		response, err := c.apiHistoryPage(id, 500, true)
@@ -665,6 +638,10 @@ func (c *Client) apiInput(id relay.ID, text string) error {
 			if kind == "private" {
 				c.mu.Lock()
 				if c.buffers[id] == b {
+					if c.dismissed == nil {
+						c.dismissed = map[string]bool{}
+					}
+					c.dismissed[server+"\x00"+fold(target)] = true
 					c.remove(b)
 				}
 				c.mu.Unlock()

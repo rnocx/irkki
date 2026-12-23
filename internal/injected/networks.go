@@ -203,6 +203,9 @@ type apiClient struct {
 	remaining  int
 	windowEnds time.Time
 	haveWindow bool
+	// Requests under way, and when the next background one may start.
+	busy           int
+	nextBackground time.Time
 	// Zero means the defaults for the event stream; tests shorten them.
 	retryBase, idle time.Duration
 }
@@ -232,6 +235,14 @@ func (a *apiClient) request(ctx context.Context, method, path string, body any, 
 	if err := a.requireScope(method, path); err != nil {
 		return err
 	}
+	a.mu.Lock()
+	a.busy++
+	a.mu.Unlock()
+	defer func() {
+		a.mu.Lock()
+		a.busy--
+		a.mu.Unlock()
+	}()
 	// A 429 rejects the operation before it is queued, so retrying it is safe.
 	for attempt := 0; ; attempt++ {
 		if err := a.wait(ctx, isIRCSend(method, path)); err != nil {

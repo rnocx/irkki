@@ -87,6 +87,32 @@ func waitAPI(ctx context.Context, delay time.Duration) error {
 	}
 }
 
+// waitBackground holds a request nobody is waiting for until no other request
+// is under way and the rate limit has room to spare, so what the user does
+// never queues behind it.
+func (a *apiClient) waitBackground(ctx context.Context) error {
+	for {
+		now := time.Now()
+		a.mu.Lock()
+		spent := a.haveWindow && now.Before(a.windowEnds) && a.remaining <= apiBackgroundReserve
+		if !a.paced || a.busy == 0 && !spent && !now.Before(a.cooldown) && !now.Before(a.nextBackground) {
+			if a.busy == 0 {
+				gap := apiBackgroundGap
+				if !a.haveWindow {
+					gap = 2 * apiBackgroundGap // leave half of an unknown budget
+				}
+				a.nextBackground = now.Add(gap)
+				a.mu.Unlock()
+				return ctx.Err()
+			}
+		}
+		a.mu.Unlock()
+		if err := waitAPI(ctx, 50*time.Millisecond); err != nil {
+			return err
+		}
+	}
+}
+
 // Reserve a slot only after waiting, so cancellation never leaves a hole in
 // the queue. The stream itself is long-lived and does not consume send slots.
 func (a *apiClient) wait(ctx context.Context, send bool) error {
@@ -142,6 +168,13 @@ func retryDelay(h http.Header) time.Duration {
 
 // apiBurstReserve is how many requests of each window stay paced.
 const apiBurstReserve = 20
+
+// Background requests leave this much of each window for everything else, and
+// are spaced out while there is more.
+const (
+	apiBackgroundReserve = 40
+	apiBackgroundGap     = 500 * time.Millisecond
+)
 
 func (a *apiClient) observeLimits(r *http.Response) {
 	a.observeWindow(r)

@@ -37,6 +37,8 @@ type Client struct {
 	mu           sync.Mutex
 	readMu       sync.Mutex
 	buffers      map[relay.ID]*buffer
+	background   backgroundQueue
+	dismissed    map[string]bool // private conversations closed this session
 	keys         map[string]relay.ID
 	servers      map[string]json.RawMessage
 	nicks        map[string]string

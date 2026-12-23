@@ -439,13 +439,13 @@ func TestAPIHydrationFitsTheBudgetAndFinishesQuickly(t *testing.T) {
 	start := time.Now()
 	for {
 		mu.Lock()
-		doneHistory := len(order) >= 33
+		doneHistory := len(order) >= 32
 		mu.Unlock()
 		if doneHistory {
 			break
 		}
 		if time.Since(start) > 6*time.Second {
-			t.Fatalf("history for %d of 33 requests after 6s", len(order))
+			t.Fatalf("history for %d of 32 requests after 6s", len(order))
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
@@ -461,53 +461,6 @@ func TestAPIHydrationFitsTheBudgetAndFinishesQuickly(t *testing.T) {
 	// loads before the later channels.
 	if slices.Index(order, "@status") > slices.Index(order, "#c10") {
 		t.Fatalf("status buffer loaded after channels: %v", order)
-	}
-}
-
-func TestAPIHydrationOpensOnlyLivePrivateConversations(t *testing.T) {
-	now := time.Now().UnixMilli()
-	old := now - int64(40*24*time.Hour/time.Millisecond)
-	stamps := map[string]int64{"recent": now - 1000, "stale": old, "unread": old, "readold": old, "empty": 0}
-	mux := http.NewServeMux()
-	mux.HandleFunc("/api/v1/networks/net/", func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case strings.HasSuffix(r.URL.Path, "/read-state"):
-			fmt.Fprintf(w, `{"readState":[{"target":"unread","lastReadTimestamp":%d},{"target":"readold","lastReadTimestamp":%d}]}`, old-1000, old)
-		case strings.HasSuffix(r.URL.Path, "/channels"):
-			io.WriteString(w, `{"channels":[{"name":"#go"}]}`)
-		case strings.HasSuffix(r.URL.Path, "/members"):
-			io.WriteString(w, `{"members":[]}`)
-		case strings.HasSuffix(r.URL.Path, "/buffers"):
-			io.WriteString(w, `{"queries":["recent","stale","unread","readold","empty"]}`)
-		default:
-			ts := stamps[r.URL.Query().Get("target")]
-			if ts == 0 {
-				io.WriteString(w, `{"messages":[],"nextBefore":null}`)
-				return
-			}
-			fmt.Fprintf(w, `{"messages":[{"nick":"bob","text":"hi","timestamp":%d}],"nextBefore":null}`, ts)
-		}
-	})
-	server := httptest.NewServer(mux)
-	defer server.Close()
-	c := statusClient()
-	c.api = &apiClient{base: server.URL, httpClient: server.Client()}
-	c.hydrateNetwork("net")
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	got := map[string]bool{}
-	for _, b := range c.buffers {
-		got[b.target] = true
-	}
-	for _, want := range []string{"@status", "#go", "recent", "unread"} {
-		if !got[want] {
-			t.Errorf("%s did not open", want)
-		}
-	}
-	for _, not := range []string{"stale", "readold", "empty"} {
-		if got[not] {
-			t.Errorf("stale conversation %s opened", not)
-		}
 	}
 }
 

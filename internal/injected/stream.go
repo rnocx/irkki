@@ -367,7 +367,8 @@ func (c *Client) resyncNetwork(network Network) {
 	}
 	_ = c.api.request(c.ctx, http.MethodGet, base+"/buffers", nil, &buffers)
 
-	var open []relay.ID
+	var open, private []relay.ID
+	since := map[relay.ID]int64{}
 	c.mu.Lock()
 	for id, b := range c.buffers {
 		if b.server != server {
@@ -379,24 +380,32 @@ func (c *Client) resyncNetwork(network Network) {
 			c.remove(b)
 			continue
 		}
-		open = append(open, id)
-	}
-	var closed []string
-	for _, query := range stringList(buffers.Queries) {
-		if _, ok := c.keys[server+"\x00"+fold(query)]; !ok {
-			closed = append(closed, query)
+		// Taken now: live events will move latest past the gap.
+		since[id] = b.latest
+		if b.wire.Local["type"] == "private" {
+			private = append(private, id)
+		} else {
+			open = append(open, id)
 		}
 	}
 	c.mu.Unlock()
-	// Conversations that started during the gap.
-	for _, query := range closed {
-		if c.apiQueryLive(server, query) {
-			if id, ok := c.apiOpen(server, query, ""); ok {
-				open = append(open, id)
-			}
+	// Conversations that started during the gap are listed, and private ones
+	// are brought up to date in the background.
+	var lazy []lazyHistory
+	for _, id := range private {
+		if c.historyLoaded(id) {
+			lazy = append(lazy, lazyHistory{id: id, since: since[id]})
+		} else {
+			lazy = append(lazy, lazyHistory{id: id})
 		}
 	}
-	forEachParallel(c.ctx, apiHydrationWorkers, open, c.backfill)
+	for _, id := range c.listQueries(server, stringList(buffers.Queries)) {
+		if _, known := since[id]; !known {
+			lazy = append(lazy, lazyHistory{id: id})
+		}
+	}
+	forEachParallel(c.ctx, apiHydrationWorkers, open, func(id relay.ID) { c.backfill(id, since[id]) })
+	c.enqueueHistory(lazy...)
 	forEachParallel(c.ctx, apiHydrationWorkers, joined, func(channel namedEntry) { c.apiMembers(server, channel.name) })
 }
 
@@ -404,14 +413,14 @@ func (c *Client) resyncNetwork(network Network) {
 const backfillPages = 5
 
 // backfill merges the history written since the newest line we hold.
-func (c *Client) backfill(id relay.ID) {
+func (c *Client) backfill(id relay.ID, since int64) {
 	c.mu.Lock()
 	b := c.buffers[id]
 	if b == nil {
 		c.mu.Unlock()
 		return
 	}
-	server, target, since := b.server, b.target, b.latest
+	server, target := b.server, b.target
 	c.mu.Unlock()
 	cursor, limit := "", 100
 	for range backfillPages {

@@ -45,6 +45,12 @@ type fakeInjected struct {
 	nick    string
 	queries []string
 	posted  func(path string, body map[string]any)
+	// paced keeps the client's rate limiting on; remaining is the budget the
+	// server then reports, 100 when unset.
+	paced     bool
+	remaining string
+	asked     []string // targets of the history requests
+	revoked   bool
 }
 
 type fakeMessage struct {
@@ -106,7 +112,10 @@ func (f *fakeInjected) fail(w http.ResponseWriter, status int, code string) {
 }
 
 func (f *fakeInjected) serve(w http.ResponseWriter, r *http.Request) {
-	if r.Header.Get("Authorization") != "Bearer "+fakeToken {
+	f.mu.Lock()
+	revoked := f.revoked
+	f.mu.Unlock()
+	if revoked || r.Header.Get("Authorization") != "Bearer "+fakeToken {
 		f.fail(w, 401, "invalid_token")
 		return
 	}
@@ -132,7 +141,7 @@ func (f *fakeInjected) serve(w http.ResponseWriter, r *http.Request) {
 	if f.posted != nil && r.Method == http.MethodPost {
 		f.posted(path, body)
 	}
-	w.Header().Set("X-RateLimit-Remaining", "100")
+	w.Header().Set("X-RateLimit-Remaining", cmp.Or(f.remaining, "100"))
 	// An epoch reset time must not be mistaken for seconds to wait.
 	w.Header().Set("X-RateLimit-Reset", strconv.FormatInt(time.Now().Unix()+60, 10))
 	reply := func(status int, value any) {
@@ -193,6 +202,7 @@ func (f *fakeInjected) networkRoute(w http.ResponseWriter, r *http.Request, acti
 		}
 		reply(200, map[string]any{"channels": []string{"#go"}, "queries": queries})
 	case "GET messages":
+		f.asked = append(f.asked, query.Get("target"))
 		all := f.history[query.Get("target")]
 		limit, err := strconv.Atoi(query.Get("limit"))
 		if err != nil || limit < 1 || limit > 500 || query.Get("target") == "" {
@@ -403,7 +413,7 @@ func startFake(t *testing.T, f *fakeInjected) (*Client, *frontend) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.api.paced = false
+	c.api.paced = f.paced
 	c.api.retryBase = 5 * time.Millisecond
 	w := &frontend{t: t, buffers: map[string]relay.Buffer{}, lines: map[relay.ID][]relay.Line{}, closed: map[string]bool{}}
 	events := make(chan relay.Event, 64)
@@ -664,11 +674,11 @@ func TestEndToEndTokenRejectedAndRevoked(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Revoked while connected: the reconnect gets 401 and stops.
-	c, w := startFake(t, f)
+	_, w := startFake(t, f)
 	f.mu.Lock()
 	opened := f.opened
+	f.revoked = true
 	f.mu.Unlock()
-	c.api.token = "inj_pat_revoked"
 	f.drop()
 	eventually(t, "authentication failure", func() bool {
 		w.mu.Lock()
