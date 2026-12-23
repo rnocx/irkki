@@ -168,7 +168,7 @@ func (n *Network) historyBatch(batch *irc.HistoryBatch) {
 		alert := n.State.OnAlert
 		n.State.OnAlert = nil
 		for _, m := range grouped[target] {
-			if n.replayed(target, m) {
+			if n.play.Duplicate(n.State, target, m) {
 				continue
 			}
 			n.State.Message(m, !missed)

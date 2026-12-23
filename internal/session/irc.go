@@ -60,12 +60,12 @@ func (n *Network) handleIRC(gen int, e irc.Event) {
 	if chat {
 		n.sawServerTime(m)
 		// Without the batch capability a replay arrives as ordinary lines.
-		if n.play.token != "" && len(m.Params) > 1 {
+		if n.play.Pending() && len(m.Params) > 1 {
 			target := m.Params[0]
 			if roster.Same(target, n.State.Nick) {
 				target = m.Nick()
 			}
-			if m.HasServerTime() && !n.Closed.Has(roster, target) && n.replayed(target, m) {
+			if m.HasServerTime() && !n.Closed.Has(roster, target) && n.play.Duplicate(n.State, target, m) {
 				return
 			}
 		}
