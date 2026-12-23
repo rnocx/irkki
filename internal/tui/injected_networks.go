@@ -6,10 +6,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/rnocx/irkki/internal/core"
-	"github.com/rnocx/irkki/internal/injected"
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
+	"github.com/rnocx/irkki/internal/core"
+	"github.com/rnocx/irkki/internal/injected"
 )
 
 func (a *app) injectedRoot(n *network) *network {
@@ -142,18 +142,7 @@ func (a *app) injectedNetworksDialog(n *network) {
 			case 'd', 'D':
 				index := list.GetCurrentItem()
 				if index >= 0 && index < len(networks) {
-					id := networks[index].ID
-					go func() {
-						err := manager.DeleteNetwork(context.Background(), id)
-						a.post(func() {
-							if err != nil {
-								a.message(err.Error())
-								return
-							}
-							a.message("Injected network deleted")
-							a.dismiss()
-						})
-					}()
+					a.confirmDeleteInjected(root, manager, networks[index])
 				}
 				return nil
 			}
@@ -164,6 +153,73 @@ func (a *app) injectedNetworksDialog(n *network) {
 	setItems()
 	a.listModal("Injected networks · a add · Enter/e edit · d delete · c connect · x disconnect · R reconnect · r refresh", list, 8)
 	refresh()
+}
+
+// confirmDeleteInjected asks before deleting a network from the account, and
+// goes back to the list either way.
+func (a *app) confirmDeleteInjected(root *network, manager injected.NetworkManager, n injected.Network) {
+	name := n.Name
+	if name == "" {
+		name = n.Host
+	}
+	back := func() {
+		a.dismiss()
+		a.injectedNetworksDialog(root)
+	}
+	var form *tview.Form
+	var open func() bool
+	remove := func() {
+		go func() {
+			err := manager.DeleteNetwork(context.Background(), n.ID)
+			a.post(func() {
+				if open() {
+					back()
+				}
+				if err != nil {
+					a.message(err.Error())
+					return
+				}
+				a.message("Injected network deleted")
+			})
+		}()
+	}
+	// Once only: the form stays up until Injected answers.
+	asked := false
+	confirm := func() {
+		if !asked {
+			asked = true
+			remove()
+		}
+	}
+	form = tview.NewForm()
+	form.AddTextView("", tview.Escape(clean("Delete "+name+" from your Injected account? Injected disconnects from it and deletes its settings for every client. This cannot be undone. (y/n)")), 58, 4, true, false)
+	form.AddButton("Cancel", back).AddButton("Delete", confirm).SetCancelFunc(back)
+	form.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
+		switch event.Rune() {
+		case 'y', 'Y':
+			confirm()
+			return nil
+		case 'n', 'N':
+			back()
+			return nil
+		}
+		return event
+	})
+	a.modal("Delete Injected network", form)
+	// The text is not something to focus: start on Cancel.
+	form.SetFocus(form.GetFormItemCount())
+	a.ui.SetFocus(form)
+	open = a.dialogOpen()
+}
+
+// dialogOpen returns a check for whether the dialog open now still is, so an
+// answer that arrives late does not close whatever the user opened since.
+func (a *app) dialogOpen() func() bool {
+	_, opened := a.pages.GetFrontPage()
+	return func() bool {
+		_, front := a.pages.GetFrontPage()
+		return front == opened
+	}
 }
 
 func (a *app) injectedNetworkEditor(root *network, manager injected.NetworkManager, existing *injected.Network, done func()) {
@@ -186,6 +242,7 @@ func (a *app) injectedNetworkEditor(root *network, manager injected.NetworkManag
 		form.AddFormItem(item)
 	}
 	form.AddTextView("Stored secrets", "Changing the host, port or TLS settings may clear stored passwords and perform commands.", 60, 2, false, false)
+	var open func() bool
 	form.AddButton("Save", func() {
 		portNumber, err := strconv.Atoi(strings.TrimSpace(port.GetText()))
 		if err != nil {
@@ -208,12 +265,16 @@ func (a *app) injectedNetworkEditor(root *network, manager injected.NetworkManag
 					a.message(err.Error())
 					return
 				}
-				a.dismiss()
+				if open() {
+					// Back to the list, which reads it again.
+					a.dismiss()
+					done()
+				}
 				a.message("Injected network saved")
 			})
 		}(n)
 	})
 	form.AddButton("Cancel", func() { a.dismiss() })
 	a.modal("Injected network", form)
-	_ = done
+	open = a.dialogOpen()
 }

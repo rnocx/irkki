@@ -74,3 +74,135 @@ func TestInjectedNetworksScreen(t *testing.T) {
 		t.Fatal("terminal failed to stop")
 	}
 }
+
+// keyedRelay records what the screen asks Injected to change.
+type keyedRelay struct {
+	dialogRelay
+	mu    *sync.Mutex
+	calls *[]string
+}
+
+func (r keyedRelay) log(call string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	*r.calls = append(*r.calls, call)
+}
+func (r keyedRelay) ListNetworks(ctx context.Context) ([]injected.Network, error) {
+	r.log("list")
+	return r.dialogRelay.ListNetworks(ctx)
+}
+func (r keyedRelay) DeleteNetwork(_ context.Context, id string) error {
+	r.log("delete " + id)
+	return nil
+}
+func (r keyedRelay) SaveNetwork(_ context.Context, n injected.Network) error {
+	r.log("save " + n.ID)
+	return nil
+}
+
+func TestInjectedDeleteConfirmsAndSaveRefreshes(t *testing.T) {
+	a := newApp()
+	defer a.cancel()
+	screen := tcell.NewSimulationScreen("UTF-8")
+	if err := screen.Init(); err != nil {
+		t.Fatal(err)
+	}
+	screen.SetSize(110, 40)
+	a.ui.SetScreen(screen)
+	ready := make(chan struct{})
+	var once sync.Once
+	a.ui.SetBeforeDrawFunc(func(tcell.Screen) bool { once.Do(func() { close(ready) }); return false })
+	done := make(chan error, 1)
+	go func() { done <- a.ui.Run() }()
+	select {
+	case <-ready:
+	case <-time.After(3 * time.Second):
+		t.Fatal("terminal did not start")
+	}
+	defer func() {
+		a.ui.QueueUpdate(func() { a.shutdown() })
+		select {
+		case <-done:
+		case <-time.After(3 * time.Second):
+			t.Error("terminal failed to stop")
+		}
+	}()
+	var mu sync.Mutex
+	var calls []string
+	count := func(call string) int {
+		mu.Lock()
+		defer mu.Unlock()
+		n := 0
+		for _, c := range calls {
+			if c == call {
+				n++
+			}
+		}
+		return n
+	}
+	wait := func(what string, ok func() bool) {
+		t.Helper()
+		for deadline := time.Now().Add(3 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+			got := false
+			a.ui.QueueUpdateDraw(func() { got = ok() })
+			if got {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("timed out waiting for " + what)
+			}
+		}
+	}
+	listed := func() bool {
+		list, ok := a.ui.GetFocus().(*tview.List)
+		if !ok || list.GetItemCount() != 1 {
+			return false
+		}
+		main, _ := list.GetItemText(0)
+		return main == "Ergo"
+	}
+	key := func(k tcell.Key, r rune) { a.ui.QueueEvent(tcell.NewEventKey(k, r, tcell.ModNone)) }
+	press := func(r rune) { key(tcell.KeyRune, r) }
+	confirming := func() bool { _, ok := a.ui.GetFocus().(*tview.Button); return ok }
+
+	n := &network{profile: core.Profile{ID: "i", Name: "Injected", Backend: "injected-api"}, state: core.NewState("me"), relay: keyedRelay{mu: &mu, calls: &calls}, ids: map[relay.ID]string{}}
+	a.ui.QueueUpdateDraw(func() {
+		a.networks = append(a.networks, n)
+		a.selected = selection{n, "Server"}
+		a.injectedNetworksDialog(n)
+	})
+	wait("the list", listed)
+
+	// n, Esc and Enter (Cancel has the focus) keep the network.
+	for _, cancel := range []func(){func() { press('n') }, func() { key(tcell.KeyEscape, 0) }, func() { key(tcell.KeyEnter, 0) }} {
+		press('d')
+		wait("the question", confirming)
+		cancel()
+		wait("the list again", listed)
+	}
+	if count("delete 1") != 0 {
+		t.Fatal("deleted without a yes")
+	}
+	press('d')
+	wait("the question", confirming)
+	reads := count("list")
+	press('y')
+	wait("the delete and a fresh list", func() bool { return count("delete 1") == 1 && count("list") > reads && listed() })
+
+	press('e')
+	var form *tview.Form
+	wait("the editor", func() bool {
+		_, ok := a.ui.GetFocus().(*tview.InputField)
+		if ok {
+			_, page := a.pages.GetFrontPage()
+			form = page.(*tview.Flex).GetItem(1).(*tview.Flex).GetItem(1).(*tview.Form)
+		}
+		return ok
+	})
+	reads = count("list")
+	a.ui.QueueUpdateDraw(func() {
+		button := form.GetButton(form.GetButtonIndex("Save"))
+		button.InputHandler()(tcell.NewEventKey(tcell.KeyEnter, 0, tcell.ModNone), func(tview.Primitive) {})
+	})
+	wait("the save and a fresh list", func() bool { return count("save 1") == 1 && count("list") > reads && listed() })
+}
