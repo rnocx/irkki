@@ -308,6 +308,38 @@ func (b *Buffer) MarkRead(at time.Time) {
 	}
 	b.recount()
 }
+
+// ChatLine is how a chat line reads in a buffer: the entry text, the bare body
+// and whether it is a /me action.
+func ChatLine(nick, message string) (text, body string, action bool) {
+	if rest, ok := strings.CutPrefix(message, "\x01ACTION "); ok {
+		body = strings.TrimSuffix(rest, "\x01")
+		return "* " + nick + " " + body, body, true
+	}
+	return "<" + nick + "> " + message, message, false
+}
+
+// Holds reports whether the buffer has a line with this text at exactly this
+// time. Entries are kept in time order, so this is a binary search.
+func (b *Buffer) Holds(at time.Time, text string) bool {
+	i := sort.Search(len(b.Entries), func(i int) bool { return !b.Entries[i].At.Before(at) })
+	for ; i < len(b.Entries) && b.Entries[i].At.Equal(at); i++ {
+		if b.Entries[i].Text == text {
+			return true
+		}
+	}
+	return false
+}
+
+// Adopt gives the server's id and time to a line that was shown locally when
+// it was sent, so later copies of it are recognized.
+func (b *Buffer) Adopt(i int, id string, at time.Time) {
+	e := b.Entries[i]
+	e.ID, e.At = id, at
+	b.Entries[i] = e
+	b.rebuild()
+}
+
 func (s *State) Message(m irc.Message, history bool) {
 	if len(m.Params) < 2 {
 		return
@@ -338,12 +370,7 @@ func (s *State) Message(m irc.Message, history bool) {
 		s.Buffer("Server").Add(Entry{Text: m.Nick() + " CTCP " + kind + ": " + strings.Trim(m.Params[1], "\x01"), At: at})
 		return
 	}
-	text := "<" + m.Nick() + "> " + m.Params[1]
-	body, action := m.Params[1], strings.HasPrefix(m.Params[1], "\x01ACTION ")
-	if action {
-		body = strings.TrimSuffix(strings.TrimPrefix(m.Params[1], "\x01ACTION "), "\x01")
-		text = "* " + m.Nick() + " " + body
-	}
+	text, body, action := ChatLine(m.Nick(), m.Params[1])
 	own := s.Roster.Same(m.Nick(), s.Nick)
 	highlight := !own && (s.Roster.Same(target, m.Nick()) || IsHighlight(s.Roster, s.Nick, m.Nick(), m.Params[1], s.HighlightWords))
 	if s.OnLine != nil && target != "Server" {

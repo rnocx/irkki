@@ -116,6 +116,7 @@ func (n *Network) historyBatch(batch *irc.HistoryBatch) {
 		if (m.Command != "PRIVMSG" && m.Command != "NOTICE") || len(m.Params) < 2 {
 			continue
 		}
+		n.sawServerTime(m)
 		target := m.Params[0]
 		if roster.Same(target, n.State.Nick) {
 			target = m.Nick()
@@ -167,10 +168,13 @@ func (n *Network) historyBatch(batch *irc.HistoryBatch) {
 		alert := n.State.OnAlert
 		n.State.OnAlert = nil
 		for _, m := range grouped[target] {
+			if n.replayed(target, m) {
+				continue
+			}
 			n.State.Message(m, !missed)
 		}
 		n.State.OnAlert = alert
-		n.recovered(target, before, b.Entries, len(grouped[target]) >= 100)
+		n.recovered(target, before, b.Entries, batch.Kind != "znc.in/playback" && len(grouped[target]) >= 100)
 		if first != nil {
 			for i, e := range b.Entries {
 				if e.ID == first.ID && e.At.Equal(first.At) && e.Text == first.Text {

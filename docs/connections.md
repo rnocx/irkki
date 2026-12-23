@@ -63,6 +63,8 @@ Pick **soju** or **ZNC** as the type, enter the bouncer's address and your bounc
 
 soju discovery uses `soju.im/bouncer-networks` or its draft equivalent. Children authenticate and bind to their network before registration finishes. On a connected soju account you can add, edit and remove upstream networks in the desktop client (the **Networks** tab of Connections, which `/networks` opens, or the right-click menu of the account and of its networks) and in the TUI (`/networks`), using soju's `BOUNCER ADDNETWORK`, `CHANGENETWORK` and `DELNETWORK` messages. The desktop client can also disconnect Irkki from one network and connect it again; that does not change the account on soju. ZNC uses PASS authentication with a separate control login for discovery and replays history through `znc.in/playback` where it's available. ZNC can't push changes to its network list, so run `/networks` after you edit it.
 
+In the desktop client, ZNC playback asks only for what was said since the newest line Irkki has seen on that network. It keeps that time in `playback.json` beside `config.toml`, so it also applies after a restart: a fresh window shows the lines you missed, not ZNC's whole buffer. With nothing saved (the first connection, or a changed address or login) it asks for everything ZNC kept. The time only moves on once a replay has arrived in full, and a replayed line that is already on screen, including one you sent from here, is not shown twice. To get the whole buffer again, delete `playback.json` while Irkki is closed.
+
 To use a single network, choose Direct IRC and enter that network's login.
 
 ## Choosing the local address

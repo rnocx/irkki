@@ -190,6 +190,7 @@ func (m *Manager) Shutdown() {
 	m.cancel()
 	for _, n := range m.Nets {
 		n.flush()
+		n.savePlayback()
 		n.Disconnect()
 	}
 }

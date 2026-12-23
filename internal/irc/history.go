@@ -231,12 +231,28 @@ func (c *Client) ZNCNetworks(tokenID string) error {
 	}
 	return c.write("PING :" + tokenID)
 }
-func (c *Client) Playback() error {
+
+// Playback asks ZNC to replay what it buffered after since, or everything it
+// kept when since is zero. The PONG that carries tokenID marks the end of the
+// replay: ZNC answers the PING only after the module has written its lines.
+func (c *Client) Playback(since time.Time, tokenID string) error {
 	if !c.HasCapability("znc.in/playback") {
 		return nil
 	}
+	if !token(tokenID) {
+		return errors.New("invalid playback token")
+	}
+	from := "0"
+	if !since.IsZero() {
+		// Seconds since the epoch, with a fraction for the milliseconds.
+		ms := since.UnixMilli()
+		from = fmt.Sprintf("%d.%03d", ms/1000, ms%1000)
+	}
 	// A module is not a person: the line must not go through OTR.
-	return c.write("PRIVMSG *playback :PLAY * 0")
+	if err := c.write("PRIVMSG *playback :PLAY * " + from); err != nil {
+		return err
+	}
+	return c.write("PING :" + tokenID)
 }
 
 // BouncerAttributes use the same escaping as IRCv3 message tags.

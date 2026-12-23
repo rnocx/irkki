@@ -41,6 +41,9 @@ func (n *Network) handleIRC(gen int, e irc.Event) {
 		}
 		return
 	}
+	if n.playbackDone(m) {
+		return
+	}
 	if n.listMessage(m) {
 		return
 	}
@@ -54,6 +57,19 @@ func (n *Network) handleIRC(gen int, e irc.Event) {
 	roster := n.State.Roster
 	chat := m.Command == "PRIVMSG" || m.Command == "NOTICE"
 	own := roster.Same(m.Nick(), n.State.Nick)
+	if chat {
+		n.sawServerTime(m)
+		// Without the batch capability a replay arrives as ordinary lines.
+		if n.play.token != "" && len(m.Params) > 1 {
+			target := m.Params[0]
+			if roster.Same(target, n.State.Nick) {
+				target = m.Nick()
+			}
+			if m.HasServerTime() && !n.Closed.Has(roster, target) && n.replayed(target, m) {
+				return
+			}
+		}
+	}
 	if chat && !own && len(n.m.Prefs.IgnoreRules) > 0 && core.Ignored(roster, n.m.Prefs.IgnoreRules, m.Prefix) {
 		return
 	}
@@ -157,17 +173,14 @@ func (n *Network) requestMissed(gen int) {
 	if c == nil {
 		return
 	}
-	var ask func() error
-	switch {
-	case c.HasHistory():
-		ask = c.HistoryTargets
-	case c.HasCapability("znc.in/playback"):
-		ask = c.Playback
-	default:
+	if !c.HasHistory() {
+		if c.HasCapability("znc.in/playback") {
+			n.requestPlayback(c)
+		}
 		return
 	}
 	go func() {
-		if err := ask(); err != nil {
+		if err := c.HistoryTargets(); err != nil {
 			n.m.Update(func() {
 				if n.Gen == gen {
 					n.Notice("Server", "History: "+err.Error())

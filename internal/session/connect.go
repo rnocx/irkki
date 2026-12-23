@@ -32,6 +32,7 @@ func (n *Network) connect(p core.Profile, password, totp string) {
 		password = p.Password
 	}
 	n.reset(p)
+	n.loadPlayback(p)
 	n.Secret = password
 	n.NeedTOTP = false
 	ctx, cancel := context.WithCancel(n.m.ctx)
@@ -285,6 +286,7 @@ func (m *Manager) Remove(n *Network) {
 		m.Remove(c)
 	}
 	n.flush()
+	n.savePlayback()
 	n.Disconnect()
 	for i, o := range m.Nets {
 		if o == n {

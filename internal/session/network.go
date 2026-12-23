@@ -97,6 +97,7 @@ type Network struct {
 	// List is the channel list being gathered by /list, or the last one.
 	List  *ChannelList
 	disco *discovery
+	play  playbackState
 	// detected is "soju" when a plain IRC profile turned out to be a soju
 	// account. It stays out of the saved profile.
 	detected string
