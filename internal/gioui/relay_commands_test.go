@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"golang.org/x/net/websocket"
@@ -122,5 +123,72 @@ func TestWeeChatGetsTheCommandsIrkkiDoesNotHandle(t *testing.T) {
 	lines := strings.Join(text, "|")
 	if !strings.Contains(lines, "/join #channel [key]") || !strings.Contains(lines, "/nickmenu") {
 		t.Errorf("local help and refusal missing: %q", lines)
+	}
+}
+
+// A WeeChat relay's network group has no connection of its own: /reconnect,
+// /disconnect and the menu act on the relay.
+func TestWeeChatGroupReconnectAndDisconnectActOnTheRelay(t *testing.T) {
+	stub := &weechatStub{}
+	var sockets atomic.Int32
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/version", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"relay_api_version":"0.6.0"}`))
+	})
+	mux.Handle("/api", websocket.Handler(func(ws *websocket.Conn) {
+		sockets.Add(1)
+		stub.serve(ws)
+	}))
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+
+	a, err := newApp()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.mgr.Lock()
+	a.connectProfile(core.Profile{ID: "w", Name: "Relay", Backend: "weechat", DisableTLS: true,
+		Address: "ws" + strings.TrimPrefix(server.URL, "http") + "/api"}, "secret")
+	root := a.networks()[0]
+	a.mgr.Unlock()
+	t.Cleanup(func() { a.mgr.Lock(); a.disconnect(root); a.mgr.Unlock() })
+	var n *network
+	connected := func(count int32) {
+		t.Helper()
+		waitFor(t, a, "relay buffers", func() bool {
+			n = a.netOf(a.mgr.Network("w/relay/irc:libera"))
+			return n != nil && n.Ready && root.Ready && sockets.Load() == count
+		})
+	}
+	connected(1)
+
+	menu := func() {
+		a.openNetworkContext(n)
+		for _, item := range a.menu.items {
+			if item.label == "Reconnect" {
+				item.run()
+				return
+			}
+		}
+		t.Error("no Reconnect in the group's menu")
+	}
+	for i, reconnect := range []func(){func() { a.submit("/reconnect") }, menu} {
+		a.mgr.Lock()
+		a.selectBuffer(n, "#go")
+		reconnect()
+		if a.sel.net != root {
+			t.Error("the relay was not the one reconnected")
+		}
+		a.mgr.Unlock()
+		connected(int32(i + 2))
+	}
+
+	a.mgr.Lock()
+	defer a.mgr.Unlock()
+	a.selectBuffer(n, "#go")
+	a.submit("/disconnect")
+	if root.Ready || root.Listed() || n.Listed() {
+		t.Errorf("after /disconnect: relay ready=%v listed=%v group listed=%v", root.Ready, root.Listed(), n.Listed())
 	}
 }

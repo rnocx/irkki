@@ -79,6 +79,10 @@ func (a *App) connectSaved(n *network) {
 		a.controlInjectedGroup(n, session.NetworkReconnect)
 		return
 	}
+	// A WeeChat relay's group has no connection of its own: reconnect the relay.
+	if n.relayChild() {
+		n = a.netOf(n.Parent)
+	}
 	n.adoptSaved()
 	p, secret := n.Profile, n.Secret
 	if !(p.RememberPassword || p.RememberSSH) || (secret != "" && !p.RememberSSH) {
