@@ -334,6 +334,7 @@ func (c *Client) resync() {
 			c.removeNetwork(server)
 		}
 	}
+	c.queue(networksChanged())
 	c.mu.Unlock()
 	forEachParallel(c.ctx, apiNetworkWorkers, existing, c.resyncNetwork)
 }
@@ -507,4 +508,5 @@ func (c *Client) removeNetwork(id string) {
 			c.remove(b)
 		}
 	}
+	c.queue(wireResponse("network-removed", 0, NetworkUpdate{ID: id}, ""))
 }

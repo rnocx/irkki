@@ -24,6 +24,11 @@ func networkFields(n Network) map[string]any {
 	}
 	// A new network leaves optional settings out instead of sending them empty.
 	if n.ID == "" {
+		for _, key := range []string{"acceptInvalidCert", "keepNick"} {
+			if fields[key] == false {
+				delete(fields, key)
+			}
+		}
 		for _, key := range []string{"name", "username", "realname", "saslUsername"} {
 			if fields[key] == "" {
 				delete(fields, key)
@@ -245,6 +250,7 @@ func (c *Client) registerNetwork(n Network) {
 	if n.ID == "" {
 		return
 	}
+	n.Password, n.SASLPassword = "", ""
 	data, _ := json.Marshal(n)
 	c.mu.Lock()
 	_, existed := c.servers[n.ID]
@@ -259,18 +265,24 @@ func (c *Client) registerNetwork(n Network) {
 	}
 	c.nicks[n.ID] = nick
 	c.open(n.ID, "@status")
+	name := c.serverName(n.ID)
+	renamed := false
 	for _, b := range c.buffers {
 		if b.server != n.ID {
 			continue
 		}
+		renamed = renamed || existed && b.wire.Local["server"] != name
 		b.wire.Local["nick"] = nick
-		name := n.Name
-		if name == "" {
-			name = n.Host
-		}
 		b.wire.Local["server"] = name
 		b.wire.ShortName = name + " / " + b.target
 		c.queue(wireResponse("buffer", b.wire.ID, c.snapshot(b), "buffer_updated"))
+	}
+	if renamed {
+		// The buffers moved to another group, which needs their counts.
+		c.hotlist()
+	}
+	if !existed || renamed {
+		c.queue(networksChanged())
 	}
 	hydrate := !existed && c.syncReady
 	c.mu.Unlock()

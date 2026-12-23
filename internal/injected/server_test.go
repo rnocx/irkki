@@ -639,7 +639,7 @@ func testNetworks(t *testing.T, f *fakeInjected, c *Client, w *frontend) {
 	if len(created) != 1 {
 		t.Fatal("not created")
 	}
-	for _, key := range []string{"id", "username", "floodProtection", "state"} {
+	for _, key := range []string{"id", "username", "floodProtection", "state", "keepNick", "acceptInvalidCert"} {
 		if _, ok := created[0][key]; ok {
 			t.Error("create sent", key)
 		}

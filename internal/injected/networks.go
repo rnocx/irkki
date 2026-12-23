@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/rnocx/irkki/internal/irc"
+	"github.com/rnocx/irkki/internal/relay"
 )
 
 // Service describes one of the IRC service nicknames used by Injected.
@@ -65,6 +66,31 @@ type NetworkState struct {
 	IsOper       bool   `json:"isOper,omitempty"`
 	ChannelCount int    `json:"channelCount,omitempty"`
 	LastError    string `json:"lastError,omitempty"`
+}
+
+// NetworkUpdate is the body of the "network-state" and "network-removed"
+// responses. A "networks-changed" response has no body: the list should be read
+// again.
+type NetworkUpdate struct {
+	ID       string `json:"id"`
+	Status   string `json:"status,omitempty"`
+	Nickname string `json:"nickname,omitempty"`
+	Error    string `json:"error,omitempty"`
+}
+
+func networksChanged() relay.Response { return wireResponse("networks-changed", 0, nil, "") }
+
+// ConnectError says Injected saved a network but could not connect it.
+type ConnectError struct{ Reason string }
+
+func (e *ConnectError) Error() string {
+	return "Injected network was saved but could not connect: " + e.Reason
+}
+
+// IsScopeError reports whether the token lacks the scope a request needs.
+func IsScopeError(err error) bool {
+	var status *apiError
+	return errors.As(err, &status) && status.code == "insufficient_scope"
 }
 
 // NetworkManager is implemented by an active Injected session. Keeping this
@@ -146,7 +172,7 @@ func (c *Client) SaveNetwork(ctx context.Context, network Network) error {
 		c.registerNetwork(network)
 	}
 	if result.OK != nil && !*result.OK {
-		return fmt.Errorf("Injected network was saved but could not connect: %s", result.ConnectError)
+		return &ConnectError{result.ConnectError}
 	}
 	return nil
 }

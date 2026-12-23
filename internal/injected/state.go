@@ -33,6 +33,32 @@ func (c *Client) open(server, target string) *buffer {
 	if len(c.buffers) >= 512 {
 		return nil
 	}
+	name := c.serverName(server)
+	kind := "private"
+	if target == "@status" {
+		kind = "server"
+	} else if strings.ContainsAny(target[:1], "#&!+") {
+		kind = "channel"
+	}
+	bufferHash := sha256.Sum256([]byte(server + "\x00" + fold(target)))
+	bufferID := relay.ID(binary.BigEndian.Uint64(bufferHash[:8]) & ((1 << 48) - 1))
+	if bufferID == 0 {
+		bufferID = 1
+	}
+	b := &buffer{server: server, target: target, seen: map[string]relay.ID{}, wire: relay.Buffer{ID: bufferID, Name: "injected." + server + "." + fold(target), ShortName: name + " / " + target, Local: map[string]string{"plugin": "irc", "server": name, "server_id": server, "nick": c.nicks[server], "channel": target, "type": kind}}}
+	c.buffers[b.wire.ID] = b
+	c.keys[key] = b.wire.ID
+	if kind == "private" && otr.Peer(target) {
+		c.privates.Store(b.wire.ID, privateRef{server: server, peer: target, nick: c.nicks[server]})
+	}
+	c.queue(wireResponse("buffer", b.wire.ID, b.wire, "buffer_opened"))
+	return b
+}
+
+// serverName is what a network is called here. Networks that share a name are
+// told apart by their ID, so each keeps its own group of buffers. The caller
+// holds c.mu.
+func (c *Client) serverName(server string) string {
 	config := map[string]json.RawMessage{}
 	json.Unmarshal(c.servers[server], &config)
 	name := str(config, "name")
@@ -58,25 +84,7 @@ func (c *Client) open(server, target string) *buffer {
 	if duplicates > 1 {
 		name += " [" + server + "]"
 	}
-	kind := "private"
-	if target == "@status" {
-		kind = "server"
-	} else if strings.ContainsAny(target[:1], "#&!+") {
-		kind = "channel"
-	}
-	bufferHash := sha256.Sum256([]byte(server + "\x00" + fold(target)))
-	bufferID := relay.ID(binary.BigEndian.Uint64(bufferHash[:8]) & ((1 << 48) - 1))
-	if bufferID == 0 {
-		bufferID = 1
-	}
-	b := &buffer{server: server, target: target, seen: map[string]relay.ID{}, wire: relay.Buffer{ID: bufferID, Name: "injected." + server + "." + fold(target), ShortName: name + " / " + target, Local: map[string]string{"plugin": "irc", "server": name, "server_id": server, "nick": c.nicks[server], "channel": target, "type": kind}}}
-	c.buffers[b.wire.ID] = b
-	c.keys[key] = b.wire.ID
-	if kind == "private" && otr.Peer(target) {
-		c.privates.Store(b.wire.ID, privateRef{server: server, peer: target, nick: c.nicks[server]})
-	}
-	c.queue(wireResponse("buffer", b.wire.ID, b.wire, "buffer_opened"))
-	return b
+	return name
 }
 func (c *Client) snapshot(b *buffer) relay.Buffer {
 	result := b.wire
@@ -348,6 +356,7 @@ func (c *Client) handle(name string, raw json.RawMessage) {
 			b.wire.Local["nick"] = c.nicks[server]
 			b.wire.Title = "Network " + str(v, "status")
 			c.queue(wireResponse("buffer", b.wire.ID, c.snapshot(b), "buffer_updated"))
+			c.queue(wireResponse("network-state", 0, NetworkUpdate{ID: server, Status: str(v, "status"), Nickname: str(v, "nickname"), Error: str(v, "error")}, ""))
 			if reason := str(v, "error"); reason != "" {
 				c.eventLine(b, "irc_error", "Network "+str(v, "status")+": "+reason, v)
 			}
