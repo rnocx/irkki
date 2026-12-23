@@ -534,10 +534,28 @@ func TestInjectedGroupDisconnect(t *testing.T) {
 	group.UserDisconnect()
 	m.Unlock()
 	called("POST /networks/1/disconnect")
+	// Closing the group's Server buffer asks nothing of Injected.
 	m.Lock()
 	group.CloseBuffer("Server")
+	if group.Listed() || !account.Listed() || !account.Ready {
+		t.Errorf("after close: group listed=%v account listed=%v ready=%v", group.Listed(), account.Listed(), account.Ready)
+	}
+	group.Show()
+	if !group.Listed() {
+		t.Error("Show did not bring the group back")
+	}
+	group.CloseBuffer("Server")
+	account.adopt(group) // what reconnecting the account does
+	if !group.Listed() {
+		t.Error("the group stayed hidden after a reconnect")
+	}
 	m.Unlock()
-	called("POST /networks/1/disconnect")
+	time.Sleep(100 * time.Millisecond)
+	f.mu.Lock()
+	if len(f.calls) != 0 {
+		t.Errorf("closing asked Injected for %v", f.calls)
+	}
+	f.mu.Unlock()
 	if err := run(t, m, func(done func(error)) { group.ControlInjectedGroup(NetworkReconnect, done) }); err != nil {
 		t.Fatal(err)
 	}

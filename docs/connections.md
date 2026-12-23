@@ -114,7 +114,7 @@ On a connected Injected account the desktop client manages the account's network
 
 These act on your Injected account, so every client sees them: **Disconnect** makes Injected leave the IRC network, and **Remove** deletes the network's settings there after a confirmation. Each network shows Injected's connection state, your nickname there and its last error, and the state follows the live event stream. The network's dot in the sidebar shows that state too: green when connected, yellow while connecting, grey when disconnected and red on an error.
 
-On a network under the account, the sidebar footer button, `/disconnect`, `/reconnect`, closing its Server buffer and **Disconnect** in that buffer's menu act on that network only, without a confirmation. On the account's own Server buffer they disconnect Irkki from the account, which leaves Injected connected to its networks.
+On a network under the account, the sidebar footer button, `/disconnect`, `/reconnect` and **Disconnect** in its Server buffer's menu act on that network only, without a confirmation. Closing its Server buffer only takes it out of the desktop client's sidebar: Injected stays connected, and **Open** in the Networks tab or reconnecting the account brings it back. On the account's own Server buffer they disconnect Irkki from the account, which leaves Injected connected to its networks.
 
 In the TUI's `/networks` screen, `d` asks before deleting a network: `y` deletes it, `n` or Esc keeps it.
 

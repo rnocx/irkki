@@ -338,6 +338,7 @@ func (a *App) selectBuffer(n *network, name string) {
 		a.wantFocus = true
 		return
 	}
+	n.Show()
 	n.Reopen(name)
 	b := n.State.Buffer(name)
 	v := n.view(name)
@@ -465,7 +466,8 @@ func (a *App) nextUnread(mentionsOnly bool) {
 }
 
 // closeBuffer closes the current buffer: it parts a channel and hides the
-// conversation. Closing Server disconnects the network.
+// conversation. Closing Server disconnects the network, except for a network of
+// an Injected account, which only leaves the sidebar.
 func (a *App) closeBuffer() {
 	n, _ := a.currentBuffer()
 	if n == nil {
@@ -473,8 +475,11 @@ func (a *App) closeBuffer() {
 	}
 	name := a.sel.name
 	n.CloseBuffer(name)
-	if name != "Server" {
+	switch {
+	case name != "Server":
 		a.selectBuffer(n, "Server")
+	case n.InjectedGroup():
+		a.selectBuffer(a.netOf(n.Parent), "Server")
 	}
 }
 

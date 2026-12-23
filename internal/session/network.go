@@ -281,9 +281,15 @@ func (n *Network) Move(buffer string, pos int) {
 }
 
 // CloseBuffer hides a conversation for good: it parts a channel, and Server
-// disconnects the network.
+// disconnects the network. For a network of an Injected account, Server only
+// takes its group out of the sidebar, until Show or the account reconnects:
+// closing a buffer must not disconnect anything for other clients.
 func (n *Network) CloseBuffer(name string) {
 	if name == "Server" {
+		if n.InjectedGroup() {
+			n.userOff = true
+			return
+		}
 		n.UserDisconnect()
 		return
 	}

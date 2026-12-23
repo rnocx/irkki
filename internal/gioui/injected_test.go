@@ -213,7 +213,24 @@ func TestInjectedDisconnectAndReconnectActOnTheNetwork(t *testing.T) {
 	expect("disconnect 1", func() { a.disconnect(child) }) // the footer button
 	expect("disconnect 1", func() { a.selectBuffer(child, "Server"); a.submit("/disconnect") })
 	expect("reconnect 1", func() { a.submit("/reconnect") })
-	expect("disconnect 1", func() { a.closeBuffer() })
+	// Closing the Server buffer only hides the group: nothing goes to Injected.
+	for _, closeIt := range []func(){a.closeBuffer, func() { a.submit("/close") }} {
+		a.mgr.Lock()
+		a.selectBuffer(child, "Server")
+		if !child.Listed() {
+			t.Error("opening the group did not bring it back")
+		}
+		closeIt()
+		if child.Listed() || !root.Listed() || !root.Ready || a.sel.net != root {
+			t.Errorf("after close: group listed=%v account listed=%v", child.Listed(), root.Listed())
+		}
+		a.mgr.Unlock()
+	}
+	select {
+	case got := <-rec.calls:
+		t.Errorf("closing asked Injected to %q", got)
+	case <-time.After(100 * time.Millisecond):
+	}
 
 	a.mgr.Lock()
 	defer a.mgr.Unlock()

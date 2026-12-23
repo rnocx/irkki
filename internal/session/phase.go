@@ -60,8 +60,15 @@ func (n *Network) Listed() bool {
 	return n.Phase() != PhaseOffline || n.retryPaused
 }
 
+// Show brings back the group of an Injected network that CloseBuffer hid.
+func (n *Network) Show() {
+	if n.InjectedGroup() {
+		n.userOff = false
+	}
+}
+
 // UserDisconnect is Disconnect for an action of the user (/disconnect, closing
-// the Server buffer): the network leaves the sidebar and does not retry. A
+// the Server buffer of a network that is not Injected's): the network leaves the sidebar and does not retry. A
 // relay group is carried by its parent, so the parent disconnects, except for
 // a network of an Injected account: Injected is told to disconnect that one.
 func (n *Network) UserDisconnect() {

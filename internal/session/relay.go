@@ -200,6 +200,7 @@ func (n *Network) adopt(child *Network) {
 	child.Relay = n.relayS.session
 	child.Client = n.newRelayClient(false)
 	child.Ready = true
+	child.userOff = false
 	child.Status = "Connected · " + child.Label()
 }
 
