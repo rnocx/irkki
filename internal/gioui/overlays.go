@@ -144,7 +144,7 @@ func (a *App) layoutNotice(gtx layout.Context) {
 // button draws a pill button.
 func (a *App) button(c *widget.Clickable, label string, primary bool) layout.Widget {
 	return func(gtx layout.Context) layout.Dimensions {
-		return c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return a.clickable(gtx, c, 16, func(gtx layout.Context) layout.Dimensions {
 			bg, fg := a.col.Hover, a.col.Fg
 			if primary {
 				bg, fg = a.col.Accent, a.col.Bg

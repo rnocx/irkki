@@ -12,7 +12,6 @@ import (
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/widget"
-	"gioui.org/widget/material"
 
 	"github.com/rnocx/irkki/internal/session"
 )
@@ -194,7 +193,7 @@ func (a *App) layoutBrowser(gtx layout.Context) {
 					if len(rows) == 0 {
 						return layout.Center.Layout(gtx, a.sans(14, a.col.Muted, "No channels match.").Layout)
 					}
-					return material.List(a.th, &b.list).Layout(gtx, len(rows), func(gtx layout.Context, i int) layout.Dimensions {
+					return a.list(gtx, &b.list, len(rows), func(gtx layout.Context, i int) layout.Dimensions {
 						return a.browserRow(gtx, rows[i])
 					})
 				})
@@ -211,7 +210,7 @@ func (a *App) browserRow(gtx layout.Context, e session.ListedChannel) layout.Dim
 		a.joinListed(e.Name)
 		return layout.Dimensions{}
 	}
-	return btn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+	return a.clickable(gtx, btn, 4, func(gtx layout.Context) layout.Dimensions {
 		bg := a.col.Bg
 		bg.A = 0
 		if btn.Hovered() {

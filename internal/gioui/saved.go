@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"gioui.org/layout"
-	"gioui.org/widget/material"
 
 	"github.com/rnocx/irkki/internal/core"
 )
@@ -131,7 +130,7 @@ func (a *App) layoutSaved(gtx layout.Context) layout.Dimensions {
 			return layout.Center.Layout(gtx, a.sans(14, a.col.Muted, "Click a timestamp in chat to save a line.").Layout)
 		}
 		a.savedList.Axis = layout.Vertical
-		return material.List(a.th, &a.savedList).Layout(gtx, len(rows), func(gtx layout.Context, i int) layout.Dimensions {
+		return a.list(gtx, &a.savedList, len(rows), func(gtx layout.Context, i int) layout.Dimensions {
 			return a.savedRowView(gtx, rows[i])
 		})
 	})(gtx)
@@ -154,9 +153,9 @@ func (a *App) savedRowView(gtx layout.Context, r savedRow) layout.Dimensions {
 	if l.Kind == lineChat {
 		line = "<" + l.Nick + "> " + line
 	}
-	return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-			return btn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+	return a.ordered().
+		flexed(1, func(gtx layout.Context) layout.Dimensions {
+			return a.clickable(gtx, btn, 6, func(gtx layout.Context) layout.Dimensions {
 				bg := a.col.Bg
 				bg.A = 0
 				if btn.Hovered() {
@@ -172,9 +171,9 @@ func (a *App) savedRowView(gtx layout.Context, r savedRow) layout.Dimensions {
 					})
 				})
 			})
-		}),
-		layout.Rigid(a.button(rm, "Remove", false)),
-	)
+		}).
+		rigid(a.button(rm, "Remove", false)).
+		layout(gtx, layout.Flex{Alignment: layout.Middle})
 }
 
 // savedCommand handles /saved.

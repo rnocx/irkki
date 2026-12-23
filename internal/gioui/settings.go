@@ -234,19 +234,20 @@ func (a *App) settingsPanel(gtx layout.Context) layout.Dimensions {
 		s.bodyTab, s.body.Position = s.tab, layout.Position{}
 	}
 	var page []layout.Widget
+	// A page is a list of small items, so Tab can scroll to each control.
 	switch s.tab {
 	case 0:
-		page = []layout.Widget{a.settingsAppearance}
+		page = a.settingsAppearance()
 	case 1:
 		page = a.settingsLayout()
 	case 2:
-		page = []layout.Widget{a.settingsSidebar}
+		page = a.settingsSidebar()
 	case 3:
-		page = []layout.Widget{a.settingsNotifications}
+		page = a.settingsNotifications()
 	case 4:
-		page = []layout.Widget{a.settingsSharing}
+		page = a.settingsSharing()
 	default:
-		page = []layout.Widget{a.settingsHistory}
+		page = a.settingsHistory()
 	}
 	header := []layout.Widget{
 		a.bold(17, a.col.Fg, "Settings").Layout,
@@ -271,7 +272,7 @@ func (a *App) settingsTabs(gtx layout.Context) layout.Dimensions {
 		i, name := i, name
 		children[i] = func(gtx layout.Context) layout.Dimensions {
 			return layout.Inset{Right: 8, Bottom: 2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return s.tabBtn[i].Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return a.clickable(gtx, &s.tabBtn[i], 14, func(gtx layout.Context) layout.Dimensions {
 					bg, fg := a.col.Panel, a.col.Fg
 					if s.tab == i {
 						bg, fg = a.col.Lit, a.col.LitFg
@@ -291,7 +292,7 @@ func (a *App) chip(gtx layout.Context, key, label string, active bool) (clicked 
 	btn := a.click(key)
 	clicked = btn.Clicked(gtx)
 	dims = layout.Inset{Right: 8, Bottom: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return btn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return a.clickable(gtx, btn, 14, func(gtx layout.Context) layout.Dimensions {
 			bg, fg := a.col.Panel, a.col.Fg
 			if active {
 				bg, fg = a.col.Lit, a.col.LitFg
@@ -304,27 +305,27 @@ func (a *App) chip(gtx layout.Context, key, label string, active bool) (clicked 
 	return
 }
 
-func (a *App) settingsAppearance(gtx layout.Context) layout.Dimensions {
+func (a *App) settingsAppearance() []layout.Widget {
 	s := &a.settings
 	cur := a.themeName
 	if cur == "" {
 		cur = "Irkki"
 	}
-	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-		layout.Rigid(a.bold(13, a.col.Muted, "Theme").Layout),
-		layout.Rigid(spacer(0, 6)),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+	items := []layout.Widget{
+		a.bold(13, a.col.Muted, "Theme").Layout,
+		spacer(0, 6),
+		func(gtx layout.Context) layout.Dimensions {
 			// Shorter in a short panel, so the font controls under it stay
 			// within reach.
 			gtx.Constraints.Max.Y = max(gtx.Dp(80), min(gtx.Dp(190), s.panelH/4))
-			return material.List(a.th, &s.themeList).Layout(gtx, len(s.themes), func(gtx layout.Context, i int) layout.Dimensions {
+			return a.list(gtx, &s.themeList, len(s.themes), func(gtx layout.Context, i int) layout.Dimensions {
 				name := s.themes[i]
 				p := s.catalog[name]
 				btn := a.click("theme:" + name)
 				if btn.Clicked(gtx) {
 					a.changeTheme(name)
 				}
-				return btn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return a.clickable(gtx, btn, 8, func(gtx layout.Context) layout.Dimensions {
 					row := func(gtx layout.Context) layout.Dimensions {
 						return layout.Inset{Left: 8, Right: 8, Top: 4, Bottom: 4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 							return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
@@ -343,19 +344,19 @@ func (a *App) settingsAppearance(gtx layout.Context) layout.Dimensions {
 					return row(gtx)
 				})
 			})
-		}),
-		layout.Rigid(spacer(0, 6)),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+		},
+		spacer(0, 6),
+		func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 				layout.Rigid(a.button(&s.themeBtn, "Import theme file…", false)),
 				layout.Rigid(spacer(10, 0)),
 				layout.Flexed(1, a.sans(12, a.col.Muted, "A Ghostty theme file, 64 KiB at most.").Layout),
 			)
-		}),
-		layout.Rigid(spacer(0, 14)),
-		layout.Rigid(a.bold(13, a.col.Muted, "Font").Layout),
-		layout.Rigid(spacer(0, 6)),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+		},
+		spacer(0, 14),
+		a.bold(13, a.col.Muted, "Font").Layout,
+		spacer(0, 6),
+		func(gtx layout.Context) layout.Dimensions {
 			names := append([]string(nil), bundledFonts...)
 			if a.customFont != "" {
 				names = append(names, a.customFont)
@@ -375,35 +376,34 @@ func (a *App) settingsAppearance(gtx layout.Context) layout.Dimensions {
 				return layout.Inset{Bottom: 6}.Layout(gtx, a.button(&s.fontBtn, "Choose font file…", false))
 			})
 			return flow(gtx, items)
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+		},
+		func(gtx layout.Context) layout.Dimensions {
+			step := func(b *widget.Clickable, label, tip string) layout.FlexChild {
+				return layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					d := a.button(b, label, false)(gtx)
+					a.tooltip(gtx, b, b.Hovered(), tip)
+					return d
+				})
+			}
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 				layout.Rigid(a.sans(13, a.col.Muted, "Size").Layout),
 				layout.Rigid(spacer(12, 0)),
-				layout.Rigid(a.button(&s.sizeDown, "−", false)),
+				step(&s.sizeDown, "−", "Smaller text"),
 				layout.Rigid(spacer(10, 0)),
 				layout.Rigid(a.sans(14, a.col.Fg, itoa(a.fontSize())).Layout),
 				layout.Rigid(spacer(10, 0)),
-				layout.Rigid(a.button(&s.sizeUp, "+", false)),
+				step(&s.sizeUp, "+", "Larger text"),
 			)
-		}),
-		layout.Rigid(spacer(0, 14)),
-		layout.Rigid(a.settingsWallpaper),
-	)
+		},
+		spacer(0, 14),
+	}
+	return append(items, a.settingsWallpaper()...)
 }
 
 // settingsWallpaper is the adaptive palette: colours taken from the desktop
 // wallpaper or from an image of your choice.
-func (a *App) settingsWallpaper(gtx layout.Context) layout.Dimensions {
+func (a *App) settingsWallpaper() []layout.Widget {
 	s := &a.settings
-	if s.imageBtn.Clicked(gtx) {
-		a.pickFile("a wallpaper image", a.chooseAdaptiveImage)
-	}
-	if s.desktopBtn.Clicked(gtx) {
-		a.adaptive.image = ""
-		a.saveDesktop(func(d *core.DesktopSettings) { d.AdaptiveImage = "" })
-		a.refreshAdaptive(true)
-	}
 	note := "Colours come from the desktop wallpaper, checked every 30 seconds. The window itself stays opaque."
 	switch {
 	case a.adaptive.err != "":
@@ -411,11 +411,19 @@ func (a *App) settingsWallpaper(gtx layout.Context) layout.Dimensions {
 	case a.adaptive.on && a.adaptive.image != "":
 		note = "Colours come from " + a.adaptive.image
 	}
-	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+	return []layout.Widget{
+		func(gtx layout.Context) layout.Dimensions {
 			return a.toggle(gtx, "adaptive", "Match the colours to the desktop wallpaper (replaces the theme)", func() bool { return a.adaptive.on }, a.setAdaptive)
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+		},
+		func(gtx layout.Context) layout.Dimensions {
+			if s.imageBtn.Clicked(gtx) {
+				a.pickFile("a wallpaper image", a.chooseAdaptiveImage)
+			}
+			if s.desktopBtn.Clicked(gtx) {
+				a.adaptive.image = ""
+				a.saveDesktop(func(d *core.DesktopSettings) { d.AdaptiveImage = "" })
+				a.refreshAdaptive(true)
+			}
 			return layout.Flex{}.Layout(gtx,
 				layout.Rigid(a.button(&s.imageBtn, "Use an image…", false)),
 				layout.Rigid(spacer(8, 0)),
@@ -426,10 +434,10 @@ func (a *App) settingsWallpaper(gtx layout.Context) layout.Dimensions {
 					return a.button(&s.desktopBtn, "Use the wallpaper", false)(gtx)
 				}),
 			)
-		}),
-		layout.Rigid(spacer(0, 4)),
-		layout.Rigid(a.sans(12, a.col.Muted, note).Layout),
-	)
+		},
+		spacer(0, 4),
+		a.sans(12, a.col.Muted, note).Layout,
+	}
 }
 
 func (a *App) settingsLayout() []layout.Widget {
@@ -572,46 +580,54 @@ func (a *App) nickAffixes(gtx layout.Context) layout.Dimensions {
 }
 
 // settingsSidebar holds the sidebar mode and which rows sit above the networks.
-func (a *App) settingsSidebar(gtx layout.Context) layout.Dimensions {
-	row := func(key, label string, get func() bool, set func(bool, *core.DesktopSettings)) layout.FlexChild {
-		return layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+func (a *App) settingsSidebar() []layout.Widget {
+	// set applies at once; save runs later, off the window goroutine.
+	row := func(key, label string, get func() bool, set func(bool), save func(bool, *core.DesktopSettings)) layout.Widget {
+		return func(gtx layout.Context) layout.Dimensions {
 			return a.toggle(gtx, key, label, get, func(on bool) {
-				a.saveDesktop(func(d *core.DesktopSettings) { set(on, d) })
+				set(on)
+				a.saveDesktop(func(d *core.DesktopSettings) { save(on, d) })
 			})
-		})
+		}
 	}
-	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+	return []layout.Widget{
 		row("tabs", "Open one network at a time: the others fold to their name (off lists every network's buffers)",
 			func() bool { return a.sidebarTabs },
-			func(on bool, d *core.DesktopSettings) { a.sidebarTabs, d.SidebarTabs = on, on }),
+			func(on bool) { a.sidebarTabs = on },
+			func(on bool, d *core.DesktopSettings) { d.SidebarTabs = on }),
 		row("flatnets", "List a connection's networks level with it, not indented under it",
 			func() bool { return a.flatNetworks },
-			func(on bool, d *core.DesktopSettings) { a.flatNetworks, d.FlatNetworkList = on, on }),
-		layout.Rigid(spacer(0, 4)),
-		layout.Rigid(a.bold(13, a.col.Muted, "Rows above the networks").Layout),
-		layout.Rigid(spacer(0, 6)),
+			func(on bool) { a.flatNetworks = on },
+			func(on bool, d *core.DesktopSettings) { d.FlatNetworkList = on }),
+		spacer(0, 4),
+		a.bold(13, a.col.Muted, "Rows above the networks").Layout,
+		spacer(0, 6),
 		row("row-mentions", "Mentions",
 			func() bool { return !a.hideRows.mentions },
-			func(on bool, d *core.DesktopSettings) { a.hideRows.mentions, d.HideMentionsRow = !on, !on }),
+			func(on bool) { a.hideRows.mentions = !on },
+			func(on bool, d *core.DesktopSettings) { d.HideMentionsRow = !on }),
 		row("row-catchup", "Catch up",
 			func() bool { return !a.hideRows.catchup },
-			func(on bool, d *core.DesktopSettings) { a.hideRows.catchup, d.HideCatchupRow = !on, !on }),
+			func(on bool) { a.hideRows.catchup = !on },
+			func(on bool, d *core.DesktopSettings) { d.HideCatchupRow = !on }),
 		row("row-saved", "Saved",
 			func() bool { return !a.hideRows.saved },
-			func(on bool, d *core.DesktopSettings) { a.hideRows.saved, d.HideSavedRow = !on, !on }),
+			func(on bool) { a.hideRows.saved = !on },
+			func(on bool, d *core.DesktopSettings) { d.HideSavedRow = !on }),
 		row("row-scripts", "Script windows",
 			func() bool { return !a.hideRows.scripts },
-			func(on bool, d *core.DesktopSettings) { a.hideRows.scripts, d.HideScriptsRow = !on, !on }),
-		layout.Rigid(a.sans(12, a.col.Muted, "A hidden view stays reachable with its key (Mentions: Ctrl+Shift+M) and its slash command (/mentions, /catchup, /saved, /script).").Layout),
-	)
+			func(on bool) { a.hideRows.scripts = !on },
+			func(on bool, d *core.DesktopSettings) { d.HideScriptsRow = !on }),
+		a.sans(12, a.col.Muted, "A hidden view stays reachable with its key (Mentions: Ctrl+Shift+M) and its slash command (/mentions, /catchup, /saved, /script).").Layout,
+	}
 }
 
-func (a *App) settingsNotifications(gtx layout.Context) layout.Dimensions {
+func (a *App) settingsNotifications() []layout.Widget {
 	s := &a.settings
-	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-		layout.Rigid(a.bold(13, a.col.Muted, "Alert on mentions and private messages").Layout),
-		layout.Rigid(spacer(0, 6)),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+	return []layout.Widget{
+		a.bold(13, a.col.Muted, "Alert on mentions and private messages").Layout,
+		spacer(0, 6),
+		func(gtx layout.Context) layout.Dimensions {
 			children := make([]layout.FlexChild, len(notifyModes))
 			for i, mode := range notifyModes {
 				mode := mode
@@ -624,15 +640,15 @@ func (a *App) settingsNotifications(gtx layout.Context) layout.Dimensions {
 				})
 			}
 			return layout.Flex{}.Layout(gtx, children...)
-		}),
-		layout.Rigid(a.sans(12, a.col.Muted, "The choice is saved for every Irkki client. Alerts never fire for the buffer you are looking at in a focused window; unread and mention badges always work.").Layout),
-	)
+		},
+		a.sans(12, a.col.Muted, "The choice is saved for every Irkki client. Alerts never fire for the buffer you are looking at in a focused window; unread and mention badges always work.").Layout,
+	}
 }
 
-func (a *App) settingsHistory(gtx layout.Context) layout.Dimensions {
+func (a *App) settingsHistory() []layout.Widget {
 	s := &a.settings
-	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+	return []layout.Widget{
+		func(gtx layout.Context) layout.Dimensions {
 			return a.toggle(gtx, "history", "Keep a local, searchable log of chat on this computer", func() bool { return s.history }, func(on bool) {
 				s.history = on
 				if a.mgr.Persist {
@@ -643,9 +659,9 @@ func (a *App) settingsHistory(gtx layout.Context) layout.Dimensions {
 				}
 				s.note = "The log is opened once per run, so this takes effect the next time Irkki starts."
 			})
-		}),
-		layout.Rigid(a.sans(12, a.col.Muted, "Search it with /search words, optionally from:nick in:#channel net:name.").Layout),
-	)
+		},
+		a.sans(12, a.col.Muted, "Search it with /search words, optionally from:nick in:#channel net:name.").Layout,
+	}
 }
 
 func (a *App) changeTheme(name string) {

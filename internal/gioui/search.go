@@ -9,7 +9,6 @@ import (
 
 	"gioui.org/layout"
 	"gioui.org/widget"
-	"gioui.org/widget/material"
 
 	"github.com/rnocx/irkki/internal/core"
 )
@@ -208,13 +207,13 @@ func (a *App) layoutSearch(gtx layout.Context) {
 				if len(s.rows) == 0 {
 					return layout.Dimensions{}
 				}
-				return material.List(a.th, &s.list).Layout(gtx, len(s.rows), func(gtx layout.Context, i int) layout.Dimensions {
+				return a.list(gtx, &s.list, len(s.rows), func(gtx layout.Context, i int) layout.Dimensions {
 					r := s.rows[i]
 					btn := a.click(fmt.Sprintf("hit:%d", i))
 					if btn.Clicked(gtx) {
 						a.openSearchRow(r)
 					}
-					return btn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return a.clickable(gtx, btn, 6, func(gtx layout.Context) layout.Dimensions {
 						row := func(gtx layout.Context) layout.Dimensions {
 							return layout.Inset{Left: 6, Right: 6, Top: 2, Bottom: 2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 								return a.mono(12.5, a.col.Fg, r.text).Layout(gtx)

@@ -123,6 +123,8 @@ func newApp() (*App, error) {
 		wallpaperPath: wallpaper.Desktop,
 		clicks:        map[string]*widget.Clickable{},
 		selects:       map[string]*widget.Selectable{},
+		stopAt:        map[any][]listLevel{},
+		hovered:       map[tipKey]*hoverState{},
 	}
 	faces, err := bundledFaces()
 	if err != nil {
@@ -252,7 +254,7 @@ func (a *App) frame(gtx layout.Context) layout.Dimensions {
 }
 
 func (a *App) overlayOpen() bool {
-	return a.switcher.open || a.connect.open || a.notice != nil || a.prompt != nil || a.dlg != nil || a.menu != nil || a.browser.open || a.settings.open || a.search.open || a.netstat.open
+	return a.switcher.open || a.connect.open || a.notice != nil || a.prompt != nil || a.dlg != nil || a.menu != nil || a.browser.open || a.settings.open || a.search.open || a.netstat.open || a.scripts.ui.open
 }
 
 // handleInput consumes editor events of the message box.

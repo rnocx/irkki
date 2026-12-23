@@ -36,7 +36,7 @@ func (a *App) footerButton(gtx layout.Context, btn *widget.Clickable, icon *widg
 		fg = mix(a.col.Muted, a.col.Panel, .55)
 		gtx = gtx.Disabled()
 	}
-	return btn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+	d := a.clickable(gtx, btn, 6, func(gtx layout.Context) layout.Dimensions {
 		size := image.Pt(gtx.Dp(28), gtx.Dp(28))
 		defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
 		semantic.DescriptionOp(label).Add(gtx.Ops)
@@ -53,6 +53,10 @@ func (a *App) footerButton(gtx layout.Context, btn *widget.Clickable, icon *widg
 			return layout.Dimensions{Size: gtx.Constraints.Min}
 		})
 	})
+	if enabled {
+		a.tooltip(gtx, btn, btn.Hovered(), label)
+	}
+	return d
 }
 
 // openSettingsMenu is the cogwheel's menu. It opens above the footer.

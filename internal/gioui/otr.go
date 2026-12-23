@@ -130,7 +130,7 @@ func (a *App) listPadlock(gtx layout.Context, n *network, name string) layout.Di
 		return layout.Dimensions{}
 	}
 	return layout.Inset{Left: 6, Right: 4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return a.padlock(gtx, l, 13)
+		return a.tipPadlock(gtx, tipKey("list:"+n.ID+"\x00"+name), l, 13)
 	})
 }
 

@@ -297,12 +297,10 @@ func (a *App) scriptsSettings(gtx layout.Context) layout.Dimensions {
 		items = append(items, item{c.Script + " " + c.Name, c.Script + "   " + c.Name})
 	}
 	return a.framed(gtx, func(gtx layout.Context) layout.Dimensions {
-		return material.List(a.th, &ui.settingsList).Layout(gtx, len(items)+1, func(gtx layout.Context, i int) layout.Dimensions {
+		return a.list(gtx, &ui.settingsList, len(items)+1, func(gtx layout.Context, i int) layout.Dimensions {
 			if i == 0 {
 				return layout.Inset{Bottom: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					cb := material.CheckBox(a.th, &ui.showStatus, "Show Lua status items")
-					cb.Color, cb.IconColor = a.col.Fg, a.col.Accent
-					return cb.Layout(gtx)
+					return a.check(&ui.showStatus, "Show Lua status items")(gtx)
 				})
 			}
 			it := items[i-1]

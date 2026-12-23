@@ -8,7 +8,6 @@ import (
 
 	"gioui.org/layout"
 	"gioui.org/widget"
-	"gioui.org/widget/material"
 
 	"github.com/rnocx/irkki/internal/command"
 	"github.com/rnocx/irkki/internal/core"
@@ -59,7 +58,7 @@ func (a *App) layoutMenu(gtx layout.Context) {
 			layout.Rigid(spacer(0, 8)),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				gtx.Constraints.Max.Y = min(gtx.Constraints.Max.Y, gtx.Dp(420))
-				return material.List(a.th, &m.list).Layout(gtx, len(m.items), func(gtx layout.Context, i int) layout.Dimensions {
+				return a.list(gtx, &m.list, len(m.items), func(gtx layout.Context, i int) layout.Dimensions {
 					return a.menuRow(gtx, i, m.items[i])
 				})
 			}),
@@ -84,7 +83,7 @@ func (a *App) menuRow(gtx layout.Context, i int, it menuItem) layout.Dimensions 
 			return layout.Inset{Top: 4, Bottom: 4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return hline(gtx, a.col.Border) })
 		}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return btn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return a.clickable(gtx, btn, 6, func(gtx layout.Context) layout.Dimensions {
 				bg := a.col.Bg
 				bg.A = 0
 				if btn.Hovered() {

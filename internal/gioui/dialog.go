@@ -181,7 +181,7 @@ func (a *App) layoutDialog(gtx layout.Context) {
 				// Leave room for the buttons under the rows.
 				gtx.Constraints.Max.Y = max(0, min(gtx.Constraints.Max.Y-gtx.Dp(60), h))
 				d.rowList.Axis = layout.Vertical
-				return material.List(a.th, &d.rowList).Layout(gtx, len(d.rows), func(gtx layout.Context, i int) layout.Dimensions {
+				return a.list(gtx, &d.rowList, len(d.rows), func(gtx layout.Context, i int) layout.Dimensions {
 					return a.dialogRow(d.rows[i])(gtx)
 				})
 			})

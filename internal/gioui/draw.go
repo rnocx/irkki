@@ -196,15 +196,25 @@ func (a *App) headBodyFoot(gtx layout.Context, header, body, footer []layout.Wid
 		d := col(gtx, items)
 		return m.Stop(), d
 	}
-	hc, hd := rec(gtx, header)
-	fc, fd := rec(gtx, footer)
+	// The header and footer are drawn first, to measure them; Tab still goes
+	// header, body, footer.
+	var hc, fc op.CallOp
+	var hd, fd layout.Dimensions
+	headStops := a.capture(func() { hc, hd = rec(gtx, header) })
+	footStops := a.capture(func() { fc, fd = rec(gtx, footer) })
 	bgtx := gtx
 	bgtx.Constraints.Min = image.Point{}
 	bgtx.Constraints.Max.Y = max(gtx.Constraints.Max.Y-hd.Size.Y-fd.Size.Y, 60)
 	list.Axis = layout.Vertical
 	bm := op.Record(gtx.Ops)
-	bd := material.List(a.th, list).Layout(bgtx, len(body), func(gtx layout.Context, i int) layout.Dimensions { return body[i](gtx) })
+	var bd layout.Dimensions
+	bodyStops := a.capture(func() {
+		bd = a.list(bgtx, list, len(body), func(gtx layout.Context, i int) layout.Dimensions { return body[i](gtx) })
+	})
 	bc := bm.Stop()
+	a.addStops(headStops)
+	a.addStops(bodyStops)
+	a.addStops(footStops)
 	hc.Add(gtx.Ops)
 	st := op.Offset(image.Pt(0, hd.Size.Y)).Push(gtx.Ops)
 	bc.Add(gtx.Ops)
@@ -226,18 +236,6 @@ func (a *App) formRow(label string, w layout.Widget) layout.Widget {
 			)
 		})
 	}
-}
-
-// stop records an editor as a Tab stop of the overlay being drawn. A row whose
-// widgets Gio lays out out of visual order (a Flex draws its Rigid children
-// first) calls stop itself, in the right order, before drawing them.
-func (a *App) stop(e *widget.Editor) {
-	for _, s := range a.stops {
-		if s == any(e) {
-			return
-		}
-	}
-	a.stops = append(a.stops, e)
 }
 
 func (a *App) field(e *widget.Editor, hint string) layout.Widget {
@@ -262,6 +260,11 @@ func (a *App) check(b *widget.Bool, label string) layout.Widget {
 		cb.IconColor = a.col.Accent
 		cb.TextSize = 13
 		cb.Font.Typeface = "Go"
-		return cb.Layout(gtx)
+		if gtx.Enabled() {
+			a.stop(b)
+		}
+		d := layout.Inset{Right: 6}.Layout(gtx, cb.Layout)
+		a.focusRing(gtx, b, d.Size, 8)
+		return d
 	}
 }

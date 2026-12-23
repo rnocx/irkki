@@ -10,7 +10,6 @@ import (
 
 	"gioui.org/layout"
 	"gioui.org/widget"
-	"gioui.org/widget/material"
 
 	"github.com/rnocx/irkki/internal/core"
 )
@@ -200,7 +199,7 @@ func (a *App) layoutCatchUp(gtx layout.Context) layout.Dimensions {
 					return layout.Center.Layout(gtx, a.sans(14, a.col.Muted, msg).Layout)
 				}
 				a.catchList.Axis = layout.Vertical
-				return material.List(a.th, &a.catchList).Layout(gtx, len(rows), func(gtx layout.Context, i int) layout.Dimensions {
+				return a.list(gtx, &a.catchList, len(rows), func(gtx layout.Context, i int) layout.Dimensions {
 					return a.catchRowView(gtx, rows[i])
 				})
 			}),
@@ -223,7 +222,7 @@ func (a *App) catchRowView(gtx layout.Context, r catchRow) layout.Dimensions {
 			line = "<" + l.Nick + "> " + line
 		}
 	}
-	return btn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+	return a.clickable(gtx, btn, 6, func(gtx layout.Context) layout.Dimensions {
 		bg := a.col.Bg
 		bg.A = 0
 		if btn.Hovered() {

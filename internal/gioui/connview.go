@@ -222,7 +222,7 @@ func (a *App) connList(gtx layout.Context) layout.Dimensions {
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return hline(gtx, a.col.Border) }),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return layout.Inset{Left: 14, Right: 14, Top: 12, Bottom: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return c.newBtn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return a.clickable(gtx, &c.newBtn, 8, func(gtx layout.Context) layout.Dimensions {
 					bg := mix(a.col.Bg, a.col.Fg, .04)
 					if c.newBtn.Hovered() {
 						bg = a.col.Hover
@@ -435,13 +435,13 @@ func (a *App) connEditor(gtx layout.Context) layout.Dimensions {
 	if !ok {
 		return layout.Center.Layout(gtx, a.sans(14, a.col.Muted, "Select a connection, or create one.").Layout)
 	}
-	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return a.connHeader(gtx, r) }),
-		layout.Rigid(a.connTabs),
-		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+	return a.ordered().
+		rigid(func(gtx layout.Context) layout.Dimensions { return a.connHeader(gtx, r) }).
+		rigid(a.connTabs).
+		flexed(1, func(gtx layout.Context) layout.Dimensions {
 			items := a.tabItems(r)
 			c.body.Axis = layout.Vertical
-			return material.List(a.th, &c.body).Layout(gtx, len(items), func(gtx layout.Context, i int) layout.Dimensions {
+			return a.list(gtx, &c.body, len(items), func(gtx layout.Context, i int) layout.Dimensions {
 				in := layout.Inset{Left: 28, Right: 28, Bottom: 16}
 				if i == 0 {
 					in.Top = 22
@@ -451,10 +451,10 @@ func (a *App) connEditor(gtx layout.Context) layout.Dimensions {
 				}
 				return in.Layout(gtx, items[i])
 			})
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return hline(gtx, a.col.Border) }),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return a.connFooter(gtx, r) }),
-	)
+		}).
+		rigid(func(gtx layout.Context) layout.Dimensions { return hline(gtx, a.col.Border) }).
+		rigid(func(gtx layout.Context) layout.Dimensions { return a.connFooter(gtx, r) }).
+		layout(gtx, layout.Flex{Axis: layout.Vertical})
 }
 
 func (a *App) connHeader(gtx layout.Context, r connRow) layout.Dimensions {
@@ -517,9 +517,10 @@ func (a *App) connTabs(gtx layout.Context) layout.Dimensions {
 	return layout.Inset{Left: 28, Right: 28, Top: 18}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		m := op.Record(gtx.Ops)
 		tabs := a.visibleTabs()
-		d := c.tabList.List.Layout(gtx, len(tabs), func(gtx layout.Context, at int) layout.Dimensions {
+		// A narrow window scrolls the tabs sideways; Tab scrolls them too.
+		tab := func(gtx layout.Context, at int) layout.Dimensions {
 			i := tabs[at]
-			return c.tabBtns[i].Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return a.clickable(gtx, &c.tabBtns[i], 8, func(gtx layout.Context) layout.Dimensions {
 				fg := a.col.Muted
 				if c.tab == i {
 					fg = a.col.Fg
@@ -552,6 +553,9 @@ func (a *App) connTabs(gtx layout.Context) layout.Dimensions {
 				}
 				return td
 			})
+		}
+		d := a.listOf(gtx, &c.tabList, len(tabs), tab, func(gtx layout.Context, item layout.ListElement) layout.Dimensions {
+			return c.tabList.List.Layout(gtx, len(tabs), item)
 		})
 		call := m.Stop()
 		call.Add(gtx.Ops)
@@ -618,7 +622,7 @@ func (a *App) saveStatus(r connRow) (string, color.NRGBA) {
 
 func (a *App) dangerButton(c *widget.Clickable, label string, filled bool) layout.Widget {
 	return func(gtx layout.Context) layout.Dimensions {
-		return c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return a.clickable(gtx, c, 16, func(gtx layout.Context) layout.Dimensions {
 			col := a.col.ANSI[1]
 			bg, fg := color.NRGBA{}, col
 			if filled {
@@ -665,8 +669,7 @@ func (a *App) cols(l, r layout.Widget) layout.Widget {
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 				layout.Rigid(l), layout.Rigid(spacer(0, 14)), layout.Rigid(r))
 		}
-		return layout.Flex{}.Layout(gtx,
-			layout.Flexed(1, l), layout.Rigid(spacer(18, 0)), layout.Flexed(1, r))
+		return a.ordered().flexed(1, l).rigid(spacer(18, 0)).flexed(1, r).layout(gtx, layout.Flex{})
 	}
 }
 
@@ -705,7 +708,7 @@ func (a *App) chips(btns []widget.Clickable, labels []string, sel int) layout.Wi
 			i, l := i, l
 			items[i] = func(gtx layout.Context) layout.Dimensions {
 				return layout.Inset{Right: 8, Bottom: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return btns[i].Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return a.clickable(gtx, &btns[i], 8, func(gtx layout.Context) layout.Dimensions {
 						fg := a.col.Muted
 						inner := func(gtx layout.Context) layout.Dimensions {
 							return layout.Inset{Left: 12, Right: 12, Top: 7, Bottom: 7}.Layout(gtx, a.sans(13, fg, l).Layout)
@@ -795,20 +798,18 @@ func (a *App) generalItems(r connRow) []layout.Widget {
 	var serverRow layout.Widget
 	if f.relay() {
 		serverRow = func(gtx layout.Context) layout.Dimensions {
-			return layout.Flex{}.Layout(gtx, layout.Flexed(1, server), layout.Rigid(tlsBox))
+			return a.ordered().flexed(1, server).rigid(tlsBox).layout(gtx, layout.Flex{})
 		}
 	} else {
 		serverRow = func(gtx layout.Context) layout.Dimensions {
-			a.stop(&f.server) // the port is drawn first, Tab goes server, then port
-			a.stop(&f.port)
-			return layout.Flex{}.Layout(gtx,
-				layout.Flexed(1, server),
-				layout.Rigid(spacer(14, 0)),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return a.ordered().
+				flexed(1, server).
+				rigid(spacer(14, 0)).
+				rigid(func(gtx layout.Context) layout.Dimensions {
 					return fixedWidth(gtx, gtx.Dp(104), a.lf("Port", "port", a.field(&f.port, defaultPort(f.tls.Value))))
-				}),
-				layout.Rigid(tlsBox),
-			)
+				}).
+				rigid(tlsBox).
+				layout(gtx, layout.Flex{})
 		}
 	}
 	items := []layout.Widget{

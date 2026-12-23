@@ -11,7 +11,6 @@ import (
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
-	"gioui.org/widget/material"
 
 	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/openurl"
@@ -35,6 +34,10 @@ func (a *App) trackMouse(gtx layout.Context) {
 			break
 		}
 		if pe, ok := ev.(pointer.Event); ok {
+			if pe.Kind == pointer.Press {
+				a.kbd = false
+				a.tip.dismiss()
+			}
 			a.mouse = image.Pt(int(pe.Position.X), int(pe.Position.Y))
 		}
 	}
@@ -121,7 +124,7 @@ func (a *App) layoutPopup(gtx layout.Context) {
 				return layout.Inset{Left: 10, Right: 10, Top: 4, Bottom: 6}.Layout(gtx, oneLine(a.bold(13, a.col.Muted, m.title)).Layout)
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return material.List(a.th, &m.list).Layout(gtx, len(m.items), func(gtx layout.Context, i int) layout.Dimensions {
+				return a.list(gtx, &m.list, len(m.items), func(gtx layout.Context, i int) layout.Dimensions {
 					return a.menuRow(gtx, i, m.items[i])
 				})
 			}),

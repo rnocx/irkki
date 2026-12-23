@@ -112,7 +112,7 @@ func (a *App) scriptButton(gtx layout.Context, id, label string, enabled, primar
 	}
 	clicked = btn.Clicked(gtx)
 	dims = layout.Inset{}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return btn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return a.clickable(gtx, btn, 16, func(gtx layout.Context) layout.Dimensions {
 			bg, fg := a.col.Hover, a.col.Fg
 			if primary {
 				bg, fg = a.col.Accent, a.col.Bg
@@ -268,20 +268,20 @@ func (a *App) scriptsList(gtx layout.Context) layout.Dimensions {
 			sc.rows = scripthost.Rows(sc.mgr)
 		}},
 	}
-	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-		layout.Rigid(a.sans(12, a.col.Muted, hint).Layout),
-		layout.Rigid(spacer(0, 6)),
-		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+	return a.ordered().
+		rigid(a.sans(12, a.col.Muted, hint).Layout).
+		rigid(spacer(0, 6)).
+		flexed(1, func(gtx layout.Context) layout.Dimensions {
 			return a.framed(gtx, func(gtx layout.Context) layout.Dimensions {
 				list := &sc.ui.list
-				return material.List(a.th, list).Layout(gtx, len(rows), func(gtx layout.Context, i int) layout.Dimensions {
+				return a.list(gtx, list, len(rows), func(gtx layout.Context, i int) layout.Dimensions {
 					return a.scriptRow(gtx, rows[i])
 				})
 			})
-		}),
-		layout.Rigid(spacer(0, 10)),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return a.buttonBar(gtx, bar) }),
-	)
+		}).
+		rigid(spacer(0, 10)).
+		rigid(func(gtx layout.Context) layout.Dimensions { return a.buttonBar(gtx, bar) }).
+		layout(gtx, layout.Flex{Axis: layout.Vertical})
 }
 
 // framed draws a bordered, slightly raised box around a scrolling area.
@@ -312,7 +312,7 @@ func (a *App) scriptRow(gtx layout.Context, r scripthost.Row) layout.Dimensions 
 	if r.Latest != "" {
 		state += " · update " + scripthost.Clean(r.Latest)
 	}
-	return btn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+	return a.clickable(gtx, btn, 6, func(gtx layout.Context) layout.Dimensions {
 		bg := a.col.Bg
 		bg.A = 0
 		if sel {
@@ -359,21 +359,24 @@ func (a *App) scriptsEditor(gtx layout.Context) layout.Dimensions {
 		{id: "revert", label: "Revert", enabled: have && modified, run: func() { ui.editor.SetText(sc.source.Text) }},
 		{id: "previous", label: "Previous", enabled: have && sc.prev != nil && sc.prev.Name == sc.source.Name, run: func() { ui.editor.SetText(sc.prev.Text) }},
 	}
-	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-		layout.Rigid(oneLine(a.sans(12, a.col.Muted, scripthost.Clean(title))).Layout),
-		layout.Rigid(spacer(0, 6)),
-		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+	return a.ordered().
+		rigid(oneLine(a.sans(12, a.col.Muted, scripthost.Clean(title))).Layout).
+		rigid(spacer(0, 6)).
+		flexed(1, func(gtx layout.Context) layout.Dimensions {
 			return a.framed(gtx, func(gtx layout.Context) layout.Dimensions {
+				if gtx.Enabled() {
+					a.stop(&ui.editor)
+				}
 				ed := material.Editor(a.th, &ui.editor, "Lua source")
 				ed.Font.Typeface = monoTypeface
 				ed.TextSize = 13
 				ed.Color, ed.HintColor, ed.SelectionColor = a.col.Fg, a.col.Muted, a.col.Lit
 				return ed.Layout(gtx)
 			})
-		}),
-		layout.Rigid(spacer(0, 10)),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return a.buttonBar(gtx, bar) }),
-	)
+		}).
+		rigid(spacer(0, 10)).
+		rigid(func(gtx layout.Context) layout.Dimensions { return a.buttonBar(gtx, bar) }).
+		layout(gtx, layout.Flex{Axis: layout.Vertical})
 }
 
 func (a *App) scriptsEvents(gtx layout.Context) layout.Dimensions {
@@ -391,16 +394,16 @@ func (a *App) scriptsEvents(gtx layout.Context) layout.Dimensions {
 		{id: "src", label: "Open source", enabled: ui.sel >= 0 && ui.sel < len(events) && events[ui.sel].name != "" && !sc.busy, run: func() { a.editScript(events[ui.sel].name) }},
 		{id: "clear", label: "Clear log", enabled: len(events) > 0, run: func() { sc.events, ui.sel = nil, -1 }},
 	}
-	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+	return a.ordered().
+		flexed(1, func(gtx layout.Context) layout.Dimensions {
 			return a.framed(gtx, func(gtx layout.Context) layout.Dimensions {
 				ui.events.ScrollToEnd = ui.sel >= len(events)-1
-				return material.List(a.th, &ui.events).Layout(gtx, len(events), func(gtx layout.Context, i int) layout.Dimensions {
+				return a.list(gtx, &ui.events, len(events), func(gtx layout.Context, i int) layout.Dimensions {
 					btn := a.click("screv:" + itoa(i))
 					if btn.Clicked(gtx) {
 						ui.sel = i
 					}
-					return btn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return a.clickable(gtx, btn, 4, func(gtx layout.Context) layout.Dimensions {
 						bg := a.col.Bg
 						bg.A = 0
 						if ui.sel == i {
@@ -413,9 +416,9 @@ func (a *App) scriptsEvents(gtx layout.Context) layout.Dimensions {
 					})
 				})
 			})
-		}),
-		layout.Rigid(spacer(0, 8)),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+		}).
+		rigid(spacer(0, 8)).
+		rigid(func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Max.Y = gtx.Dp(90)
 			gtx.Constraints.Min.Y = gtx.Constraints.Max.Y
 			return a.framed(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -423,10 +426,10 @@ func (a *App) scriptsEvents(gtx layout.Context) layout.Dimensions {
 					return a.mono(12, a.col.Fg, detail).Layout(gtx)
 				})
 			})
-		}),
-		layout.Rigid(spacer(0, 8)),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return a.buttonBar(gtx, bar) }),
-	)
+		}).
+		rigid(spacer(0, 8)).
+		rigid(func(gtx layout.Context) layout.Dimensions { return a.buttonBar(gtx, bar) }).
+		layout(gtx, layout.Flex{Axis: layout.Vertical})
 }
 
 var _ = time.Second

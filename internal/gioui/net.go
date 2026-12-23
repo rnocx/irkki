@@ -9,6 +9,7 @@ import (
 
 	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/credentials"
+	"github.com/rnocx/irkki/internal/otr"
 	"github.com/rnocx/irkki/internal/session"
 )
 
@@ -22,6 +23,13 @@ func (a *App) newManager() {
 			w.Invalidate()
 		}
 	}
+	// A session can change with no line to show for it, as when the peer ends
+	// it: the header and the padlocks still need a new frame.
+	a.unwatchOTR = otr.Watch(func() {
+		if m.Notify != nil {
+			m.Notify()
+		}
+	})
 	m.OnAlert = a.onAlert
 	m.OnOwnJoin = func(sn *session.Network, channel string) {
 		n := a.netOf(sn)
@@ -145,6 +153,7 @@ func (a *App) phaseColor(p session.Phase) color.NRGBA {
 }
 
 func (a *App) shutdown() {
+	a.unwatchOTR()
 	a.stopScripts()
 	a.mgr.Shutdown()
 }

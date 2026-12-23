@@ -42,6 +42,9 @@ func (a *App) layoutRoot(gtx layout.Context) layout.Dimensions {
 	main := func(gtx layout.Context) layout.Dimensions {
 		total := float32(gtx.Constraints.Max.X) / gtx.Metric.PxPerDp
 		lw, rw := panelWidths(total, a.sideW, a.nickW, a.showBuffers, showNicks)
+		if a.showBuffers && lw < a.sideW {
+			lw, rw = fitSidebar(total, lw, rw, a.sideW, a.sidebarNeed(gtx), showNicks)
+		}
 		return layout.Flex{}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				if !a.showBuffers {
@@ -74,7 +77,8 @@ func (a *App) layoutRoot(gtx layout.Context) layout.Dimensions {
 			}),
 		)
 	}
-	a.lastStops, a.stops = a.stops, a.lastStops[:0]
+	a.stops = a.stops[:0]
+	clear(a.stopAt)
 	mgtx := gtx
 	if a.overlayOpen() {
 		// Nothing under an overlay may take keys or clicks.
@@ -105,6 +109,9 @@ func (a *App) layoutRoot(gtx layout.Context) layout.Dimensions {
 	case a.switcher.open:
 		a.layoutSwitcher(gtx)
 	}
+	a.endStops(gtx)
+	a.layoutTooltip(gtx)
+	a.pruneHovered()
 	a.hookMouse(gtx)
 	return dims
 }
@@ -204,9 +211,11 @@ func (a *App) layoutSidebar(gtx layout.Context, w int) layout.Dimensions {
 						return a.bold(13, a.col.Muted, "Networks").Layout(gtx)
 					}),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return a.plus.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+						d := a.clickable(gtx, &a.plus, 8, func(gtx layout.Context) layout.Dimensions {
 							return inset(8, 0, 8, 0, a.bold(18, a.col.Muted, "+").Layout)(gtx)
 						})
+						a.tooltip(gtx, &a.plus, a.plus.Hovered(), "Connections")
+						return d
 					}),
 				)
 			})(gtx)
@@ -441,14 +450,14 @@ func (a *App) layoutSidebarRowBody(gtx layout.Context, r sbRow, btn *widget.Clic
 // ---- center ----------------------------------------------------------------
 
 func (a *App) layoutCenter(gtx layout.Context) layout.Dimensions {
-	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-		layout.Rigid(a.layoutHeader),
-		layout.Rigid(a.layoutRecoveryBar),
-		layout.Flexed(1, a.layoutTranscript),
-		layout.Rigid(a.layoutTyping),
-		layout.Rigid(a.layoutDraftBar),
-		layout.Rigid(a.layoutInput),
-	)
+	return a.ordered().
+		rigid(a.layoutHeader).
+		rigid(a.layoutRecoveryBar).
+		flexed(1, a.layoutTranscript).
+		rigid(a.layoutTyping).
+		rigid(a.layoutDraftBar).
+		rigid(a.layoutInput).
+		layout(gtx, layout.Flex{Axis: layout.Vertical})
 }
 
 // layoutTyping shows who is typing in the buffer, in a row that is always
@@ -709,7 +718,9 @@ func (a *App) layoutLine(gtx layout.Context, e core.Entry, source string, nickCo
 									if e.Lock == "" || l.Kind != lineChat && l.Kind != lineAction {
 										return layout.Dimensions{}
 									}
-									return layout.Inset{Right: 5}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return a.padlock(gtx, e.Lock, 12) })
+									return layout.Inset{Right: 5}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+										return a.tipPadlock(gtx, tipKey("line:"+key), e.Lock, 12)
+									})
 								}),
 								layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 									lbl := oneLine(a.mono(chatSize, nickCol, a.nickLabel(l, source)))
@@ -872,10 +883,13 @@ func (a *App) layoutInput(gtx layout.Context) layout.Dimensions {
 			}),
 			layout.Stacked(func(gtx layout.Context) layout.Dimensions {
 				dims := layout.Inset{Left: 6, Right: 8, Top: 2, Bottom: 2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-						layout.Rigid(a.attachButton),
-						layout.Rigid(spacer(8, 0)),
-						layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+					return a.ordered().
+						rigid(a.attachButton).
+						rigid(spacer(8, 0)).
+						flexed(1, func(gtx layout.Context) layout.Dimensions {
+							if gtx.Enabled() {
+								a.stop(&a.input)
+							}
 							ed := material.Editor(a.th, &a.input, a.inputHint())
 							ed.Font.Typeface = monoTypeface
 							ed.TextSize = unit.Sp(chatSize)
@@ -883,11 +897,9 @@ func (a *App) layoutInput(gtx layout.Context) layout.Dimensions {
 							ed.HintColor = a.col.Muted
 							ed.SelectionColor = a.col.Lit
 							return layout.Inset{Top: 8, Bottom: 8}.Layout(gtx, ed.Layout)
-						}),
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return a.sendButton(gtx)
-						}),
-					)
+						}).
+						rigid(a.sendButton).
+						layout(gtx, layout.Flex{Alignment: layout.Middle})
 				})
 				return dims
 			}),
@@ -900,7 +912,7 @@ func (a *App) attachButton(gtx layout.Context) layout.Dimensions {
 	if a.attach.Clicked(gtx) {
 		a.chooseShareFile()
 	}
-	return a.attach.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+	d := a.clickable(gtx, &a.attach, 20, func(gtx layout.Context) layout.Dimensions {
 		size := gtx.Dp(30)
 		bg := a.col.Hover
 		if a.attach.Hovered() {
@@ -920,13 +932,15 @@ func (a *App) attachButton(gtx layout.Context) layout.Dimensions {
 		}
 		return layout.Dimensions{Size: image.Pt(size, size)}
 	})
+	a.tooltip(gtx, &a.attach, a.attach.Hovered(), "Share a file")
+	return d
 }
 
 func (a *App) sendButton(gtx layout.Context) layout.Dimensions {
 	if a.send.Clicked(gtx) {
 		a.submitInput()
 	}
-	return a.send.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+	d := a.clickable(gtx, &a.send, 20, func(gtx layout.Context) layout.Dimensions {
 		size := gtx.Dp(34)
 		fillRound(gtx, a.col.Accent, image.Pt(size, size), size/2)
 		// A paper-plane style arrow, drawn as a path (no font has a glyph for it).
@@ -941,6 +955,8 @@ func (a *App) sendButton(gtx layout.Context) layout.Dimensions {
 		paint.FillShape(gtx.Ops, a.col.Bg, clip.Outline{Path: p.End()}.Op())
 		return layout.Dimensions{Size: image.Pt(size, size)}
 	})
+	a.tooltip(gtx, &a.send, a.send.Hovered(), "Send")
+	return d
 }
 
 // ---- nicklist --------------------------------------------------------------

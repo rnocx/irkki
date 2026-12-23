@@ -57,9 +57,14 @@ func (a *App) handleKeys(gtx layout.Context) {
 			filters = append(filters, key.Filter{Name: key.NameUpArrow}, key.Filter{Name: key.NameDownArrow})
 		}
 	}
-	if overlay && !a.switcher.open {
-		// Tab walks the fields of the overlay; without this filter it would
-		// go to whatever Gio finds next, buttons and rows included.
+	switch {
+	case a.switcher.open:
+	case a.scripts.ui.open && gtx.Focused(&a.scripts.ui.editor):
+		// Tab belongs to the source being edited; Shift+Tab still leaves it.
+		filters = append(filters, key.Filter{Name: key.NameTab, Required: key.ModShift})
+	case overlay || !gtx.Focused(&a.input):
+		// Tab walks the controls in reading order; without this filter it
+		// would go to whatever Gio finds next.
 		filters = append(filters, key.Filter{Name: key.NameTab, Optional: key.ModShift})
 	}
 	if a.switcher.open {
@@ -128,6 +133,8 @@ func (a *App) dispatchKey(gtx layout.Context, ke key.Event, sc []shortcut, overl
 			a.connectEscape()
 		case a.switcher.open:
 			a.closeSwitcher()
+		default:
+			a.wantFocus = true // from a button back to the message box
 		}
 		return
 	}
@@ -171,7 +178,7 @@ func (a *App) dispatchKey(gtx layout.Context, ke key.Event, sc []shortcut, overl
 			a.requestPaste()
 		}
 	case key.NameTab:
-		a.tabComplete(ke.Modifiers.Contain(key.ModShift))
+		a.tabKey(gtx, ke)
 	case key.NameUpArrow:
 		a.historyStep(-1)
 	case key.NameDownArrow:
@@ -186,75 +193,6 @@ func (a *App) dispatchKey(gtx layout.Context, ke key.Event, sc []shortcut, overl
 			}
 		}
 	}
-}
-
-// tabStop moves the keyboard focus to the next (or previous) editor of the open
-// overlay, in the order they are drawn, and wraps around at the ends. With the
-// focus on something that is not an editor it goes to the first (or last).
-func (a *App) tabStop(gtx layout.Context, back bool) {
-	if d := a.dlg; d != nil && d.scrollRows {
-		a.tabScrollingRows(gtx, d, back)
-		return
-	}
-	n := len(a.lastStops)
-	if n == 0 {
-		return
-	}
-	cur := -1
-	for i, t := range a.lastStops {
-		if gtx.Focused(t) {
-			cur = i
-		}
-	}
-	next := 0
-	switch {
-	case cur < 0 && back:
-		next = n - 1
-	case cur < 0:
-	case back:
-		next = (cur + n - 1) % n
-	default:
-		next = (cur + 1) % n
-	}
-	a.focusTag = a.lastStops[next]
-	if ed, ok := a.focusTag.(*widget.Editor); ok && ed.SingleLine {
-		ed.SetCaret(ed.Len(), 0) // arriving by Tab selects the whole value
-	}
-}
-
-// tabScrollingRows is tabStop for a dialog whose rows scroll: only the rows
-// on screen exist this frame, so the walk is over all the rows, and the list
-// scrolls to the one that gets the focus.
-func (a *App) tabScrollingRows(gtx layout.Context, d *dialogState, back bool) {
-	var rows []int
-	for i, r := range d.rows {
-		if r.ed != nil {
-			rows = append(rows, i)
-		}
-	}
-	if len(rows) == 0 {
-		return
-	}
-	cur := -1
-	for k, i := range rows {
-		if gtx.Focused(d.rows[i].ed) {
-			cur = k
-		}
-	}
-	k := 0
-	switch {
-	case cur < 0 && back:
-		k = len(rows) - 1
-	case cur < 0:
-	case back:
-		k = (cur + len(rows) - 1) % len(rows)
-	default:
-		k = (cur + 1) % len(rows)
-	}
-	ed := d.rows[rows[k]].ed
-	d.rowList.ScrollTo(rows[k])
-	a.focusTag, a.focusRetry = ed, 4 // the row may not be drawn until the list has scrolled
-	ed.SetCaret(ed.Len(), 0)
 }
 
 // tabComplete completes the word at the caret: a nick, channel or command.

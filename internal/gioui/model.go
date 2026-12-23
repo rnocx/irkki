@@ -153,7 +153,18 @@ type App struct {
 	ctxTaken         bool        // a right click was handled this frame
 	focusTag         any
 	focusRetry       int   // frames left to retry a focus request for a widget not drawn yet
-	stops, lastStops []any // editors of the open overlay in drawing order, this frame and the last (Tab stops)
+	stops, lastStops []any // Tab stops of the frame being drawn and of the last one, in reading order (focus.go)
+	stopAt           map[any][]listLevel
+	listStack        []listLevel
+	seek             *tabSeek
+	kbd              bool // the keyboard is being used to move about
+	overlaySeen      any
+	landing          bool // an overlay opened by keyboard is about to be focused
+	tip              tipState
+	hovered          map[tipKey]*hoverState // pointer over things that are not buttons
+	frameNo          int
+	unwatchOTR       func()
+	nameWidths       map[nameWidth]int
 	mentionList      widget.List
 	mentions         []mentionLine
 

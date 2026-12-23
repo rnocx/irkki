@@ -229,24 +229,21 @@ func (a *App) saveSharingForm() {
 	}()
 }
 
-func (a *App) settingsSharing(gtx layout.Context) layout.Dimensions {
+func (a *App) settingsSharing() []layout.Widget {
 	f := &a.settings.share
-	for i := range f.chips {
-		if f.chips[i].Clicked(gtx) {
-			f.service = i
-		}
-	}
-	if f.saveBtn.Clicked(gtx) {
-		a.saveSharingForm()
-	}
 	defaults := core.ResolveSharing(core.SharingSettings{})
 	svc := func(gtx layout.Context) layout.Dimensions {
+		for i := range f.chips {
+			if f.chips[i].Clicked(gtx) {
+				f.service = i
+			}
+		}
 		items := make([]layout.Widget, len(sharingServices))
 		for i, name := range sharingServices {
 			i, name := i, name
 			items[i] = func(gtx layout.Context) layout.Dimensions {
 				return layout.Inset{Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return f.chips[i].Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return a.clickable(gtx, &f.chips[i], 14, func(gtx layout.Context) layout.Dimensions {
 						bg, fg := a.col.Panel, a.col.Fg
 						if f.service == i {
 							bg, fg = a.col.Lit, a.col.LitFg
@@ -260,15 +257,20 @@ func (a *App) settingsSharing(gtx layout.Context) layout.Dimensions {
 		}
 		return flow(gtx, items)
 	}
-	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-		layout.Rigid(a.formRow("Default upload service", svc)),
-		layout.Rigid(a.formRow("Jirafeau server", a.field(&f.jirafeau, defaults.Jirafeau))),
-		layout.Rigid(a.formRow("Litterbox server", a.field(&f.litter, "blank for litterbox.catbox.moe"))),
-		layout.Rigid(a.formRow("PrivateBin server", a.field(&f.privatebin, defaults.PrivateBin))),
-		layout.Rigid(a.sans(12, a.col.Muted, "Blank fields use the built-in hosts. Each upload dialog can still pick another host for one send. The same values live under [sharing] in config.toml.").Layout),
-		layout.Rigid(spacer(0, 10)),
-		layout.Rigid(a.button(&f.saveBtn, "Save sharing settings", true)),
-	)
+	return []layout.Widget{
+		a.formRow("Default upload service", svc),
+		a.formRow("Jirafeau server", a.field(&f.jirafeau, defaults.Jirafeau)),
+		a.formRow("Litterbox server", a.field(&f.litter, "blank for litterbox.catbox.moe")),
+		a.formRow("PrivateBin server", a.field(&f.privatebin, defaults.PrivateBin)),
+		a.sans(12, a.col.Muted, "Blank fields use the built-in hosts. Each upload dialog can still pick another host for one send. The same values live under [sharing] in config.toml.").Layout,
+		spacer(0, 10),
+		func(gtx layout.Context) layout.Dimensions {
+			if f.saveBtn.Clicked(gtx) {
+				a.saveSharingForm()
+			}
+			return a.button(&f.saveBtn, "Save sharing settings", true)(gtx)
+		},
+	}
 }
 
 // loadFontFile registers a saved font file at start, under the saved name.

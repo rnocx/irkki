@@ -4,6 +4,7 @@ package gioui
 
 import (
 	"image"
+	"strconv"
 	"testing"
 
 	"gioui.org/f32"
@@ -22,18 +23,19 @@ type keyRig struct {
 	t      *testing.T
 	a      *App
 	router *input.Router
+	size   image.Point
 }
 
 func newKeyRig(t *testing.T) *keyRig {
 	a := demoApp(t)
-	r := &keyRig{t: t, a: a, router: new(input.Router)}
+	r := &keyRig{t: t, a: a, router: new(input.Router), size: image.Pt(1280, 800)}
 	r.frames(3)
 	return r
 }
 
 func (r *keyRig) frames(n int) {
 	for i := 0; i < n; i++ {
-		gtx := layout.Context{Ops: new(op.Ops), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Constraints: layout.Exact(image.Pt(1280, 800)), Source: r.router.Source()}
+		gtx := layout.Context{Ops: new(op.Ops), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Constraints: layout.Exact(r.size), Source: r.router.Source()}
 		r.a.mgr.Lock()
 		r.a.frame(gtx)
 		r.a.mgr.Unlock()
@@ -73,7 +75,8 @@ func TestTabWalksTheFieldsOfTheConnectionsWindow(t *testing.T) {
 	if !r.focused(&a.connect.filter) {
 		t.Fatal("the filter should start focused")
 	}
-	for i, want := range []any{&f.name, &f.nick, &f.server, &f.port} {
+	r.tabTo(&f.name)
+	for i, want := range []any{&f.nick, &f.server, &f.port} {
 		r.key(key.NameTab, 0)
 		if !r.focused(want) {
 			t.Fatalf("Tab %d went to stop %s of %d", i+1, r.which(), len(a.lastStops))
@@ -95,7 +98,7 @@ func TestTabWalksTheFieldsOfTheConnectionsWindow(t *testing.T) {
 func (r *keyRig) which() string {
 	for i, s := range r.a.lastStops {
 		if r.focused(s) {
-			return string(rune('0' + i))
+			return strconv.Itoa(i)
 		}
 	}
 	return "none"
@@ -175,9 +178,11 @@ func TestTabWalksAPrompt(t *testing.T) {
 	if !r.focused(&p.fields[1].editor) {
 		t.Fatal("Tab goes to the second field")
 	}
-	r.key(key.NameTab, 0)
-	if !r.focused(&p.fields[0].editor) {
-		t.Fatal("Tab wraps")
+	for _, want := range []any{&p.cancel, &p.ok, &p.fields[0].editor} {
+		r.key(key.NameTab, 0)
+		if !r.focused(want) {
+			t.Fatal("Tab goes on to the buttons, then wraps")
+		}
 	}
 	r.key(key.NameEscape, 0)
 	if a.prompt != nil {
@@ -277,7 +282,7 @@ func TestEnterInAConnectionsFieldRunsTheMainAction(t *testing.T) {
 	a.openConnect("")
 	a.mgr.Unlock()
 	r.frames(3)
-	r.key(key.NameTab, 0) // the name field
+	r.tabTo(&a.connect.form.name)
 	r.key(key.NameReturn, 0)
 	a.mgr.Lock()
 	open := a.connect.open
