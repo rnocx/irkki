@@ -56,6 +56,10 @@ type network struct {
 	remote            map[string]relay.ID
 	groups            map[string]relay.Group
 	sojuNetworks      map[string]core.DiscoveredNetwork
+	zncNetworks       map[string]core.DiscoveredNetwork
+	znc               zncDiscovery
+	play              core.Replay
+	playDirty         bool
 	generation        int
 	typing            *core.Typing // who is typing, per buffer
 	pending           map[string][]pendingEcho
@@ -973,8 +977,12 @@ func (a *app) dispatch(text string) {
 			a.sojuNetworksDialog(root)
 			return
 		}
+		if root.profile.Bouncer == "znc" && root.profile.NetworkID == "" {
+			a.zncNetworksDialog(root)
+			return
+		}
 		if root.profile.Bouncer != "soju" || root.irc == nil {
-			a.message("Select a connected soju control connection or Injected account")
+			a.message("Select a connected soju or ZNC control connection or Injected account")
 			return
 		}
 		client := root.irc

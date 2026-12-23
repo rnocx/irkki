@@ -268,6 +268,20 @@ func (a *app) expirePending(n *network, target, text string, action bool, create
 	}
 }
 
+// confirmPending settles a sent line on a server that will not echo it: there
+// is nothing to wait for. The line keeps its "pending:" id, which lets a later
+// replay of it be recognized.
+func (a *app) confirmPending(n *network, target, text string, action bool) {
+	key := n.state.Roster.Fold(target)
+	queue := n.pending[key]
+	for i, p := range queue {
+		if p.text == text && p.action == action {
+			n.pending[key] = append(queue[:i], queue[i+1:]...)
+			return
+		}
+	}
+}
+
 func (a *app) failPending(n *network, target, text string, action bool) {
 	key := n.state.Roster.Fold(target)
 	queue := n.pending[key]
@@ -425,6 +439,9 @@ func (a *app) historyBatch(n *network, batch *irc.HistoryBatch) {
 		if target == "" || n.closed.Has(n.state.Roster, target) {
 			continue
 		}
+		if batch.Kind == "znc.in/playback" && n.play.Saw(m) {
+			a.playbackMoved(n)
+		}
 		grouped[target] = append(grouped[target], m)
 	}
 	for target, messages := range grouped {
@@ -439,11 +456,26 @@ func (a *app) historyBatch(n *network, batch *irc.HistoryBatch) {
 		if t != nil && t.Waiting {
 			prior = append(prior, b.Entries...)
 		}
-		for _, m := range messages {
-			n.state.Message(m, true)
+		playback := batch.Kind == "znc.in/playback"
+		// Playback holds what was said while we were away, so lines past the
+		// read position are unread. A replay raises no desktop notifications.
+		missed := false
+		if playback {
+			if at := n.profile.ReadMarkers[n.state.Roster.Fold(target)]; at.After(b.ReadAt) {
+				b.MarkRead(at)
+			}
+			missed = !b.ReadAt.IsZero()
 		}
+		alert := n.state.OnAlert
+		n.state.OnAlert = nil
+		for _, m := range messages {
+			if !n.play.Duplicate(n.state, target, m) {
+				n.state.Message(m, !missed)
+			}
+		}
+		n.state.OnAlert = alert
 		if t != nil && t.Waiting {
-			t.Finish(prior, b.Entries, len(messages) >= 100)
+			t.Finish(prior, b.Entries, !playback && len(messages) >= 100)
 			n.diagnostics.Restored(t.Count)
 			a.chatCache = nil
 		}

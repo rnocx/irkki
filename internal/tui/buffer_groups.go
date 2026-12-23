@@ -188,13 +188,13 @@ func (n *network) displayName() string {
 	return n.profile.Name
 }
 
-// hidesUmbrella reports whether a soju account connection should be left out of
+// hidesUmbrella reports whether a bouncer account connection should be left out of
 // the buffer list. Once it is connected and its networks are listed, the
 // account entry only repeats them (BouncerServ is reachable from any network).
 // It stays visible while disconnected, while it has no networks, and while it
 // is the selected buffer, so status and errors are never hidden.
 func (a *app) hidesUmbrella(n *network) bool {
-	if n.profile.Bouncer != "soju" || n.profile.NetworkID != "" || n.profile.ParentID != "" || n.status != "connected" || a.selected.n == n {
+	if n.profile.Bouncer == "" || n.profile.NetworkID != "" || n.profile.ParentID != "" || n.status != "connected" || a.selected.n == n {
 		return false
 	}
 	for _, child := range a.networks {

@@ -636,6 +636,9 @@ func (a *app) saveSettingsNow() {
 			}
 		}
 	}
+	if repo, err := core.DefaultRepository(); err == nil {
+		a.savePlaybackMarks(repo)
+	}
 	// Profiles first, so an unsaved profile exists before its settings update.
 	if err := a.commitProfiles(); err != nil {
 		a.message(err.Error())

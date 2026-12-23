@@ -48,7 +48,15 @@ func (a *app) sendIRCChat(n *network, target, body string, action, approved bool
 	a.sentTo(selection{n, target}, gen)
 	go func() {
 		for i, part := range parts {
-			if _, err := client.SendChat(target, part, action); err != nil {
+			echo, err := client.SendChat(target, part, action)
+			if err == nil && !echo {
+				a.post(func() {
+					if n.generation == gen {
+						a.confirmPending(n, target, part, action)
+					}
+				})
+			}
+			if err != nil {
 				a.post(func() {
 					if n.generation != gen {
 						return

@@ -38,7 +38,7 @@ func (a *app) connectionDialog() {
 	user := tview.NewInputField().SetLabel("Account username ")
 	account := tview.NewInputField().SetLabel("Account name ")
 	password := tview.NewInputField().SetLabel("Password ").SetMaskCharacter('*')
-	backend := tview.NewDropDown().SetLabel("Backend ").SetOptions([]string{"IRC", "WeeChat API", "soju (all networks)", "Injected"}, nil).SetCurrentOption(0)
+	backend := tview.NewDropDown().SetLabel("Backend ").SetOptions([]string{"IRC", "WeeChat API", "soju (all networks)", "Injected", "ZNC (all networks)"}, nil).SetCurrentOption(0)
 	tls := tview.NewCheckbox().SetLabel("Enable TLS ").SetChecked(true)
 	reconnect := tview.NewCheckbox().SetLabel("Reconnect automatically ").SetChecked(true)
 	remember := tview.NewCheckbox().SetLabel("Save password in " + a.storeName() + " ")
@@ -105,6 +105,8 @@ func (a *app) connectionDialog() {
 			index = 3
 		} else if p.Bouncer == "soju" {
 			index = 2
+		} else if p.Bouncer == "znc" {
+			index = 4
 		}
 		backend.SetCurrentOption(index)
 		refreshCredentialHint()
@@ -134,6 +136,8 @@ func (a *app) connectionDialog() {
 			}
 		case 2:
 			candidate.Bouncer = "soju"
+		case 4:
+			candidate.Bouncer = "znc"
 		case 3:
 			candidate.Backend = "injected-api"
 			candidate.SASLUser = ""
@@ -164,6 +168,10 @@ func (a *app) connectionDialog() {
 		_, kind := backend.GetCurrentOption()
 		p.Backend = ""
 		p.Bouncer = ""
+		if kind == "ZNC (all networks)" {
+			p.Bouncer = "znc"
+			p.NetworkID = ""
+		}
 		if kind == "soju (all networks)" {
 			p.Bouncer = "soju"
 			p.NetworkID = ""
@@ -187,6 +195,10 @@ func (a *app) connectionDialog() {
 		}
 		if p.Bouncer == "soju" && (p.SASLUser == "" || strings.ContainsAny(p.SASLUser, "/ \r\n\x00:")) {
 			a.message("Enter your soju account username without /network")
+			return
+		}
+		if p.Bouncer == "znc" && (p.SASLUser == "" || strings.ContainsAny(p.SASLUser, "/ \r\n\x00:")) {
+			a.message("Enter your ZNC username without /network")
 			return
 		}
 		if p.Backend == "weechat" {

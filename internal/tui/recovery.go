@@ -69,12 +69,12 @@ func (a *app) finishRecovery(n *network) {
 		if t == nil {
 			continue
 		}
-		if n.irc == nil || !n.irc.HasHistory() {
+		if n.irc == nil || !n.irc.HasHistory() && !n.irc.HasCapability("znc.in/playback") {
 			t.Missing = true
 			continue
 		}
 		t.Waiting = true
-		if !strings.HasPrefix(b.Name, "#") {
+		if n.irc.HasHistory() && !strings.HasPrefix(b.Name, "#") {
 			a.requestHistory(n, b.Name, false)
 		}
 	}

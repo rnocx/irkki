@@ -21,7 +21,7 @@ var sequence atomic.Int64
 func nextID() int64 { return time.Now().UnixNano() + sequence.Add(1) }
 func (a *app) connect(p core.Profile, password, totp string) {
 	for id := range a.dismissed {
-		if id == p.ID || strings.HasPrefix(id, p.ID+"/soju/") {
+		if id == p.ID || strings.HasPrefix(id, p.ID+"/") {
 			delete(a.dismissed, id)
 		}
 	}
@@ -46,6 +46,12 @@ func (a *app) connectNetwork(p core.Profile, password, totp string, focus bool) 
 		n.diagnostics.End(n.irc, nil)
 	}
 	n.diagnostics.Dial()
+	// The networks of a bouncer account belong to that server and login: they
+	// are dropped when the profile now points at another.
+	if old := n.profile; old.ID != "" && p.ParentID == "" && (old.Bouncer != p.Bouncer || old.Bouncer != "" && (old.Address != p.Address || old.SASLUser != p.SASLUser)) {
+		a.removeChildren(n)
+		n.sojuNetworks, n.zncNetworks = nil, nil
+	}
 	a.pauseChildren(n)
 	if n.cancel != nil {
 		n.cancel()
@@ -66,6 +72,8 @@ func (a *app) connectNetwork(p core.Profile, password, totp string, focus bool) 
 	n.recovery.RetryPaused = false
 	a.suspendConnectionBuffers(n)
 	n.profile = p
+	a.loadPlayback(n, p)
+	n.znc.token = ""
 	n.secret = password
 	n.status = "connecting"
 	if n.views == nil {
@@ -218,15 +226,16 @@ func (a *app) connectNetwork(p core.Profile, password, totp string, focus bool) 
 			}
 		}
 		cfg := irc.Config{OTRAccount: p.ID, Debugf: core.Debugf, Address: p.Address, Nick: p.Nick, User: p.Nick, RealName: "Irkki terminal", SASLUser: p.SASLUser, SASLPassword: password, Plain: p.DisableTLS, TLSConfig: tlsConfig, DialContext: dial, Bouncer: p.Bouncer, BindNetwork: p.NetworkID}
-		if p.Bouncer == "znc" && p.NetworkID == "" {
-			a.post(func() {
-				if generation == n.generation {
-					a.lost(n, generation, &irc.AuthError{Reason: "ZNC discovery is not available in the terminal; use a network-scoped Direct IRC profile"})
-				}
-			})
-			return
+		if p.Bouncer != "" && p.NetworkID == "" {
+			// A bouncer control login talks to *status and friends, which OTR
+			// refuses as targets; it carries no private chat of its own.
+			cfg.OTRAccount = ""
 		}
-
+		if p.Bouncer == "znc" && p.SASLUser != "" {
+			// ZNC picks the network from the PASS line, not from SASL or BIND.
+			cfg.ServerPassword = core.ZNCLogin(p.SASLUser, p.NetworkID) + ":" + password
+			cfg.SASLUser, cfg.SASLPassword, cfg.BindNetwork = "", "", ""
+		}
 		client, e := irc.Connect(ctx, cfg)
 		if e != nil {
 			a.post(func() {
@@ -274,8 +283,14 @@ func (a *app) connectNetwork(p core.Profile, password, totp string, focus bool) 
 					}
 					if event.Message.Command != "" && !drop {
 						a.sojuMessage(n, event.Message, password)
-						a.ircMessage(n, event.Message)
+						if !a.zncMessage(n, event.Message, password) && !a.playbackMessage(n, event.Message) {
+							a.ircMessage(n, event.Message)
+						}
 						if event.Message.Command == "001" {
+							if zncControl(n) {
+								a.discoverZNC(n)
+							}
+							a.requestPlayback(n)
 							if p.Bouncer == "soju" && p.NetworkID == "" {
 								go func() {
 									if e := client.BouncerNetworks(); e != nil {
