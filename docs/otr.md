@@ -86,7 +86,9 @@ is up and your messages are held until you verify: use **Verify…** there.
 
 The buffer list and the buffer switcher draw the same padlock beside a private
 conversation while its session is encrypted: green once verified, amber until
-then. A conversation in plaintext has none.
+then. A conversation in plaintext has none. In the desktop client, resting the
+pointer on a padlock says which it is, and the header and padlocks follow the
+session as it changes, including when the other side ends it without a message.
 
 When someone else starts OTR with you, Irkki accepts on its own. You don't need
 to type `/otr start`. From that moment plaintext to them is blocked, and your own
