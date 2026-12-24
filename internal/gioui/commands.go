@@ -397,6 +397,11 @@ func (a *App) runCommand(inv command.Invocation) {
 			a.localNotice(fmt.Sprintf("%s is not yet available in the Gio client.", inv.Name))
 			return
 		}
+		if n != nil && n.IRC != nil && irc.IsServerCommand(inv.Name) {
+			client, buffer := n.IRC, a.sel.name
+			a.do(n, func(session.Client) error { return client.ServerCommand(buffer, inv.Name, rest) })
+			return
+		}
 		if _, known := command.Lookup(inv.Name); !known && n != nil && a.forwardCommand(n, inv.Raw) {
 			return
 		}

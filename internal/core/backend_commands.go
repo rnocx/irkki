@@ -16,6 +16,9 @@ func BackendCommandError(backend, text string) error {
 	name, _, _ := strings.Cut(text, " ")
 	name = strings.ToLower(name)
 	allowed := map[string]bool{"/join": true, "/part": true, "/query": true, "/msg": true, "/me": true, "/nick": true, "/topic": true, "/away": true}
+	for _, verb := range []string{"/whois", "/notice", "/mode", "/invite", "/kick", "/ctcp"} {
+		allowed[verb] = true
+	}
 	allowed["/raw"] = true
 	allowed["/close"] = true
 	allowed["/buffer"] = true

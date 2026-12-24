@@ -751,8 +751,14 @@ func (c *relayClient) Whois(n string) error {
 	}
 	return c.input("Server", "/whois "+n)
 }
-func (c *relayClient) Topic(ch string) error          { return c.input(ch, "/topic") }
-func (c *relayClient) SetTopic(ch, text string) error { return c.input(ch, "/topic "+text) }
+func (c *relayClient) Topic(ch string) error { return c.input(ch, "/topic") }
+func (c *relayClient) SetTopic(ch, text string) error {
+	if text == "" {
+		// A bare /topic only asks for the topic.
+		text = "-delete"
+	}
+	return c.input(ch, "/topic "+text)
+}
 func (c *relayClient) Away(reason string) error {
 	if strings.ContainsAny(reason, "\r\n\x00") {
 		return errors.New("invalid away message")

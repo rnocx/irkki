@@ -4,7 +4,7 @@ import "testing"
 
 func TestBackendCommandsDistinguishLocalAndServerCommands(t *testing.T) {
 	for _, backend := range []string{"injected-api"} {
-		for _, text := range []string{"hello", "//literal", "/me waves", "/msg alice hi", "/away lunch"} {
+		for _, text := range []string{"hello", "//literal", "/me waves", "/msg alice hi", "/away lunch", "/whois alice", "/notice alice hi", "/mode +m", "/invite alice", "/kick alice", "/ctcp alice VERSION"} {
 			if err := BackendCommandError(backend, text); err != nil {
 				t.Fatal(err)
 			}

@@ -84,3 +84,9 @@ The official `nowplaying` script adds `/np [show]` to both clients. `/np` shares
 the playing artist, title and album; `/np show` previews locally, including
 paused tracks. Install and load it with `/script install nowplaying` and
 `/script load nowplaying`, then approve the `media` permission.
+
+## IRC server commands
+
+`/op`, `/deop`, `/voice`, `/devoice`, `/kick`, `/ban`, `/unban` and `/ctcp` work on direct IRC, bouncers, WeeChat Relay and Injected. So do `/mode`, `/invite`, `/notice` and `/away`. A script that registers `/mode`, `/invite` or `/notice` takes it over.
+
+On a WeeChat Relay connection, commands Irkki doesn't have itself go to WeeChat. Direct IRC has no `/raw`.

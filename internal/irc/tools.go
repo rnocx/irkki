@@ -60,8 +60,12 @@ func (a ToolAction) Wire() string {
 	}
 }
 func (a ToolAction) RelayCommand() string {
-	if a.Kind == "ctcp" {
+	switch a.Kind {
+	case "ctcp":
 		return "/ctcp " + a.Target + " " + a.Text
+	case "kick":
+		// /kick takes the reason as plain text, without the wire colon.
+		return strings.TrimSpace("/kick " + a.Channel + " " + a.Target + " " + a.Text)
 	}
 	command, args, _ := strings.Cut(a.Wire(), " ")
 	return "/" + strings.ToLower(command) + " " + args

@@ -568,6 +568,15 @@ func (c *Client) apiInput(id relay.ID, text string) error {
 	if strings.HasPrefix(text, "/") && !literal {
 		command, args, _ := strings.Cut(strings.TrimSpace(text[1:]), " ")
 		first, rest, _ := strings.Cut(strings.TrimSpace(args), " ")
+		raw := func(line string) error {
+			if len(line) > 510 {
+				return errors.New("Injected raw lines may contain at most 510 UTF-8 bytes")
+			}
+			if err := c.guardRaw(server, nick, line); err != nil {
+				return err
+			}
+			return c.apiSend(base+"/raw", map[string]any{"line": line})
+		}
 		switch strings.ToLower(command) {
 		case "me":
 			return say(target, args, true)
@@ -627,7 +636,36 @@ func (c *Client) apiInput(id relay.ID, text string) error {
 			}
 			return c.apiSend(base+"/join", body)
 		case "part":
-			return c.apiSend(base+"/part", map[string]any{"channel": target, "reason": args})
+			channel, reason := target, args
+			if first != "" && strings.ContainsAny(first[:1], "#&") {
+				channel, reason = first, rest
+			}
+			return c.apiSend(base+"/part", map[string]any{"channel": channel, "reason": reason})
+		case "mode", "invite":
+			line, err := irc.ServerLine(target, "/"+strings.ToLower(command), args)
+			if err != nil {
+				return err
+			}
+			return raw(line)
+		case "kick":
+			channel, who, reason := target, first, rest
+			if isChannelName(first) {
+				channel = first
+				who, reason, _ = strings.Cut(strings.TrimSpace(rest), " ")
+			}
+			if who == "" || !isChannelName(channel) {
+				return errors.New("use /kick [#channel] nick [reason]")
+			}
+			line := "KICK " + channel + " " + who
+			if reason != "" {
+				line += " :" + reason
+			}
+			return raw(line)
+		case "ctcp":
+			if first == "" || rest == "" {
+				return errors.New("use /ctcp nick request")
+			}
+			return raw("PRIVMSG " + first + " :\x01" + rest + "\x01")
 		case "close", "buffer":
 			if strings.EqualFold(command, "buffer") && strings.TrimSpace(args) != "close" {
 				return errors.New("unsupported Injected buffer command")
@@ -652,6 +690,9 @@ func (c *Client) apiInput(id relay.ID, text string) error {
 		case "list":
 			return c.apiSend(base+"/raw", map[string]any{"line": strings.TrimSpace("LIST " + args)})
 		case "topic":
+			if args == "-delete" {
+				return raw("TOPIC " + target + " :")
+			}
 			if args == "" {
 				return c.apiSend(base+"/raw", map[string]any{"line": "TOPIC " + target})
 			}
@@ -661,15 +702,9 @@ func (c *Client) apiInput(id relay.ID, text string) error {
 		case "away":
 			return c.apiSend(base+"/away", map[string]any{"message": args})
 		case "raw":
-			if len(args) > 510 {
-				return errors.New("Injected raw lines may contain at most 510 UTF-8 bytes")
-			}
-			if err := c.guardRaw(server, nick, args); err != nil {
-				return err
-			}
-			return c.apiSend(base+"/raw", map[string]any{"line": args})
+			return raw(args)
 		default:
-			return errors.New("unsupported Injected API command; use /join /part /query /msg /me /nick /topic /away /raw")
+			return errors.New("unsupported Injected API command; use /join /part /query /msg /me /notice /nick /whois /topic /mode /invite /kick /ctcp /list /away /raw")
 		}
 	}
 	if kind == "server" || target == "@status" {

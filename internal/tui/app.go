@@ -1029,6 +1029,9 @@ func (a *app) dispatch(text string) {
 		client, gen := n.relay, n.generation
 		destination := selection{n, target}
 		chat := !strings.HasPrefix(text, "/") || strings.EqualFold(fields[0], "/me")
+		if text == "/topic -" {
+			text = "/topic -delete"
+		}
 		go func() {
 			err := client.Input(id, text)
 			a.post(func() {
@@ -1097,7 +1100,12 @@ func (a *app) dispatch(text string) {
 			}
 			err = client.Part(channel, reason)
 		default:
-			if strings.HasPrefix(text, "/") {
+			name, rest := strings.ToLower(fields[0]), strings.TrimSpace(text[len(fields[0]):])
+			if name == "/away" {
+				err = client.Away(rest)
+			} else if irc.IsServerCommand(name) {
+				err = client.ServerCommand(target, name, rest)
+			} else if strings.HasPrefix(text, "/") {
 				if spec, known := command.Lookup(fields[0]); known {
 					err = fmt.Errorf("%s is not available on Direct IRC in the terminal; use /help", spec.Name)
 				} else {

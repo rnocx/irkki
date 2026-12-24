@@ -428,3 +428,20 @@ func TestWeeChatOTRLocalVariablesBackTheLockWhenNoLineSaidAnything(t *testing.T)
 		t.Fatal("buffer variables map to the wrong lock")
 	}
 }
+
+func TestRelayToolAndTopicInput(t *testing.T) {
+	m, n, stub := relayNetwork(t)
+	m.Lock()
+	client := n.Client.(*relayClient)
+	client.bind("#go", relay.Buffer{ID: 2})
+	m.Unlock()
+	if err := client.Tool(irc.ToolAction{Kind: "kick", Channel: "#go", Target: "bob"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.SetTopic("#go", ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := stub.sent(); got != "2:/kick #go bob|2:/topic -delete" {
+		t.Errorf("relay input %q", got)
+	}
+}
