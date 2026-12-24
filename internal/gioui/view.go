@@ -39,6 +39,7 @@ func (a *App) layoutRoot(gtx layout.Context) layout.Dimensions {
 	if a.sideW == 0 {
 		a.sideW, a.nickW = defaultSidebar, defaultNicks
 	}
+	winW := gtx.Constraints.Max.X
 	main := func(gtx layout.Context) layout.Dimensions {
 		total := float32(gtx.Constraints.Max.X) / gtx.Metric.PxPerDp
 		lw, rw := panelWidths(total, a.sideW, a.nickW, a.showBuffers, showNicks)
@@ -54,7 +55,7 @@ func (a *App) layoutRoot(gtx layout.Context) layout.Dimensions {
 				// The divider changes the asked-for width; what is drawn is the
 				// clamped one, so a narrow window never rewrites the saved size.
 				st := op.Offset(image.Pt(d.Size.X, 0)).Push(gtx.Ops)
-				dd, done := a.layoutDivider(gtx, &a.sideDiv, &a.sideW, 1, defaultSidebar)
+				dd, done := a.layoutDivider(gtx, &a.sideDiv, &a.sideW, d.Size.X, 1, defaultSidebar)
 				st.Pop()
 				if done {
 					a.savePanels()
@@ -66,7 +67,9 @@ func (a *App) layoutRoot(gtx layout.Context) layout.Dimensions {
 				if !showNicks {
 					return layout.Dimensions{}
 				}
-				dd, done := a.layoutDivider(gtx, &a.nickDiv, &a.nickW, -1, defaultNicks)
+				dpx := gtx.Dp(dividerDp)
+				origin := winW - int(rw*gtx.Metric.PxPerDp+.5) - dpx
+				dd, done := a.layoutDivider(gtx, &a.nickDiv, &a.nickW, origin, -1, defaultNicks)
 				if done {
 					a.savePanels()
 				}
@@ -454,10 +457,19 @@ func (a *App) layoutCenter(gtx layout.Context) layout.Dimensions {
 		rigid(a.layoutHeader).
 		rigid(a.layoutRecoveryBar).
 		flexed(1, a.layoutTranscript).
-		rigid(a.layoutTyping).
+		rigid(a.layoutTypingRow).
 		rigid(a.layoutDraftBar).
 		rigid(a.layoutInput).
 		layout(gtx, layout.Flex{Axis: layout.Vertical})
+}
+
+// layoutTypingRow is the typing row, or nothing in the compact input, whose
+// status line already shows it.
+func (a *App) layoutTypingRow(gtx layout.Context) layout.Dimensions {
+	if a.compactInput {
+		return layout.Dimensions{}
+	}
+	return a.layoutTyping(gtx)
 }
 
 // layoutTyping shows who is typing in the buffer, in a row that is always
@@ -871,6 +883,9 @@ func (a *App) inputHint() string {
 }
 
 func (a *App) layoutInput(gtx layout.Context) layout.Dimensions {
+	if a.compactInput {
+		return a.layoutCompactInput(gtx)
+	}
 	return layout.Inset{Left: 14, Right: 14, Top: 8, Bottom: 14}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		focused := gtx.Focused(&a.input)
 		border := a.col.Border
@@ -912,11 +927,15 @@ func (a *App) layoutInput(gtx layout.Context) layout.Dimensions {
 
 // attachButton opens the file picker to share a file in this conversation.
 func (a *App) attachButton(gtx layout.Context) layout.Dimensions {
+	return a.attachButtonSized(gtx, 30)
+}
+
+func (a *App) attachButtonSized(gtx layout.Context, dp unit.Dp) layout.Dimensions {
 	if a.attach.Clicked(gtx) {
 		a.chooseShareFile()
 	}
 	d := a.clickable(gtx, &a.attach, 20, func(gtx layout.Context) layout.Dimensions {
-		size := gtx.Dp(30)
+		size := gtx.Dp(dp)
 		bg := a.col.Hover
 		if a.attach.Hovered() {
 			bg = a.col.Lit
@@ -1026,18 +1045,27 @@ func (a *App) layoutNickRow(gtx layout.Context, n *network, r nickRow) layout.Di
 		col = mix(col, a.col.Bg, .4)
 	}
 	btn := a.click("member:" + n.ID + "\x00" + m.Nick)
+	pick := nickPick{n.ID, a.sel.name, m.Nick}
 	if btn.Clicked(gtx) {
-		a.openNickMenu(n, m.Nick)
+		a.nickSel = pick
 	}
+	picked := a.nickSel == pick
 	return a.withContext(gtx, a.contextKey("member:"+n.ID+"\x00"+m.Nick), func(gtx layout.Context) layout.Dimensions {
 		return btn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			bg := a.col.Bg
 			bg.A = 0
-			if btn.Hovered() {
+			switch {
+			case picked:
+				bg = a.col.Lit
+			case btn.Hovered():
 				bg = a.col.Hover
 			}
 			return background(gtx, bg, 6, func(gtx layout.Context) layout.Dimensions {
-				return a.memberRow(gtx, m, sym, label, col)
+				c := col
+				if picked {
+					c = a.col.LitFg
+				}
+				return a.memberRow(gtx, m, sym, label, c)
 			})
 		})
 	}, func() { a.openNickPopup(n, m.Nick) })

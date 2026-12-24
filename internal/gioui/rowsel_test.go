@@ -3,9 +3,17 @@
 package gioui
 
 import (
+	"image"
 	"strings"
 	"testing"
 	"time"
+
+	"gioui.org/f32"
+	"gioui.org/io/input"
+	"gioui.org/io/pointer"
+	"gioui.org/layout"
+	"gioui.org/op"
+	"gioui.org/unit"
 
 	"github.com/rnocx/irkki/internal/core"
 )
@@ -84,5 +92,44 @@ func TestRowSelectionAcrossRowsCopiesLines(t *testing.T) {
 	a.clearRowSelection()
 	if a.hasRowSelection() {
 		t.Error("clear failed")
+	}
+}
+
+// A drag that starts on the message text selects whole lines, in the leftward
+// direction too: the text widget under the pointer must not take the drag.
+func TestDragFromMessageTextSelectsWholeLines(t *testing.T) {
+	a := demoApp(t)
+	a.mgr.Lock()
+	a.selectBuffer(a.networks()[0], "#irkki")
+	a.mgr.Unlock()
+	router := new(input.Router)
+	frame := func() {
+		gtx := layout.Context{Ops: new(op.Ops), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Constraints: layout.Exact(image.Pt(1400, 800)), Source: router.Source()}
+		a.mgr.Lock()
+		a.layoutRoot(gtx)
+		a.mgr.Unlock()
+		router.Frame(gtx.Ops)
+	}
+	send := func(kind pointer.Kind, x, y float32, at time.Duration) {
+		router.Queue(pointer.Event{Kind: kind, Source: pointer.Mouse, Buttons: pointer.ButtonPrimary, Position: f32.Pt(x, y), Time: at})
+		frame()
+	}
+	frame()
+	frame()
+	// Press well inside a message, then drag left past the nick and time columns
+	// and down onto the rows below.
+	const y = 170
+	send(pointer.Move, 700, y, 0)
+	send(pointer.Press, 700, y, time.Second)
+	for i := 1; i <= 10; i++ {
+		send(pointer.Move, 700-float32(i*45), y+float32(i*8), time.Second+time.Duration(i)*16*time.Millisecond)
+	}
+	send(pointer.Release, 250, y+80, 2*time.Second)
+	got := a.selectedLines()
+	if got == "" {
+		t.Fatal("a leftward drag from the message selected no lines")
+	}
+	if !strings.Contains(got, ":") || !strings.Contains(got, "<") {
+		t.Errorf("selection lacks the time and nick: %q", got)
 	}
 }

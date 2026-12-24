@@ -115,6 +115,11 @@ type App struct {
 	col   colors
 
 	sel selection
+	// prevSel is the buffer shown before the current one, for /go with no argument.
+	prevSel selection
+	// nickSel is the member picked in the nicklist with a left click. It only
+	// marks the row; menus belong to the right click.
+	nickSel nickPick
 
 	showBuffers, showNicks bool
 	sideW, nickW           float32 // panel widths in dp, as asked for
@@ -203,6 +208,7 @@ type App struct {
 	themeName     string
 	colorNicks    bool
 	flatNicklist  bool // no rank headings in the nicklist
+	compactInput  bool // one-line IRC-style input with a status line
 	plainNicklist bool // nicklist names in the text colour
 	flatNetworks  bool // bouncer and relay networks level with their connection
 	notifyMode    string
@@ -329,6 +335,9 @@ func bufferCounts(b *core.Buffer) (unread, mentions int) { return b.Unread, b.Hi
 // "New messages" marker can be drawn, and marks the buffer read.
 func (a *App) selectBuffer(n *network, name string) {
 	a.saveDraft()
+	if next := (selection{n, name}); next != a.sel {
+		a.prevSel = a.sel
+	}
 	a.sel = selection{n, name}
 	a.comp.reset()
 	if n == nil {
@@ -529,3 +538,6 @@ func (a *App) updateTitle() {
 		w.Option(app.Title(t))
 	}
 }
+
+// nickPick names a member of one channel on one network.
+type nickPick struct{ net, channel, nick string }

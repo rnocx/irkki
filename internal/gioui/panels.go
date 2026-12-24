@@ -82,7 +82,9 @@ func clampPanel(w float32) float32 {
 type divider struct {
 	dragging  bool
 	hovered   bool
-	pressX    float32
+	originX   float32       // window x of the divider's left edge in the last frame, px
+	pressAbs  float32       // window x of the press, px
+	startW    float32       // the width when the press happened, dp
 	lastPress time.Duration // time of the previous press, for double clicks
 }
 
@@ -90,7 +92,13 @@ type divider struct {
 // for a panel on the left of its divider, which grows when the pointer moves
 // right, and -1 for a panel on the right. A double click restores def. It
 // reports a finished drag or reset so the caller can save the width.
-func (a *App) layoutDivider(gtx layout.Context, d *divider, width *float32, grow, def float32) (layout.Dimensions, bool) {
+//
+// originX is the divider's left edge in window pixels this frame. Pointer
+// positions arrive relative to where the divider was in the last frame, and the
+// divider moves as the width changes, so they are turned into window
+// coordinates with the previous origin and the width is set from the total
+// travel since the press, not stepped by what each frame's offset happens to be.
+func (a *App) layoutDivider(gtx layout.Context, d *divider, width *float32, originX int, grow, def float32) (layout.Dimensions, bool) {
 	size := image.Pt(gtx.Dp(dividerDp), gtx.Constraints.Max.Y)
 	done := false
 	var lastX float32
@@ -119,10 +127,10 @@ func (a *App) layoutDivider(gtx layout.Context, d *divider, width *float32, grow
 				break
 			}
 			d.lastPress = pe.Time
-			d.dragging, d.pressX = true, pe.Position.X
+			d.dragging, d.pressAbs, d.startW = true, d.originX+pe.Position.X, *width
 		case pointer.Drag:
 			if d.dragging {
-				lastX, moved = pe.Position.X, true
+				lastX, moved = d.originX+pe.Position.X, true
 			}
 		case pointer.Release, pointer.Cancel:
 			if d.dragging {
@@ -131,10 +139,9 @@ func (a *App) layoutDivider(gtx layout.Context, d *divider, width *float32, grow
 		}
 	}
 	if moved {
-		// Apply one step per frame: the handle follows the pointer, so each
-		// frame's offset from the press point is what is left to move.
-		*width = clampPanel(*width + grow*(lastX-d.pressX)/gtx.Metric.PxPerDp)
+		*width = clampPanel(d.startW + grow*(lastX-d.pressAbs)/gtx.Metric.PxPerDp)
 	}
+	d.originX = float32(originX)
 	area := clip.Rect{Max: size}.Push(gtx.Ops)
 	event.Op(gtx.Ops, d)
 	pointer.CursorColResize.Add(gtx.Ops)

@@ -29,7 +29,7 @@ Every slash command, and which frontend has it. In Irkki's terminal client,
 | `/buffer` | manage visible, hidden and ordered buffers | Desktop |
 | `/hide` | hide this buffer | Desktop |
 | `/close` | close this buffer (on Server, the network; on an Injected network in the desktop client, only its sidebar entry) | Both |
-| `/go [number\|name]` | jump to a buffer by number or name, or back to the last one | Terminal |
+| `/go [number\|name]` | jump to a buffer by number or name, or back to the last one | Both |
 | `/numbers [on\|off]` | show or hide buffer numbers in the buffer list | Terminal |
 | `/move N` | move this buffer to position N | Both |
 | `/ignore [nick or mask]` | ignore a nickname or mask | Both |

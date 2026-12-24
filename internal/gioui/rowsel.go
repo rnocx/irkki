@@ -25,10 +25,13 @@ import (
 // way to continue that drag into the next row, so characters stay a per-row
 // affair and lines get a second mechanism of their own:
 //
-//   - press on the time/nick columns and drag over other rows,
+//   - press anywhere on a row, time, nick or message, and drag,
 //   - or click one row and Shift+click another (anywhere in the row),
 //
-// select whole lines. Ctrl/Cmd+C then copies them as "HH:MM:SS <nick> text"
+// select whole lines. A drag that starts on the message would otherwise be
+// taken over by that row's text widget, which only reaches its own characters
+// and so could never pick up the time and nick when dragged leftwards, so the
+// row handler claims the pointer on the first movement. Ctrl/Cmd+C then copies them as "HH:MM:SS <nick> text"
 // lines, and Escape or a plain click in a row clears them. The per-row link
 // chips and character selection keep working because the handler below only
 // observes the pointer (pointer.PassOp) and never takes it.
@@ -39,11 +42,14 @@ type rowSel struct {
 	anchor, head string
 	active       bool
 	dragging     bool
+	bodyPress    bool        // the primary button went down on a message, not yet dragged
 	heights      map[int]int // visible index -> height, as drawn last frame
 	drawn        map[int]int // being filled in this frame
 }
 
-func (s *rowSel) clear() { s.anchor, s.head, s.active, s.dragging = "", "", false, false }
+func (s *rowSel) clear() {
+	s.anchor, s.head, s.active, s.dragging, s.bodyPress = "", "", false, false, false
+}
 
 // rowHook ties one drawn row to the selection of its buffer.
 type rowHook struct {
@@ -53,6 +59,7 @@ type rowHook struct {
 	selected bool
 	gutter   int // width in pixels of the time and nick columns
 	press    func(i int, shift bool, inGutter bool)
+	claim    func(i int) // a drag began on the message: turn it into a line selection
 	drag     func(i int, y float32)
 	release  func()
 }
@@ -146,10 +153,16 @@ func (a *App) rowHooks(v *bufView, b *core.Buffer, idx []int) func(i int) *rowHo
 			s.anchor, s.head, s.active, s.dragging = k, k, true, true
 		default:
 			s.clear()
+			s.bodyPress = true
 			s.anchor = k             // a later Shift+click extends from here
 			a.clearRowTextsExcept(k) // the pressed row's own selection is its business
 			return
 		}
+		a.clearRowTexts()
+	}
+	claim := func(i int) {
+		k := keyAt(i)
+		s.anchor, s.head, s.active, s.dragging, s.bodyPress = k, k, true, true, false
 		a.clearRowTexts()
 	}
 	drag := func(i int, y float32) {
@@ -168,8 +181,8 @@ func (a *App) rowHooks(v *bufView, b *core.Buffer, idx []int) func(i int) *rowHo
 	}
 	return func(i int) *rowHook {
 		return &rowHook{sel: s, index: i, key: keyAt(i), selected: on && i >= lo && i <= hi,
-			press: press, drag: drag, release: func() {
-				s.dragging = false
+			press: press, claim: claim, drag: drag, release: func() {
+				s.dragging, s.bodyPress = false, false
 				// The row's text took the focus when it was pressed. Give it
 				// back to the message box so typing works; the selection
 				// stays (see selectable) and Ctrl/Cmd+C still copies it.
@@ -197,22 +210,9 @@ func (a *App) layoutRow(gtx layout.Context, hook *rowHook, w layout.Widget) layo
 	if hook == nil {
 		return w(gtx)
 	}
-	macro := op.Record(gtx.Ops)
-	dims := w(gtx)
-	call := macro.Stop()
-	hook.sel.drawn[hook.index] = dims.Size.Y
-
-	if hook.selected {
-		fill(gtx, a.col.Lit, dims.Size)
-	}
-	call.Add(gtx.Ops)
-
-	// The handler sits on top of the row and passes everything on, so text
-	// selection and link chips underneath keep working.
-	defer clip.Rect(image.Rectangle{Max: dims.Size}).Push(gtx.Ops).Pop()
-	defer pointer.PassOp{}.Push(gtx.Ops).Pop()
+	// Read the pointer before the row is drawn: the message's text widget claims
+	// a drag after a few pixels, and this handler has to be first to claim it.
 	tag := a.click("row:" + hook.key) // only an identity for the handler
-	event.Op(gtx.Ops, tag)
 	for {
 		ev, ok := gtx.Event(pointer.Filter{Target: tag, Kinds: pointer.Press | pointer.Drag | pointer.Release | pointer.Cancel})
 		if !ok {
@@ -228,12 +228,32 @@ func (a *App) layoutRow(gtx layout.Context, hook *rowHook, w layout.Widget) layo
 				hook.press(hook.index, pe.Modifiers.Contain(key.ModShift), int(pe.Position.X) < hook.gutter)
 			}
 		case pointer.Drag:
+			if hook.sel.bodyPress && pe.Source == pointer.Mouse {
+				hook.claim(hook.index)
+				gtx.Execute(pointer.GrabCmd{Tag: tag, ID: pe.PointerID})
+			}
 			hook.drag(hook.index, pe.Position.Y)
 			gtx.Execute(op.InvalidateCmd{})
 		case pointer.Release, pointer.Cancel:
 			hook.release()
 		}
 	}
+
+	macro := op.Record(gtx.Ops)
+	dims := w(gtx)
+	call := macro.Stop()
+	hook.sel.drawn[hook.index] = dims.Size.Y
+
+	if hook.selected {
+		fill(gtx, a.col.Lit, dims.Size)
+	}
+	call.Add(gtx.Ops)
+
+	// The handler sits on top of the row and passes everything on, so text
+	// selection and link chips underneath keep working.
+	defer clip.Rect(image.Rectangle{Max: dims.Size}).Push(gtx.Ops).Pop()
+	defer pointer.PassOp{}.Push(gtx.Ops).Pop()
+	event.Op(gtx.Ops, tag)
 	return dims
 }
 

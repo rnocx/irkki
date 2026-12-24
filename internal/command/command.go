@@ -56,7 +56,7 @@ var Registry = []Spec{
 	{Name: "/buffer", Summary: "manage visible, hidden and ordered buffers", Where: GUI, Args: args(0, 0)},
 	{Name: "/hide", Summary: "hide this buffer", Where: GUI, Args: args(0, 0)},
 	{Name: "/close", Summary: "close this buffer (on Server, the network; on an Injected network in the desktop client, only its sidebar entry)", Where: Both, Args: args(0, 0)},
-	{Name: "/go", Usage: "[number|name]", Summary: "jump to a buffer by number or name, or back to the last one", Where: TUI, Args: args(0, -1)},
+	{Name: "/go", Usage: "[number|name]", Summary: "jump to a buffer by number or name, or back to the last one", Where: Both, Args: args(0, -1)},
 	{Name: "/numbers", Usage: "[on|off]", Summary: "show or hide buffer numbers in the buffer list", Where: TUI, Args: args(0, 1)},
 	{Name: "/move", Usage: "N", Summary: "move this buffer to position N", Where: Both, Args: args(1, 1)},
 	{Name: "/ignore", Usage: "[nick or mask]", Summary: "ignore a nickname or mask", Where: Both, Args: args(0, -1)},

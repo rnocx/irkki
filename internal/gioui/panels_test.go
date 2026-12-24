@@ -71,7 +71,7 @@ func TestDividerDragAndReset(t *testing.T) {
 	router := new(input.Router)
 	frame := func() (bool, layout.Context) {
 		gtx := layout.Context{Ops: new(op.Ops), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Constraints: layout.Exact(image.Pt(600, 400)), Source: router.Source()}
-		_, done := a.layoutDivider(gtx, &d, &width, 1, 216)
+		_, done := a.layoutDivider(gtx, &d, &width, 0, 1, 216)
 		router.Frame(gtx.Ops)
 		return done, gtx
 	}
@@ -106,5 +106,104 @@ func TestDividerDragAndReset(t *testing.T) {
 	at(pointer.Press, 3, 3*time.Second+150*time.Millisecond)
 	if done, _ := frame(); !done || width != 216 {
 		t.Errorf("double click: done=%v width=%v", done, width)
+	}
+}
+
+// A drag in the real layout, where the divider moves under the pointer as the
+// width changes, must keep the width in step with the pointer on every frame,
+// not overshoot and snap back.
+func TestDividersFollowThePointerWhileTheyMove(t *testing.T) {
+	const winW = 1400
+	a := demoApp(t)
+	a.mgr.Lock()
+	a.selectBuffer(a.networks()[0], "#irkki")
+	a.mgr.Unlock()
+	router := new(input.Router)
+	frame := func() {
+		gtx := layout.Context{Ops: new(op.Ops), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Constraints: layout.Exact(image.Pt(winW, 800)), Source: router.Source()}
+		a.mgr.Lock()
+		a.layoutRoot(gtx)
+		a.mgr.Unlock()
+		router.Frame(gtx.Ops)
+	}
+	send := func(kind pointer.Kind, x float32, at time.Duration) {
+		router.Queue(pointer.Event{Kind: kind, Source: pointer.Mouse, Buttons: pointer.ButtonPrimary, Position: f32.Pt(x, 300), Time: at})
+		frame()
+	}
+	frame()
+	frame()
+	drag := func(name string, x0 float32, grow float32, width *float32) {
+		start := *width
+		send(pointer.Move, x0, 0)
+		send(pointer.Press, x0, time.Second)
+		for i := 1; i <= 12; i++ {
+			x := x0 + grow*float32(i*10)
+			send(pointer.Move, x, time.Second+time.Duration(i)*16*time.Millisecond)
+			if want := start + float32(i*10); *width != want {
+				t.Fatalf("%s, step %d: pointer at %v, width %v, want %v", name, i, x, *width, want)
+			}
+		}
+		send(pointer.Release, x0+grow*120, 2*time.Second)
+	}
+	drag("sidebar", defaultSidebar+dividerDp/2, 1, &a.sideW)
+	drag("nicklist", winW-defaultNicks-dividerDp/2, -1, &a.nickW)
+}
+
+// A left click on a member only selects the row; the nickname menu stays with
+// the right click.
+func TestNicklistClickSelectsWithoutMenu(t *testing.T) {
+	a := demoApp(t)
+	a.mgr.Lock()
+	n := a.networks()[0]
+	a.selectBuffer(n, "#irkki")
+	a.mgr.Unlock()
+	router := new(input.Router)
+	frame := func() {
+		gtx := layout.Context{Ops: new(op.Ops), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Constraints: layout.Exact(image.Pt(1400, 800)), Source: router.Source()}
+		a.mgr.Lock()
+		a.layoutRoot(gtx)
+		a.mgr.Unlock()
+		router.Frame(gtx.Ops)
+	}
+	frame()
+	frame()
+	// The first member row sits under the "Members" title, 14 dp in from the
+	// nicklist's left edge.
+	x, y := float32(1400-defaultNicks+60), float32(0)
+	var clicked bool
+	for y = 60; y < 400 && !clicked; y += 6 {
+		router.Queue(pointer.Event{Kind: pointer.Press, Source: pointer.Mouse, Buttons: pointer.ButtonPrimary, Position: f32.Pt(x, y)})
+		router.Queue(pointer.Event{Kind: pointer.Release, Source: pointer.Mouse, Position: f32.Pt(x, y)})
+		frame()
+		clicked = a.nickSel.nick != ""
+	}
+	if !clicked {
+		t.Fatal("no member row was selected by a click")
+	}
+	if a.menu != nil || a.prompt != nil {
+		t.Errorf("a left click opened a menu: %+v", a.menu)
+	}
+	if a.nickSel.channel != "#irkki" {
+		t.Errorf("selection %+v", a.nickSel)
+	}
+}
+
+func TestCompactInputIsShorterAndKeepsTheStatusLine(t *testing.T) {
+	a := demoApp(t)
+	measure := func() int {
+		gtx := testGtx(900, 600)
+		gtx.Constraints.Min = image.Point{}
+		a.mgr.Lock()
+		defer a.mgr.Unlock()
+		return a.layoutInput(gtx).Size.Y
+	}
+	pill := measure()
+	a.compactInput = true
+	compact := measure()
+	if compact >= pill {
+		t.Fatalf("compact input is %dpx, the pill is %dpx", compact, pill)
+	}
+	if compact < 30 {
+		t.Fatalf("compact input is %dpx, too short for a prompt and a status line", compact)
 	}
 }

@@ -124,7 +124,7 @@ func TestTabScrollsTheSettingsPages(t *testing.T) {
 	}
 	bools := func() (out []any) {
 		for _, k := range []string{"buffers", "nicks", "events", "groupevents", "quiet", "colornicks", "groupnicks",
-			"colornicklist", "ircformat", "previews", "typing-show", "typing-send", "stamps", "modes"} {
+			"colornicklist", "compactinput", "ircformat", "previews", "typing-show", "typing-send", "stamps", "modes"} {
 			if b := s.bools[k]; b != nil {
 				out = append(out, b)
 			} else {
@@ -135,7 +135,7 @@ func TestTabScrollsTheSettingsPages(t *testing.T) {
 	}
 	r.tabTo(&s.tabBtn[5])
 	r.key(key.NameTab, 0)
-	for i := 0; i < 14; i++ {
+	for i := 0; i < 15; i++ {
 		if !r.focused(bools()[i]) {
 			t.Fatalf("check box %d: focus on stop %s", i, r.which())
 		}
@@ -153,7 +153,7 @@ func TestTabScrollsTheSettingsPages(t *testing.T) {
 	a.mgr.Unlock()
 	r.frames(3)
 	r.tabTo(&s.close)
-	for _, want := range []any{&s.wordsBtn, &s.keysBtn, &s.scroll, &s.nickSuf, &s.nickPre, bools()[13], bools()[12]} {
+	for _, want := range []any{&s.wordsBtn, &s.keysBtn, &s.scroll, &s.nickSuf, &s.nickPre, bools()[14], bools()[13]} {
 		r.key(key.NameTab, key.ModShift)
 		if !r.focused(want) {
 			t.Fatalf("Shift+Tab: focus on stop %s, want %T", r.which(), want)

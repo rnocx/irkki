@@ -280,6 +280,8 @@ func (a *App) runCommand(inv command.Invocation) {
 		}
 	case "/buffer":
 		a.openBufferManager(n)
+	case "/go":
+		a.goCommand(rest)
 	case "/netstatus":
 		a.netstatus()
 	case "/cap":
@@ -543,4 +545,44 @@ func (a *App) vaultCommand(arg string) {
 			}
 		})
 	}()
+}
+
+// goCommand is /go [number|name]. A number is a position in the sidebar order,
+// counted from 1. A name is matched the way the buffer switcher matches it, and
+// the best hit wins. With no argument it returns to the previous buffer.
+func (a *App) goCommand(arg string) {
+	arg = strings.TrimSpace(arg)
+	refs := a.allBuffers()
+	if arg == "" {
+		if a.prevSel.net == nil || a.prevSel == a.sel {
+			a.localNotice("No previous buffer.")
+			return
+		}
+		for _, r := range refs {
+			if r.net == a.prevSel.net && r.net.State.Roster.Same(r.name, a.prevSel.name) {
+				a.selectBuffer(r.net, r.name)
+				return
+			}
+		}
+		a.localNotice("The previous buffer is gone.")
+		return
+	}
+	if num, err := strconv.Atoi(arg); err == nil {
+		if num < 1 || num > len(refs) {
+			a.localNotice(fmt.Sprintf("No buffer number %d. There are %d.", num, len(refs)))
+			return
+		}
+		a.selectBuffer(refs[num-1].net, refs[num-1].name)
+		return
+	}
+	labels := make([]string, len(refs))
+	for i, r := range refs {
+		labels[i] = r.net.Label() + " · " + r.name
+	}
+	hits := core.RankFuzzy(arg, labels)
+	if len(hits) == 0 {
+		a.localNotice("No buffer matches " + arg + ".")
+		return
+	}
+	a.selectBuffer(refs[hits[0]].net, refs[hits[0]].name)
 }

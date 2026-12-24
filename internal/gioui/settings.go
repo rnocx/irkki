@@ -121,6 +121,7 @@ func (a *App) applyConfig(cfg core.Config) {
 	if d := cfg.Desktop; d != nil {
 		a.sidebarTabs, a.hideStamps = d.SidebarTabs, d.HideTimestamps
 		a.flatNicklist, a.plainNicklist, a.flatNetworks = d.FlatNicklist, d.PlainNicklist, d.FlatNetworkList
+		a.compactInput = d.CompactInput
 		a.adaptive.image = d.AdaptiveImage
 		if d.AdaptivePalette {
 			a.adaptive.on, a.adaptive.base = true, a.themeName
@@ -486,6 +487,12 @@ func (a *App) settingsLayout() []layout.Widget {
 			return a.toggle(gtx, "colornicklist", "Colour nicknames in the nicklist", func() bool { return !a.plainNicklist }, func(on bool) {
 				a.plainNicklist = !on
 				a.saveDesktop(func(d *core.DesktopSettings) { d.PlainNicklist = !on })
+			})
+		},
+		func(gtx layout.Context) layout.Dimensions {
+			return a.toggle(gtx, "compactinput", "Compact input: a one-line IRC-style prompt with a status line", func() bool { return a.compactInput }, func(on bool) {
+				a.compactInput = on
+				a.saveDesktop(func(d *core.DesktopSettings) { d.CompactInput = on })
 			})
 		},
 		func(gtx layout.Context) layout.Dimensions {

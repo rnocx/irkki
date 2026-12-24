@@ -340,3 +340,32 @@ func TestAlertsHonourModeFocusAndAway(t *testing.T) {
 		t.Error("no AWAY sent")
 	}
 }
+
+func TestGoCommandJumpsByNumberNameAndBack(t *testing.T) {
+	a := demoApp(t)
+	a.mgr.Lock()
+	defer a.mgr.Unlock()
+	refs := a.allBuffers()
+	if len(refs) < 3 {
+		t.Fatalf("demo has %d buffers", len(refs))
+	}
+	a.submit("/go 2")
+	if a.sel.net != refs[1].net || a.sel.name != refs[1].name {
+		t.Fatalf("/go 2 landed on %q", a.sel.name)
+	}
+	a.submit("/go 3")
+	a.submit("/go")
+	if a.sel.name != refs[1].name {
+		t.Fatalf("/go back landed on %q, want %q", a.sel.name, refs[1].name)
+	}
+	a.submit("/go irkki")
+	if a.sel.name != "#irkki" {
+		t.Fatalf("/go irkki landed on %q", a.sel.name)
+	}
+	before := a.sel
+	a.submit("/go 999")
+	a.submit("/go zzzzqq")
+	if a.sel != before {
+		t.Fatal("a bad /go moved the selection")
+	}
+}
