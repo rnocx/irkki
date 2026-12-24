@@ -4,10 +4,14 @@ package gioui
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/rnocx/irkki/internal/irc"
 	"github.com/rnocx/irkki/internal/relay"
 	"github.com/rnocx/irkki/internal/script"
 )
@@ -146,3 +150,76 @@ func TestScriptHooksFilterRelayLines(t *testing.T) {
 		t.Errorf("rewrite: drop=%v message=%q", drop, line.Message)
 	}
 }
+
+func TestScriptSnapshotCarriesRoomState(t *testing.T) {
+	a, n, _ := scriptApp(t, map[string]string{"filter.lua": filterScript})
+	a.mgr.Lock()
+	b := n.State.Buffer("#go")
+	b.Topic = "Go talk"
+	b.Unread, b.Highlights = 4, 2
+	n.Away = true
+	a.refreshScriptContext()
+	nc := a.scripts.ctx.Load().Net(n.Profile.ID)
+	a.mgr.Unlock()
+	info, ok := nc.Info["#go"]
+	if !ok || info.Topic != "Go talk" || info.Unread != 4 || info.Highlights != 2 {
+		t.Fatalf("info = %+v %v", info, ok)
+	}
+	if !nc.Away {
+		t.Error("away state missing from the snapshot")
+	}
+}
+
+func TestScriptQueryOpensAndShowsTheBuffer(t *testing.T) {
+	a, n, _ := scriptApp(t, map[string]string{"filter.lua": filterScript})
+	scriptHost{a}.Query(n.Profile.Name, "bob")
+	waitFor(t, a, "query shown", func() bool { return a.sel.name == "bob" })
+}
+
+func TestScriptHooksDeliverTopicKickAndMode(t *testing.T) {
+	a, n, _ := scriptApp(t, map[string]string{"filter.lua": filterScript})
+	var got []string
+	var mu sync.Mutex
+	a.scripts.mgr.Host = recordingHost{scriptHost{a}, func(s string) { mu.Lock(); got = append(got, s); mu.Unlock() }}
+	f := `
+irkki.on("topic", function(ev) irkki.notify("topic " .. ev.text) end)
+irkki.on("kick", function(ev) irkki.notify("kick " .. ev.target) end)
+irkki.on("mode", function(ev) irkki.notify("mode " .. ev.modes) end)`
+	dir := a.scripts.mgr.Root
+	if err := os.WriteFile(filepath.Join(dir, "ev.lua"), []byte(f), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.scripts.mgr.Load("ev"); err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range []string{":al!u@h TOPIC #go :new", ":al!u@h KICK #go bob :x", ":al!u@h MODE #go +o bob"} {
+		m, err := irc.Parse(line)
+		if err != nil {
+			t.Fatal(err)
+		}
+		scriptHooks{a}.FilterIRC(n.Profile.ID, n.Profile.Name, m)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		mu.Lock()
+		done := len(got) == 3
+		mu.Unlock()
+		if done {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if strings.Join(got, "|") != "topic new|kick bob|mode +o" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+// recordingHost reports Notify calls to a callback so a test can watch events arrive.
+type recordingHost struct {
+	scriptHost
+	on func(string)
+}
+
+func (h recordingHost) Notify(text string) { h.on(text) }

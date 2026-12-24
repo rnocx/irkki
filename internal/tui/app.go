@@ -37,6 +37,7 @@ type network struct {
 	retry             core.Reconnector
 	recovery          core.Recovery
 	status            string
+	away              bool // set by the server's 305 and 306 replies, read by scripts
 	connectionError   string
 	offlineBuffers    []*core.Buffer
 	resumeBuffer      string

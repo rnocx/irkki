@@ -8,6 +8,22 @@ type BufferRef struct {
 	Name    string
 }
 
+// Member is one person in a channel, as scripts see them.
+type Member struct {
+	Nick   string
+	Prefix string // highest status symbol, such as "@" or "+", empty for none
+	Away   bool
+}
+
+// BufferInfo is what a script can read about one buffer without asking the
+// window: the topic, the unread counts and, for a channel, who is in it.
+type BufferInfo struct {
+	Topic      string
+	Unread     int
+	Highlights int
+	Members    []Member
+}
+
 // NetContext is a read-only snapshot of one network.
 type NetContext struct {
 	// OTR is a host-only handle; it is never converted into Lua data.
@@ -20,6 +36,11 @@ type NetContext struct {
 	// Flags holds the per-buffer settings that are on, by buffer name: "mute"
 	// and "hide_events".
 	Flags map[string]map[string]bool
+	// Info is keyed by buffer name. A buffer with nothing to report may be
+	// missing.
+	Info      map[string]BufferInfo
+	Away      bool
+	Connected bool
 }
 
 // Context is the snapshot scripts read from. The host builds a fresh one on the
@@ -91,6 +112,20 @@ type Controller interface {
 	Ignore(mask string, remove bool)
 	// SetFlag turns a per-buffer setting ("mute" or "hide_events") on or off.
 	SetFlag(network, name, flag string, on bool)
+}
+
+// Rooms is what a frontend adds so scripts can join and leave channels, open
+// a conversation and set an away message. The same rules as Controller apply:
+// return quickly, never wait on the UI goroutine, and reach the network through
+// the code behind the matching slash commands so bouncers and relays keep
+// working. Arguments are already checked when these are called.
+type Rooms interface {
+	Join(network, channel, key string)
+	Part(network, channel, reason string)
+	// Query opens a conversation with nick and shows it.
+	Query(network, nick string)
+	// Away sets an away message, or clears it when reason is empty.
+	Away(network, reason string)
 }
 
 // OTRSession is the core encryption handle published in read-only snapshots.

@@ -468,7 +468,7 @@ func (a *app) ownedCommand(owner, cmd string) {
 
 func (a *app) tryScript() {
 	d := &a.studio
-	options := []string{"reconnected", "reconnecting", "history_restored", "netsplit", "away_changed", "layout_changed", "shutdown", "message", "input", "join", "part", "quit", "buffer", "connect", "disconnect"}
+	options := []string{"reconnected", "reconnecting", "history_restored", "netsplit", "away_changed", "layout_changed", "shutdown", "topic", "kick", "mode", "ready", "message", "input", "join", "part", "quit", "buffer", "connect", "disconnect"}
 	choice := tview.NewDropDown().SetLabel("Sample event ").SetOptions(options, nil).SetCurrentOption(0)
 	form := tview.NewForm().AddFormItem(choice)
 	form.AddButton("Cancel", a.dismiss).AddButton("Try draft", func() {

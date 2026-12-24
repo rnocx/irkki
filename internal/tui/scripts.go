@@ -116,7 +116,8 @@ func (a *app) refreshScriptContext() {
 	}
 	for _, n := range a.networks {
 		nc := script.NetContext{ID: n.profile.ID, Name: n.profile.Name, Nick: n.state.Nick,
-			Words: append([]string(nil), n.state.HighlightWords...)}
+			Words: append([]string(nil), n.state.HighlightWords...),
+			Away:  n.away, Connected: n.status == "connected"}
 		if n.irc != nil {
 			nc.OTR = n.irc
 		} else if s, ok := n.relay.(relay.OTRBuffers); ok {
@@ -129,11 +130,17 @@ func (a *app) refreshScriptContext() {
 			}}
 		}
 		for _, b := range n.state.Buffers {
+			info := a.scriptBufferInfo(n, b)
+			if nc.Info == nil {
+				nc.Info = map[string]script.BufferInfo{}
+			}
+			nc.Info[b.Name] = info
 			nc.Buffers = append(nc.Buffers, b.Name)
 			// Relay buffers carry raw names like irc.libera.alice. Scripts that
 			// take a nickname, OTR among them, are given the short one too.
 			if label := n.bufferLabel(b.Name); label != b.Name && label != "Server" {
 				nc.Buffers = append(nc.Buffers, label)
+				nc.Info[label] = info
 			}
 			for _, flag := range []string{core.FlagMute, core.FlagHideEvents} {
 				if n.profile.BufferFlag(n.state.Roster, b.Name, flag) {
@@ -150,6 +157,24 @@ func (a *app) refreshScriptContext() {
 		c.Networks = append(c.Networks, nc)
 	}
 	a.scriptCtx.Store(c)
+}
+
+// maxScriptMembers bounds how many nicknames one buffer adds to a snapshot.
+const maxScriptMembers = 2000
+
+// scriptBufferInfo copies what scripts may read about one buffer.
+func (a *app) scriptBufferInfo(n *network, b *core.Buffer) script.BufferInfo {
+	info := script.BufferInfo{Topic: b.Topic, Unread: b.Unread, Highlights: b.Highlights}
+	if n.irc == nil || b.Name == "Server" {
+		return info
+	}
+	for _, m := range n.state.Roster.Members(b.Name) {
+		if len(info.Members) == maxScriptMembers {
+			break
+		}
+		info.Members = append(info.Members, script.Member{Nick: m.Nick, Prefix: m.Prefix, Away: m.Away})
+	}
+	return info
 }
 
 // emit queues a notification event for scripts. Safe with no scripts loaded.
@@ -285,6 +310,124 @@ func (h scriptHost) Ignore(mask string, remove bool) {
 		}
 		a.refreshScriptContext()
 	})
+}
+
+// Join, Part, Query and Away run the same paths as the slash commands. They
+// post to the UI goroutine and return at once.
+func (h scriptHost) Join(network, channel, key string) {
+	a := h.a
+	a.scriptPost(func() {
+		n := a.scriptNetwork(network)
+		switch {
+		case n == nil:
+		case n.irc != nil:
+			a.reopenClosedBuffer(n, channel)
+			a.scriptIRC(n, func(c *irc.Client) error {
+				if key == "" {
+					return c.Join(channel)
+				}
+				a.post(func() { a.rememberJoinKeys(n, channel, key) })
+				return c.JoinKey(channel, key)
+			})
+		case n.relay != nil:
+			a.scriptRelayInput(n, strings.TrimSpace("/join "+channel+" "+key))
+		}
+	})
+}
+
+func (h scriptHost) Part(network, channel, reason string) {
+	a := h.a
+	a.scriptPost(func() {
+		n := a.scriptNetwork(network)
+		switch {
+		case n == nil:
+		case n.irc != nil:
+			a.scriptIRC(n, func(c *irc.Client) error { return c.Part(channel, reason) })
+		case n.relay != nil:
+			a.scriptRelayInput(n, strings.TrimSpace("/part "+channel+" "+reason), channel)
+		}
+	})
+}
+
+func (h scriptHost) Query(network, nick string) {
+	a := h.a
+	a.scriptPost(func() {
+		n := a.scriptNetwork(network)
+		switch {
+		case n == nil:
+		case n.irc != nil:
+			a.reopenClosedBuffer(n, nick)
+			n.state.Buffer(nick)
+			a.selectBuffer(selection{n, nick})
+		case n.relay != nil:
+			a.scriptRelayInput(n, "/query "+nick)
+		}
+	})
+}
+
+func (h scriptHost) Away(network, reason string) {
+	a := h.a
+	a.scriptPost(func() {
+		n := a.scriptNetwork(network)
+		switch {
+		case n == nil:
+		case n.irc != nil:
+			a.scriptIRC(n, func(c *irc.Client) error { return c.Away(reason) })
+		case n.relay != nil:
+			a.scriptRelayInput(n, strings.TrimSpace("/away "+reason))
+		}
+	})
+}
+
+// scriptNetwork finds a network by name on the UI goroutine.
+func (a *app) scriptNetwork(name string) *network {
+	for _, n := range a.networks {
+		if strings.EqualFold(n.profile.Name, name) {
+			return n
+		}
+	}
+	return nil
+}
+
+// scriptIRC runs fn on a worker so a slow socket never stalls the UI, and
+// reports its error as a script notice.
+func (a *app) scriptIRC(n *network, fn func(*irc.Client) error) {
+	c, gen := n.irc, n.generation
+	go func() {
+		if err := fn(c); err != nil {
+			a.post(func() {
+				if gen == n.generation {
+					a.scriptReport("", err.Error())
+				}
+			})
+		}
+	}()
+}
+
+// scriptRelayInput sends a command line through a relay or Injected session.
+// The buffer is the first of buffers the session knows, or the server buffer.
+func (a *app) scriptRelayInput(n *network, text string, buffers ...string) {
+	var id relay.ID
+	ok := false
+	for _, name := range append(buffers, "Server") {
+		if id, ok = n.remote[name]; ok {
+			break
+		}
+	}
+	if !ok {
+		a.scriptReport("", "no relay buffer to run "+strings.Fields(text)[0]+" in")
+		return
+	}
+	c, gen := n.relay, n.generation
+	go func() {
+		if err := c.Input(id, text); err != nil {
+			a.post(func() {
+				if gen == n.generation {
+					a.scriptReport("", err.Error())
+				}
+			})
+		}
+	}()
 }
 
 func (h scriptHost) Print(text string) {

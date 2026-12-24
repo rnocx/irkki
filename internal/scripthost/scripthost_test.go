@@ -241,3 +241,39 @@ func TestParseCommandAcceptsView(t *testing.T) {
 		t.Fatal("view without a name should show the usage")
 	}
 }
+
+func TestTopicKickAndModeFields(t *testing.T) {
+	parse := func(s string) irc.Message {
+		m, err := irc.Parse(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	event, f, ok := MembershipFields("Net", parse(":al!u@h TOPIC #go :new topic"))
+	if !ok || event != "topic" || f["buffer"] != "#go" || f["nick"] != "al" || f["text"] != "new topic" {
+		t.Errorf("topic: %v %v %v", event, f, ok)
+	}
+	if _, f, ok = MembershipFields("Net", parse(":al!u@h TOPIC #go")); !ok || f["text"] != "" {
+		t.Errorf("cleared topic: %v %v", f, ok)
+	}
+	event, f, ok = MembershipFields("Net", parse(":al!u@h KICK #go bob :spam"))
+	if !ok || event != "kick" || f["nick"] != "al" || f["target"] != "bob" || f["reason"] != "spam" || f["buffer"] != "#go" {
+		t.Errorf("kick: %v %v %v", event, f, ok)
+	}
+	if _, f, ok = MembershipFields("Net", parse(":al!u@h KICK #go bob")); !ok || f["reason"] != "" {
+		t.Errorf("kick without a reason: %v %v", f, ok)
+	}
+	event, f, ok = MembershipFields("Net", parse(":al!u@h MODE #go +ov bob carol"))
+	if !ok || event != "mode" || f["modes"] != "+ov" || f["args"] != "bob carol" || f["nick"] != "al" {
+		t.Errorf("mode: %v %v %v", event, f, ok)
+	}
+	if _, _, ok = MembershipFields("Net", parse(":me MODE me +i")); ok {
+		t.Error("a user mode is not a channel mode event")
+	}
+	for _, m := range []irc.Message{{Command: "KICK", Params: []string{"#go"}}, {Command: "MODE", Params: []string{"", "+i"}}, {Command: "TOPIC"}} {
+		if _, _, ok := MembershipFields("Net", m); ok {
+			t.Errorf("%v must be ignored, not crash", m)
+		}
+	}
+}

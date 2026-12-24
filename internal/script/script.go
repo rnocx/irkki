@@ -24,6 +24,7 @@ var events = map[string]bool{
 	"message": true, "input": true,
 	"join": true, "part": true, "quit": true,
 	"connect": true, "disconnect": true, "buffer": true,
+	"topic": true, "kick": true, "mode": true, "ready": true,
 }
 
 const (
@@ -313,6 +314,15 @@ func (s *Script) api() *lua.LTable {
 	h.RawSetString("unignore", L.NewFunction(func(L *lua.LState) int { return s.apiIgnore(L, true) }))
 	h.RawSetString("ignores", L.NewFunction(s.apiIgnores))
 	h.RawSetString("setting", L.NewFunction(s.apiSetting))
+	h.RawSetString("members", L.NewFunction(s.apiMembers))
+	h.RawSetString("topic", L.NewFunction(s.apiTopic))
+	h.RawSetString("unread", L.NewFunction(s.apiUnread))
+	h.RawSetString("is_away", L.NewFunction(s.apiIsAway))
+	h.RawSetString("is_connected", L.NewFunction(s.apiIsConnected))
+	h.RawSetString("join", L.NewFunction(s.apiJoin))
+	h.RawSetString("part", L.NewFunction(s.apiPart))
+	h.RawSetString("query", L.NewFunction(s.apiQuery))
+	h.RawSetString("away", L.NewFunction(s.apiAway))
 	h.RawSetString("window", L.NewFunction(s.apiWindow))
 	h.RawSetString("otr", L.NewFunction(s.apiOTR))
 	h.RawSetString("store", s.storeTable(L))

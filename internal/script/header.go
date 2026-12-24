@@ -32,7 +32,8 @@ const (
 	PermSysinfo = "sysinfo"
 	// PermMedia reads metadata published by local media players.
 	PermMedia = "media"
-	// PermControl lets a script switch buffers and edit the ignore list.
+	// PermControl lets a script switch buffers, edit the ignore list, join and
+	// leave channels, open conversations and set an away message.
 	PermControl = "control"
 	// PermEncryption grants session controls, fingerprint trust and plaintext opt-out.
 	PermEncryption = "encryption"

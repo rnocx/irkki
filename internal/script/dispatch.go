@@ -107,6 +107,7 @@ func eventTable(L *lua.LState, fields map[string]any) *lua.LTable {
 type emitJob struct {
 	event  string
 	fields map[string]any
+	only   string // when set, only the script with this name hears it
 }
 
 // Emit queues a notification event (join, part, quit, connect, disconnect,
@@ -120,7 +121,20 @@ func (m *Manager) Emit(event string, fields map[string]any) {
 		go m.emitLoop()
 	})
 	select {
-	case m.queue <- emitJob{event, fields}:
+	case m.queue <- emitJob{event: event, fields: fields}:
+	default:
+	}
+}
+
+// queueReady tells one script it is loaded and the client is up. It never
+// blocks and does not take the manager lock, so loadLocked can call it.
+func (m *Manager) queueReady(name string) {
+	m.qOnce.Do(func() {
+		m.queue = make(chan emitJob, 256)
+		go m.emitLoop()
+	})
+	select {
+	case m.queue <- emitJob{event: "ready", fields: map[string]any{}, only: name}:
 	default:
 	}
 }
@@ -138,6 +152,9 @@ func (m *Manager) emitLoop() {
 
 func (m *Manager) notify(job emitJob) {
 	for _, s := range m.snapshot() {
+		if job.only != "" && s.Header.Name != job.only {
+			continue
+		}
 		for _, h := range s.Handlers(job.event) {
 			_, err := s.callWith(h, func(L *lua.LState) []lua.LValue { return []lua.LValue{eventTable(L, job.fields)} })
 			m.trace(s, job.event, err)

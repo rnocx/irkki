@@ -444,7 +444,7 @@ func ApprovalText(h script.Header) string {
 		case script.PermEncryption:
 			b.WriteString("  encryption: start and stop OTR, trust fingerprints, and allow plaintext when OTR is turned off\n")
 		case script.PermControl:
-			b.WriteString("  control: switch the buffer you are looking at and change your ignore list\n")
+			b.WriteString("  control: switch the buffer you are looking at, change your ignore list, join and leave channels, open conversations and set your away message\n")
 		case script.PermNet:
 			b.WriteString("  net: send web requests to only these hosts:\n")
 			for _, host := range h.Hosts {
@@ -460,14 +460,37 @@ func ApprovalText(h script.Header) string {
 	return b.String()
 }
 
-// MembershipFields builds the event fields for a JOIN, PART or QUIT. ok is
-// false for any other line.
+// MembershipFields builds the event fields for a JOIN, PART, QUIT, TOPIC, KICK
+// or channel MODE line. ok is false for any other line, and for a user mode.
 func MembershipFields(network string, m irc.Message) (event string, fields map[string]any, ok bool) {
 	if len(m.Params) == 0 && m.Command != "QUIT" {
 		return "", nil, false
 	}
 	f := map[string]any{"network": network, "nick": m.Nick(), "buffer": "", "reason": ""}
 	switch m.Command {
+	case "TOPIC":
+		f["buffer"], f["text"] = m.Params[0], ""
+		if len(m.Params) > 1 {
+			f["text"] = m.Params[1]
+		}
+		delete(f, "reason")
+		return "topic", f, true
+	case "KICK":
+		if len(m.Params) < 2 {
+			return "", nil, false
+		}
+		f["buffer"], f["target"] = m.Params[0], m.Params[1]
+		if len(m.Params) > 2 {
+			f["reason"] = m.Params[2]
+		}
+		return "kick", f, true
+	case "MODE":
+		if len(m.Params) < 2 || m.Params[0] == "" || !strings.ContainsRune("#&+!", rune(m.Params[0][0])) {
+			return "", nil, false
+		}
+		f["buffer"], f["modes"], f["args"] = m.Params[0], m.Params[1], strings.Join(m.Params[2:], " ")
+		delete(f, "reason")
+		return "mode", f, true
 	case "JOIN":
 		f["buffer"] = m.Params[0]
 		return "join", f, true

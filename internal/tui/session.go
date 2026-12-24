@@ -107,6 +107,7 @@ func (a *app) ircMessage(n *network, m irc.Message) {
 	case "AWAY":
 		a.emit("away_changed", map[string]any{"network": n.profile.Name, "nick": m.Nick(), "away": len(m.Params) > 0 && m.Params[0] != ""})
 	case "305", "306":
+		n.away = m.Command == "306"
 		a.emit("away_changed", map[string]any{"network": n.profile.Name, "nick": n.state.Nick, "away": m.Command == "306"})
 	}
 	if a.typingMessage(n, m) {

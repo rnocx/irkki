@@ -163,7 +163,20 @@ func (a *App) refreshScriptContext() {
 		}
 		nc := script.NetContext{ID: n.Profile.ID, Name: n.Profile.Name, Nick: n.State.Nick,
 			Words: append([]string(nil), a.mgr.Prefs.HighlightWords...), Buffers: append([]string(nil), n.Buffers()...),
-			Flags: map[string]map[string]bool{}}
+			Flags: map[string]map[string]bool{}, Away: n.Away, Connected: n.Ready,
+			Info: map[string]script.BufferInfo{}}
+		for _, b := range n.State.Buffers {
+			info := script.BufferInfo{Topic: b.Topic, Unread: b.Unread, Highlights: b.Highlights}
+			// A snapshot is rebuilt about once a second, so a very large channel
+			// is cut short instead of copied whole every time.
+			for _, m := range n.State.Roster.Members(b.Name) {
+				if len(info.Members) == maxScriptMembers {
+					break
+				}
+				info.Members = append(info.Members, script.Member{Nick: m.Nick, Prefix: m.Prefix, Away: m.Away})
+			}
+			nc.Info[b.Name] = info
+		}
 		for _, name := range nc.Buffers {
 			for _, f := range []string{core.FlagMute, core.FlagHideEvents} {
 				if n.Profile.BufferFlag(n.State.Roster, name, f) {
@@ -181,6 +194,9 @@ func (a *App) refreshScriptContext() {
 	}
 	sc.ctx.Store(c)
 }
+
+// maxScriptMembers bounds how many nicknames one buffer adds to a snapshot.
+const maxScriptMembers = 2000
 
 // scriptTick keeps the snapshot fresh and reports buffer changes. Called every frame.
 func (a *App) scriptTick() {
@@ -249,6 +265,76 @@ func (h scriptHost) Notify(text string) {
 func (h scriptHost) Print(text string) {
 	text = scripthost.Clean(text)
 	h.a.later(func() { h.a.localNotice(text) })
+}
+
+// scriptNetwork finds a network by name. Call it with the window lock held.
+func (a *App) scriptNetwork(name string) *network {
+	for _, n := range a.networks() {
+		if n.Profile.ID != "" && strings.EqualFold(n.Profile.Name, name) {
+			return n
+		}
+	}
+	return nil
+}
+
+// scriptDo runs fn against a connected network on a worker, the way the slash
+// commands do, and reports a failure as a script notice. Call it with the
+// window lock held.
+func (a *App) scriptDo(n *network, fn func(c session.Client) error) {
+	if n.Client == nil || !n.Ready {
+		a.scriptReport("", n.Profile.Name+" is not connected")
+		return
+	}
+	c, gen := n.Client, n.Gen
+	go func() {
+		if err := fn(c); err != nil {
+			a.update(func() {
+				if n.Gen == gen {
+					a.scriptReport("", err.Error())
+				}
+			})
+		}
+	}()
+}
+
+// Join, Part, Query and Away follow /join, /part, /query and /away. Join does
+// not move the window to the channel: a script should not take the focus.
+func (h scriptHost) Join(network, channel, key string) {
+	a := h.a
+	go a.update(func() {
+		if n := a.scriptNetwork(network); n != nil {
+			n.Closed.Reopen(n.State.Roster, channel)
+			a.scriptDo(n, func(c session.Client) error { return c.JoinKey(channel, key) })
+		}
+	})
+}
+
+func (h scriptHost) Part(network, channel, reason string) {
+	a := h.a
+	go a.update(func() {
+		if n := a.scriptNetwork(network); n != nil {
+			a.scriptDo(n, func(c session.Client) error { return c.Part(channel, reason) })
+		}
+	})
+}
+
+func (h scriptHost) Query(network, nick string) {
+	a := h.a
+	go a.update(func() {
+		if n := a.scriptNetwork(network); n != nil {
+			n.Open(nick)
+			a.selectBuffer(n, nick)
+		}
+	})
+}
+
+func (h scriptHost) Away(network, reason string) {
+	a := h.a
+	go a.update(func() {
+		if n := a.scriptNetwork(network); n != nil {
+			a.scriptDo(n, func(c session.Client) error { return c.Away(reason) })
+		}
+	})
 }
 
 func (h scriptHost) Switch(network, name string) {
@@ -695,7 +781,7 @@ func (a *App) applyDraft() {
 	})
 }
 
-var sampleEvents = []string{"reconnected", "reconnecting", "history_restored", "netsplit", "away_changed", "layout_changed", "shutdown", "message", "input", "join", "part", "quit", "buffer", "connect", "disconnect"}
+var sampleEvents = []string{"reconnected", "reconnecting", "history_restored", "netsplit", "away_changed", "layout_changed", "shutdown", "topic", "kick", "mode", "ready", "message", "input", "join", "part", "quit", "buffer", "connect", "disconnect"}
 
 // tryEvent runs the draft against a sample event in isolation.
 func (a *App) tryEvent() {

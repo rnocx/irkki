@@ -960,3 +960,55 @@ func TestScriptWindowsGoWhenTheScriptUnloads(t *testing.T) {
 		t.Fatalf("windows = %v, selected = %v", a.windowSelections(), a.selected)
 	}
 }
+
+func TestScriptContextCarriesRoomState(t *testing.T) {
+	a, n := scriptFixture(t, nil)
+	n.status = "connected"
+	n.away = true
+	b := n.state.Buffer("#go")
+	b.Topic = "Go talk"
+	b.Unread, b.Highlights = 3, 1
+	a.refreshScriptContext()
+	nc := a.scriptCtx.Load().Net("n")
+	info, ok := nc.Info["#go"]
+	if !ok || info.Topic != "Go talk" || info.Unread != 3 || info.Highlights != 1 {
+		t.Fatalf("info = %+v %v", info, ok)
+	}
+	if !nc.Away || !nc.Connected {
+		t.Errorf("away=%v connected=%v", nc.Away, nc.Connected)
+	}
+}
+
+func TestScriptQueryOpensAndShowsTheBuffer(t *testing.T) {
+	a, n := scriptFixture(t, nil)
+	n.irc = &irc.Client{}
+	scriptHost{a}.Query("Network", "bob")
+	for len(a.scriptUI) > 0 {
+		(<-a.scriptUI)()
+	}
+	if a.selected.n != n || a.selected.name != "bob" {
+		t.Fatalf("selected %+v", a.selected)
+	}
+}
+
+func TestTopicKickAndModeLinesReachScripts(t *testing.T) {
+	a, n := scriptFixture(t, map[string]string{"e.lua": `
+irkki.on("topic", function(ev) irkki.notify("topic " .. ev.text) end)
+irkki.on("kick", function(ev) irkki.notify("kick " .. ev.target) end)
+irkki.on("mode", function(ev) irkki.notify("mode " .. ev.modes) end)`}, "e")
+	for _, line := range []string{":al!u@h TOPIC #go :new", ":al!u@h KICK #go bob :x", ":al!u@h MODE #go +o bob"} {
+		m, err := irc.Parse(line)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.emitMembership(n, m)
+	}
+	host := a.scripts.Host.(*recHost)
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && len(host.notes) < 3 {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := strings.Join(host.notes, "|"); got != "topic new|kick bob|mode +o" {
+		t.Fatalf("notes = %q", got)
+	}
+}

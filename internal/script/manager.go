@@ -15,8 +15,13 @@ import (
 
 // Manager owns the scripts folder and the set of loaded scripts.
 type Manager struct {
-	Root   string // <config dir>/irkki/scripts
-	Limits Limits
+	Root string // <config dir>/irkki/scripts
+	// starting is true while LoadEnabled runs. Scripts loaded in that time are
+	// held in pendingReady and hear "ready" together at the end. Both are
+	// guarded by mu.
+	starting     bool
+	pendingReady []string
+	Limits       Limits
 	// Report receives script errors and notices. It is called from any
 	// goroutine; the caller must hop to the UI goroutine itself.
 	Report func(script, msg string)
@@ -65,6 +70,21 @@ func NewManager(root string, report func(script, msg string)) *Manager {
 // meant to run once at startup. Failures are reported and do not stop the rest.
 func (m *Manager) LoadEnabled() {
 	names := Autoloaded(m.Root)
+	// Every script hears "ready" after the last one is in, so a script can rely
+	// on its neighbours' commands and windows existing.
+	m.mu.Lock()
+	m.starting = true
+	m.mu.Unlock()
+	defer func() {
+		m.mu.Lock()
+		m.starting = false
+		pending := m.pendingReady
+		m.pendingReady = nil
+		m.mu.Unlock()
+		for _, n := range pending {
+			m.queueReady(n)
+		}
+	}()
 	for _, n := range names {
 		if err := m.Load(n); err != nil && m.Report != nil {
 			var ae *ApprovalError
@@ -105,6 +125,11 @@ func (m *Manager) loadLocked(name string) error {
 	m.loaded[name] = s
 	m.order = append(m.order, name)
 	m.publish()
+	if m.starting {
+		m.pendingReady = append(m.pendingReady, name)
+	} else {
+		m.queueReady(name)
+	}
 	return nil
 }
 

@@ -98,7 +98,7 @@ needs no permission. Everything else is off until the user approves it.
 | `log` | Append lines to files under `logs/<script name>/` through `irkki.log`. |
 | `net` | HTTP and HTTPS requests through `irkki.http`. |
 | `encryption` | Control OTR sessions and fingerprint trust, including explicitly allowing plaintext through `irkki.otr`. |
-| `control` | Switch the buffer on screen and change the ignore list through `irkki.switch`, `irkki.ignore` and `irkki.unignore`. |
+| `control` | Switch the buffer on screen, change the ignore list, join and leave channels, open private conversations and set your away message through `irkki.switch`, `irkki.ignore`, `irkki.unignore`, `irkki.join`, `irkki.part`, `irkki.query` and `irkki.away`. |
 
 Requested permissions are listed in the header. A script that asks for none
 loads without a prompt. A script that asks for any is held until the user
@@ -143,6 +143,9 @@ irkki.on(event, function(ev) ... end)
 | `message` | `network`, `buffer`, `nick`, `text`, `action`, `self`, `highlight`, `time` | `false` hides the line, a string replaces the text, nothing leaves it alone |
 | `input` | `network`, `buffer`, `text` | `false` swallows what the user typed, a string replaces it |
 | `join`, `part`, `quit` | `network`, `buffer`, `nick`, `reason` | none |
+| `topic` | `network`, `buffer`, `nick` (who set it), `text` (empty when cleared) | none |
+| `kick` | `network`, `buffer`, `nick` (the kicker), `target`, `reason` | none |
+| `mode` | `network`, `buffer`, `nick` (who set it), `modes` such as `+o`, `args` as one space-separated string | none |
 | `connect`, `disconnect` | `network` | none |
 | `buffer` | `network`, `buffer` (the selected buffer changed) | none |
 | `reconnecting` | `network`, `attempt`, `delay` in seconds when a retry is scheduled | none |
@@ -151,12 +154,23 @@ irkki.on(event, function(ev) ... end)
 | `netsplit` | `network` at the start of a top-level IRCv3 netsplit batch | none |
 | `away_changed` | `network`, `nick`, `away` from AWAY or local replies 305 and 306 | none |
 | `layout_changed` | `buffer`, `split` (empty for one pane), `horizontal` on applying a layout, opening or closing a split | none |
+| `ready` | empty table, once per script after it has loaded and the client is up | none |
 | `shutdown` | empty table before the Lua manager unloads scripts | none |
 
 Classic supplies retry, history, netsplit, away and layout notifications. The
 desktop client does not send `layout_changed`, since it has no split panes. Both clients can use `shutdown` for final local storage writes.
 It runs once on orderly manager close. Avoid relying on UI output or sends
 during shutdown.
+
+`topic`, `kick` and `mode` come from the server's TOPIC, KICK and channel MODE lines
+on direct IRC and soju. They cover other people's actions and your own. User modes
+such as `+i` on yourself produce no event. WeeChat relay and Injected deliver
+these lines only when the backend forwards them, so a script that depends on `mode`
+should expect silence there.
+
+`ready` fires after a script's top-level code has run. At startup it waits until
+every autoloaded script is in, so a script can count on its neighbours' commands
+and windows. Loading a script by hand fires it for that script alone.
 
 `input` is not run for slash commands. Those go to the command handlers below.
 A string returned from `input` that starts with a single `/` is sent as literal
@@ -191,8 +205,8 @@ irkki.notify(text)              -- status bar message (the status line, in the d
 ```
 
 `buffer` is a table `{network = "...", name = "#chan"}`, or a plain name for the
-selected network. The buffer must already exist, so a script can't open queries
-on its own. Sending to a network the script wasn't asked about is allowed, since
+selected network. The buffer must already exist, so use `irkki.query` below to
+open a conversation first. Sending to a network the script wasn't asked about is allowed, since
 the user already trusts the script with their messages.
 
 `send`, `action` and `say` send literal text, never a command. Text must be one
@@ -231,9 +245,24 @@ reports that instead of running.
 ```lua
 irkki.nick()        irkki.network()      irkki.buffer()
 irkki.networks()    irkki.buffers()      irkki.version
+irkki.members(buffer)    irkki.topic(buffer)    irkki.unread(buffer)
+irkki.is_away([network]) irkki.is_connected([network])
 ```
 
-All read-only, all return plain tables and strings.
+All read-only, all return plain tables and strings. `buffer` is a name or
+`{network=, name=}`, and the network defaults to the selected one.
+
+- `irkki.members` lists `{nick, prefix, away}` for a channel, with the highest
+  status symbol such as `@` or `+` in `prefix`. A buffer that is not a channel
+  gives an empty list. Very large channels are cut at 2000 names.
+- `irkki.topic` returns the topic as the client last saw it, or `nil`.
+- `irkki.unread` returns `{unread, highlights}`, or `nil` for a buffer that does
+  not exist.
+- `irkki.is_away` and `irkki.is_connected` take a network name. Away follows the
+  server's own replies, so it can lag a moment behind a change you just made.
+
+These read a snapshot the client refreshes about once a second, so a value can be
+a second old.
 
 ### OTR session controls
 
@@ -310,7 +339,21 @@ irkki.unignore(mask)                        -- needs control
 irkki.ignores()                             -- the rules in force, as a list (no permission)
 irkki.setting(buffer, key)                  -- read a per-buffer setting: "mute" or "hide_events"
 irkki.setting(buffer, key, on)              -- needs control, change it
+irkki.join(channel [, key])                 -- needs control, same as /join
+irkki.part(channel [, reason])              -- needs control, same as /part
+irkki.query(nick)                           -- needs control, open and show a private conversation
+irkki.away(reason [, network])              -- needs control, an empty reason clears it
 ```
+
+The four room calls take the same buffer forms as `irkki.switch`, so `irkki.join({network="oftc", name="#x"})`
+works. They run through the same code as the slash commands and never build a raw
+IRC line. Channel names must start with `#`, `&`, `+` or `!`, with no spaces or
+commas and at most 50 bytes. Nicknames are at most 32 bytes and cannot look like a
+channel or a mask. Keys and reasons must be one line, and reasons are capped at 300
+bytes. The network has to exist, and `irkki.part` needs a buffer for the channel.
+`irkki.join` leaves the window where it is. `irkki.query` shows the new buffer.
+All of them count against the same send limit as `irkki.send`, and a failure such
+as a lost connection shows up as a script notice.
 
 `irkki.setting` reads `mute` or `hide_events` for a buffer and, with `control`,
 changes it for good, the same as typing `/mute` or `/hideevents` there. The Server
