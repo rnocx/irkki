@@ -310,6 +310,7 @@ func (n *Network) Reopen(name string) {
 	if n.Closed.Reopen(n.State.Roster, name) {
 		n.Profile.ClosedBuffers = n.Closed
 		n.saveLater()
+		n.unpark(name)
 	}
 }
 

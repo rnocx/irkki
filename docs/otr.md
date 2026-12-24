@@ -129,15 +129,31 @@ WeeChat's plugin has its own subcommands (`start`, `refresh`, `finish`, `end`,
 `status`, `trust`, `distrust`, `smp`, `log`, `policy`, `fingerprint`; see
 `/help otr` in WeeChat). They are not the ones in the table below, and `otr.lua`
 is not involved: on a WeeChat profile Irkki ignores a loaded `otr.lua` and
-forwards the line. The plugin has libotr 4.1.1 built in. The desktop client
-shows no **Start OTR** button and no padlock in a WeeChat conversation; type the
-commands there.
+forwards the line. The plugin has libotr 4.1.1 built in.
+
+The desktop client drives the plugin from the conversation header, as it does
+for its own OTR. **Start OTR** sends `/otr start`, **End** sends `/otr finish`,
+and **Verify…** offers **Status** (`/otr status`, which prints both
+fingerprints) and **Trust** (`/otr trust`). WeeChat has no way to check a typed
+fingerprint, so compare the peer's with your contact first and then press Trust.
+These buttons need no OTR library in Irkki, because WeeChat does the work. The
+plugin's answers appear as lines in the conversation.
+
+The padlock follows the plugin's own messages ("Authenticated OTR session
+started", "Unauthenticated OTR session started", "OTR session ended" and a few
+more) and, when none has arrived, the buffer variables `otr_encrypted` and
+`otr_authenticated` that WeeChat keeps for its status bar. The message wording is
+the plugin's English text, so on a WeeChat in another language the padlock falls
+back to the variables. WeeChat only refreshes those while a bar shows the OTR
+item, so a headless WeeChat can leave them stale. The padlock appears in the
+header and the buffer list, not beside each line, and Irkki still cannot block a
+send on WeeChat's behalf.
 
 The encryption runs inside WeeChat, so what Irkki receives is already
 decrypted: messages, history and every other client attached to that WeeChat
 read normally. The plugin's notices arrive as lines from `=otr=`. Keys,
 fingerprints and trust live in WeeChat's config folder, not Irkki's, and
-Irkki's plaintext guard and padlocks do not apply. Whether messages are
+Irkki's plaintext guard does not apply. Whether messages are
 protected is whatever `/otr status` reports in WeeChat. Between WeeChat and
 Irkki the relay link carries plaintext, so use TLS for it.
 

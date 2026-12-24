@@ -76,12 +76,19 @@ func (a *App) padlock(gtx layout.Context, l otr.Lock, size unit.Dp) layout.Dimen
 	return layout.Dimensions{Size: image.Pt(px, px)}
 }
 
+// nativeOTR is true on a WeeChat relay, where WeeChat's own plugin encrypts and
+// Irkki only drives it, so it needs no OTR library of its own.
+func (n *network) nativeOTR() bool {
+	_, ok := n.OTRView().(interface{ TrustOnly() bool })
+	return ok
+}
+
 // otrControls reports whether the header should offer OTR for this buffer.
 func (a *App) otrControls(n *network, name string) bool {
-	if !(otrBuilt || a.demoOTR) || n == nil || n.Client == nil || name == "Server" || isChannel(name) {
+	if n == nil || !(otrBuilt || a.demoOTR || n.nativeOTR()) || n.Client == nil || name == "Server" || isChannel(name) {
 		return false
 	}
-	return n.OTR() != nil
+	return n.OTRView() != nil
 }
 
 // peerLock is the state of the session with the peer. A session can be up with
@@ -103,7 +110,7 @@ func (a *App) peerLock(n *network, name string) otr.Lock {
 // sessionLock is what the connection itself knows about the session with a
 // person. It never waits for the engine, so it can be asked while drawing.
 func sessionLock(n *network, name string) (otr.Lock, bool) {
-	if c, ok := n.OTR().(interface{ OTRSession(string) (otr.Lock, bool) }); ok {
+	if c, ok := n.OTRView().(interface{ OTRSession(string) (otr.Lock, bool) }); ok {
 		return c.OTRSession(name)
 	}
 	return otr.LockNone, false
@@ -137,7 +144,7 @@ func (a *App) listPadlock(gtx layout.Context, n *network, name string) layout.Di
 // otrOp runs an OTR operation off the window goroutine (key generation and
 // writes can block) and shows the engine's notices in the conversation.
 func (a *App) otrOp(n *network, peer, op, arg string) {
-	c := n.OTR()
+	c := n.OTRView()
 	if c == nil {
 		a.localNotice("OTR runs on connected direct IRC and Injected profiles.")
 		return
@@ -164,6 +171,10 @@ func (a *App) otrOp(n *network, peer, op, arg string) {
 
 // otrVerifyDialog asks for the fingerprint compared with the contact.
 func (a *App) otrVerifyDialog(n *network, peer string) {
+	if n.nativeOTR() {
+		a.otrTrustDialog(n, peer)
+		return
+	}
 	fp := textRow("Fingerprint", "40 hex digits, as compared with "+peer, false, "")
 	d := &dialogState{title: "Verify " + peer, width: 560, rows: []*dlgRow{fp},
 		paras: []string{"Compare the fingerprint with " + peer + " by another route (voice, in person). Use Status to see theirs, then enter it here, or press Trust to verify the one shown."}}
@@ -184,6 +195,19 @@ func (a *App) otrVerifyDialog(n *network, peer string) {
 	a.openDialog(d)
 }
 
+// otrTrustDialog is the verify dialog on WeeChat. The plugin has no way to check
+// a typed fingerprint, so it shows both, and Trust marks the peer's as verified.
+func (a *App) otrTrustDialog(n *network, peer string) {
+	d := &dialogState{title: "Verify " + peer, width: 560,
+		paras: []string{"Press Status to see both fingerprints in the conversation, compare the peer's with " + peer + " by another route (voice, in person), then press Trust. WeeChat keeps the result."}}
+	d.actions = []*dlgAction{
+		{label: "Cancel", run: a.closeDialog},
+		{label: "Status", run: func() { a.otrOp(n, peer, "status", ""); a.closeDialog() }},
+		{label: "Trust", primary: true, run: func() { a.otrOp(n, peer, "trust", ""); a.closeDialog() }},
+	}
+	a.openDialog(d)
+}
+
 // layoutOTRHeader draws the status and the buttons at the right of the header
 // of a private conversation, or nothing.
 func (a *App) layoutOTRHeader(gtx layout.Context) layout.Dimensions {
@@ -197,7 +221,7 @@ func (a *App) layoutOTRHeader(gtx layout.Context) layout.Dimensions {
 	if words == "" {
 		words = "OTR available"
 	}
-	if lock == otr.LockUnverified {
+	if lock == otr.LockUnverified && !n.nativeOTR() {
 		words += ": verify to send"
 	}
 	btn := func(id, label string, run func()) layout.FlexChild {

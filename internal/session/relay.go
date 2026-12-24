@@ -520,6 +520,9 @@ func (n *Network) relayResponse(r relay.Response) {
 			break
 		}
 		g := bd.net
+		if c, ok := g.Client.(*relayClient); ok && core.IsWeeChatBackend(n.relayBackend()) {
+			c.noteOTRLine(bd.target, line)
+		}
 		entry := g.relayEntry(bd.buffer, line, true)
 		buf := g.State.Buffer(bd.target)
 		if r.Event == "buffer_line_data_changed" {
@@ -568,6 +571,27 @@ func (n *Network) relayResponse(r relay.Response) {
 	}
 	if r.Event == "quit" {
 		n.lost(n.Gen, errors.New("WeeChat exited"))
+	}
+}
+
+// unpark binds a backend buffer that was held back because the user had closed
+// it, now that they opened it again. Without this the buffer stays unbound, and
+// anything keyed by it, OTR among them, can't find the conversation.
+func (n *Network) unpark(name string) {
+	rs := n.relayS
+	if rs == nil {
+		return
+	}
+	for id, b := range rs.parked {
+		target := relayTarget(b)
+		if target == "" {
+			target = b.Name
+		}
+		// The same nickname can be parked on two servers: take only ours.
+		if n.State.Roster.Same(target, name) && n.relayGroup(b) == n {
+			delete(rs.parked, id)
+			n.relayBuffer(b, false)
+		}
 	}
 }
 
@@ -646,6 +670,9 @@ type relayClient struct {
 	buffers map[string]relay.Buffer
 	owns    bool
 	deliver func(relay.Response)
+	// otrSeen is the state of each WeeChat OTR session, as the plugin's own
+	// lines last reported it. Guarded by mu.
+	otrSeen map[string]otr.Lock
 }
 
 func (c *relayClient) bind(target string, b relay.Buffer) {

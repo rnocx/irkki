@@ -336,3 +336,95 @@ func TestForwardCommandOnRelayBackends(t *testing.T) {
 		t.Error("a direct connection has no backend to forward to")
 	}
 }
+
+// A query the user closed is parked when the backend lists it. Opening it again
+// has to bind it, or OTR cannot find the person's buffer.
+func TestReopeningAClosedQueryBindsItForOTR(t *testing.T) {
+	m, n, stub := relayNetwork(t)
+	session := &encryptingStub{stubRelay: stub}
+	m.Lock()
+	defer m.Unlock()
+	n.relayS.session = session
+	n.Client = n.newRelayClient(true)
+	n.Closed = n.Closed.Close(n.State.Roster, "bob")
+	local := map[string]string{"channel": "bob", "type": "private"}
+	n.relayResponse(relay.Response{Type: "buffers", Body: body(t, []relay.Buffer{{ID: 7, Name: "injected.1.bob", ShortName: "bob", Local: local}})})
+	if _, err := n.OTR().OTRControl("bob", "status", ""); !errors.Is(err, relay.ErrNoOTRBuffer) {
+		t.Fatalf("a parked buffer should not be bound yet: %v", err)
+	}
+	n.Open("bob")
+	if _, err := n.OTR().OTRControl("bob", "stop", ""); err != nil {
+		t.Fatalf("after reopening: %v", err)
+	}
+	if !slices.Equal(session.control, []string{"7:stop:"}) {
+		t.Fatalf("control = %v", session.control)
+	}
+}
+
+func TestWeeChatOTRControlsAndPadlock(t *testing.T) {
+	m, n, stub := relayNetwork(t)
+	m.Lock()
+	defer m.Unlock()
+	n.relayS.session = nativeStub{stub, true, "5.0.0-dev"}
+	n.Client = n.newRelayClient(true)
+	if n.OTR() != nil {
+		t.Fatal("scripts must not get an OTR controller on WeeChat")
+	}
+	local := map[string]string{"type": "private", "channel": "bob", "server": "libera", "plugin": "irc"}
+	n.relayResponse(relay.Response{Type: "buffers", Body: body(t, []relay.Buffer{{ID: 5, Name: "irc.libera.bob", ShortName: "bob", Local: local}})})
+	// The buffer lives in the per-server network the window shows.
+	var group *Network
+	for _, g := range n.relayS.groups {
+		group = g
+	}
+	if group == nil {
+		t.Fatal("no per-server network")
+	}
+	view := group.OTRView()
+	if view == nil {
+		t.Fatal("no controls on a WeeChat that has the plugin")
+	}
+	state := view.(interface{ OTRSession(string) (otr.Lock, bool) })
+	if _, known := state.OTRSession("bob"); known {
+		t.Fatal("a session nobody reported on should be unknown")
+	}
+	say := func(msg string) {
+		line := body(t, relay.Line{ID: 1, Prefix: "=otr=", Message: msg, Displayed: true})
+		n.relayResponse(relay.Response{Type: "line", Event: "buffer_line_added", BufferID: 5, Body: line})
+	}
+	for _, c := range []struct {
+		msg  string
+		want otr.Lock
+	}{
+		{"Unauthenticated OTR session started.", otr.LockUnverified},
+		{"Authenticated OTR session started.", otr.LockVerified},
+		{"OTR session ended.", otr.LockNone},
+	} {
+		say(c.msg)
+		if got, known := state.OTRSession("Bob"); !known || got != c.want {
+			t.Fatalf("after %q: %q %v, want %q", c.msg, got, known, c.want)
+		}
+	}
+	for op, want := range map[string]string{"start": "/otr start", "stop": "/otr finish", "status": "/otr status", "trust": "/otr trust"} {
+		if _, err := view.OTRControl("bob", op, ""); err != nil {
+			t.Fatalf("%s: %v", op, err)
+		}
+		if !strings.Contains(stub.sent(), "5:"+want) {
+			t.Errorf("%s sent %q", op, stub.sent())
+		}
+	}
+	if _, err := view.OTRControl("bob", "verify", "abcd"); err == nil {
+		t.Error("a typed fingerprint cannot be checked by WeeChat's plugin")
+	}
+	if _, err := view.OTRControl("carol", "start", ""); !errors.Is(err, relay.ErrNoOTRBuffer) {
+		t.Errorf("unknown person: %v", err)
+	}
+}
+
+func TestWeeChatOTRLocalVariablesBackTheLockWhenNoLineSaidAnything(t *testing.T) {
+	if lockFromLocals(map[string]string{"otr_encrypted": "true", "otr_authenticated": "true"}) != otr.LockVerified ||
+		lockFromLocals(map[string]string{"otr_encrypted": "true", "otr_authenticated": "false"}) != otr.LockUnverified ||
+		lockFromLocals(map[string]string{"otr_encrypted": "false"}) != otr.LockNone {
+		t.Fatal("buffer variables map to the wrong lock")
+	}
+}
