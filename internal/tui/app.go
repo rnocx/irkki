@@ -617,6 +617,10 @@ func (a *app) render() {
 		})
 	}
 	if a.mentionsWindowFor() {
+		if isMentions(a.selected) && a.chatSelection == nil {
+			// The window lists every highlight, so the reader sees them all.
+			a.markMentionsRead()
+		}
 		count := a.unreadMentions()
 		label := mentionsName
 		if !a.classic() {

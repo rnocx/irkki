@@ -55,6 +55,26 @@ func (a *app) unreadMentions() int {
 	return total
 }
 
+// markMentionsRead is what viewing the Mentions window does. Its badge counts
+// every buffer's highlights, and a buffer only clears its own when it is
+// opened, so without this the badge never went down however much had been read.
+// Each buffer is read up to its newest highlight and the position is saved and
+// synced like any other read.
+func (a *app) markMentionsRead() {
+	for _, n := range a.networks {
+		if n.hasHighmon() {
+			continue
+		}
+		for _, b := range n.state.Buffers {
+			if _, changed := b.MarkHighlightsRead(); changed {
+				a.view(selection{n, b.Name}).LocallyRead = true
+				a.saveRead(n, b)
+				a.syncRead(n, b)
+			}
+		}
+	}
+}
+
 func (a *app) mentionsSelection() selection { return selection{a.mentions, mentionsName} }
 
 func (a *app) mentionEntries() []core.Entry {

@@ -309,6 +309,32 @@ func (b *Buffer) MarkRead(at time.Time) {
 	b.recount()
 }
 
+// MarkHighlightsRead marks the buffer read up to its newest highlighted line
+// and drops any backend-reported highlight count the loaded lines do not
+// account for. A frontend that lists every highlight in one place calls it once
+// the reader has seen them there. Lines after the newest highlight stay
+// unread. It returns the new read position and whether anything changed.
+func (b *Buffer) MarkHighlightsRead() (time.Time, bool) {
+	if b.Highlights == 0 {
+		return b.ReadAt, false
+	}
+	var at time.Time
+	for i := len(b.Entries) - 1; i >= 0; i-- {
+		if b.Entries[i].Highlight {
+			at = b.Entries[i].At
+			break
+		}
+	}
+	if !at.IsZero() {
+		b.MarkRead(at)
+	}
+	// MarkRead only forgets the unaccounted counts when it reaches the newest
+	// line; the reader has seen every highlight, so they go either way.
+	b.extraHighlights = 0
+	b.recount()
+	return b.ReadAt, true
+}
+
 // ChatLine is how a chat line reads in a buffer: the entry text, the bare body
 // and whether it is a /me action.
 func ChatLine(nick, message string) (text, body string, action bool) {

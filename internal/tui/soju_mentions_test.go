@@ -47,3 +47,36 @@ func TestMentionsAreOneTopLevelTimelineAcrossSojuNetworks(t *testing.T) {
 		t.Fatalf("global mentions missing sources: %s", text)
 	}
 }
+
+// Reading the Mentions window clears its badge: the count is the sum of every
+// buffer's highlights, so the buffers have to be marked read too.
+func TestViewingMentionsClearsTheBadge(t *testing.T) {
+	a, n := workflowFixture(t)
+	n.state.Nick = "irkki"
+	n.state.Roster = irc.NewRoster()
+	n.state.Buffer("#general")
+	n.state.Buffer("#other")
+	a.ircMessage(n, irc.Message{Prefix: "alice!u@h", Command: "PRIVMSG", Params: []string{"#general", "irkki: one"}})
+	a.ircMessage(n, irc.Message{Prefix: "bob!u@h", Command: "PRIVMSG", Params: []string{"#other", "irkki: two"}})
+	a.ircMessage(n, irc.Message{Prefix: "bob!u@h", Command: "PRIVMSG", Params: []string{"#other", "just chatting"}})
+	if got := a.unreadMentions(); got != 2 {
+		t.Fatalf("before reading: %d unread mentions, want 2", got)
+	}
+	a.selectBuffer(a.mentionsSelection())
+	a.render()
+	if got := a.unreadMentions(); got != 0 {
+		t.Errorf("after viewing Mentions: %d unread mentions, want 0", got)
+	}
+	if got := n.state.Buffer("#other").Unread; got != 1 {
+		t.Errorf("the line after the last mention should stay unread, #other has %d unread", got)
+	}
+	// Backend counts that no loaded line accounts for go too.
+	n.state.Buffer("#general").SetCounts(3, 3)
+	if got := a.unreadMentions(); got != 3 {
+		t.Fatalf("hotlist counts: %d, want 3", got)
+	}
+	a.render()
+	if got := a.unreadMentions(); got != 0 {
+		t.Errorf("after viewing with a hotlist count: %d, want 0", got)
+	}
+}
