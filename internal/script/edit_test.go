@@ -115,7 +115,9 @@ func TestLuaGuideTrial(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	parts := strings.Split(string(guide), "```lua\n")
+	// A Windows checkout can have CRLF line endings.
+	text := strings.ReplaceAll(string(guide), "\r\n", "\n")
+	parts := strings.Split(text, "```lua\n")
 	if len(parts) < 3 {
 		t.Fatal("missing Lua guide examples")
 	}

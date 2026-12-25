@@ -310,8 +310,8 @@ func (a *app) themeSample() string {
 		}
 		return "[" + a.nickColor(n).String() + "]" + n
 	}
-	return fmt.Sprintf("[%s]09:03 %s[%s] late night build is green\n[%s]09:04 [%s]* admin joined #go\n[%s]09:05 %s[%s] me: did you push the fix?\n[%s]09:06 [%s]ronny typing...",
-		dim, nick("<ronny>"), fg, dim, dim, dim, nick("<alice>"), accent, dim, dim)
+	return fmt.Sprintf("[%s]09:03 %s[%s] late night build is green\n[%s]09:04 [%s]* admin joined #go\n[%s]09:05 %s[%s] you: did you push the fix?\n[%s]09:06 [%s]sam typing...",
+		dim, nick("<sam>"), fg, dim, dim, dim, nick("<alice>"), accent, dim, dim)
 }
 
 func (s *settingsScreen) chat() {

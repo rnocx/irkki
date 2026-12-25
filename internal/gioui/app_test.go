@@ -152,7 +152,14 @@ func TestConnectJoinChatAndCommands(t *testing.T) {
 	a.submit("hi bob")
 	a.submit("/me waves")
 	a.mgr.Unlock()
-	waitFor(t, a, "own lines", func() bool { return len(b.Entries) >= 3 })
+	waitFor(t, a, "own lines", func() bool {
+		var hi, waves bool
+		for _, e := range b.Entries {
+			hi = hi || strings.Contains(e.Text, "<tester> hi bob")
+			waves = waves || strings.Contains(e.Text, "* tester waves")
+		}
+		return hi && waves
+	})
 	waitFor(t, a, "server got chat", func() bool {
 		return srv.received("PRIVMSG #go :hi bob") && srv.received("PRIVMSG #go :\x01ACTION waves")
 	})

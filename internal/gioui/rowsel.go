@@ -7,6 +7,7 @@ import (
 	"io"
 	"strings"
 
+	"gioui.org/f32"
 	"gioui.org/io/clipboard"
 	"gioui.org/io/event"
 	"gioui.org/io/key"
@@ -14,6 +15,7 @@ import (
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
+	"gioui.org/unit"
 
 	"github.com/rnocx/irkki/internal/core"
 )
@@ -31,10 +33,16 @@ import (
 // select whole lines. A drag that starts on the message would otherwise be
 // taken over by that row's text widget, which only reaches its own characters
 // and so could never pick up the time and nick when dragged leftwards, so the
-// row handler claims the pointer on the first movement. Ctrl/Cmd+C then copies them as "HH:MM:SS <nick> text"
-// lines, and Escape or a plain click in a row clears them. The per-row link
+// row handler claims the pointer once it has moved past rowDragSlop. A smaller
+// wobble is still a click, so links and preview chips keep it. Ctrl/Cmd+C then
+// copies them as "HH:MM:SS <nick> text" lines, and Escape or a plain click in a row clears them. The per-row link
 // chips and character selection keep working because the handler below only
 // observes the pointer (pointer.PassOp) and never takes it.
+
+// rowDragSlop is how far a press has to travel to count as a drag. It equals
+// Gio's own touch slop, and since this handler reads the events first, it
+// claims a drag before the row's text widget can.
+const rowDragSlop = unit.Dp(3)
 
 // rowSel is the line selection of one buffer, kept as entry keys so it
 // survives new lines and history loading above the view.
@@ -43,6 +51,7 @@ type rowSel struct {
 	active       bool
 	dragging     bool
 	bodyPress    bool        // the primary button went down on a message, not yet dragged
+	pressAt      f32.Point   // where it went down, in the pressed row
 	heights      map[int]int // visible index -> height, as drawn last frame
 	drawn        map[int]int // being filled in this frame
 }
@@ -225,10 +234,13 @@ func (a *App) layoutRow(gtx layout.Context, hook *rowHook, w layout.Widget) layo
 		switch pe.Kind {
 		case pointer.Press:
 			if pe.Buttons.Contain(pointer.ButtonPrimary) {
+				hook.sel.pressAt = pe.Position
 				hook.press(hook.index, pe.Modifiers.Contain(key.ModShift), int(pe.Position.X) < hook.gutter)
 			}
 		case pointer.Drag:
-			if hook.sel.bodyPress && pe.Source == pointer.Mouse {
+			moved := pe.Position.Sub(hook.sel.pressAt)
+			slop := float32(gtx.Dp(rowDragSlop))
+			if hook.sel.bodyPress && pe.Source == pointer.Mouse && moved.X*moved.X+moved.Y*moved.Y > slop*slop {
 				hook.claim(hook.index)
 				gtx.Execute(pointer.GrabCmd{Tag: tag, ID: pe.PointerID})
 			}

@@ -14,6 +14,7 @@ import (
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/unit"
+	"gioui.org/widget"
 
 	"github.com/rnocx/irkki/internal/core"
 )
@@ -131,5 +132,51 @@ func TestDragFromMessageTextSelectsWholeLines(t *testing.T) {
 	}
 	if !strings.Contains(got, ":") || !strings.Contains(got, "<") {
 		t.Errorf("selection lacks the time and nick: %q", got)
+	}
+}
+
+// A click that wobbles by a pixel must still reach the link or preview chip
+// under it, while a longer drag is taken over for line selection.
+func TestRowDragNeedsTravelBeforeClaiming(t *testing.T) {
+	a := demoApp(t)
+	for _, c := range []struct {
+		move    float32
+		clicked bool
+	}{{1, true}, {3, true}, {8, false}} {
+		var chip widget.Clickable
+		claimed := false
+		sel := &rowSel{drawn: map[int]int{}}
+		hook := &rowHook{sel: sel, key: "k", gutter: 10,
+			press:   func(int, bool, bool) { sel.bodyPress = true },
+			claim:   func(int) { claimed, sel.bodyPress = true, false },
+			drag:    func(int, float32) {},
+			release: func() { sel.bodyPress = false },
+		}
+		router := new(input.Router)
+		clicked := false
+		frame := func() {
+			gtx := layout.Context{Ops: new(op.Ops), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Constraints: layout.Exact(image.Pt(400, 20)), Source: router.Source()}
+			a.layoutRow(gtx, hook, func(gtx layout.Context) layout.Dimensions {
+				clicked = chip.Clicked(gtx) || clicked
+				return chip.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return layout.Dimensions{Size: gtx.Constraints.Max}
+				})
+			})
+			router.Frame(gtx.Ops)
+		}
+		send := func(kind pointer.Kind, x float32, at time.Duration) {
+			router.Queue(pointer.Event{Kind: kind, Source: pointer.Mouse, Buttons: pointer.ButtonPrimary, Position: f32.Pt(x, 10), Time: at})
+			frame()
+		}
+		frame()
+		frame()
+		send(pointer.Move, 100, 0)
+		send(pointer.Press, 100, time.Second)
+		send(pointer.Move, 100+c.move, time.Second+16*time.Millisecond)
+		send(pointer.Release, 100+c.move, time.Second+32*time.Millisecond)
+		frame()
+		if clicked != c.clicked || claimed == c.clicked {
+			t.Errorf("moved %v: clicked %v, claimed %v", c.move, clicked, claimed)
+		}
 	}
 }

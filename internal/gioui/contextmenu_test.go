@@ -134,7 +134,7 @@ func TestNetworkAndLineContextMenus(t *testing.T) {
 	}
 	a.openLineContext(n, "#irkki", e)
 	l := menuLabels(a)
-	for _, want := range []string{"Copy line", "Copy message text", "Save line", "Search messages from", "Open irkki.example.org"} {
+	for _, want := range []string{"Copy line", "Copy message text", "Save line", "Search messages from", "Open example.org"} {
 		if !strings.Contains(l, want) {
 			t.Errorf("line menu lacks %q: %s", want, l)
 		}

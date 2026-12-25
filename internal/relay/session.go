@@ -22,6 +22,13 @@ func ReadAt(session Session, id ID, at time.Time) error {
 	return session.Read(id)
 }
 
+// ReadsPosition reports whether the backend can be told how far a buffer was
+// read. Without it a read clears the whole buffer.
+func ReadsPosition(session Session) bool {
+	_, ok := session.(interface{ ReadAt(ID, time.Time) error })
+	return ok
+}
+
 // Typing is the body of a "typing" Response: someone started or stopped typing
 // in BufferID. State is "active", "paused" or "done".
 type Typing struct {

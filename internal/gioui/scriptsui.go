@@ -368,7 +368,7 @@ func (a *App) scriptsEditor(gtx layout.Context) layout.Dimensions {
 					a.stop(&ui.editor)
 				}
 				ed := material.Editor(a.th, &ui.editor, "Lua source")
-				ed.Font.Typeface = monoTypeface
+				ed.Font.Typeface = a.stack(monoTypeface)
 				ed.TextSize = 13
 				ed.Color, ed.HintColor, ed.SelectionColor = a.col.Fg, a.col.Muted, a.col.Lit
 				return ed.Layout(gtx)

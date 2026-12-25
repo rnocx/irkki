@@ -60,7 +60,7 @@ func (a *App) compactPromptRow(gtx layout.Context) layout.Dimensions {
 							a.stop(&a.input)
 						}
 						ed := material.Editor(a.th, &a.input, a.inputHint())
-						ed.Font.Typeface = monoTypeface
+						ed.Font.Typeface = a.stack(monoTypeface)
 						ed.TextSize = unit.Sp(chatSize)
 						ed.Color = a.col.Fg
 						ed.HintColor = a.col.Muted

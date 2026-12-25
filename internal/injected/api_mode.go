@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/irc"
 	"github.com/rnocx/irkki/internal/otr"
 	"github.com/rnocx/irkki/internal/relay"
@@ -125,6 +126,20 @@ func (c *Client) hydrateAPI() {
 	// holds the total to the server's budget.
 	forEachParallel(c.ctx, apiNetworkWorkers, servers, c.hydrateNetwork)
 	c.finishSync()
+	c.reportSynced()
+	// A list asked for while history was loading is read again, so it does not
+	// wait for the next periodic read.
+	c.mu.Lock()
+	skipped := c.listSkipped
+	c.listSkipped = false
+	c.mu.Unlock()
+	if skipped {
+		go func() {
+			if _, err := c.ListNetworks(c.ctx); err != nil && c.ctx.Err() == nil {
+				core.Debugf("injected: could not refresh networks: %v", err)
+			}
+		}()
+	}
 }
 
 func (c *Client) hydrateNetwork(server string) {

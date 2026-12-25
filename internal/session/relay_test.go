@@ -445,3 +445,44 @@ func TestRelayToolAndTopicInput(t *testing.T) {
 		t.Errorf("relay input %q", got)
 	}
 }
+
+// A lock belongs to one buffer. A new buffer under an old nickname must not
+// inherit it, and a renamed buffer must not lose it.
+func TestWeeChatOTRLockFollowsTheBuffer(t *testing.T) {
+	m, n, _ := relayNetwork(t)
+	m.Lock()
+	defer m.Unlock()
+	private := func(id relay.ID, nick string) relay.Buffer {
+		return relay.Buffer{ID: id, Name: "irc.libera." + nick, ShortName: nick, LastRead: -1,
+			Local: map[string]string{"type": "private", "channel": nick, "otr_encrypted": "false"}}
+	}
+	show := func(b relay.Buffer) {
+		n.relayResponse(relay.Response{Type: "buffer", Body: body(t, b)})
+	}
+	verify := func(id relay.ID) {
+		n.relayResponse(relay.Response{Type: "line", BufferID: id, Body: body(t, relay.Line{ID: 1, Date: "2024-05-01T10:00:00Z",
+			Prefix: "=otr=", Message: "Authenticated OTR session started", Displayed: true})})
+	}
+	lock := func(nick string) otr.Lock {
+		l, _ := weechatOTR{n.Client.(*relayClient)}.OTRSession(nick)
+		return l
+	}
+
+	show(private(2, "bob"))
+	verify(2)
+	show(private(2, "bobby"))
+	if got := lock("bobby"); got != otr.LockVerified {
+		t.Errorf("renamed buffer: lock %v, want verified", got)
+	}
+	show(private(3, "bob"))
+	if got := lock("bob"); got != otr.LockNone {
+		t.Errorf("new buffer after a rename: lock %v, want none", got)
+	}
+
+	verify(3)
+	n.relayClosed(3)
+	show(private(4, "bob"))
+	if got := lock("bob"); got != otr.LockNone {
+		t.Errorf("new buffer after a close: lock %v, want none", got)
+	}
+}

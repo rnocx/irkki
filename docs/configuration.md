@@ -45,13 +45,63 @@ The desktop **Quiet** filter is off by default. Enable it with `/quiet` or **Set
 
 Classic groups three or more consecutive joins, parts and quits into one line. Click the summary to expand it or the first event to collapse it. Enable **Expand event bursts** in `/settings chat` to see each event separately. In `/settings appearance`, turn off **Classic WeeChat/irssi look** for the bordered layout. Saved settings take precedence over defaults. The corresponding TOML options are `expand_events` and `classic_layout` in `[theme]`.
 
-![Classic layout](screenshots/tui-classic.svg)
+[![The Classic layout, which is the default](screenshots/tui-classic.png)](screenshots/tui-classic.png)
+
+The bordered layout is the alternative.
+
+[![The bordered terminal layout, with boxed panes and members grouped by rank](screenshots/terminal-bordered.png)](screenshots/terminal-bordered.png)
 
 ## Shared TOML configuration
 
-The complete file format is shown in [`config.toml.example`](../config.toml.example). Copy it to Irkki's configuration directory to start from the built-in defaults, then edit the values you need. You can also let Irkki create the file by changing a setting or running `/save`.
+The complete file format is shown in [`config.toml.example`](https://github.com/rnocx/irkki/blob/main/config.toml.example). Copy it to Irkki's configuration directory to start from the built-in defaults, then edit the values you need. You can also let Irkki create the file by changing a setting or running `/save`.
 
-`bind_host` sets the local address or interface for connections whose profile does not define `bind_address`. `highlight_keywords` adds words that should mark incoming messages in addition to your nickname. Profile passwords, API tokens, TOTP codes, and SSH secrets are stored in the operating system's credential store, not in TOML.
+`bind_host` sets the local address or interface for connections whose profile does not define `bind_address`. `highlight_keywords` adds words that should mark incoming messages in addition to your nickname. Irkki stores the passwords, API tokens and SSH secrets you ask it to remember in the OS keychain or an encrypted file, and does not store TOTP codes. The one exception is a `password` you [add to a profile yourself](#passwords).
+
+## Other top-level keys
+
+`version` is the file format, currently 1. `credential_store` is `"auto"`, `"keychain"` or `"file"` (see [Connections](connections.md#no-keychain-use-the-encrypted-file)). `ignore_rules` is the list behind `/ignore`, shared by both clients and capped at 100 entries:
+
+```toml
+ignore_rules = ["spammer", "*!*@bad.example"]
+```
+
+`[theme] notify` is the alert mode that `/notify` sets: `off`, `desktop`, `terminal` or `bell`.
+
+## Profiles
+
+Each `[[profiles]]` block is one connection. The connection editor writes them for you.
+
+| Key | Meaning |
+| --- | --- |
+| `id`, `name` | Unique ID and display name |
+| `backend` | Leave it out for direct IRC, soju and ZNC. Otherwise `"weechat"` or `"injected-api"` |
+| `bouncer` | `"soju"` or `"znc"` |
+| `address` | `host:port`, or the URL for a relay |
+| `nick`, `sasl_user` | Nickname and account name |
+| `password` | Plain text, see [Passwords](#passwords) |
+| `channels` | Channels to join on connect |
+| `reconnect` | Retry after a dropped connection |
+| `connect_on_start` | Desktop only, connect at launch |
+| `disable_tls`, `ca_file`, `tls_name` | Turn TLS off, trust a private CA (PEM file), or set the server name to verify |
+| `bind_address` | Local address or interface to connect from |
+| `ssh_host`, `ssh_port` | Connect through an [SSH tunnel](connections.md#ssh-tunnels) |
+| `ssh_auth`, `ssh_key`, `ssh_known_hosts` | `"agent"`, `"key"` or `"password"`, the key file, and the known-hosts file |
+| `remember_password`, `remember_ssh` | Set when a secret is saved in the keychain or encrypted file |
+
+`parent_id`, `network_id` and `account_name` are filled in by Irkki.
+
+## Saved buffer layout keys
+
+Each `[[buffer_layouts]]` block is one layout saved from `/layout`.
+
+| Key | Meaning |
+| --- | --- |
+| `name` | Name shown in the layout manager |
+| `profile`, `buffer` | Profile ID and buffer name of the active conversation, which gets focus |
+| `other_profile`, `other_buffer` | The other pane. Leave both out for a single buffer |
+| `horizontal` | `true` stacks the panes, `false` puts them side by side |
+| `other_percent` | The share of `other_buffer`, 20 to 80 |
+| `active_second` | `true` puts `buffer` in the bottom or right position |
 
 ## Desktop settings
 
@@ -85,7 +135,7 @@ adaptive_image = ""            # an image to use instead of the desktop wallpape
 
 `font_size` is the size of the transcript, and everything else follows it in proportion: the sidebar, nicklist, input, dialogs and menus, their spacing and icons, the side panel widths and the smallest size of the window (640 × 400 at 14 and below, larger above it). Change it under **Settings → Appearance** or in the file; it applies at once. A value outside 10 to 24 is clamped, and removing the key goes back to 14.
 
-`scrollback_lines` is how many lines each buffer keeps in memory (the old fixed limit was 1,000). Set it in **Settings → Layout** or in the file; it applies at once, and lowering it drops the oldest lines of open buffers immediately. A value outside 100 to 100000 is clamped. Memory grows with it, roughly in proportion to the lines kept across all buffers (see [benchmark.md](benchmark.md#scrollback-measurements)). Bookmarks, search jumps and selections that point at a line that has been trimmed away are dropped or report that the line is no longer in scrollback. The terminal client keeps its own fixed limit of 1,000 lines per buffer and ignores this key; the on-disk history (`[history]`) is not affected.
+`scrollback_lines` is how many lines each buffer keeps in memory (the old fixed limit was 1,000). Set it in **Settings → Layout** or in the file; it applies at once, and lowering it drops the oldest lines of open buffers immediately. A value outside 100 to 100000 is clamped. Memory grows with it, roughly in proportion to the lines kept across all buffers (see [benchmark.md](https://github.com/rnocx/irkki/blob/main/docs/benchmark.md#scrollback-measurements)). Bookmarks, search jumps and selections that point at a line that has been trimmed away are dropped or report that the line is no longer in scrollback. The terminal client keeps its own fixed limit of 1,000 lines per buffer and ignores this key; the on-disk history (`[history]`) is not affected.
 
 Keys that are false or empty are left out of the file. The theme name, `hide_buffers`, `hide_nicks`, `hide_events`, nickname colouring, alerts, Catch up and typing indicators are the shared `[theme]` keys, so both clients stay in step. The desktop client has no window opacity setting, because Gio windows cannot be translucent; `adaptive_palette` colours the opaque window from the wallpaper instead. Key bindings live in `desktop-keybindings.json` (see [Files](#files)).
 
@@ -107,7 +157,7 @@ Irkki reads the file each time you open an upload or paste dialog, so a hand edi
 
 ## Key bindings
 
-`/keybinds` edits every binding. Separate alternatives with commas, like `Ctrl+P, F3`, and leave a field blank to disable an action. The defaults appear in the [README](../README.md#first-five-minutes) and the [usage guide](usage.md#navigation).
+`/keybinds` edits every binding. Separate alternatives with commas, like `Ctrl+P, F3`, and leave a field blank to disable an action. The defaults appear in the [README](https://github.com/rnocx/irkki/blob/main/README.md#first-five-minutes) and the [usage guide](usage.md#navigation).
 
 ## Classic and desktop script controls
 
@@ -128,18 +178,25 @@ script_keys = { events = "F8", "hello /hello" = "F7" }
 
 ## Files
 
-Irkki keeps its files in a `irkki` folder under Go's `os.UserConfigDir()`. That's `~/Library/Application Support/irkki/` on macOS, `~/.config/irkki/` (or `$XDG_CONFIG_HOME`) on Linux and `%AppData%\irkki\` on Windows.
+Irkki keeps its files in an `irkki` folder under Go's `os.UserConfigDir()`. That's `~/Library/Application Support/irkki/` on macOS, `~/.config/irkki/` (or `$XDG_CONFIG_HOME/irkki/`) on Linux and `%AppData%\irkki\` on Windows.
 
 | File | Contents |
 | --- | --- |
-| `config.toml` | Profiles, bind host, highlight keywords, theme/layout choices, buffer order, closed buffers, and read markers |
+| `config.toml` | Profiles, settings and saved layouts |
+| `state.toml` | Buffer order, closed, hidden, muted and quiet buffers, and read positions |
+| `credentials.enc` | Saved secrets, encrypted, when the keychain isn't used |
 | `terminal-keybindings.json` | Custom key bindings for the terminal client |
 | `desktop-keybindings.json` | Custom key bindings for the desktop client |
-| `history.db` | Searchable log of chat lines from direct IRC networks (SQLite, mode `0600`). See [Chat history](#chat-history) |
+| `history.db` | Searchable log of chat lines from direct IRC networks (SQLite). See [Chat history](#chat-history) |
+| `playback.json` | The newest line seen on each ZNC network |
+| `scripts/` | Lua scripts, their data, logs and approvals. See [scripting](scripting.md#where-scripts-live) |
+| `otr/` | Encryption keys and trust. See [OTR](otr.md#storage-and-scope) |
+| `debug.log` | Written only while `/debug` is on |
+| `crash.log` | The desktop client's last crash report |
 
-Writes are atomic and, on Unix, use mode `0600`. Passwords, API tokens, TOTP codes, and SSH secrets never touch disk. Chat lines are saved to `history.db` unless you turn that off. Existing `connections.json` and `terminal-appearance.json` files are read as a compatibility fallback; new writes use `config.toml`.
+On Unix, `config.toml`, `history.db`, `debug.log` and `crash.log` are written with mode `0600`. Existing `connections.json` and `terminal-appearance.json` files are read as a fallback, and new writes use `config.toml`.
 
-What Irkki remembers as you use it (buffer order, closed, hidden, muted and quiet buffers, and read positions) is kept apart in `state.toml` beside this file, so `config.toml` only holds settings. Nothing in `state.toml` needs editing by hand, and deleting it only resets those. A `config.toml` written by an older version that still holds this state is read as before and cleaned up the next time Irkki saves.
+`state.toml` holds what Irkki remembers as you use it, so `config.toml` only holds settings. You never need to edit it by hand, and deleting it only resets those things. A `config.toml` written by an older version that still holds this state is read as before and cleaned up the next time Irkki saves.
 
 The shared file is ordinary TOML, for example:
 
@@ -157,18 +214,17 @@ split_ratio = 50
 [[profiles]]
 id = "libera"
 name = "Libera"
-backend = "irc"
 address = "irc.libera.chat:6697"
 nick = "irkki"
 reconnect = true
 # connect_on_start = true   # desktop client only: connect this profile at launch
 ```
 
-`connect_on_start` is set with **Connect when Irkki starts** in the desktop Connections window. The terminal client ignores it. The desktop client saves profile edits as you make them (see [Connections](connections.md#the-desktop-connections-window)), and still reads `config.toml` only at start for profiles: quit Irkki before editing them by hand.
+`connect_on_start` is set with **Connect when Irkki starts** in the desktop Connections window. The terminal client ignores it. The desktop client saves profile edits as you make them (see [Connections](connections.md#the-desktop-connections-window)), but reads profiles from `config.toml` only at start, so quit Irkki before editing them by hand.
 
 ### Passwords
 
-**Use the OS keychain or the encrypted vault.** Tick *Remember password* in the connection editor and Irkki stores it in the system keychain, or in the encrypted vault file when no keychain is available (`credential_store` picks one). Nothing readable ends up on disk, and the password never appears in `config.toml`.
+**Use the OS keychain or the encrypted file.** Tick the save-password box in the connection editor and Irkki stores it in the system keychain, or in `credentials.enc` when no keychain is available (`credential_store` picks one). Nothing readable ends up on disk, and the password never appears in `config.toml`.
 
 If you would rather keep it in the file, add a `password` to the profile:
 
@@ -181,11 +237,11 @@ sasl_user = "irkki"
 password = "correct horse battery staple"
 ```
 
-It is plain text. Anyone who can read `config.toml`, or a backup or sync copy of it, can read the password, so keep the file private (Irkki writes it with mode `0600` on Unix) and out of version control. Irkki uses it for the account password, the relay password or the Injected API token whenever you connect without typing one. A password you type, or one saved with *Remember password*, takes priority. The connection editor never fills the field in or changes it, so the value is only ever edited in the file. The desktop client picks up the change on the next connect, and the terminal client the next time it reads the file.
+It is plain text. Anyone who can read `config.toml`, or a backup or sync copy of it, can read the password, so keep the file private (Irkki writes it with mode `0600` on Unix) and out of version control. Irkki uses it for the account password, the relay password or the Injected API token whenever you connect without typing one. A password you type, or one saved from the editor, takes priority. The connection editor never fills the field in or changes it, so the value is only ever edited in the file. The desktop client picks up the change on the next connect, and the terminal client the next time it reads the file.
 
 ### Nick style
 
-Two keys in `[theme]` change how a name reads in chat, and they live in the file only, with no settings field:
+Three keys in `[theme]` change how a name reads in chat:
 
 ```toml
 [theme]
@@ -196,6 +252,6 @@ show_modes = true
 
 `nick_prefix` and `nick_suffix` wrap the name, up to four characters each. `show_modes` puts the person's highest status symbol first, so an owner reads `<~alex>` and an operator `<@alex>`. `show_modes` is also a checkbox in **Settings → Layout** on desktop, next to two **Around the nick** fields for the prefix and suffix, and in the terminal client's appearance form, and they stay in step. The terminal client uses `<nick>` brackets when neither prefix nor suffix is set, so `show_modes` alone gives `<@alex>` there. The desktop client shows a bare nick in that case, so set `nick_prefix = "<"` and `nick_suffix = ">"` there for brackets. In the terminal client a muted buffer also shows `· muted` after its name in the buffer list, and the key changes apply after a restart.
 
-Edit `config.toml` in your text editor (see [Files](#files) for where it lives); the desktop client has no **Open config file** command. The desktop client reads the file when it starts, so close it before editing by hand, or restart afterwards. A file with a syntax error stops Irkki from starting and says why.
+The terminal client reads `config.toml` when it starts, so close it before editing by hand. The desktop client applies most edits while it runs (see [Desktop settings](#desktop-settings)). Either client refuses to start on a file with a syntax error and says why.
 
-The terminal client writes the complete configuration with `/save`; settings and connection changes are also saved automatically. The desktop client saves each change as you make it, so its `/save` only says that everything is saved. The desktop client uses the same profiles, theme, and highlight settings.
+The terminal client writes the complete configuration with `/save`, and it also saves settings and connection changes as you make them. The desktop client saves each change too, so its `/save` only says that everything is saved. Both use the same profiles, theme and highlight settings.

@@ -10,7 +10,7 @@ Every slash command, and which frontend has it. In Irkki's terminal client,
 | `/query nick` | open a private conversation | Both |
 | `/msg nick message` | send a private message | Both |
 | `/me action` | send an action to this conversation | Both |
-| `/vault [lock\|unlock\|passwd]` | lock or unlock the encrypted password file, or change its master password | Terminal |
+| `/vault [lock\|unlock\|passwd]` | lock or unlock the encrypted password file, or change its master password (passwd is terminal only) | Both |
 | `/version [-o]` | show the Irkki release, commit and build time (-o: send it to this conversation) | Both |
 | `/nick nickname` | change your nickname | Both |
 | `/whois nickname` | look up a nickname (results in Server) | Both |
@@ -55,13 +55,13 @@ Every slash command, and which frontend has it. In Irkki's terminal client,
 | `/split [horizontal\|vertical] [buffer]` | show another buffer in a resizable split | Terminal |
 | `/focus [mentions]` | focus the other split buffer or global Mentions | Terminal |
 | `/unsplit` | close the secondary buffer pane | Terminal |
-| `/connect` | shortcut for /settings connections (Ctrl+N) | Terminal |
-| `/disconnect` | disconnect this network | Terminal |
+| `/connect` | shortcut for /settings connections (Ctrl+N) | Both |
+| `/disconnect` | disconnect this network | Both |
 | `/netstatus` | inspect latency, IRCv3 capabilities, connection events, reports and recovery controls | Both |
 | `/reconnect` | reconnect this network | Both |
 | `/settings [appearance\|chat\|layout\|notifications\|keys\|connections\|sharing\|history\|classic]` | open settings, or jump straight to a section | Both |
 | `/save` | save profiles, layout, theme, and other configuration | Both |
-| `/theme` | shortcut for /settings appearance | Terminal |
+| `/theme` | shortcut for /settings appearance | Both |
 | `/config [path]` | open config.toml in your editor, or print its path | Desktop |
 | `/keybinds` | shortcut for /settings keys | Both |
 | `/width [buffers\|nicks N]` | resize a sidebar (10-60 columns), or open layout settings with no arguments | Terminal |
@@ -76,6 +76,13 @@ Every slash command, and which frontend has it. In Irkki's terminal client,
 | `/quit` | quit Irkki | Terminal |
 | `//text` | Send text beginning with `/` | Both |
 
+On desktop, `/events` also accepts `grouped`, `individual`, `hidden`, `expand`
+and `collapse`.
+
+Encrypted private messages use `/otr`, which the official `otr` script adds.
+Install and load it with `/script install otr` and `/script load otr`, then see
+[OTR](otr.md).
+
 The official `sysinfo` script adds `/sysinfo [show]` to both clients. It shares
 OS, CPU, GPUs, RAM and uptime; `show` previews the summary locally. Install and
 load it with `/script install sysinfo` and `/script load sysinfo`.
@@ -87,6 +94,6 @@ paused tracks. Install and load it with `/script install nowplaying` and
 
 ## IRC server commands
 
-`/op`, `/deop`, `/voice`, `/devoice`, `/kick`, `/ban`, `/unban` and `/ctcp` work on direct IRC, bouncers, WeeChat Relay and Injected. So do `/mode`, `/invite`, `/notice` and `/away`. A script that registers `/mode`, `/invite` or `/notice` takes it over.
+`/op`, `/deop`, `/voice`, `/devoice`, `/kick`, `/ban`, `/unban` and `/ctcp` work on direct IRC, bouncers, WeeChat Relay and Injected. So do `/mode`, `/invite`, `/notice` and `/away`. A script that registers `/mode`, `/invite`, `/notice` or `/away` takes it over.
 
 On a WeeChat Relay connection, commands Irkki doesn't have itself go to WeeChat. Direct IRC has no `/raw`.

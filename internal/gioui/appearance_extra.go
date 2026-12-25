@@ -13,7 +13,6 @@ import (
 	"gioui.org/font"
 	"gioui.org/font/opentype"
 	"gioui.org/layout"
-	"gioui.org/text"
 	"gioui.org/widget"
 	"gioui.org/x/explorer"
 
@@ -120,7 +119,8 @@ func (a *App) setCustomFace(name string, face opentype.Face) {
 	}
 	faces = append(faces, font.FontFace{Font: font.Font{Typeface: font.Typeface(name)}, Face: face})
 	a.faces = faces
-	a.th.Shaper = text.NewShaper(text.NoSystemFonts(), text.WithCollection(faces))
+	a.th.Shaper = newShaper(faces, a.systemFonts)
+	a.th.Face = a.stack("")
 	a.customFont = name
 }
 

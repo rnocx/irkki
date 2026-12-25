@@ -7,8 +7,8 @@
 #
 # Irkki also writes this file when you change settings or run /save.
 # Passwords, API tokens, TOTP codes, and SSH secrets are kept in the OS
-# keychain, or in the encrypted credentials.enc next to this file, and must not
-# be added here.
+# keychain, or in the encrypted credentials.enc next to this file. The only
+# secret you can put here is a profile's password, see below.
 
 version = 1
 
@@ -27,6 +27,9 @@ bind_host = ""
 
 # Extra words that count as highlights, in addition to your nickname.
 highlight_keywords = []
+
+# Ignored nicks or nick!user@host masks, the list /ignore edits.
+# ignore_rules = []
 
 [theme]
 name = "Irkki"
@@ -71,14 +74,51 @@ custom_themes = []
 # Base URL of your PrivateBin install. The default is https://privatebin.net.
 # privatebin_server = "https://paste.example.org"
 
+# Settings only the desktop client reads. Remove the "#" from [desktop] and from
+# any key you want to change. The values shown are the defaults or examples.
+# [desktop]
+# font = "JetBrains Mono"   # or "Iosevka Term", "Fira Code", "Cascadia Code", "Custom: name"
+# font_file = "/path/to/font.ttf"
+# font_size = 14            # 10 to 24
+# hide_link_previews = false
+# plain_chat = false        # show IRC colour and style codes as plain text
+# individual_events = false
+# quiet_events = false
+# scrollback_lines = 10000  # 100 to 100000
+# sidebar_width = 216
+# nicklist_width = 176
+# sidebar_tabs = false
+# hide_mentions_row = false
+# hide_catchup_row = false
+# hide_saved_row = false
+# hide_scripts_row = false
+# hide_timestamps = false
+# compact_input = false
+# flat_nicklist = false
+# plain_nicklist = false
+# flat_network_list = false
+# adaptive_palette = false
+# adaptive_image = ""
+
+# Saved layouts from /layout. See "Saved buffer layout keys" in
+# docs/configuration.md.
+# [[buffer_layouts]]
+# name = "go and linux"
+# profile = "libera"
+# buffer = "#go"
+# other_profile = "libera"
+# other_buffer = "#linux"
+# horizontal = true
+# other_percent = 38
+# active_second = false
+
 # Profiles are empty by default. Add one [[profiles]] block per connection.
 # The connection editor creates these blocks for you.
 #
 # [[profiles]]
 # id = "libera"
 # name = "Libera"
-# backend = "irc"
-# address = "irc.libera.chat:6697"
+# address = "irc.libera.chat:6697"   # direct IRC needs no backend key
 # nick = "irkki"
 # reconnect = true
 # connect_on_start = true   # desktop client: connect this profile at launch
@@ -86,7 +126,7 @@ custom_themes = []
 # bind_address = ""
 #
 # password = "..."   # plain text, see "Passwords" in docs/configuration.md. Prefer the
-#                    # OS keychain or the encrypted vault (tick "Remember password").
+#                    # OS keychain or the encrypted file (tick the save-password box).
 #
 # For a bouncer, use its backend and account settings. Bouncer network
 # children are created by Irkki and should not be added manually.
@@ -94,7 +134,6 @@ custom_themes = []
 # [[profiles]]
 # id = "soju"
 # name = "soju"
-# backend = "irc"
 # bouncer = "soju"
 # address = "bouncer.example:6697"
 # nick = "irkki"

@@ -39,9 +39,17 @@ var connKinds = []struct{ label, tag, backend, bouncer string }{
 	{"Injected API", "Injected", "injected-api", ""},
 }
 
+// directBackend reports whether a profile talks IRC itself. A hand-written
+// config may say "irc" where the form leaves the backend empty.
+func directBackend(kind string) bool { return kind == "" || kind == "irc" }
+
 func kindOf(p core.Profile) int {
+	backend := p.Backend
+	if directBackend(backend) {
+		backend = ""
+	}
 	for i, k := range connKinds {
-		if k.backend == p.Backend && k.bouncer == p.Bouncer {
+		if k.backend == backend && k.bouncer == p.Bouncer {
 			return i
 		}
 	}
@@ -169,7 +177,11 @@ func (f *connForm) build(base core.Profile, taken func(name string) bool) (core.
 
 	p := base
 	k := connKinds[f.kind]
-	p.Backend, p.Bouncer = k.backend, k.bouncer
+	// Leave both keys as written unless the type changed: a saved password is
+	// filed under them.
+	if f.kind != kindOf(base) {
+		p.Backend, p.Bouncer = k.backend, k.bouncer
+	}
 	p.Name = strings.TrimSpace(f.name.Text())
 	p.Nick = strings.TrimSpace(f.nick.Text())
 	p.SASLUser = strings.TrimSpace(f.sasl.Text())
@@ -298,9 +310,9 @@ func connectErrors(p core.Profile, typed string, secretKnown bool) []formErr {
 		return []formErr{{"pass", tabLogin, "Enter the relay password.", false}}
 	case core.IsInjectedBackend(p.Backend) && !have:
 		return []formErr{{"pass", tabLogin, "Enter an Injected API token (Account settings, API tokens).", false}}
-	case p.Backend == "" && p.Bouncer != "" && !have:
+	case directBackend(p.Backend) && p.Bouncer != "" && !have:
 		return []formErr{{"pass", tabLogin, "Enter the bouncer password.", false}}
-	case p.Backend == "" && p.Bouncer == "" && (p.SASLUser == "") != !have:
+	case directBackend(p.Backend) && p.Bouncer == "" && (p.SASLUser == "") != !have:
 		if p.SASLUser == "" {
 			return []formErr{{"sasl", tabLogin, "Enter the account username too, or clear the password.", false}}
 		}

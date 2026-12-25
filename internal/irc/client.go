@@ -356,7 +356,9 @@ func (c *Client) Run(ctx context.Context, events chan<- Event) {
 		if m.Command == "PONG" && len(m.Params) > 0 && m.Params[len(m.Params)-1] == pingToken {
 			if start := sent.Swap(nil); start != nil {
 				now := time.Now()
-				rtt := now.Sub(*start)
+				// A coarse clock, as on Windows, can measure a fast round
+				// trip as zero, which Latency reports as no reply yet.
+				rtt := max(now.Sub(*start), time.Nanosecond)
 				c.latency.Store(int64(rtt))
 				c.pings.add(PingSample{At: now, RTT: rtt})
 			}

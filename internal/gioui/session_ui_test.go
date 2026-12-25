@@ -18,6 +18,8 @@ func demoApp(t *testing.T) *App {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The demo profiles carry real addresses, so keep connect requests inert.
+	a.demo = true
 	a.loadDemo()
 	// Config writes run in the background; let them finish before the test's
 	// directories go away.
@@ -143,9 +145,9 @@ func TestSearchOverlayRunsInjectedSearcherAndFindsInBuffer(t *testing.T) {
 	n := a.networks()[0]
 	a.selectBuffer(n, "#irkki")
 	a.openSearch(false, "")
-	a.search.ed.SetText("mint accent")
+	a.search.ed.SetText("decaf")
 	a.runFind()
-	if len(a.search.rows) != 1 || !strings.Contains(a.search.rows[0].text, "Ari") {
+	if len(a.search.rows) != 1 || !strings.Contains(a.search.rows[0].text, "Mira") {
 		t.Fatalf("find in buffer: %+v", a.search.rows)
 	}
 	a.openSearchRow(a.search.rows[0])
@@ -155,7 +157,7 @@ func TestSearchOverlayRunsInjectedSearcherAndFindsInBuffer(t *testing.T) {
 	a.openSearch(true, "")
 	a.mgr.Unlock()
 	a.mgr.Lock()
-	a.search.ed.SetText("from:Kai in:#irkki desktop")
+	a.search.ed.SetText("from:Kai in:#irkki photos")
 	a.runHistorySearch(a.search.ed.Text())
 	a.mgr.Unlock()
 	deadline := time.Now().Add(20 * time.Second)
@@ -214,6 +216,7 @@ func TestSettingsApplyThemeFontAndLayout(t *testing.T) {
 func TestConnectSavedUnlocksVaultFirst(t *testing.T) {
 	srv := newFakeServer(t)
 	a := demoApp(t)
+	a.demo = false // connects to the fake server only
 	v := credentials.NewVault(filepath.Join(t.TempDir(), "credentials.enc"))
 	v.SetKDF(credentials.KDF{Time: 1, Memory: 8, Threads: 1})
 	p := core.Profile{ID: "saved1", Name: "Saved", Address: srv.ln.Addr().String(), Nick: "tester", SASLUser: "tester", DisableTLS: true, RememberPassword: true}

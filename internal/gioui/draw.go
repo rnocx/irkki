@@ -26,7 +26,7 @@ const monoAdvance = 0.6
 func (a *App) sans(size float32, c color.NRGBA, s string) material.LabelStyle {
 	l := material.Label(a.th, unit.Sp(size), s)
 	l.Color = c
-	l.Font.Typeface = "Go"
+	l.Font.Typeface = a.stack("Go")
 	return l
 }
 
@@ -39,7 +39,7 @@ func (a *App) bold(size float32, c color.NRGBA, s string) material.LabelStyle {
 func (a *App) mono(size float32, c color.NRGBA, s string) material.LabelStyle {
 	l := material.Label(a.th, unit.Sp(size), s)
 	l.Color = c
-	l.Font.Typeface = monoTypeface
+	l.Font.Typeface = a.stack(monoTypeface)
 	return l
 }
 
@@ -244,7 +244,7 @@ func (a *App) field(e *widget.Editor, hint string) layout.Widget {
 		return background(gtx, mix(a.col.Bg, a.col.Fg, .07), 8, func(gtx layout.Context) layout.Dimensions {
 			return layout.Inset{Left: 10, Right: 10, Top: 7, Bottom: 7}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				ed := material.Editor(a.th, e, hint)
-				ed.Font.Typeface = monoTypeface
+				ed.Font.Typeface = a.stack(monoTypeface)
 				ed.TextSize = 13
 				ed.Color, ed.HintColor, ed.SelectionColor = a.col.Fg, a.col.Muted, a.col.Lit
 				return ed.Layout(gtx)
@@ -259,7 +259,7 @@ func (a *App) check(b *widget.Bool, label string) layout.Widget {
 		cb.Color = a.col.Fg
 		cb.IconColor = a.col.Accent
 		cb.TextSize = 13
-		cb.Font.Typeface = "Go"
+		cb.Font.Typeface = a.stack("Go")
 		if gtx.Enabled() {
 			a.stop(b)
 		}

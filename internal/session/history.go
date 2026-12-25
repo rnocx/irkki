@@ -216,6 +216,15 @@ func (n *Network) MarkRead(buffer string) {
 	n.noteRead(b)
 }
 
+// MarkHighlightsRead reads the buffer up to its newest highlighted line, for a
+// view that lists every mention in one place. Later lines stay unread.
+func (n *Network) MarkHighlightsRead(buffer string) {
+	b := n.State.Buffer(buffer)
+	if _, changed := b.MarkHighlightsRead(); changed {
+		n.noteRead(b)
+	}
+}
+
 func (n *Network) noteRead(b *core.Buffer) {
 	key := n.Fold(b.Name)
 	if b.ReadAt.After(n.read[key]) {
@@ -245,6 +254,11 @@ func (n *Network) remoteRead(m irc.Message) {
 func (n *Network) syncRead(b *core.Buffer) {
 	c := n.Client
 	if c == nil || !n.Ready || c.ReadCommand() == "" || b.ReadAt.IsZero() || b.Name == "Server" {
+		return
+	}
+	// A partial read must not clear lines the reader has not seen. The full
+	// read goes out once they open the buffer.
+	if w, ok := c.(interface{ readsWholeBuffer() bool }); ok && w.readsWholeBuffer() && b.Unread > 0 {
 		return
 	}
 	key := n.Fold(b.Name)

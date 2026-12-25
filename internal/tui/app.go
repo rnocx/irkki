@@ -55,6 +55,7 @@ type network struct {
 	ids               map[relay.ID]string
 	scriptIDs         *sync.Map // buffer names by relay id, readable off the UI goroutine
 	remote            map[string]relay.ID
+	awaited           *awaitedQuery // a script's /query on a relay
 	groups            map[string]relay.Group
 	sojuNetworks      map[string]core.DiscoveredNetwork
 	zncNetworks       map[string]core.DiscoveredNetwork
@@ -93,6 +94,8 @@ type app struct {
 	scriptRowsCache                []scriptRow
 	scripts                        *script.Manager                // Lua scripts; nil when there is no config folder
 	scriptCtx                      atomic.Pointer[script.Context] // read-only view for script goroutines
+	scriptMembersAt                time.Time                      // when member lists were last copied into scriptCtx
+	scriptMembersDue               bool                           // a deferred refresh is scheduled
 	scriptIn                       chan func()                    // input filters, one at a time, in order
 	scriptOut                      chan func()                    // script sends, one at a time, in order
 	scriptUI                       chan func()                    // script output for the UI; see scriptPost
@@ -582,7 +585,7 @@ func (a *app) render() {
 		a.relayout()
 	}
 	a.refreshConnectionBanner()
-	a.refreshScriptContext()
+	a.refreshScriptContextOnRender()
 	a.syncMonitors()
 	visible := false
 	for i := 0; i < a.layout.GetItemCount(); i++ {
@@ -1025,6 +1028,9 @@ func (a *app) dispatch(text string) {
 		if !ok {
 			a.message("Choose a relay buffer first")
 			return
+		}
+		if len(fields) > 1 && strings.EqualFold(fields[0], "/join") {
+			a.reopenRelayChannels(n, target, fields[1])
 		}
 		client, gen := n.relay, n.generation
 		destination := selection{n, target}

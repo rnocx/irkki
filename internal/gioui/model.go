@@ -112,7 +112,9 @@ type App struct {
 	textSize int
 	// faces is every font the shaper knows; a custom font file is added to it.
 	faces []font.FontFace
-	col   colors
+	// systemFonts lets the shaper fall back to installed fonts.
+	systemFonts bool
+	col         colors
 
 	sel selection
 	// prevSel is the buffer shown before the current one, for /go with no argument.
@@ -172,6 +174,7 @@ type App struct {
 	nameWidths       map[nameWidth]int
 	mentionList      widget.List
 	mentions         []mentionLine
+	mentionLines     int // lines held when mentions was last collected
 
 	store         credentials.Store
 	vault         *credentials.Vault
@@ -343,6 +346,11 @@ func (a *App) selectBuffer(n *network, name string) {
 	if n == nil {
 		a.mgr.SetViewing(nil, "")
 		a.mentions = a.collectMentions()
+		if a.mentionsOnScreen() {
+			// Open at the newest mention, as a buffer does.
+			a.mentionList.Position.BeforeEnd = false
+			a.viewMentions()
+		}
 		a.input.SetText("")
 		a.wantFocus = true
 		return
@@ -404,6 +412,38 @@ func (a *App) collectMentions() []mentionLine {
 		out = out[len(out)-500:]
 	}
 	return out
+}
+
+// mentionsOnScreen reports whether the Mentions view is what the window shows.
+func (a *App) mentionsOnScreen() bool { return a.sel.net == nil && !isPane(a.sel.name) }
+
+// viewMentions keeps the Mentions view current while it is on screen and, if
+// the window has focus, counts the mentions listed there as read.
+func (a *App) viewMentions() {
+	if !a.mentionsOnScreen() {
+		return
+	}
+	// Collecting walks every line, so do it only when something arrived.
+	lines := 0
+	for _, n := range a.networks() {
+		for _, b := range n.State.Buffers {
+			lines += b.Dropped + len(b.Entries)
+		}
+	}
+	if lines != a.mentionLines {
+		a.mentionLines = lines
+		a.mentions = a.collectMentions()
+	}
+	if !a.mgr.Focused {
+		return
+	}
+	for _, n := range a.networks() {
+		for _, b := range n.State.Buffers {
+			if b.Highlights > 0 {
+				n.MarkHighlightsRead(b.Name)
+			}
+		}
+	}
 }
 
 func (a *App) totalMentions() int {

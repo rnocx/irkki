@@ -126,10 +126,63 @@ func bundledFaces() ([]font.FontFace, error) {
 
 func newTheme(c colors, faces []font.FontFace) (*material.Theme, error) {
 	th := material.NewTheme()
-	th.Shaper = text.NewShaper(text.NoSystemFonts(), text.WithCollection(faces))
+	th.Shaper = newShaper(faces, false)
 	th.Palette = material.Palette{Bg: c.Bg, Fg: c.Fg, ContrastBg: c.Accent, ContrastFg: c.Bg}
 	th.TextSize = 14
 	return th, nil
+}
+
+// newShaper builds the text shaper over the bundled faces. With system set,
+// glyphs none of them has, such as CJK and emoji, come from the installed
+// fonts. That scans the font directories, and makes what is drawn depend on the
+// machine, so only the real window asks for it.
+func newShaper(faces []font.FontFace, system bool) *text.Shaper {
+	options := []text.ShaperOption{text.WithCollection(faces)}
+	if !system {
+		options = append(options, text.NoSystemFonts())
+	}
+	return text.NewShaper(options...)
+}
+
+// emojiFonts are installed fonts Gio can draw emoji from: bitmap colour fonts
+// and monochrome outlines. It cannot paint COLR colour glyphs and leaves them
+// blank, so the generic "emoji" family, which may resolve to such a font, is
+// not used. Windows ships its colour emoji as COLR; Segoe UI Symbol covers many
+// of them in outline.
+var emojiFonts = []font.Typeface{"Apple Color Emoji", "Noto Color Emoji", "Segoe UI Symbol", "Noto Emoji"}
+
+// useSystemFonts turns on the system fallback for this client's text.
+func (a *App) useSystemFonts() {
+	a.systemFonts = true
+	a.th.Shaper = newShaper(a.faces, true)
+	a.th.Face = a.stack("")
+}
+
+// stack is the typeface to ask for when a label wants t ("" for no particular
+// one). With system fonts on, the shaper tries the named families, then
+// installed look-alikes, and only then the other bundled faces. Naming every
+// bundled family keeps them ahead of the system's. The emoji fonts come last:
+// no look-alike rule leads to them, so they have to be named.
+func (a *App) stack(t font.Typeface) font.Typeface {
+	if !a.systemFonts {
+		return t
+	}
+	seen := map[font.Typeface]bool{"": true}
+	var names []string
+	add := func(name font.Typeface) {
+		if !seen[name] {
+			seen[name] = true
+			names = append(names, string(name))
+		}
+	}
+	add(t)
+	for _, f := range a.faces {
+		add(f.Font.Typeface)
+	}
+	for _, name := range emojiFonts {
+		add(name)
+	}
+	return font.Typeface(strings.Join(names, ", "))
 }
 
 func bundledName(file string) (string, bool) {

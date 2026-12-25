@@ -66,7 +66,18 @@ func (a *App) addSavedProfiles(profiles []core.Profile) {
 
 // connectProfile starts (or restarts) a session for the profile.
 func (a *App) connectProfile(p core.Profile, password string) {
+	if a.demo {
+		a.demoNoConnect(a.netOf(a.mgr.Add(p)))
+		return
+	}
 	n := a.netOf(a.mgr.Connect(p, password, ""))
+	a.selectBuffer(n, "Server")
+}
+
+// demoNoConnect answers a connect request in demo mode, whose profiles carry
+// the addresses of real networks.
+func (a *App) demoNoConnect(n *network) {
+	n.Notice("Server", "The demo does not connect to servers.")
 	a.selectBuffer(n, "Server")
 }
 
@@ -75,6 +86,10 @@ func (a *App) connectProfile(p core.Profile, password string) {
 // file and still locked, the master-password prompt comes up before dialing,
 // and cancelling it aborts without connecting.
 func (a *App) connectSaved(n *network) {
+	if a.demo {
+		a.demoNoConnect(n)
+		return
+	}
 	if n.InjectedGroup() {
 		a.controlInjectedGroup(n, session.NetworkReconnect)
 		return

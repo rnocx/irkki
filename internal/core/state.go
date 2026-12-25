@@ -24,7 +24,11 @@ type Buffer struct {
 	// Backend-reported unread/mention counts that no loaded entry accounts for
 	// (a hotlist can cover lines older than the retained history).
 	extraUnread, extraHighlights int
-	owner                        *State
+	// The last highlight count the backend reported, and how many of those the
+	// reader has already seen. gapEnd is where history resumes after a hole.
+	hotHighlights, seenHighlights int
+	gapEnd                        time.Time
+	owner                         *State
 	// ids counts the entries per id so Add can reject a duplicate without
 	// scanning; idsN is len(Entries) when it was last in step.
 	ids  map[string]int32
@@ -291,6 +295,37 @@ func (b *Buffer) SetCounts(unread, highlights int) {
 	b.Unread += b.extraUnread
 	b.Highlights += b.extraHighlights
 }
+
+// SetHotlist applies the counts a backend reports, less what was already read
+// here. A backend is not always told how far the reader got (WeeChat can only
+// clear a whole buffer), so its totals can still include read lines.
+func (b *Buffer) SetHotlist(unread, highlights int) {
+	b.hotHighlights = highlights
+	b.seenHighlights = min(b.seenHighlights, highlights)
+	// When the loaded history reaches back to the read position, only the
+	// lines after it, and any still marked unread, can be unread.
+	if len(b.Entries) > 0 && !b.ReadAt.IsZero() && !b.Entries[0].At.After(b.ReadAt) && !b.gapEnd.After(b.ReadAt) {
+		lines, mentions := 0, 0
+		for _, e := range b.Entries {
+			if e.Kind == EventNone && (e.Unread || e.At.After(b.ReadAt)) {
+				lines++
+				if e.Highlight {
+					mentions++
+				}
+			}
+		}
+		unread, highlights = min(unread, lines), min(highlights, mentions)
+	} else {
+		// Otherwise all that is known is how many mentions were dismissed.
+		unread = max(0, unread-b.seenHighlights)
+		highlights -= b.seenHighlights
+	}
+	b.SetCounts(unread, highlights)
+}
+
+// Gap records that lines before at may be missing from the loaded history.
+func (b *Buffer) Gap(at time.Time) { b.gapEnd = at }
+
 func (b *Buffer) MarkRead(at time.Time) {
 	if DebugOn() {
 		Debugf("markRead %s at=%s by %s before: %s", b.Name, debugTime(at), DebugCaller(1), b.Describe())
@@ -300,6 +335,8 @@ func (b *Buffer) MarkRead(at time.Time) {
 	}
 	if len(b.Entries) == 0 || !at.Before(b.Entries[len(b.Entries)-1].At) {
 		b.extraUnread, b.extraHighlights = 0, 0
+		// The backend starts counting again from zero.
+		b.hotHighlights, b.seenHighlights = 0, 0
 	}
 	for i := range b.Entries {
 		if !b.Entries[i].At.After(b.ReadAt) {
@@ -332,6 +369,10 @@ func (b *Buffer) MarkHighlightsRead() (time.Time, bool) {
 	// line; the reader has seen every highlight, so they go either way.
 	b.extraHighlights = 0
 	b.recount()
+	if b.Unread == 0 {
+		b.hotHighlights = 0
+	}
+	b.seenHighlights = b.hotHighlights
 	return b.ReadAt, true
 }
 

@@ -236,7 +236,7 @@ func (a *App) layoutSwitcher(gtx layout.Context) {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				ed := material.Editor(a.th, &s.ed, "Switch to buffer…")
-				ed.Font.Typeface = monoTypeface
+				ed.Font.Typeface = a.stack(monoTypeface)
 				ed.TextSize = 15
 				ed.Color, ed.HintColor, ed.SelectionColor = a.col.Fg, a.col.Muted, a.col.Lit
 				return layout.Inset{Bottom: 10}.Layout(gtx, ed.Layout)

@@ -50,7 +50,7 @@ func (a *app) startScriptsIn(dir string) {
 	a.scriptBusy = true
 	a.scriptIn <- func() {
 		a.scripts.LoadEnabled()
-		a.scriptResult(func() { a.scriptBusy = false; a.refreshStudio(); a.render() })
+		a.scriptResult(func() { a.scriptBusy = false; a.refreshScriptContext(); a.refreshStudio(); a.render() })
 	}
 }
 
@@ -104,12 +104,50 @@ func (a *app) scriptUIWorker() {
 	}
 }
 
+// scriptMemberInterval is how often render copies channel member lists into the
+// snapshot. Copying and sorting them on every frame makes large channels slow.
+// The desktop client refreshes about once a second too.
+const scriptMemberInterval = time.Second
+
 // refreshScriptContext publishes a read-only snapshot for script goroutines.
 // It runs on the UI goroutine; scripts never read UI state directly.
 func (a *app) refreshScriptContext() {
 	if a.scripts == nil {
 		return
 	}
+	a.scriptMembersAt = time.Now()
+	a.publishScriptContext(nil)
+}
+
+// refreshScriptContextOnRender is the refresh render does. It does nothing while
+// no script is loaded, so loading one has to call refreshScriptContext first.
+// Member lists younger than scriptMemberInterval are reused, and a deferred
+// refresh picks up the changes even if nothing renders again.
+func (a *app) refreshScriptContextOnRender() {
+	if a.scripts == nil || len(a.scripts.Scripts()) == 0 {
+		return
+	}
+	wait := scriptMemberInterval - time.Since(a.scriptMembersAt)
+	if wait <= 0 {
+		a.refreshScriptContext()
+		return
+	}
+	a.publishScriptContext(a.scriptCtx.Load())
+	if a.scriptMembersDue {
+		return
+	}
+	a.scriptMembersDue = true
+	time.AfterFunc(wait, func() {
+		a.scriptResult(func() {
+			a.scriptMembersDue = false
+			a.refreshScriptContext()
+		})
+	})
+}
+
+// publishScriptContext builds and stores the snapshot. Member lists are taken
+// from previous where it has the buffer, and copied from the roster otherwise.
+func (a *app) publishScriptContext(previous *script.Context) {
 	c := &script.Context{Ignores: append([]string(nil), a.visual.IgnoreRules...)}
 	if a.selected.n != nil && !isVirtual(a.selected) {
 		c.Selected = script.BufferRef{Network: a.selected.n.profile.Name, Name: a.selected.name}
@@ -129,8 +167,9 @@ func (a *app) refreshScriptContext() {
 				return relay.PickBuffer(name, ids)
 			}}
 		}
+		old := previous.Net(n.profile.ID)
 		for _, b := range n.state.Buffers {
-			info := a.scriptBufferInfo(n, b)
+			info := a.scriptBufferInfo(n, b, old)
 			if nc.Info == nil {
 				nc.Info = map[string]script.BufferInfo{}
 			}
@@ -163,10 +202,16 @@ func (a *app) refreshScriptContext() {
 const maxScriptMembers = 2000
 
 // scriptBufferInfo copies what scripts may read about one buffer.
-func (a *app) scriptBufferInfo(n *network, b *core.Buffer) script.BufferInfo {
+func (a *app) scriptBufferInfo(n *network, b *core.Buffer, old *script.NetContext) script.BufferInfo {
 	info := script.BufferInfo{Topic: b.Topic, Unread: b.Unread, Highlights: b.Highlights}
 	if n.irc == nil || b.Name == "Server" {
 		return info
+	}
+	if old != nil {
+		if cached, ok := old.Info[b.Name]; ok {
+			info.Members = cached.Members
+			return info
+		}
 	}
 	for _, m := range n.state.Roster.Members(b.Name) {
 		if len(info.Members) == maxScriptMembers {
@@ -330,7 +375,9 @@ func (h scriptHost) Join(network, channel, key string) {
 				return c.JoinKey(channel, key)
 			})
 		case n.relay != nil:
-			a.scriptRelayInput(n, strings.TrimSpace("/join "+channel+" "+key))
+			from := a.relayCommandBuffer(n)
+			a.reopenRelayChannels(n, from, channel)
+			a.scriptRelayInput(n, from, strings.TrimSpace("/join "+channel+" "+key))
 		}
 	})
 }
@@ -344,7 +391,7 @@ func (h scriptHost) Part(network, channel, reason string) {
 		case n.irc != nil:
 			a.scriptIRC(n, func(c *irc.Client) error { return c.Part(channel, reason) })
 		case n.relay != nil:
-			a.scriptRelayInput(n, strings.TrimSpace("/part "+channel+" "+reason), channel)
+			a.scriptRelayPart(n, channel, reason)
 		}
 	})
 }
@@ -360,7 +407,10 @@ func (h scriptHost) Query(network, nick string) {
 			n.state.Buffer(nick)
 			a.selectBuffer(selection{n, nick})
 		case n.relay != nil:
-			a.scriptRelayInput(n, "/query "+nick)
+			buffer := a.relayCommandBuffer(n)
+			if a.scriptRelayInput(n, buffer, "/query "+nick) {
+				a.showRelayQuery(n, serverOf(n.metadata[buffer]), nick)
+			}
 		}
 	})
 }
@@ -374,7 +424,7 @@ func (h scriptHost) Away(network, reason string) {
 		case n.irc != nil:
 			a.scriptIRC(n, func(c *irc.Client) error { return c.Away(reason) })
 		case n.relay != nil:
-			a.scriptRelayInput(n, strings.TrimSpace("/away "+reason))
+			a.scriptRelayInput(n, a.relayCommandBuffer(n), strings.TrimSpace("/away "+reason))
 		}
 	})
 }
@@ -404,19 +454,114 @@ func (a *app) scriptIRC(n *network, fn func(*irc.Client) error) {
 	}()
 }
 
-// scriptRelayInput sends a command line through a relay or Injected session.
-// The buffer is the first of buffers the session knows, or the server buffer.
-func (a *app) scriptRelayInput(n *network, text string, buffers ...string) {
-	var id relay.ID
-	ok := false
-	for _, name := range append(buffers, "Server") {
-		if id, ok = n.remote[name]; ok {
-			break
+// relayCommandBuffer is the buffer a script's /join, /query or /away runs in.
+// The buffer on screen decides which server, as it does for a typed command.
+// When that buffer has no server, the relay's only server is used. It is "" when
+// there is nothing to choose.
+func (a *app) relayCommandBuffer(n *network) string {
+	selected := ""
+	if a.selected.n == n && !isVirtual(a.selected) {
+		if _, ok := n.remote[a.selected.name]; ok {
+			selected = a.selected.name
 		}
 	}
-	if !ok {
-		a.scriptReport("", "no relay buffer to run "+strings.Fields(text)[0]+" in")
+	if serverOf(n.metadata[selected]) != "" {
+		return selected
+	}
+	servers := map[string]string{} // server to one of its buffers
+	for name := range n.remote {
+		meta := n.metadata[name]
+		id := serverOf(meta)
+		if id == "" {
+			continue
+		}
+		have, ok := servers[id]
+		if !ok || meta.Local["type"] == "server" || (n.metadata[have].Local["type"] != "server" && name < have) {
+			servers[id] = name
+		}
+	}
+	if len(servers) == 1 {
+		for _, name := range servers {
+			return name
+		}
+	}
+	return selected
+}
+
+// scriptRelayPart runs /part in the channel's own buffer. Scripts name channels
+// without their server, so when two servers have the channel the one on screen
+// wins.
+func (a *app) scriptRelayPart(n *network, channel, reason string) {
+	var found []string
+	for name := range n.remote {
+		if n.state.Roster.Same(name, channel) || n.state.Roster.Same(n.bufferLabel(name), channel) {
+			found = append(found, name)
+		}
+	}
+	if len(found) > 1 && a.selected.n == n {
+		server := serverOf(n.metadata[a.selected.name])
+		for _, name := range found {
+			if server != "" && serverOf(n.metadata[name]) == server {
+				found = []string{name}
+				break
+			}
+		}
+	}
+	switch {
+	case len(found) == 0:
+		a.scriptReport("", "no relay buffer for "+channel)
+	case len(found) > 1:
+		a.scriptReport("", "several servers have "+channel+"; select a buffer on the one to leave")
+	default:
+		// Injected only reads a channel argument that starts with # or &. The
+		// buffer already says which channel it is.
+		if core.IsInjectedBackend(n.profile.Backend) && !strings.ContainsAny(channel[:1], "#&") {
+			channel = ""
+		}
+		a.scriptRelayInput(n, found[0], strings.TrimSpace(strings.TrimSpace("/part "+channel)+" "+reason))
+	}
+}
+
+// queryWait is how long a script's /query waits for the relay to open the buffer.
+const queryWait = 10 * time.Second
+
+type awaitedQuery struct {
+	server, nick string
+	at           time.Time
+}
+
+// showRelayQuery switches to the conversation with nick, now if the relay
+// already has the buffer and otherwise when it arrives.
+func (a *app) showRelayQuery(n *network, server, nick string) {
+	n.awaited = &awaitedQuery{server, nick, time.Now()}
+	for name := range n.remote {
+		a.showAwaitedQuery(n, name)
+	}
+}
+
+func (a *app) showAwaitedQuery(n *network, name string) {
+	q := n.awaited
+	if q == nil || serverOf(n.metadata[name]) != q.server || !n.state.Roster.Same(n.bufferLabel(name), q.nick) {
 		return
+	}
+	n.awaited = nil
+	if time.Since(q.at) < queryWait {
+		a.reopenClosedBuffer(n, name)
+		a.selectBuffer(selection{n, name})
+	}
+}
+
+// scriptRelayInput sends a command line to a buffer of a relay or Injected
+// session. It reports whether the line was handed over.
+func (a *app) scriptRelayInput(n *network, buffer, text string) bool {
+	id, ok := n.remote[buffer]
+	if !ok {
+		a.scriptReport("", "no relay buffer to run "+strings.Fields(text)[0]+" in; select a buffer on the server")
+		return false
+	}
+	if err := core.BackendCommandError(n.profile.Backend, text); err != nil {
+		a.scriptReport("", err.Error())
+		return false
 	}
 	c, gen := n.relay, n.generation
 	go func() {
@@ -428,6 +573,7 @@ func (a *app) scriptRelayInput(n *network, text string, buffers ...string) {
 			})
 		}
 	}()
+	return true
 }
 
 func (h scriptHost) Print(text string) {
@@ -548,6 +694,7 @@ func (a *app) scriptCommand(text string) bool {
 	}
 	a.scriptRowsCache = a.scriptRows()
 	a.scriptBusy = true
+	a.refreshScriptContext() // a script reads it as soon as it loads
 	if verb == "view" && !a.classic() {
 		a.openScripts()
 	}

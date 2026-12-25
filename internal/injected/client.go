@@ -50,16 +50,26 @@ type Client struct {
 	lastseen     map[string]int64
 	readPending  map[string]bool // networks whose read markers haven't loaded yet
 	syncReady    bool
-	sequence     relay.ID
-	lineSequence relay.ID
-	api          *apiClient
-	otrMu        sync.Mutex
-	otrs         map[string]*otrState
-	privates     sync.Map          // buffer id to privateRef, readable without mu
-	ownPrefix    map[string]string // our nick!user@host per network, once seen
-	prefixAsked  map[string]bool   // networks where we already asked the server for it
-	otrSeen      map[string]time.Time
-	otrJoin      otr.Joiner
+	// listSkipped is set when a network list arrived before syncReady and was
+	// not applied.
+	listSkipped bool
+	// streamDown is set while there is no live stream. gaps holds, by buffer,
+	// where history stopped before a gap that has not loaded yet, filled the
+	// buffers already brought up to date since the last drop, and fillFailed
+	// is set while loading keeps failing.
+	streamDown, fillFailed bool
+	gaps                   map[relay.ID]int64
+	filled                 map[relay.ID]bool
+	sequence               relay.ID
+	lineSequence           relay.ID
+	api                    *apiClient
+	otrMu                  sync.Mutex
+	otrs                   map[string]*otrState
+	privates               sync.Map          // buffer id to privateRef, readable without mu
+	ownPrefix              map[string]string // our nick!user@host per network, once seen
+	prefixAsked            map[string]bool   // networks where we already asked the server for it
+	otrSeen                map[string]time.Time
+	otrJoin                otr.Joiner
 }
 type buffer struct {
 	memberModes    map[string]string

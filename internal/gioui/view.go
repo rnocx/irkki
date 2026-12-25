@@ -653,7 +653,7 @@ func (a *App) layoutMentions(gtx layout.Context) layout.Dimensions {
 			return layout.Center.Layout(gtx, a.sans(14, a.col.Muted, "No mentions yet.").Layout)
 		}
 		list := &a.mentionList
-		list.Axis, list.ScrollToEnd = layout.Vertical, false
+		list.Axis, list.ScrollToEnd = layout.Vertical, true
 		return material.List(a.th, list).Layout(gtx, len(a.mentions), func(gtx layout.Context, i int) layout.Dimensions {
 			m := a.mentions[i]
 			return a.layoutLine(gtx, m.entry, m.buffer, cols, nil)
@@ -909,7 +909,7 @@ func (a *App) layoutInput(gtx layout.Context) layout.Dimensions {
 								a.stop(&a.input)
 							}
 							ed := material.Editor(a.th, &a.input, a.inputHint())
-							ed.Font.Typeface = monoTypeface
+							ed.Font.Typeface = a.stack(monoTypeface)
 							ed.TextSize = unit.Sp(chatSize)
 							ed.Color = a.col.Fg
 							ed.HintColor = a.col.Muted

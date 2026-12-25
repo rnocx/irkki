@@ -56,7 +56,7 @@ func TestSubmitWhileOfflineKeepsTheDraft(t *testing.T) {
 		t.Errorf("flash = %q", a.flash)
 	}
 	for _, e := range n.State.Buffer("#irkki").Entries {
-		if e.Text == "<alex> typed while offline" {
+		if e.Text == "<rnocx> typed while offline" {
 			t.Error("nothing may be sent or echoed")
 		}
 	}
@@ -129,7 +129,7 @@ func TestHeldDraftIsSentOnlyFromTheReviewBar(t *testing.T) {
 	a.mgr.Unlock()
 	waitFor(t, a, "echo", func() bool {
 		for _, e := range n.State.Buffer("#irkki").Entries {
-			if e.Text == "<alex> held line" {
+			if e.Text == "<rnocx> held line" {
 				return true
 			}
 		}

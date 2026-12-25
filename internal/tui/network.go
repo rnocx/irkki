@@ -365,7 +365,9 @@ func (a *app) relayEvent(n *network, r relay.Response) {
 				}
 			}
 			for _, b := range n.state.Buffers {
-				b.SetCounts(unread[b.Name], highlights[b.Name])
+				if !locallyRead[b.Name] {
+					b.SetHotlist(unread[b.Name], highlights[b.Name])
+				}
 			}
 			for _, b := range n.state.Buffers {
 				if b.Unread == 0 && len(b.Entries) > 0 {
@@ -386,8 +388,16 @@ func (a *app) relayEvent(n *network, r relay.Response) {
 	case "buffer":
 		var b relay.Buffer
 		if json.Unmarshal(r.Body, &b) == nil {
+			// Our own join undoes a close, and so does a confirmed leave,
+			// so that the next join shows the channel.
+			if b.Local["joined"] != "" {
+				a.reopenClosedBuffer(n, b.Name)
+			}
 			if r.Event == "buffer_closed" {
 				name := n.ids[b.ID]
+				if b.Local["left"] != "" {
+					a.reopenClosedBuffer(n, name)
+				}
 				delete(n.ids, b.ID)
 				if n.scriptIDs != nil {
 					n.scriptIDs.Delete(b.ID)
@@ -483,8 +493,14 @@ func (a *app) relayBuffer(n *network, b relay.Buffer) {
 		a.updatePrompt()
 	}
 	buffer := n.state.Buffer(name)
+	a.showAwaitedQuery(n, name)
 	if b.Lines != nil {
 		// Merge replay snapshots by remote line ID; retain existing unread state.
+		var newest time.Time
+		if len(buffer.Entries) > 0 {
+			newest = buffer.Entries[len(buffer.Entries)-1].At
+		}
+		start := true
 		for _, line := range b.Lines {
 			if line.Displayed {
 				entry := relayEntryWithHighlights(line, false, n.ownNick(name), a.visual.HighlightKeywords)
@@ -495,7 +511,11 @@ func (a *app) relayBuffer(n *network, b relay.Buffer) {
 						entry.Unread = true
 					}
 				}
-				buffer.Add(entry)
+				// A snapshot that starts after everything held may have skipped lines.
+				if buffer.Add(entry) && start && !newest.IsZero() && entry.At.After(newest) {
+					buffer.Gap(entry.At)
+				}
+				start = false
 			}
 		}
 	}

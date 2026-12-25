@@ -303,7 +303,9 @@ func (h scriptHost) Join(network, channel, key string) {
 	a := h.a
 	go a.update(func() {
 		if n := a.scriptNetwork(network); n != nil {
-			n.Closed.Reopen(n.State.Roster, channel)
+			for _, name := range strings.Split(channel, ",") {
+				n.Reopen(name)
+			}
 			a.scriptDo(n, func(c session.Client) error { return c.JoinKey(channel, key) })
 		}
 	})
@@ -518,7 +520,8 @@ func (a *App) finishScriptInput(n *network, origin string, gen int, text string,
 }
 
 // scriptCommandLine runs a command a script registered. Script commands cannot
-// share a name with a built-in, so this never shadows one.
+// share a name with a registry command. /away is not in the registry, so a
+// script's /away replaces the built-in one.
 func (a *App) scriptCommandLine(n *network, name, args string) bool {
 	sc := &a.scripts
 	if sc.mgr == nil {

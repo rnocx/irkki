@@ -3,12 +3,22 @@ package crashlog
 import (
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"testing"
 )
 
 func TestPreviousReportIsKeptAndTruncated(t *testing.T) {
 	dir := t.TempDir()
+	// StartIn keeps crash.log open twice, once here and once in the runtime.
+	// Windows cannot remove the folder until both are closed.
+	t.Cleanup(func() {
+		_ = debug.SetCrashOutput(nil, debug.CrashOptions{})
+		if file != nil {
+			file.Close()
+			file = nil
+		}
+	})
 	path := filepath.Join(dir, "crash.log")
 	if err := os.WriteFile(path, []byte("goroutine 1 [running]:\nmain.boom()\n"), 0o600); err != nil {
 		t.Fatal(err)

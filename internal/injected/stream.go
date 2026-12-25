@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/rnocx/irkki/internal/irc"
@@ -51,6 +52,8 @@ type apiEvent struct {
 type streamState struct {
 	opened bool          // a stream has been established before
 	resync chan struct{} // asks the syncer to fill a gap
+	wake   chan struct{} // the computer was asleep
+	woke   bool          // the last stream was ended for that reason
 }
 
 func (c *Client) runAPI() {
@@ -67,7 +70,10 @@ func (c *Client) runAPI() {
 	if base <= 0 {
 		base = streamRetryBase
 	}
-	state := &streamState{resync: make(chan struct{}, 1)}
+	state := &streamState{resync: make(chan struct{}, 1), wake: make(chan struct{}, 1)}
+	watching, stopWatching := context.WithCancel(c.ctx)
+	defer stopWatching()
+	go c.watchWake(watching, state.wake)
 	failures := 0
 	for {
 		started := time.Now()
@@ -81,7 +87,7 @@ func (c *Client) runAPI() {
 			c.emitError(err)
 			return
 		}
-		if received && time.Since(started) >= streamHealthy {
+		if state.woke || received && time.Since(started) >= streamHealthy {
 			failures = 0
 		}
 		failures++
@@ -89,13 +95,25 @@ func (c *Client) runAPI() {
 			c.emitError(fmt.Errorf("Injected event stream failed: %w", err))
 			return
 		}
+		// Pooled connections have probably died with this one.
+		c.api.httpClient.CloseIdleConnections()
+		c.setStream(false)
 		if failures == 1 {
 			c.mu.Lock()
 			c.notice("", "Injected: live connection lost, reconnecting")
 			c.mu.Unlock()
 		}
-		if waitAPI(c.ctx, min(base<<(failures-1), streamRetryMax)) != nil {
+		delay := time.NewTimer(min(base<<(failures-1), streamRetryMax))
+		select {
+		case <-c.ctx.Done():
+			delay.Stop()
 			return
+		case <-state.wake:
+			// Asleep while waiting: start over and try at once.
+			delay.Stop()
+			failures = 0
+			c.api.httpClient.CloseIdleConnections()
+		case <-delay.C:
 		}
 	}
 }
@@ -113,7 +131,24 @@ func fatalStreamError(err error) bool {
 // whether the server sent anything on it.
 func (c *Client) readStream(state *streamState) (received bool, err error) {
 	ctx, cancel := context.WithCancel(c.ctx)
-	defer cancel()
+	// A suspend leaves a connection that looks open and delivers nothing.
+	state.woke = false
+	var woke atomic.Bool
+	waking := make(chan struct{})
+	go func() {
+		defer close(waking)
+		select {
+		case <-state.wake:
+			woke.Store(true)
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	defer func() {
+		cancel()
+		<-waking
+		state.woke = woke.Load()
+	}()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.api.base+"/api/v1/events?events="+url.QueryEscape(strings.Join(apiEvents, ",")), nil)
 	if err != nil {
 		return false, err
@@ -135,6 +170,7 @@ func (c *Client) readStream(state *streamState) (received bool, err error) {
 	// history loads, merging live and historical lines by their stable identity.
 	c.mu.Lock()
 	c.apiHydrating = true
+	c.streamDown = false
 	c.mu.Unlock()
 	if !state.opened {
 		state.opened = true
@@ -178,6 +214,8 @@ func (c *Client) readStream(state *streamState) (received bool, err error) {
 	}
 	err = scanner.Err()
 	switch {
+	case woke.Load():
+		err = errors.New("the computer was asleep")
 	case ctx.Err() != nil && c.ctx.Err() == nil:
 		// Only the watchdog cancels here. The cancelled read can end as a
 		// plain EOF as well as with an error.
@@ -280,6 +318,25 @@ func (c *Client) syncLoop(resync <-chan struct{}) {
 	}
 	list := time.NewTicker(every)
 	defer list.Stop()
+	base := c.api.retryBase
+	if base <= 0 {
+		base = fillRetryBase
+	}
+	var retry <-chan time.Time
+	wait := base
+	fill := func() {
+		retry = nil
+		ok := c.resync()
+		c.mu.Lock()
+		c.fillFailed = !ok
+		c.mu.Unlock()
+		if ok {
+			wait = base
+			return
+		}
+		retry = time.After(wait)
+		wait = min(2*wait, fillRetryMax)
+	}
 	for {
 		select {
 		case <-list.C:
@@ -292,8 +349,18 @@ func (c *Client) syncLoop(resync <-chan struct{}) {
 			c.mu.Lock()
 			c.apiHydrating = true
 			c.mu.Unlock()
-			c.resync()
+			c.markGaps()
+			fill()
 			c.finishSync()
+			if retry == nil {
+				c.reportSynced()
+			}
+		case <-retry:
+			// Live events are not held this time: the marks keep the gap.
+			fill()
+			if retry == nil {
+				c.reportSynced()
+			}
 		}
 	}
 }
@@ -314,8 +381,9 @@ func (c *Client) finishSync() {
 }
 
 // resync brings networks, channels, read markers and history up to date after
-// events were missed.
-func (c *Client) resync() {
+// events were missed. It returns false when something failed that is worth
+// asking for again.
+func (c *Client) resync() bool {
 	c.mu.Lock()
 	known := map[string]bool{}
 	for server := range c.servers {
@@ -325,9 +393,11 @@ func (c *Client) resync() {
 	networks, err := c.ListNetworks(c.ctx)
 	if err != nil {
 		c.mu.Lock()
-		c.notice("", "Injected: could not refresh networks: "+err.Error())
+		if !c.fillFailed {
+			c.notice("", "Injected: could not refresh networks: "+err.Error())
+		}
 		c.mu.Unlock()
-		return
+		return !retryable(err)
 	}
 	var existing []Network
 	listed := map[string]bool{}
@@ -347,10 +417,17 @@ func (c *Client) resync() {
 	}
 	c.queue(networksChanged())
 	c.mu.Unlock()
-	forEachParallel(c.ctx, apiNetworkWorkers, existing, c.resyncNetwork)
+	var failed atomic.Bool
+	forEachParallel(c.ctx, apiNetworkWorkers, existing, func(network Network) {
+		if !c.resyncNetwork(network) {
+			failed.Store(true)
+		}
+	})
+	return !failed.Load()
 }
 
-func (c *Client) resyncNetwork(network Network) {
+func (c *Client) resyncNetwork(network Network) bool {
+	var failed atomic.Bool
 	server := network.ID
 	c.mu.Lock()
 	c.handle("irc:event:connection-state", mustJSON(map[string]any{"serverId": server, "status": network.State.Status, "nickname": network.State.Nickname}))
@@ -366,6 +443,8 @@ func (c *Client) resyncNetwork(network Network) {
 	listed := false
 	if err := c.api.request(c.ctx, http.MethodGet, base+"/channels", nil, &channels); err == nil {
 		joined, listed = namedList(channels.Channels)
+	} else if retryable(err) {
+		failed.Store(true)
 	}
 	current := map[string]bool{}
 	for _, channel := range joined {
@@ -380,7 +459,9 @@ func (c *Client) resyncNetwork(network Network) {
 	var buffers struct {
 		Queries json.RawMessage `json:"queries"`
 	}
-	_ = c.api.request(c.ctx, http.MethodGet, base+"/buffers", nil, &buffers)
+	if err := c.api.request(c.ctx, http.MethodGet, base+"/buffers", nil, &buffers); retryable(err) {
+		failed.Store(true)
+	}
 
 	var open, private []relay.ID
 	since := map[relay.ID]int64{}
@@ -392,11 +473,14 @@ func (c *Client) resyncNetwork(network Network) {
 		// Channels left while we weren't listening. A disconnected network
 		// lists none, which says nothing about what to close.
 		if listed && network.State.Status == "connected" && b.wire.Local["type"] == "channel" && !current[fold(b.target)] {
-			c.remove(b)
+			c.removeLeft(b)
 			continue
 		}
-		// Taken now: live events will move latest past the gap.
-		since[id] = b.latest
+		// Reading it again would repeat its joins and parts.
+		if c.filled[id] {
+			continue
+		}
+		since[id] = c.gaps[id]
 		if b.wire.Local["type"] == "private" {
 			private = append(private, id)
 		} else {
@@ -413,27 +497,35 @@ func (c *Client) resyncNetwork(network Network) {
 		} else {
 			lazy = append(lazy, lazyHistory{id: id})
 		}
+		c.closeGap(id) // the background queue has it now
 	}
 	for _, id := range c.listQueries(server, stringList(buffers.Queries)) {
 		if _, known := since[id]; !known {
 			lazy = append(lazy, lazyHistory{id: id})
 		}
 	}
-	forEachParallel(c.ctx, apiHydrationWorkers, open, func(id relay.ID) { c.backfill(id, since[id]) })
+	forEachParallel(c.ctx, apiHydrationWorkers, open, func(id relay.ID) {
+		if err := c.backfill(id, since[id], false); retryable(err) {
+			failed.Store(true)
+		} else {
+			c.closeGap(id)
+		}
+	})
 	c.enqueueHistory(lazy...)
 	forEachParallel(c.ctx, apiHydrationWorkers, joined, func(channel namedEntry) { c.apiMembers(server, channel.name) })
+	return !failed.Load()
 }
 
 // backfillPages bounds how far back a reconnect reads in one buffer.
 const backfillPages = 5
 
 // backfill merges the history written since the newest line we hold.
-func (c *Client) backfill(id relay.ID, since int64) {
+func (c *Client) backfill(id relay.ID, since int64, quiet bool) error {
 	c.mu.Lock()
 	b := c.buffers[id]
 	if b == nil {
 		c.mu.Unlock()
-		return
+		return nil
 	}
 	server, target := b.server, b.target
 	c.mu.Unlock()
@@ -443,16 +535,18 @@ func (c *Client) backfill(id relay.ID, since int64) {
 		if err != nil {
 			if c.ctx.Err() == nil {
 				c.mu.Lock()
-				c.notice(server, "Injected: could not reload history for "+target+": "+err.Error())
+				if !c.fillFailed && !quiet {
+					c.notice(server, "Injected: could not reload history for "+target+": "+err.Error())
+				}
 				c.mu.Unlock()
 			}
-			return
+			return err
 		}
 		var oldest int64
 		c.mu.Lock()
 		if c.buffers[id] != b {
 			c.mu.Unlock()
-			return
+			return nil
 		}
 		for _, message := range messages {
 			at := number(message, "timestamp")
@@ -475,10 +569,11 @@ func (c *Client) backfill(id relay.ID, since int64) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.buffers[id] != b {
-		return
+		return nil
 	}
 	c.hotlist()
 	c.queue(wireResponse("buffer", id, c.snapshot(b), ""))
+	return nil
 }
 
 // fetchHistory reads one page of a buffer's history, newest page first.

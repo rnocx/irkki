@@ -345,7 +345,7 @@ func (n *Network) relayEntry(b relay.Buffer, line relay.Line, live bool) core.En
 	if !live {
 		unread = b.LastRead >= 0 && line.ID > b.LastRead && !own && kind == core.EventNone
 	}
-	e := core.Entry{ID: "relay:" + b.ID.String() + ":" + line.ID.String(), Text: text, At: at.Local(), Unread: unread, Highlight: highlight && unread, Kind: kind, Live: live}
+	e := core.Entry{ID: "relay:" + b.ID.String() + ":" + line.ID.String(), Text: text, At: at.Local(), Unread: unread, Highlight: highlight, Kind: kind, Live: live}
 	if core.IsInjectedBackend(n.relayBackend()) {
 		e.Lock = otr.LockFromLineTags(line.Tags)
 	}
@@ -381,10 +381,11 @@ func (n *Network) relayBuffer(b relay.Buffer, older bool) {
 		}
 		return
 	}
+	delete(rs.parked, b.ID)
 	if old, ok := rs.bindings[b.ID]; ok && old.net == group && old.target != target {
 		group.State.Buffer(old.target).Name = target
 		if c, ok := group.Client.(*relayClient); ok {
-			c.forget(old.target)
+			c.forget(old.target, b.ID)
 		}
 	}
 	if c, ok := group.Client.(*relayClient); ok {
@@ -419,9 +420,19 @@ func (n *Network) relayBuffer(b relay.Buffer, older bool) {
 		first = &e
 	}
 	group.applySavedRead(buf)
+	var newest time.Time
+	if len(buf.Entries) > 0 {
+		newest = buf.Entries[len(buf.Entries)-1].At
+	}
+	start := true
 	for _, line := range b.Lines {
 		if line.Displayed {
-			buf.Add(group.relayEntry(b, line, false))
+			e := group.relayEntry(b, line, false)
+			// A snapshot that starts after everything held may have skipped lines.
+			if buf.Add(e) && start && !newest.IsZero() && e.At.After(newest) {
+				buf.Gap(e.At)
+			}
+			start = false
 		}
 	}
 	if b.LastRead >= 0 {
@@ -465,6 +476,11 @@ func (n *Network) relayResponse(r relay.Response) {
 		return
 	}
 	switch r.Type {
+	case "sync-state":
+		var s injected.SyncState
+		if json.Unmarshal(r.Body, &s) == nil {
+			n.syncState(s.State)
+		}
 	case "network-state", "network-removed", "networks-changed", "networks-listed":
 		n.injectedResponse(r)
 	case "version":
@@ -491,6 +507,9 @@ func (n *Network) relayResponse(r relay.Response) {
 		var b relay.Buffer
 		if json.Unmarshal(r.Body, &b) == nil {
 			if r.Event == "buffer_closed" {
+				if b.Local["left"] != "" {
+					n.relayLeft(b)
+				}
 				n.relayClosed(b.ID)
 			} else {
 				if r.Event == "buffer_cleared" {
@@ -500,7 +519,18 @@ func (n *Network) relayResponse(r relay.Response) {
 						buf.SetCounts(0, 0)
 					}
 				}
+				var joined *Network
+				if b.Local["joined"] != "" {
+					// Our own join, made here or elsewhere, undoes a close.
+					if joined = n.relayGroup(b); joined != nil {
+						joined.Reopen(relayTarget(b))
+					}
+				}
 				n.relayBuffer(b, strings.HasPrefix(r.RequestID, "older:"))
+				// Only a join asked for here moves the window.
+				if joined != nil && joined.JoinFocus != "" && joined.State.Roster.Same(joined.JoinFocus, relayTarget(b)) && n.m.OnOwnJoin != nil {
+					n.m.OnOwnJoin(joined, relayTarget(b))
+				}
 			}
 		}
 	case "typing":
@@ -521,11 +551,17 @@ func (n *Network) relayResponse(r relay.Response) {
 		}
 		g := bd.net
 		if c, ok := g.Client.(*relayClient); ok && core.IsWeeChatBackend(n.relayBackend()) {
-			c.noteOTRLine(bd.target, line)
+			c.noteOTRLine(bd.buffer.ID, line)
 		}
 		entry := g.relayEntry(bd.buffer, line, true)
 		buf := g.State.Buffer(bd.target)
 		if r.Event == "buffer_line_data_changed" {
+			// A changed line that was already read stays read.
+			for _, old := range buf.Entries {
+				if old.ID == entry.ID {
+					entry.Unread = entry.Unread && old.Unread
+				}
+			}
 			if buf.Replace(entry.ID, entry) {
 				break
 			}
@@ -561,7 +597,7 @@ func (n *Network) relayResponse(r relay.Response) {
 				continue
 			}
 			c := counts[id]
-			bd.net.State.Buffer(bd.target).SetCounts(c[0], c[1])
+			bd.net.State.Buffer(bd.target).SetHotlist(c[0], c[1])
 		}
 	case "nick", "nick_group":
 		n.refreshRelayBuffer(r.BufferID)
@@ -576,11 +612,12 @@ func (n *Network) relayResponse(r relay.Response) {
 
 // unpark binds a backend buffer that was held back because the user had closed
 // it, now that they opened it again. Without this the buffer stays unbound, and
-// anything keyed by it, OTR among them, can't find the conversation.
-func (n *Network) unpark(name string) {
+// anything keyed by it, OTR among them, can't find the conversation. It reports
+// whether there was one.
+func (n *Network) unpark(name string) (found bool) {
 	rs := n.relayS
 	if rs == nil {
-		return
+		return false
 	}
 	for id, b := range rs.parked {
 		target := relayTarget(b)
@@ -591,6 +628,58 @@ func (n *Network) unpark(name string) {
 		if n.State.Roster.Same(target, name) && n.relayGroup(b) == n {
 			delete(rs.parked, id)
 			n.relayBuffer(b, false)
+			// Nothing said while it was held is in that copy.
+			n.reloadRelayBuffer(b.ID)
+			found = true
+		}
+	}
+	return found
+}
+
+// reloadRelayBuffer reads a buffer again, lines included.
+func (n *Network) reloadRelayBuffer(id relay.ID) {
+	rs := n.relayS
+	// Injected answers zero from memory, where WeeChat needs a line count.
+	count := 0
+	if core.IsWeeChatBackend(n.relayBackend()) {
+		count = 100
+	}
+	gen, session := n.Gen, rs.session
+	go func() {
+		response, err := session.Fetch(id, count)
+		n.m.Update(func() {
+			if _, bound := rs.bindings[id]; err != nil || !bound || n.Gen != gen || n.relayS != rs {
+				return
+			}
+			var b relay.Buffer
+			if json.Unmarshal(response.Body, &b) == nil {
+				n.relayBuffer(b, false)
+			}
+		})
+	}()
+}
+
+// relayLeft forgets that a channel was closed once the backend confirms the
+// account is no longer in it, so that joining it again shows it.
+func (n *Network) relayLeft(b relay.Buffer) {
+	g, target := n.relayGroup(b), relayTarget(b)
+	if g != nil && IsChannel(target) && g.Closed.Reopen(g.State.Roster, target) {
+		g.Profile.ClosedBuffers = g.Closed
+		g.saveLater()
+	}
+}
+
+// syncState says in the status of an account and its networks whether the
+// live connection is up and the gap behind it filled.
+func (n *Network) syncState(state string) {
+	word := "Connected"
+	if state == injected.SyncReconnecting {
+		word = "Reconnecting"
+	}
+	n.Status = word + " · " + n.Label()
+	for _, c := range n.m.Children(n) {
+		if c.relayS == n.relayS {
+			c.Status = word + " · " + c.Label()
 		}
 	}
 }
@@ -611,7 +700,8 @@ func (n *Network) relayClosed(id relay.ID) {
 		}
 	}
 	if c, ok := g.Client.(*relayClient); ok {
-		c.forget(bd.target)
+		c.forget(bd.target, id)
+		c.dropOTR(id)
 	}
 	delete(rs.bindings, id)
 	rs.names.Delete(id)
@@ -633,7 +723,8 @@ func (n *Network) refreshRelayBuffer(id relay.ID) {
 				return
 			}
 			delete(rs.refresh, id)
-			if err == nil {
+			// The buffer may have closed while this was on its way.
+			if _, bound := rs.bindings[id]; err == nil && bound {
 				var b relay.Buffer
 				if json.Unmarshal(response.Body, &b) == nil {
 					b.Lines = nil
@@ -671,8 +762,10 @@ type relayClient struct {
 	owns    bool
 	deliver func(relay.Response)
 	// otrSeen is the state of each WeeChat OTR session, as the plugin's own
-	// lines last reported it. Guarded by mu.
-	otrSeen map[string]otr.Lock
+	// lines last reported it. It is keyed by buffer ID, so a renamed buffer
+	// keeps its state and a new buffer under an old name starts without one.
+	// Guarded by mu.
+	otrSeen map[relay.ID]otr.Lock
 }
 
 func (c *relayClient) bind(target string, b relay.Buffer) {
@@ -680,10 +773,14 @@ func (c *relayClient) bind(target string, b relay.Buffer) {
 	defer c.mu.Unlock()
 	c.buffers[target] = b
 }
-func (c *relayClient) forget(target string) {
+
+// forget unbinds target, unless another buffer has taken the name since.
+func (c *relayClient) forget(target string, id relay.ID) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	delete(c.buffers, target)
+	if c.buffers[target].ID == id {
+		delete(c.buffers, target)
+	}
 }
 func (c *relayClient) buffer(target string) (relay.Buffer, bool) {
 	c.mu.RLock()
@@ -793,6 +890,9 @@ func (c *relayClient) Typing(target, state string) error {
 	return typer.Typing(b.ID, state)
 }
 func (c *relayClient) ReadCommand() string { return "relay-read" }
+
+// readsWholeBuffer reports that any read marker clears the whole buffer.
+func (c *relayClient) readsWholeBuffer() bool { return !relay.ReadsPosition(c.session) }
 func (c *relayClient) ReadMarker(target string, at time.Time) error {
 	if at.IsZero() {
 		return nil

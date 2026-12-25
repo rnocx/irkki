@@ -22,10 +22,23 @@ import (
 // recHost records what scripts show, since no UI loop runs in tests.
 type recHost struct {
 	scriptHost
+
+	mu    sync.Mutex
 	notes []string
 }
 
-func (h *recHost) Notify(text string) { h.notes = append(h.notes, text) }
+// Notify runs on a script goroutine, so tests read the notes through shown.
+func (h *recHost) Notify(text string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.notes = append(h.notes, text)
+}
+
+func (h *recHost) shown() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return append([]string(nil), h.notes...)
+}
 
 func scriptFixture(t *testing.T, files map[string]string, names ...string) (*app, *network) {
 	t.Helper()
@@ -156,7 +169,7 @@ end)`}, "f")
 	if _, drop := a.filterIRC("n", live("bob", "#go", "me: hi")); !drop {
 		t.Error("not dropped")
 	}
-	if got := host.notes[0]; got != "Network|#go|bob|false|true|false" {
+	if got := host.shown()[0]; got != "Network|#go|bob|false|true|false" {
 		t.Errorf("fields = %q", got)
 	}
 	// Your own echo cannot be hidden.
@@ -165,7 +178,7 @@ end)`}, "f")
 	}
 	// A private message to me is filed under the sender and counts as a highlight.
 	a.filterIRC("n", live("bob", "me", "psst"))
-	if got := host.notes[len(host.notes)-1]; got != "Network|bob|bob|false|true|false" {
+	if got := host.shown()[len(host.shown())-1]; got != "Network|bob|bob|false|true|false" {
 		t.Errorf("private message fields = %q", got)
 	}
 	// CTCP requests other than ACTION never reach scripts.
@@ -357,8 +370,8 @@ func TestScriptCommandRunsThroughSend(t *testing.T) {
 		t.Fatalf("queued %d jobs", len(a.scriptIn))
 	}
 	(<-a.scriptIn)()
-	if len(host.notes) != 1 || host.notes[0] != "away:lunch time:Network:#go" {
-		t.Fatalf("notes = %q", host.notes)
+	if len(host.shown()) != 1 || host.shown()[0] != "away:lunch time:Network:#go" {
+		t.Fatalf("notes = %q", host.shown())
 	}
 }
 
@@ -687,8 +700,8 @@ end)`}, "f")
 	if drop || got.Message != "bar fighters" || got.Prefix != "\x1b[95mbob\x1b[m" || got.ID != 7 {
 		t.Errorf("rewrite: %+v %v", got, drop)
 	}
-	if host.notes[0] != "Network|libera.#go|bob|false|false|buy spam" {
-		t.Errorf("fields = %q", host.notes[0])
+	if host.shown()[0] != "Network|libera.#go|bob|false|false|buy spam" {
+		t.Errorf("fields = %q", host.shown()[0])
 	}
 	// Injected style: only a nick tag, and actions carry the nick in the text.
 	r, drop = a.filterRelay("n", ids, relayLine(t, 1, "*", "bob waves foo", 0, "nick_bob"))
@@ -696,7 +709,7 @@ end)`}, "f")
 	if drop || got.Message != "bob waves bar" {
 		t.Errorf("action rewrite: %q %v", got.Message, drop)
 	}
-	n := len(host.notes)
+	n := len(host.shown())
 	// Not offered: old lines, events, unknown buffers, other event names.
 	for name, resp := range map[string]relay.Response{
 		"old":     chat("foo", 5*time.Minute, "irc_privmsg", "nick_bob"),
@@ -713,15 +726,15 @@ end)`}, "f")
 	if _, drop := a.filterRelay("n", ids, other); drop {
 		t.Error("changed-line event filtered")
 	}
-	if len(host.notes) != n {
-		t.Errorf("scripts saw %d extra lines", len(host.notes)-n)
+	if len(host.shown()) != n {
+		t.Errorf("scripts saw %d extra lines", len(host.shown())-n)
 	}
 	// Your own line is shown but never hidden.
 	if _, drop := a.filterRelay("n", ids, chat("spam", 0, "irc_privmsg", "nick_me", "self_msg")); drop {
 		t.Error("own line hidden")
 	}
-	if !strings.HasSuffix(host.notes[len(host.notes)-1], "|true|false|spam") {
-		t.Errorf("own line: %q", host.notes[len(host.notes)-1])
+	if !strings.HasSuffix(host.shown()[len(host.shown())-1], "|true|false|spam") {
+		t.Errorf("own line: %q", host.shown()[len(host.shown())-1])
 	}
 }
 
@@ -1005,10 +1018,48 @@ irkki.on("mode", function(ev) irkki.notify("mode " .. ev.modes) end)`}, "e")
 	}
 	host := a.scripts.Host.(*recHost)
 	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) && len(host.notes) < 3 {
+	for time.Now().Before(deadline) && len(host.shown()) < 3 {
 		time.Sleep(10 * time.Millisecond)
 	}
-	if got := strings.Join(host.notes, "|"); got != "topic new|kick bob|mode +o" {
+	if got := strings.Join(host.shown(), "|"); got != "topic new|kick bob|mode +o" {
 		t.Fatalf("notes = %q", got)
+	}
+}
+
+// render runs on every event, so it must not copy every member list each time,
+// and it must not leave the snapshot stale when the events stop.
+func TestRenderThrottlesScriptMemberLists(t *testing.T) {
+	a, n := scriptFixture(t, map[string]string{"e.lua": `irkki.notify("loaded")`})
+	members := func() int { return len(a.scriptCtx.Load().Net(n.profile.ID).Info["#go"].Members) }
+	n.irc = &irc.Client{}
+	a.refreshScriptContext()
+
+	// With nothing loaded there is nobody to read it.
+	published := a.scriptCtx.Load()
+	a.render()
+	if a.scriptCtx.Load() != published {
+		t.Fatal("render rebuilt the snapshot with no script loaded")
+	}
+
+	if err := a.scripts.Load("e"); err != nil {
+		t.Fatal(err)
+	}
+	n.state.Roster.ReplaceMembers("#go", []irc.Member{{Nick: "bob"}})
+	a.selected = selection{n, "Server"}
+	a.render()
+	if got := a.scriptCtx.Load().Selected.Name; got != "Server" {
+		t.Errorf("selected buffer %q, want it current", got)
+	}
+	if members() != 0 {
+		t.Errorf("member list copied again at once: %d", members())
+	}
+	select {
+	case fn := <-a.scriptUI:
+		fn()
+	case <-time.After(3 * time.Second):
+		t.Fatal("no deferred refresh")
+	}
+	if members() != 1 {
+		t.Errorf("deferred refresh left %d members", members())
 	}
 }

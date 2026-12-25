@@ -71,7 +71,7 @@ func TestSojuNetworkDialogs(t *testing.T) {
 
 	a.openUpstreamEditor(soju, "3")
 	rows := a.dlg.rows
-	if rows[1].ed.Text() != "irc.rizon.net" || rows[2].ed.Text() != "6667" || rows[3].check.Value || rows[4].ed.Text() != "alex_" || rows[7].ed.Text() != "" {
+	if rows[1].ed.Text() != "irc.rizon.net" || rows[2].ed.Text() != "6667" || rows[3].check.Value || rows[4].ed.Text() != "rnocx_" || rows[7].ed.Text() != "" {
 		t.Error("editor not filled from the bouncer's attributes")
 	}
 	a.closeDialog()

@@ -143,6 +143,9 @@ func (a *app) applyVisual() {
 	a.themePrimitive(a.pages)
 	boxes := []*tview.Box{a.tree.Box, a.chat.Box, a.nicks.Box, a.status.Box, a.connectionBanner.Box, a.input.Box}
 	if a.splitChat != nil {
+		// Theme the whole view: it is outside the layout until a split
+		// opens, so the walk over the pages above does not reach it.
+		a.themePrimitive(a.splitChat)
 		boxes = append(boxes, a.splitChat.Box)
 	}
 	for _, box := range boxes {

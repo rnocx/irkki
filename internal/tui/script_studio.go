@@ -261,8 +261,12 @@ func (a *app) studioJob(work func() func()) {
 	}
 	a.scriptRowsCache = a.scriptRows()
 	a.scriptBusy = true
+	a.refreshScriptContext() // a script reads it as soon as it loads
 	select {
-	case a.scriptIn <- func() { done := work(); a.scriptResult(func() { a.scriptBusy = false; done() }) }:
+	case a.scriptIn <- func() {
+		done := work()
+		a.scriptResult(func() { a.scriptBusy = false; a.refreshScriptContext(); done() })
+	}:
 	default:
 		a.scriptBusy = false
 		a.message("Script queue full")

@@ -48,6 +48,7 @@ func Run(opts Options) error {
 	if err != nil {
 		return err
 	}
+	a.useSystemFonts()
 	done := make(chan error, 1)
 	go func() {
 		err := a.loop()
@@ -220,6 +221,7 @@ func (a *App) frame(gtx layout.Context) layout.Dimensions {
 		a.copyBuffer(gtx)
 	}
 	a.keepSelectionListed()
+	a.viewMentions()
 	a.noteOutages()
 	a.pasteEvents(gtx)
 	a.scriptTick()

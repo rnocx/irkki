@@ -295,7 +295,13 @@ func (n *Network) CloseBuffer(name string) {
 	}
 	if IsChannel(name) && n.Client != nil && n.Ready {
 		c := n.Client
-		go func() { _ = c.Part(name, "") }()
+		go func() {
+			if err := c.Part(name, ""); err != nil {
+				n.m.Update(func() {
+					n.Notice("Server", "Could not leave "+name+", so you are still in it. /join "+name+" shows it again. "+err.Error())
+				})
+			}
+		}()
 	}
 	if n.IRC != nil && !IsChannel(name) {
 		n.monitor(name, false)
@@ -305,13 +311,15 @@ func (n *Network) CloseBuffer(name string) {
 	n.saveLater()
 }
 
-// Reopen undoes CloseBuffer for a buffer the user opens again.
-func (n *Network) Reopen(name string) {
+// Reopen undoes CloseBuffer for a buffer the user opens again. It reports
+// whether that brought back a buffer the backend already had.
+func (n *Network) Reopen(name string) bool {
 	if n.Closed.Reopen(n.State.Roster, name) {
 		n.Profile.ClosedBuffers = n.Closed
 		n.saveLater()
-		n.unpark(name)
 	}
+	// The mark can be gone while the buffer is still held back.
+	return n.unpark(name)
 }
 
 // Open creates a conversation buffer (a query) and starts watching its peer.
@@ -356,4 +364,51 @@ func (n *Network) Members(channel string) []string {
 	}
 	sortBySpoke(nicks, func(s string) time.Time { return n.LastSpoke[n.Fold(s)] })
 	return nicks
+}
+
+// InChannel finds an open channel of an Injected network and returns its name
+// as the network spells it. Injected drops a channel's buffer once the account
+// leaves, so an open one is a channel the account is in.
+func (n *Network) InChannel(channel string) (string, bool) {
+	c, ok := n.Client.(*relayClient)
+	if !ok || !core.IsInjectedBackend(n.relayBackend()) || n.Closed.Has(n.State.Roster, channel) {
+		return "", false
+	}
+	for _, b := range n.State.Buffers {
+		if n.State.Roster.Same(b.Name, channel) {
+			_, bound := c.buffer(b.Name)
+			return b.Name, bound
+		}
+	}
+	return "", false
+}
+
+// joinWait is how long an accepted join may take to show its channel.
+const joinWait = 15 * time.Second
+
+// ConfirmJoin says so in buffer when a join that was accepted has not brought
+// up its channel after a while. Injected answers before the IRC server does, so
+// a refused join is otherwise silent. It does nothing on other backends, and
+// must be called without the Manager lock.
+func (n *Network) ConfirmJoin(buffer, channel string) {
+	n.m.Update(func() {
+		if !IsChannel(channel) || !core.IsInjectedBackend(n.relayBackend()) {
+			return
+		}
+		gen, wait := n.Gen, n.m.JoinWait
+		if wait <= 0 {
+			wait = joinWait
+		}
+		time.AfterFunc(wait, func() {
+			n.m.Update(func() {
+				if _, in := n.InChannel(channel); in || n.Gen != gen {
+					return
+				}
+				if n.State.Roster.Same(n.JoinFocus, channel) {
+					n.JoinFocus = ""
+				}
+				n.Notice(buffer, channel+" has not appeared. The server may have refused the join; look in the Server buffer.")
+			})
+		})
+	})
 }

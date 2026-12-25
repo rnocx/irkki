@@ -63,11 +63,22 @@ func (weechatOTR) TrustOnly() bool { return true }
 func (o weechatOTR) OTRSession(peer string) (otr.Lock, bool) {
 	o.c.mu.RLock()
 	defer o.c.mu.RUnlock()
-	if l, ok := o.c.otrSeen[foldNick(peer)]; ok {
+	b, ok := o.c.buffers[peer]
+	if !ok {
+		for name, other := range o.c.buffers {
+			if strings.EqualFold(name, peer) {
+				b, ok = other, true
+				break
+			}
+		}
+	}
+	if !ok {
+		return otr.LockNone, false
+	}
+	if l, seen := o.c.otrSeen[b.ID]; seen {
 		return l, true
 	}
-	b, ok := o.c.buffers[peer]
-	if !ok || b.Local["otr_encrypted"] == "" {
+	if b.Local["otr_encrypted"] == "" {
 		return otr.LockNone, false
 	}
 	return lockFromLocals(b.Local), true
@@ -86,8 +97,6 @@ func lockFromLocals(local map[string]string) otr.Lock {
 	return otr.LockUnverified
 }
 
-func foldNick(s string) string { return strings.ToLower(s) }
-
 func (c *relayClient) has(target string) bool {
 	_, ok := c.buffer(target)
 	return ok
@@ -96,7 +105,7 @@ func (c *relayClient) has(target string) bool {
 // noteOTRLine follows a session by what the plugin prints in the private
 // buffer. The wording is the plugin's English text, so a WeeChat running in
 // another language falls back to the buffer variables.
-func (c *relayClient) noteOTRLine(target string, line relay.Line) {
+func (c *relayClient) noteOTRLine(id relay.ID, line relay.Line) {
 	if strings.TrimSpace(appearance.Plain(line.Prefix)) != "=otr=" {
 		return
 	}
@@ -123,7 +132,14 @@ func (c *relayClient) noteOTRLine(target string, line relay.Line) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.otrSeen == nil {
-		c.otrSeen = map[string]otr.Lock{}
+		c.otrSeen = map[relay.ID]otr.Lock{}
 	}
-	c.otrSeen[foldNick(target)] = l
+	c.otrSeen[id] = l
+}
+
+// dropOTR forgets the session of a buffer the relay closed.
+func (c *relayClient) dropOTR(id relay.ID) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.otrSeen, id)
 }

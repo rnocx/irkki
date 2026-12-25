@@ -1,7 +1,12 @@
 package command
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -35,9 +40,9 @@ func TestHelpAndNamesFollowFrontend(t *testing.T) {
 	if !strings.Contains(tui, "/upload") || strings.Contains(gui, "/upload") {
 		t.Fatal("/upload is TUI-only")
 	}
-	for _, n := range Names(false) {
-		if n == "/theme" {
-			t.Fatal("/theme is TUI-only")
+	for _, n := range []string{"/connect", "/disconnect", "/theme", "/vault"} {
+		if !strings.Contains(gui, n) {
+			t.Fatal(n + " is in both frontends")
 		}
 	}
 	if s, ok := Lookup("/SETTINGS"); !ok || s.Name != "/settings" {
@@ -117,5 +122,48 @@ func TestEveryCommandHasAHelpGroup(t *testing.T) {
 	}
 	if _, ok := Detail("/nope"); ok {
 		t.Fatal("unknown command described")
+	}
+}
+
+// The desktop client's /help and completion come from the registry, so the
+// commands its switch handles have to be the ones flagged GUI. The source is
+// read here because that package only builds with cgo and without the ci tag.
+func TestDesktopSwitchMatchesRegistry(t *testing.T) {
+	file, err := parser.ParseFile(token.NewFileSet(), "../gioui/commands.go", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var handled []string
+	for _, d := range file.Decls {
+		fn, ok := d.(*ast.FuncDecl)
+		if !ok || fn.Name.Name != "runCommand" {
+			continue
+		}
+		ast.Inspect(fn, func(n ast.Node) bool {
+			c, ok := n.(*ast.CaseClause)
+			if !ok {
+				return true
+			}
+			for _, e := range c.List {
+				if lit, ok := e.(*ast.BasicLit); ok && lit.Kind == token.STRING {
+					if name, _ := strconv.Unquote(lit.Value); strings.HasPrefix(name, "/") {
+						handled = append(handled, name)
+					}
+				}
+			}
+			return true
+		})
+	}
+	listed := Names(false)
+	for _, name := range handled {
+		// /away stays out so that scripts can register it.
+		if name != "/away" && !slices.Contains(listed, name) {
+			t.Errorf("the desktop client handles %s, which is not flagged GUI", name)
+		}
+	}
+	for _, name := range listed {
+		if !slices.Contains(handled, name) {
+			t.Errorf("%s is flagged GUI, but the desktop client has no case for it", name)
+		}
 	}
 }

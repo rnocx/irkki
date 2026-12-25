@@ -81,7 +81,7 @@ func TestConnListGroupsAndFilters(t *testing.T) {
 		"soj":        "Home soju",
 		"oftc.net":   "OFTC",
 		"weechat":    "WeeChat relay",
-		"alex libe":  "Libera",
+		"rnocx libe": "Libera",
 		"LIBERA":     "Libera",
 		"nothinghit": "",
 	} {

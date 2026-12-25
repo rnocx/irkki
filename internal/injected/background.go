@@ -24,6 +24,8 @@ type lazyHistory struct {
 	// since is set to fill the gap after a reconnect in a conversation that
 	// already has its history.
 	since int64
+	// wait is how long the last failed attempt at that gap was put off.
+	wait time.Duration
 }
 
 type backgroundQueue struct {
@@ -37,9 +39,13 @@ func (c *Client) enqueueHistory(items ...lazyHistory) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	for _, item := range items {
-		// An item already waiting keeps its earlier gap.
-		if !slices.ContainsFunc(q.items, func(old lazyHistory) bool { return old.id == item.id }) {
+		// An item already waiting keeps the earlier gap.
+		i := slices.IndexFunc(q.items, func(old lazyHistory) bool { return old.id == item.id })
+		switch {
+		case i < 0:
 			q.items = append(q.items, item)
+		case item.since > 0 && item.since < q.items[i].since:
+			q.items[i].since = item.since
 		}
 	}
 	if !q.running && len(q.items) > 0 {
@@ -86,7 +92,9 @@ func (c *Client) loadLazy(item lazyHistory) {
 		return // closed meanwhile
 	}
 	if item.since > 0 {
-		c.backfill(item.id, item.since)
+		if retryable(c.backfill(item.id, item.since, item.wait > 0)) {
+			c.retryLazy(item)
+		}
 		return
 	}
 	if c.historyLoaded(item.id) {
@@ -149,4 +157,18 @@ func (c *Client) listQueries(server string, queries []string) []relay.ID {
 	}
 	c.mu.Unlock()
 	return opened
+}
+
+// retryLazy queues a gap that failed to load again, after a while.
+func (c *Client) retryLazy(item lazyHistory) {
+	base := c.api.retryBase
+	if base <= 0 {
+		base = fillRetryBase
+	}
+	item.wait = max(base, min(2*item.wait, fillRetryMax))
+	time.AfterFunc(item.wait, func() {
+		if c.ctx.Err() == nil {
+			c.enqueueHistory(item)
+		}
+	})
 }

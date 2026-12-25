@@ -358,7 +358,9 @@ func (a *app) syncRead(n *network, b *core.Buffer) {
 	if n.irc != nil && canSyncIRCRead(n, b.Name) && n.irc.ReadCommand() != "" {
 		client, target := n.irc, b.Name
 		send = func() error { return client.ReadMarker(target, at) }
-	} else if n.relay != nil {
+	} else if n.relay != nil && (b.Unread == 0 || relay.ReadsPosition(n.relay)) {
+		// WeeChat can only clear a whole buffer, so a partial read waits until
+		// the buffer is opened.
 		if id, ok := n.remote[b.Name]; ok {
 			client := n.relay
 			send = func() error { return relay.ReadAt(client, id, at) }
@@ -457,9 +459,14 @@ func (a *app) closeBuffer() {
 		a.closeNetwork(n)
 		return
 	}
+	// Injected says when a channel has been left, which can be before the
+	// close request returns. The mark must not be set again after that.
+	leaving := n.relay != nil && core.IsInjectedBackend(n.profile.Backend) && n.metadata[name].Local["type"] == "channel"
 	remove := func() {
-		n.closed = n.closed.Close(n.state.Roster, name)
-		n.profile.ClosedBuffers = n.closed
+		if _, open := n.remote[name]; open || !leaving {
+			n.closed = n.closed.Close(n.state.Roster, name)
+			n.profile.ClosedBuffers = n.closed
+		}
 		channels := []string{}
 		for _, channel := range n.profile.Channels {
 			if !n.state.Roster.Same(channel, name) {
@@ -821,6 +828,20 @@ func (a *app) reopenClosedBuffer(n *network, target string) {
 	if n.closed.Reopen(n.state.Roster, target) {
 		n.profile.ClosedBuffers = n.closed
 		a.saveSettings()
+	}
+}
+
+// reopenRelayChannels undoes a close before a relay join. A relay's buffers go
+// by their own names, so they are matched on the channel and on the server of
+// from, the buffer the join is typed in.
+func (a *app) reopenRelayChannels(n *network, from, channels string) {
+	server := n.metadata[from].Local["server"]
+	for _, channel := range strings.Split(channels, ",") {
+		for name, b := range n.metadata {
+			if b.Local["server"] == server && n.state.Roster.Same(b.Local["channel"], channel) {
+				a.reopenClosedBuffer(n, name)
+			}
+		}
 	}
 }
 

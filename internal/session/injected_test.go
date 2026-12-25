@@ -29,6 +29,8 @@ type injectedFake struct {
 	// forbid makes every change answer 403 insufficient_scope.
 	forbid bool
 	events []chan string
+	// hold, when set, keeps network 2's history from loading until it closes.
+	hold chan struct{}
 }
 
 func fakeNetwork(id, name string) map[string]any {
@@ -70,6 +72,13 @@ func (f *injectedFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			case <-r.Context().Done():
 				return
 			}
+		}
+	}
+	if f.hold != nil && path == "/networks/2/messages" {
+		select {
+		case <-f.hold:
+		case <-r.Context().Done():
+			return
 		}
 	}
 	var body map[string]any
@@ -146,10 +155,16 @@ func locked(t *testing.T, m *Manager, what string, ok func() bool) {
 
 func connectInjected(t *testing.T, scopes ...string) (*Manager, *Network, *injectedFake) {
 	t.Helper()
+	return connectFake(t, &injectedFake{scopes: scopes})
+}
+
+// connectFake is connectInjected for a fake the test has set up first.
+func connectFake(t *testing.T, f *injectedFake) (*Manager, *Network, *injectedFake) {
+	t.Helper()
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
 	t.Setenv("XDG_CONFIG_HOME", dir)
-	f := &injectedFake{scopes: scopes, nets: []map[string]any{fakeNetwork("1", "Libera"), fakeNetwork("2", "OFTC")}}
+	f.nets = []map[string]any{fakeNetwork("1", "Libera"), fakeNetwork("2", "OFTC")}
 	srv := httptest.NewServer(f)
 	m := NewManager()
 	m.Lock()
@@ -461,6 +476,20 @@ func TestInjectedWebsiteChanges(t *testing.T) {
 		g := m.Network("i1/relay/id:1")
 		return g.Ready && m.Network("i1/relay/id:2") == nil && len(m.Children(n)) == 1
 	})
+}
+
+// A list read while the account is still loading cannot be applied yet. It has
+// to be applied once loading ends, not at the next periodic read.
+func TestInjectedListReadDuringFirstSync(t *testing.T) {
+	m, n, f := connectFake(t, &injectedFake{scopes: []string{"read", "send", "manage"}, hold: make(chan struct{})})
+	release := sync.OnceFunc(func() { close(f.hold) })
+	defer release()
+	f.website(func() { f.nets = append(f.nets, fakeNetwork("5", "Rizon")) })
+	if err := run(t, m, n.RefreshInjected); err != nil {
+		t.Fatal(err)
+	}
+	release()
+	locked(t, m, "added group", func() bool { return m.Network("i1/relay/id:5") != nil })
 }
 
 func TestInjectedUpstreamStatus(t *testing.T) {

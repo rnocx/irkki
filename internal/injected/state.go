@@ -317,6 +317,14 @@ func (c *Client) remove(b *buffer) {
 	c.queue(wireResponse("buffer", b.wire.ID, b.wire, "buffer_closed"))
 }
 
+// removeLeft drops a channel the server says the account is no longer in, and
+// marks the event so a frontend can tell that from any other close. The caller
+// holds c.mu.
+func (c *Client) removeLeft(b *buffer) {
+	b.wire.Local["left"] = "1"
+	c.remove(b)
+}
+
 // deliverMessage turns a live message event into a line. The caller holds c.mu.
 func (c *Client) deliverMessage(b *buffer, v map[string]json.RawMessage) {
 	if line, added := c.line(b, v, false); added {
@@ -410,7 +418,7 @@ func (c *Client) handle(name string, raw json.RawMessage) {
 		}
 		for _, b := range c.buffers {
 			if b.server == server && b.wire.Local["type"] == "channel" && !current[fold(b.target)] {
-				c.remove(b)
+				c.removeLeft(b)
 			}
 		}
 	case "irc:event:message", "irc:event:notice":
@@ -493,7 +501,11 @@ func (c *Client) handle(name string, raw json.RawMessage) {
 		if !found {
 			b.wire.Root.Nicks = append(b.wire.Root.Nicks, relay.Nick{Name: nick, Prefix: str(v, "prefix"), Visible: true})
 		}
-		c.queue(wireResponse("buffer", b.wire.ID, c.snapshot(b), "nicklist_changed"))
+		update := c.snapshot(b)
+		if fold(nick) == fold(c.nicks[server]) {
+			update.Local["joined"] = "1"
+		}
+		c.queue(wireResponse("buffer", b.wire.ID, update, "nicklist_changed"))
 		if fold(nick) == fold(c.nicks[server]) {
 			id := b.wire.ID
 			channel := b.target
@@ -537,7 +549,7 @@ func (c *Client) handle(name string, raw json.RawMessage) {
 			c.eventLine(b, "irc_part", text, v)
 		}
 		if fold(nick) == fold(c.nicks[server]) {
-			c.remove(b)
+			c.removeLeft(b)
 			return
 		}
 		members := []relay.Nick{}

@@ -143,6 +143,9 @@ func (c *Client) listedNetworks() relay.Response {
 // just read. A list requested before a later change here is left alone.
 func (c *Client) applyNetworks(list []Network, generation int) {
 	c.mu.Lock()
+	if !c.syncReady {
+		c.listSkipped = true
+	}
 	if !c.syncReady || generation != c.generation {
 		c.mu.Unlock()
 		return
@@ -358,6 +361,10 @@ type apiClient struct {
 	nextBackground time.Time
 	// Zero means the defaults for the event stream; tests shorten them.
 	retryBase, idle, listEvery time.Duration
+	// wakeEvery is how often the wall clock is checked for a suspend, and now
+	// reads it. Tests change both.
+	wakeEvery time.Duration
+	now       func() time.Time
 }
 
 // apiError keeps the HTTP status so callers can tell rejected credentials from

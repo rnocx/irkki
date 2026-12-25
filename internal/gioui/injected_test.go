@@ -186,6 +186,7 @@ func (r *recordingInjected) ReconnectNetwork(_ context.Context, id string) error
 
 func TestInjectedDisconnectAndReconnectActOnTheNetwork(t *testing.T) {
 	a := demoApp(t)
+	a.demo = false // the Injected API here is the recorder below
 	rec := &recordingInjected{calls: make(chan string, 8)}
 	a.mgr.Lock()
 	root := a.netOf(a.mgr.Network("demo-injected"))

@@ -132,12 +132,12 @@ type DesktopSettings struct {
 	HideCatchupRow  bool `toml:"hide_catchup_row,omitempty"`
 	HideSavedRow    bool `toml:"hide_saved_row,omitempty"`
 	HideScriptsRow  bool `toml:"hide_scripts_row,omitempty"`
+	// CompactInput swaps the rounded message box for a one-line prompt with a
+	// status line under it.
+	CompactInput bool `toml:"compact_input,omitempty"`
 	// FlatNicklist lists channel members in one run, without the rank
 	// headings. PlainNicklist draws their names in the text colour instead of
 	// a colour per nick. Both are the Fyne client's nicklist options.
-	// CompactInput swaps the rounded message box for a one-line prompt with a
-	// status line under it.
-	CompactInput  bool `toml:"compact_input,omitempty"`
 	FlatNicklist  bool `toml:"flat_nicklist,omitempty"`
 	PlainNicklist bool `toml:"plain_nicklist,omitempty"`
 	// FlatNetworkList draws the networks of a bouncer or relay level with

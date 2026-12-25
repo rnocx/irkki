@@ -80,6 +80,12 @@ func (a *App) submit(text string) {
 	if a.weechatOTR(text, inv.Name) {
 		return
 	}
+	// As in the terminal client, a script's command goes first. A script cannot
+	// take a registry name, so this only overrides /away, which is left out of
+	// the registry for that reason.
+	if n, _ := a.currentBuffer(); a.scriptCommandLine(n, inv.Name, inv.Rest) {
+		return
+	}
 	// WeeChat has its own /help; "/help irkki ..." is how to reach ours there.
 	if n, _ := a.currentBuffer(); n != nil {
 		if forward, local := core.WeeChatHelp(n.Profile.Backend, text); forward {
@@ -212,7 +218,17 @@ func (a *App) runCommand(inv command.Invocation) {
 	case "/quiet":
 		a.quietCommand(rest)
 	case "/version":
-		a.localNotice(version.Get().String())
+		info := version.Get().String()
+		switch {
+		case rest == "":
+			a.localNotice(info)
+		case rest != "-o":
+			a.localNotice("Usage: /version [-o]")
+		case n == nil || a.sel.name == "Server":
+			a.localNotice("Select a channel or query to send it to, or use /version without -o")
+		default:
+			a.sendChat(info, false)
+		}
 	case "/connect":
 		a.openConnect("")
 	case "/disconnect":
@@ -228,13 +244,40 @@ func (a *App) runCommand(inv command.Invocation) {
 			a.localNotice("Select a network first.")
 			return
 		}
-		n.Closed.Reopen(n.State.Roster, fields[0])
-		n.JoinFocus = fields[0]
 		key := ""
 		if len(fields) > 1 {
 			key = fields[1]
 		}
-		a.do(n, func(c session.Client) error { return c.JoinKey(fields[0], key) })
+		channels := strings.Split(fields[0], ",")
+		from, here := a.sel.name, ""
+		for i, channel := range channels {
+			back := n.Reopen(channel)
+			if name, in := n.InChannel(channel); i == 0 && (in || back) {
+				here = channel
+				if in {
+					here = name
+				}
+			}
+		}
+		n.JoinFocus = channels[0]
+		a.do(n, func(c session.Client) error {
+			if err := c.JoinKey(fields[0], key); err != nil {
+				// No join to wait for, so a later one must not move the window.
+				a.update(func() {
+					if n.JoinFocus == channels[0] {
+						n.JoinFocus = ""
+					}
+				})
+				return err
+			}
+			n.ConfirmJoin(from, channels[0])
+			return nil
+		})
+		// A channel we are already in gets no join event to switch on.
+		if here != "" {
+			n.JoinFocus = ""
+			a.selectBuffer(n, here)
+		}
 	case "/part":
 		if n == nil {
 			return
@@ -378,7 +421,8 @@ func (a *App) runCommand(inv command.Invocation) {
 		a.shareCommand(rest)
 	case "/away":
 		// Not in the shared registry: scripts may already define /away, and
-		// the registry reserves its names against them.
+		// the registry reserves its names against them. submit has already
+		// given a script's /away its turn.
 		a.do(n, func(c session.Client) error { return c.Away(strings.TrimSpace(rest)) })
 		if n != nil && n.Client != nil && n.Ready {
 			if strings.TrimSpace(rest) == "" {

@@ -71,6 +71,9 @@ type Manager struct {
 	Notify func()
 	// OnOwnJoin runs, with the lock held, when we join a channel.
 	OnOwnJoin func(n *Network, channel string)
+	// JoinWait is how long ConfirmJoin waits for the channel. Zero means
+	// joinWait.
+	JoinWait time.Duration
 	// OnAlert runs, with the lock held, for each new unread mention or private
 	// message in a buffer that is not muted.
 	OnAlert func(n *Network, buffer string, e core.Entry)

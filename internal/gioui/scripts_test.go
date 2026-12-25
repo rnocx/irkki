@@ -11,6 +11,7 @@ import (
 
 	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/script"
+	"github.com/rnocx/irkki/internal/version"
 )
 
 const filterScript = `--[[irkki
@@ -185,4 +186,54 @@ func TestScriptCommandWithoutManagerIsQuiet(t *testing.T) {
 
 func coreProfile(srv *fakeServer) core.Profile {
 	return core.Profile{ID: "scr", Name: "Test", Address: srv.ln.Addr().String(), Nick: "tester", DisableTLS: true, Channels: []string{"#go"}}
+}
+
+const awayOverrideScript = `--[[irkki
+name = "myaway"
+permissions = ["control"]
+]]
+
+irkki.command("/away", {usage = "[reason]", summary = "set an away reply"}, function(args, ctx)
+  irkki.away("script: " .. args, ctx.network)
+end)
+`
+
+// /away has a built-in, but a script may register the name too, and the
+// terminal client lets the script win. The script's own irkki.away must reach
+// the server once without running the command again.
+func TestScriptAwayReplacesBuiltin(t *testing.T) {
+	a, _, srv := scriptApp(t, map[string]string{"myaway.lua": awayOverrideScript})
+	waitFor(t, a, "scripts idle", func() bool { return !a.scripts.busy })
+	a.mgr.Lock()
+	err := a.scripts.mgr.Approve(script.Header{Name: "myaway", Permissions: []string{"control"}})
+	a.scriptCommand("/script load myaway")
+	a.mgr.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, a, "myaway loaded", func() bool {
+		_, ok := a.scripts.mgr.Command("/away")
+		return ok && !a.scripts.busy
+	})
+	a.mgr.Lock()
+	a.submit("/AWAY lunch")
+	a.mgr.Unlock()
+	waitFor(t, a, "AWAY", func() bool { return srv.count("AWAY") > 0 })
+	// Anything a loop or a second handler sent would follow shortly.
+	time.Sleep(200 * time.Millisecond)
+	if n := srv.count("AWAY"); n != 1 || !srv.received("AWAY :script: lunch") {
+		t.Fatalf("want only the script's AWAY: got %d, script's seen %v", n, srv.received("AWAY :script: lunch"))
+	}
+}
+
+func TestVersionOptionSendsToTheConversation(t *testing.T) {
+	a, _, srv := scriptApp(t, nil)
+	a.mgr.Lock()
+	a.submit("/version")
+	a.submit("/version -o")
+	a.mgr.Unlock()
+	waitFor(t, a, "version sent", func() bool { return srv.count("PRIVMSG") > 0 })
+	if n := srv.count("PRIVMSG"); n != 1 || !srv.received("PRIVMSG #go :"+version.Get().String()) {
+		t.Fatalf("want one line with the version, got %d", n)
+	}
 }
