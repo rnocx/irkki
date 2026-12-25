@@ -6,8 +6,8 @@ sends independently of Lua. There is no helper process or encryption service.
 
 ## Build and load
 
-Use a CGO-enabled Irkki build with `-tags libotr`, which links the system
-libotr for OTRv3. The `irkki-desktop-otr` downloads for macOS (universal disk image) and Linux (archives and AppImages) are built that way and
+Use CGO and the system libotr for OTRv3. Build with `-tags libotr` for the
+terminal or `-tags 'gui libotr'` for both interfaces. The `irkki-desktop-otr` downloads for macOS (universal disk image) and Linux (archives and AppImages) are built that way and
 carry libotr and its libraries with them, along with Signal support. The other
 archives do not. See [development.md](development.md#optional-otr-builds) for
 dependencies and build commands. Builds without libotr retain the plaintext

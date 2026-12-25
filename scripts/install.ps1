@@ -44,7 +44,7 @@ if (-not $Binary) {
 	Push-Location $root
 	try {
 		$env:CGO_ENABLED = '1'
-		go build -trimpath -ldflags "-s -w -X $pkg/internal/version.Version=$version -X $pkg/internal/version.BuildDate=$date" -o $built ./cmd/irkki
+		go build -tags gui -trimpath -ldflags "-s -w -X $pkg/internal/version.Version=$version -X $pkg/internal/version.BuildDate=$date" -o $built ./cmd/irkki
 		if ($LASTEXITCODE -ne 0) { throw 'go build failed' }
 	} finally {
 		Pop-Location

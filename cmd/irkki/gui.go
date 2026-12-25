@@ -1,4 +1,4 @@
-//go:build cgo && !ci
+//go:build gui && cgo && !ci
 
 package main
 

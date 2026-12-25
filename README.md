@@ -65,12 +65,21 @@ go version
 
 On Linux, install or select Go 1.26+ if this reports an older release. A Go release older than 1.21 may report a confusing `invalid go version` error while parsing `go.mod`.
 
+For a terminal or headless VPS, install the default client. Starting with v0.2.1 this works without graphics libraries, even when CGO is enabled.
+
 ```sh
 go install github.com/rnocx/irkki/cmd/irkki@latest
 irkki
 ```
 
-`go install` and `go build -o irkki ./cmd/irkki` both include the desktop client when a C compiler is available. The [development notes](docs/development.md) list what Gio needs on each system. Without a compiler, or with `CGO_ENABLED=0`, you get the terminal client alone, and `irkki --gui` says the build has no desktop client.
+For both desktop and terminal support, install the [Gio build dependencies](docs/development.md#build-and-test) and enable CGO. Then run
+
+```sh
+go install -tags gui github.com/rnocx/irkki/cmd/irkki@latest
+irkki --gui
+```
+
+Both commands install the same executable name. Running the default command again replaces the desktop build with the terminal client.
 
 `irkki` opens the terminal client when run in a terminal. Desktop-enabled builds open the GUI when launched without a terminal; `irkki --gui` and `irkki --tui` explicitly select an interface. On macOS, double-click `Irkki.app` for a reliable GUI launch: Finder can open a bare executable through Terminal. From a checkout, `scripts/install.sh` builds a desktop-enabled binary and installs it with its icon: a desktop entry on Linux, `Irkki.app` in `~/Applications` on macOS. On Windows, run `scripts\install.ps1` in PowerShell for a Start Menu shortcut. Add `--uninstall` (`-Uninstall` on Windows) to remove it again.
 

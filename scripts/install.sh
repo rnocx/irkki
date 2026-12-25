@@ -144,8 +144,8 @@ if [ -z "$binary" ]; then
 	version=$(git describe --tags --always 2>/dev/null | sed 's/^v//' || true)
 	built=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 	pkg=github.com/rnocx/irkki
-	echo "building irkki"
-	go build -trimpath -ldflags "-s -w -X $pkg/internal/version.Version=${version:-dev} -X $pkg/internal/version.BuildDate=$built" -o "$work/irkki" ./cmd/irkki
+	echo "building irkki with desktop support"
+	CGO_ENABLED=1 go build -tags gui -trimpath -ldflags "-s -w -X $pkg/internal/version.Version=${version:-dev} -X $pkg/internal/version.BuildDate=$built" -o "$work/irkki" ./cmd/irkki
 	binary=$work/irkki
 fi
 [ -f "$binary" ] || { echo "no such file: $binary" >&2; exit 1; }

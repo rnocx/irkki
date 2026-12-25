@@ -10,27 +10,32 @@ go version
 
 If Linux reports an older version, update the active Go installation or adjust `PATH` before running the commands below. Go versions older than 1.21 may report `invalid go version` for the module directive instead of the clearer minimum-version error.
 
+Build the terminal client from a checkout. The default build excludes Gio even when CGO is enabled. Set `CGO_ENABLED=0` if you want a pure Go binary for cross-compiling.
+
 ```sh
 go build -o irkki ./cmd/irkki
-go vet ./...
-go test -race ./...
 ```
 
-That build includes the desktop client when cgo is on. For the terminal client alone, which is pure Go and cross-compiles, set `CGO_ENABLED=0`:
+To include both interfaces, enable CGO and use `-tags gui`. [Gio](https://gioui.org/doc/install) needs a C compiler and platform libraries.
+
+- macOS uses the Xcode command line tools.
+- Windows uses MSYS2/MinGW.
+- On Debian or Ubuntu, install `gcc pkg-config libwayland-dev libx11-dev libx11-xcb-dev libxkbcommon-x11-dev libgles2-mesa-dev libegl1-mesa-dev libffi-dev libxcursor-dev libvulkan-dev`.
 
 ```sh
-CGO_ENABLED=0 go build -o irkki ./cmd/irkki
+go build -tags gui -o irkki ./cmd/irkki
+./irkki --gui
 ```
 
-Tests run against local fixtures and never reach a public IRC server. The terminal client needs no C toolchain. The desktop interface (`irkki --gui`, built into `cmd/irkki` when cgo is on) uses [Gio](https://gioui.org/doc/install), which wants a C compiler and graphics libraries: Xcode tools on macOS, MSYS2/MinGW on Windows, `gcc pkg-config libwayland-dev libx11-dev libx11-xcb-dev libxkbcommon-x11-dev libgles2-mesa-dev libegl1-mesa-dev libffi-dev libxcursor-dev libvulkan-dev` on Debian and Ubuntu. For headless builds, add `-tags ci`:
+The `ci` tag excludes desktop packages from repository-wide checks. Use it on headless systems when testing `./...`. Building just `./cmd/irkki` needs no special tag for terminal use.
 
 ```sh
+go vet -tags ci ./...
 go test -race -tags ci ./...
 go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 -tags ci ./...
-go build -tags ci -o irkki ./cmd/irkki
 ```
 
-GitHub Actions runs both on macOS, Linux and Windows. A separate release workflow runs when you push a version tag (see [Releasing](#releasing)).
+With the desktop dependencies installed, run `go test -race -tags gui ./cmd/irkki ./internal/gioui ./internal/session`. GitHub Actions checks both builds on macOS, Linux and Windows. A separate [release workflow](#releasing) runs when you push a version tag.
 
 The official scripts have their own GitHub Actions workflow in `rnocx/irkki-scripts`. It checks that the script catalog matches the published Lua files.
 
@@ -74,7 +79,7 @@ CGO_ENABLED=1 go build -tags libotr -o irkki ./cmd/irkki
 
 On Debian and Ubuntu the packages are `libotr5-dev libgcrypt20-dev pkg-config`.
 The usual Gio dependencies above still apply for desktop builds. For a
-terminal-only build with OTR, use `-tags 'ci libotr'` with CGO enabled.
+terminal-only build with OTR, use `-tags libotr` with CGO enabled. For both interfaces, use `-tags 'gui libotr'`.
 
 ```sh
 CGO_ENABLED=1 go test -race -tags 'ci libotr' ./internal/otr ./internal/irc ./internal/injected ./internal/script ./internal/scripthost ./internal/tui ./internal/session
@@ -102,7 +107,7 @@ CGO_ENABLED=1 CGO_CFLAGS="-I$P/include" CGO_LDFLAGS="-L$P/lib" go build -tags li
 
 The helper pins libsignal v0.109.1 and builds its static C library. The first
 build downloads Rust crates and takes several minutes. Tests run the same
-way with `-tags 'ci libsignal'`.
+way with `-tags 'ci libsignal'`. The encrypted desktop release uses `-tags 'gui libotr libsignal'` with both native libraries installed.
 
 ## Version information
 
@@ -177,7 +182,7 @@ The OTR builds also link [libsignal v0.109.1](https://github.com/signalapp/libsi
 
 The icon is `packaging/irkki.svg`. After editing it, `go run packaging/mkicons.go` regenerates `packaging/icons/*.png`, `packaging/irkki.ico`, and `packaging/irkki.icns`. Then run `go generate ./cmd/irkki`, which turns the `.ico` into `cmd/irkki/rsrc_windows_amd64.syso`, the icon resource Windows executables carry (it needs network access the first time, to fetch `go-winres`). Commit the generated files. Gio has no window-icon API, so each platform gets its icon from its package: the `.syso` on Windows, `Irkki.icns` in `Irkki.app` on macOS, and the desktop entry plus hicolor icons on Linux.
 
-`scripts/install.sh` (Linux, macOS) and `scripts/install.ps1` (Windows) build `irkki` with the desktop client from a checkout, or take a finished binary with `--binary` / `-Binary`, and put it in place with the icon. `scripts/release.sh` builds with `CGO_ENABLED=0` so it can cross-compile, which leaves the Gio client out. Terminal-only release binaries print an error for `--gui`. Desktop-enabled builds choose the GUI when launched without a terminal, while app bundles explicitly launch with `--gui`.
+`scripts/install.sh` (Linux, macOS) and `scripts/install.ps1` (Windows) build `irkki` with `-tags gui` and CGO enabled from a checkout, or take a finished binary with `--binary` / `-Binary`, and put it in place with the icon. `scripts/release.sh` builds with `CGO_ENABLED=0` so it can cross-compile, which leaves the Gio client out. Terminal-only release binaries print an error for `--gui`. Desktop-enabled builds choose the GUI when launched without a terminal, while app bundles explicitly launch with `--gui`.
 
 ## Documentation site
 

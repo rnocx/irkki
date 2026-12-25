@@ -67,7 +67,7 @@ jobs:
           bin=irkki
           [ "${{ matrix.goos }}" = windows ] && bin=irkki.exe
           mkdir -p "dist/$name"
-          go build -trimpath \
+          go build -trimpath -tags gui \
             -ldflags "-s -w -X main.version=$version -X $pkg/internal/version.Version=$version -X $pkg/internal/version.BuildDate=$built" \
             -o "dist/$name/$bin" ./cmd/irkki
           cp LICENSE THIRD_PARTY_NOTICES.md README.md "dist/$name/"
@@ -138,7 +138,7 @@ jobs:
           pkg=github.com/rnocx/irkki
           name=irkki-desktop-otr_${version}_${{ matrix.goos }}_${{ matrix.goarch }}
           mkdir -p "dist/$name"
-          go build -trimpath -tags "libotr libsignal" \
+          go build -trimpath -tags "gui libotr libsignal" \
             -ldflags "-s -w -X main.version=$version -X $pkg/internal/version.Version=$version -X $pkg/internal/version.BuildDate=$built" \
             -o irkki ./cmd/irkki
           cp LICENSE THIRD_PARTY_NOTICES.md README.md docs/otr.md "dist/$name/"

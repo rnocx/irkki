@@ -2,11 +2,27 @@
 
 ## Install
 
+Check `go version` for Go 1.26 or newer. You can also [download a prebuilt client](https://github.com/rnocx/irkki/releases) and follow the [installation notes](https://github.com/rnocx/irkki/blob/main/README.md#install).
+
+### Terminal and headless servers
+
+Starting with v0.2.1 the default install builds the terminal client. You can leave CGO enabled on a VPS without installing graphics libraries.
+
 ```sh
 go install github.com/rnocx/irkki/cmd/irkki@latest
+irkki
 ```
 
-You need Go 1.26 or newer. The desktop client also needs a C compiler and the graphics libraries in the [development notes](development.md), and without them you get the terminal client alone. Check the Go version with `go version` before installing or building Irkki. Prebuilt downloads are on the [releases page](https://github.com/rnocx/irkki/releases), and the [README](https://github.com/rnocx/irkki/blob/main/README.md#install) says which one to pick. On Linux, update the active Go installation if it reports an older release; older Go versions can report `invalid go version` while parsing Irkki's module file. Irkki runs in macOS, Linux and Windows terminals. A terminal with true color and OSC 8 hyperlinks gives the best result.
+### Desktop and terminal
+
+With CGO enabled, a C compiler and the [Gio dependencies](development.md#build-and-test) installed, use the `gui` build tag.
+
+```sh
+go install -tags gui github.com/rnocx/irkki/cmd/irkki@latest
+irkki --gui
+```
+
+Both commands install `irkki` to the same location. Keep using `-tags gui` when updating a desktop install. If `--gui` reports a terminal-only build, check that `go env CGO_ENABLED` prints `1` and reinstall with the tag.
 
 ### Choose a macOS download
 

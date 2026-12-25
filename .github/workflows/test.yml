@@ -15,22 +15,40 @@ jobs:
         with:
           go-version-file: go.mod
           cache-dependency-path: go.sum
+      - name: Check the default install before installing graphics libraries
+        shell: bash
+        env:
+          CGO_ENABLED: "1"
+        run: |
+          go list -deps ./cmd/irkki > "$RUNNER_TEMP/terminal-deps"
+          if grep '^gioui[.]org/' "$RUNNER_TEMP/terminal-deps"; then
+            echo "The default client must build without Gio" >&2
+            exit 1
+          fi
+          go build ./cmd/irkki
       - name: Install Gio build dependencies
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y gcc pkg-config libwayland-dev libx11-dev libx11-xcb-dev libxkbcommon-x11-dev libgles2-mesa-dev libegl1-mesa-dev libffi-dev libxcursor-dev libvulkan-dev
+      - name: Check the desktop build
+        shell: bash
+        env:
+          CGO_ENABLED: "1"
+        run: |
+          go list -tags gui -deps ./cmd/irkki > "$RUNNER_TEMP/desktop-deps"
+          grep -F 'github.com/rnocx/irkki/internal/gioui' "$RUNNER_TEMP/desktop-deps"
+          go build -tags gui ./cmd/irkki
       - run: git clone --depth 1 https://github.com/rnocx/irkki-scripts ../irkki-scripts
       - run: go test -race -v -tags ci ./...
       - run: go vet -tags ci ./...
       - run: go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 -tags ci ./...
-      - run: go build ./cmd/irkki
       - run: go build -tags ci ./cmd/irkki
       # The tests above use -tags ci, which leaves the desktop client out.
       # These run it (and the connection layer it sits on) with Gio linked in;
       # they open no window and need no display.
-      - run: go test -race ./internal/gioui ./internal/session
-      - run: go vet ./internal/gioui ./cmd/irkki
+      - run: go test -race -tags gui ./cmd/irkki ./internal/gioui ./internal/session
+      - run: go vet -tags gui ./internal/gioui ./cmd/irkki
 
   # The OTR build needs the native libotr, so it gets its own job.
   otr:
@@ -57,7 +75,7 @@ jobs:
       - name: OTRv3 (libotr)
         run: |
           go test -race -p 2 -tags 'ci libotr' ./internal/otr ./internal/irc ./internal/injected ./internal/script ./internal/scripthost ./internal/tui
-          go test -race -p 2 -tags libotr ./internal/gioui
+          go test -race -p 2 -tags 'gui libotr' ./internal/gioui
       - uses: ./.github/actions/signal-deps
       - name: Signal protocol (libsignal)
         env:
@@ -67,11 +85,12 @@ jobs:
           go test -race -p 2 -tags 'ci libsignal' ./internal/signalproto ./internal/otr
           go test -race -p 2 -tags 'ci libotr libsignal' ./internal/otr ./internal/irc ./internal/injected ./internal/script
           go build -tags 'ci libotr libsignal' -o /dev/null ./cmd/irkki
+          go build -tags 'gui libotr libsignal' -o /dev/null ./cmd/irkki
       - name: Build
-        run: go build -tags 'ci libotr' -o /dev/null ./cmd/irkki
+        run: go build -tags libotr -o /dev/null ./cmd/irkki
       - name: Bundle and run the OTR libraries
         run: |
-          go build -tags 'ci libotr' -o "$RUNNER_TEMP/irkki" ./cmd/irkki
+          go build -tags libotr -o "$RUNNER_TEMP/irkki" ./cmd/irkki
           if [ "$RUNNER_OS" = Linux ]; then rpath='$ORIGIN/lib'; else rpath='@executable_path/lib'; fi
           scripts/bundle-otr.sh "$RUNNER_TEMP/irkki" "$RUNNER_TEMP/lib" "$rpath" "$RUNNER_TEMP/licenses"
           # The bundled copy has to start without the system libraries on its path.

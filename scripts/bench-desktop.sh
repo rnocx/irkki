@@ -40,7 +40,7 @@ trap 'rm -rf "$bin"' EXIT
 if [ -d internal/gioui ]; then
 	toolkit=gio
 	echo "building gio client..."
-	go build -o "$bin/irkki-gio" ./cmd/irkki
+	CGO_ENABLED=1 go build -tags gui -o "$bin/irkki-gio" ./cmd/irkki
 	variants=(gio)
 	exe_gio="$bin/irkki-gio"
 else

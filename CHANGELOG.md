@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.2.1](https://github.com/rnocx/irkki/releases/tag/v0.2.1) · 2026-12-25
+
+Irkki now builds the terminal client by default, even with CGO enabled. A headless VPS no longer needs Gio, X11 or Wayland development packages to install Irkki.
+
+### Terminal
+
+```sh
+go install github.com/rnocx/irkki/cmd/irkki@latest
+irkki
+```
+
+### Desktop and terminal
+
+**Desktop users updating with Go need to add `-tags gui`.** Both commands install the same executable, so a plain `go install` replaces a desktop build with a terminal-only one.
+
+```sh
+go install -tags gui github.com/rnocx/irkki/cmd/irkki@latest
+irkki --gui
+```
+
+The desktop build requires CGO and the [Gio build dependencies](https://rnocx.github.io/irkki/development/#build-and-test). The desktop installers and prebuilt desktop downloads already include the GUI. For OTRv3 and Signal on macOS or Linux, choose `irkki-desktop-otr`.
+
+All three macOS downloads support Apple silicon and Intel. Verify your download against `SHA256SUMS-0.2.1`. The [third-party source archive](https://github.com/rnocx/irkki/releases/download/v0.2.1/irkki-third-party-sources_0.2.1.tar.gz) contains the LGPL sources and build recipes and is optional for installation.
+
 ## [0.2.0](https://github.com/rnocx/irkki/releases/tag/v0.2.0) · 2026-12-25
 
 Irkki 0.2.0 replaces the Fyne desktop client with Gio. Classic and desktop now share tools for catching up on conversations, reviewing missed messages after a disconnect and testing Lua scripts inside Irkki.
