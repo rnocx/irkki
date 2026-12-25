@@ -127,7 +127,7 @@ Type WeeChat's commands in a private query, not Irkki's:
 
 WeeChat's plugin has its own subcommands (`start`, `refresh`, `finish`, `end`,
 `status`, `trust`, `distrust`, `smp`, `log`, `policy`, `fingerprint`; see
-`/help otr` in WeeChat). They are not the ones in the table below, and `otr.lua`
+`/help otr` in WeeChat). They are not the ones in the [table above](#commands), and `otr.lua`
 is not involved: on a WeeChat profile Irkki ignores a loaded `otr.lua` and
 forwards the line. The plugin has libotr 4.1.1 built in.
 
@@ -229,13 +229,14 @@ written atomically after every message) next to `signal-meta.json` and
 in the clear on disk, as libotr's key files do. Encrypting it with the OS
 keychain is a possible follow-up. Group chats are not supported.
 
-**License.** libsignal is AGPL-3.0. Builds with `-tags libsignal` link it and
-are therefore AGPL-3.0 as a whole. Default builds and the OTR builds do not
-include it and stay MIT. The release archives with Signal are the macOS
-`Irkki.app` archives and the Linux `irkki-desktop-otr` archives and AppImages. They carry the
-AGPL text and a note on where the source is. The terminal-only archives stay MIT. This protocol has automated tests, including two
-accounts talking through the real code path, but it has only been tested
-against itself and has not been audited.
+**License.** libsignal is AGPL-3.0, so any binary built with `-tags libsignal`
+is AGPL-3.0 as a whole. In releases that means the `irkki-desktop-otr`
+downloads: the macOS and Linux archives, the macOS disk image and the Linux
+AppImages. The archives and AppImages carry the AGPL text and a note on where
+the source is. The `irkki` and `irkki-desktop` downloads, default builds and
+builds with only `-tags libotr` do not include libsignal and stay MIT. This
+protocol has automated tests, including two accounts talking through the real
+code path, but it has only been tested against itself and has not been audited.
 
 ## Storage and scope
 

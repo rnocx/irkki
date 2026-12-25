@@ -101,6 +101,16 @@ end)
 | `join`, `part`, `quit` | someone joins, leaves or quits | `network`, `buffer`, `nick`, `reason` |
 | `connect`, `disconnect` | a network connects or drops | `network` |
 | `buffer` | you switch buffer | `network`, `buffer` |
+| `topic` | a channel topic changes | `network`, `buffer`, `nick`, `text` |
+| `kick` | someone is kicked | `network`, `buffer`, `nick`, `target`, `reason` |
+| `mode` | a channel mode changes | `network`, `buffer`, `nick`, `modes`, `args` |
+| `away_changed` | someone's away state changes | `network`, `nick`, `away` |
+| `ready` | once, after your script has loaded and the client is up | none |
+| `reconnecting`, `reconnected` | a retry is scheduled, or succeeds | `network` (plus `attempt` and `delay` for `reconnecting`) |
+| `history_restored` | a batch of IRC history arrives | `network`, `buffer`, `count` |
+| `netsplit` | a netsplit starts | `network` |
+| `layout_changed` | a split or saved layout changes | `buffer`, `split`, `horizontal` |
+| `shutdown` | before scripts are unloaded | none |
 
 Messages from old history or from before you connected don't trigger `message`, so a script can't answer a backlog.
 
@@ -113,7 +123,18 @@ irkki.store.set("count", (irkki.store.get("count") or 0) + 1)
 
 ## 5. Permissions
 
-Reading chat and sending as you needs no permission. Writing log files and web requests do, and the header must say so:
+Reading chat and sending as you needs no permission. Anything more has to be listed in the header:
+
+| Permission | Allows |
+|---|---|
+| `log` | writing log files |
+| `net` | web requests to the hosts you list |
+| `control` | switching buffers, ignoring, changing mute and hide-events settings, joining, leaving, opening queries and setting away |
+| `encryption` | controlling OTR sessions and fingerprint trust |
+| `media` | reading what is playing |
+| `sysinfo` | reading OS, CPU, GPU, RAM and uptime |
+
+A header that asks for web access looks like this:
 
 ```lua
 --[[irkki

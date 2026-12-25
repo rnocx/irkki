@@ -20,7 +20,7 @@ Irkki requests a capability only when the server advertises it, and each network
 | `soju.im/bouncer-networks` | soju network discovery |
 | `znc.in/self-message`, `znc.in/playback` | ZNC support |
 
-Message IDs deduplicate history against the 1,000 retained lines, and Irkki honors the server's `PREFIX`, `CHANMODES` and `CASEMAPPING`.
+Message IDs deduplicate history against the lines kept in the buffer, and Irkki honors the server's `PREFIX`, `CHANMODES` and `CASEMAPPING`.
 
 ## Missing
 

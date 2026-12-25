@@ -6,15 +6,15 @@
 go install github.com/rnocx/irkki/cmd/irkki@latest
 ```
 
-Go 1.26 or newer is the only requirement. Check it with `go version` before installing or building Irkki. On Linux, update the active Go installation if it reports an older release; older Go versions can report `invalid go version` while parsing Irkki's module file. Irkki runs in macOS, Linux and Windows terminals. A terminal with true color and OSC 8 hyperlinks gives the best result.
+You need Go 1.26 or newer. The desktop client also needs a C compiler and the graphics libraries in the [development notes](development.md), and without them you get the terminal client alone. Check the Go version with `go version` before installing or building Irkki. Prebuilt downloads are on the [releases page](https://github.com/rnocx/irkki/releases), and the [README](https://github.com/rnocx/irkki/blob/main/README.md#install) says which one to pick. On Linux, update the active Go installation if it reports an older release; older Go versions can report `invalid go version` while parsing Irkki's module file. Irkki runs in macOS, Linux and Windows terminals. A terminal with true color and OSC 8 hyperlinks gives the best result.
 
 ## Choose an interface
 
-`irkki` starts the terminal client when run in a terminal. Desktop-enabled builds open the GUI when launched without a terminal, and Windows desktop builds also detect a double-click launch with a new console. `irkki --tui` and `irkki --gui` explicitly choose an interface. On macOS, double-click `Irkki.app` from the desktop release archive; Finder can open a bare executable through Terminal, where Irkki keeps the terminal default. Terminal-only release archives and `CGO_ENABLED=0` builds print an error for `--gui`. `scripts/install.sh` and `scripts/install.ps1` build a desktop-enabled binary and add a launcher.
+`irkki` starts the terminal client when run in a terminal. Desktop-enabled builds open the GUI when launched without a terminal, and Windows desktop builds also detect a double-click launch with a new console. `irkki --tui` and `irkki --gui` explicitly choose an interface, and `irkki --version` (or `-v`) prints the build. On macOS, double-click `Irkki.app` from the desktop release archive; Finder can open a bare executable through Terminal, where Irkki keeps the terminal default. Terminal-only release archives and `CGO_ENABLED=0` builds print an error for `--gui`. `scripts/install.sh` and `scripts/install.ps1` build a desktop-enabled binary and add a launcher.
 
 ### Run the Linux AppImage
 
-Download the `.AppImage` for your architecture (`amd64` or `arm64`) from the [releases page](https://github.com/rnocx/irkki/releases). In a terminal, go to the folder where you saved it and substitute its filename for `Irkki.AppImage` in both commands.
+Download the `.AppImage` for your architecture (`amd64` or `arm64`) from the [releases page](https://github.com/rnocx/irkki/releases). It is the OTR build (`irkki-desktop-otr`), with [OTR and Signal encryption](otr.md) included and licensed AGPL-3.0 as a whole. In a terminal, go to the folder where you saved it and substitute its filename for `Irkki.AppImage` in both commands.
 
 ```sh
 chmod +x ./Irkki.AppImage
@@ -39,13 +39,13 @@ The rest of this guide describes the terminal client.
 
 Press `Ctrl+N` (or type `/connect`) to open Connections.
 
-![Connections dialog](screenshots/tui-connections.svg)
+[![The Connections dialog showing the saved Libera profile](screenshots/tui-connections.png)](screenshots/tui-connections.png)
 
 Enter the server as `host:port` and pick a nickname. If the network wants an account, add the username and password too. **Enable TLS** starts ticked. **Connect** connects and saves the profile, and **Save** keeps it for later. Under **More…** you'll find SSH and TLS options, forgetting saved secrets and deleting the profile. Choose **Injected** to sign in with an API token; it needs `read`, `send` and `manage` access for the full feature set.
 
 Profiles never connect on launch. Open Connections and choose one from **Saved** each time, or tick **Reconnect automatically** so dropped connections retry with a 1 to 32 second backoff.
 
-Profiles and shared appearance settings are stored in `config.toml`. See the [configuration guide](configuration.md) and the repository's [`config.toml.example`](../config.toml.example) for the file location and available options.
+Profiles and shared appearance settings are stored in `config.toml`. See the [configuration guide](configuration.md) and the repository's [`config.toml.example`](https://github.com/rnocx/irkki/blob/main/config.toml.example) for the file location and available options.
 
 ## The screen
 
@@ -61,7 +61,7 @@ The last two rows hold the status bar and the prompt. There is no shortcut foote
 
 `Ctrl+P` opens the buffer switcher. Type a name or number and press Enter. Highlights, unread buffers and recent conversations appear first before you start typing.
 
-![Quick switcher](screenshots/tui-switch.svg)
+[![The quick switcher, with highlighted and unread buffers listed first](screenshots/tui-switch.png)](screenshots/tui-switch.png)
 
 `Alt+1` to `Alt+9` jump straight to a buffer by number (press `Esc` and then the digit if your terminal doesn't send Alt), and `Alt+Left` / `Alt+Right` (or `F5` / `F6`) step through them. `Ctrl+G` jumps to the next unread buffer and `Ctrl+Y` to the next mention. The **Mentions** buffer collects every highlight in one place.
 
@@ -71,8 +71,8 @@ Enter `/layout`, select two buffers and choose **Apply**. Press `F4` to move bet
 
 ## Settings
 
-`F2`, or `/settings`, opens a single menu for appearance, key bindings, connections and layout.
+`F2`, or `/settings`, opens one screen with the sections down the left, including appearance, key bindings, connections and layout.
 
-![Settings menu](screenshots/tui-settings.svg)
+[![The Settings screen on its Appearance section](screenshots/tui-settings.png)](screenshots/tui-settings.png)
 
 Next up is [Using Irkki](usage.md).

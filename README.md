@@ -4,46 +4,58 @@ Irkki is an IRC client for the terminal and desktop. Keep channels, private mess
 
 [Download the terminal client](https://github.com/rnocx/irkki/releases) · [Getting started](docs/getting-started.md)
 
-![Irkki terminal client showing Libera and OFTC, unread counts, channel chat, and a nicklist grouped by rank](docs/screenshots/terminal-chat.png)
+[![The terminal client in the Classic layout, with numbered buffers for two networks, the #irkki channel and its nicklist](docs/screenshots/terminal-chat.png)](docs/screenshots/terminal-chat.png)
 
 ## Features
 
 - **One workspace for every network.** Browse a shared buffer tree with unread and mention counts. The desktop sidebar lists the networks you are connected to and drags buffers into the order you like. Jump to a channel or private message with the fuzzy switcher on `Ctrl+P`.
-- **Direct IRC and bouncers.** Connect to IRC, discover networks on soju and ZNC, or use WeeChat Relay. Supported IRCv3 capabilities include SASL, server-time, chat history, and read markers.
+- **Direct IRC and bouncers.** Connect to IRC, discover networks on soju and ZNC, use WeeChat Relay, or sign in to an Injected account and manage its networks from Irkki. Supported IRCv3 capabilities include SASL, server-time, chat history, and read markers.
 - **Searchable history.** Irkki saves chat from direct IRC networks to a local SQLite file, and `/search` finds it again by words, nick, channel or network. Turn it off with `[history] enabled = false`.
 - **A terminal layout you can tune.** Classic opens with numbered buffers and a channel nicklist. Enable **Catch up** in `/settings layout` to review unread buffers and mentions together. Use `/catchup filter` to include or exclude channels by network. Click a timestamp to bookmark a line and return to it with `/saved`. Click a nickname for private messages, WHOIS and author search. Customize the status bar with `/status`. Save a channel pair with `/layout` and switch focus with `F4`. You can also switch to a bordered layout, use the terminal palette, or import a Ghostty theme.
 - **Connection and sharing controls.** Use TLS by default, add an SSH tunnel when needed, and store passwords in the OS keychain or an encrypted file. The paste guard lets you review long or multi-line text, with an encrypted PrivateBin option. File uploads require confirmation.
+- **Encrypted private messages.** The `irkki-desktop-otr` downloads can run OTRv3 and Signal-protocol conversations, controlled by the official `otr` script. Read [what it covers and what it doesn't](docs/otr.md) before you rely on it.
 - **Lua scripting.** React to IRC events and add slash commands. In Classic and on desktop, open `/script` to browse scripts, edit Lua, try sample events and inspect callbacks. See the [Lua scripting guide](docs/writing-scripts.md).
 
 ## Screenshots
 
 **Terminal split view**
 
-![Irkki terminal with two IRC channels open side by side](docs/screenshots/terminal-split.png)
+[![Two channels side by side in the terminal client](docs/screenshots/terminal-split.png)](docs/screenshots/terminal-split.png)
 
 **Desktop client**
 
-![Irkki desktop client showing channel chat, a network sidebar, and channel members](docs/screenshots/desktop-modern.png)
+[![The desktop client with the network sidebar, the #irkki channel and its members](docs/screenshots/desktop-modern.png)](docs/screenshots/desktop-modern.png)
 
-[Desktop light theme](docs/screenshots/desktop-light.png) · [Terminal quick switcher](docs/screenshots/tui-switch.svg) · [Classic terminal layout](docs/screenshots/tui-classic.svg)
+[Desktop light theme](docs/screenshots/desktop-light.png) · [Terminal quick switcher](docs/screenshots/tui-switch.png) · [Bordered terminal layout, the alternative to Classic](docs/screenshots/terminal-bordered.png)
 
 ## Install
 
 Testers must install Irkki fresh and manually remove the previous app and its saved data. Irkki does not import previous settings, credentials, scripts, or chat history.
 
-**Prebuilt binaries.** The [releases page](https://github.com/rnocx/irkki/releases) has archives for macOS and Linux on amd64 and arm64, and for Windows on amd64. Each platform comes in two flavors. `irkki_<version>_<os>_<arch>` is the terminal client, a single binary that needs no C compiler or graphics libraries. `irkki-desktop_<version>_<os>_<arch>` is the same program with the desktop client included, so `irkki --gui` works. The macOS desktop archive also includes `Irkki.app`, which opens the GUI when double-clicked. For macOS there are also universal disk images (`macos-universal.dmg`) that run on Apple silicon and Intel. The `irkki-desktop-otr` variants add encrypted private messages. On Linux the desktop archive also needs the OpenGL and X11 libraries installed, so pick the terminal archive for a server. Check your download against `SHA256SUMS-<version>` from the same page, unpack it and put `irkki` somewhere on your `PATH`. For example, on Linux amd64 with release 0.3.0:
+**Prebuilt binaries.** The [releases page](https://github.com/rnocx/irkki/releases) has downloads for macOS and Linux on amd64 and arm64, and for Windows on amd64. There are three flavors.
+
+| Download | Contents |
+| --- | --- |
+| `irkki_<version>_<os>_<arch>` | The terminal client, a single binary that needs no C compiler or graphics libraries |
+| `irkki-desktop_<version>_<os>_<arch>` | Terminal and desktop client, so `irkki --gui` works |
+| `irkki-desktop-otr_<version>_<os>_<arch>` | The desktop build plus OTRv3 and Signal encryption. macOS and Linux only |
+
+The macOS desktop archives include `Irkki.app`, which opens the GUI when double-clicked, and both desktop flavors also ship as universal disk images (`macos-universal.dmg`) that run on Apple silicon and Intel. On Linux the desktop builds need the OpenGL and X11 libraries, so pick the terminal archive for a server.
+
+Check your download against `SHA256SUMS-<version>` from the same page, unpack it and put `irkki` somewhere on your `PATH`. On Linux amd64, set `version` to the release you downloaded.
 
 ```sh
+version=X.Y.Z
 mkdir -p ~/.local/bin
-sha256sum -c --ignore-missing SHA256SUMS-0.3.0
-tar xzf irkki_0.3.0_linux_amd64.tar.gz
-install irkki_0.3.0_linux_amd64/irkki ~/.local/bin/
+sha256sum -c --ignore-missing "SHA256SUMS-$version"
+tar xzf "irkki_${version}_linux_amd64.tar.gz"
+install "irkki_${version}_linux_amd64/irkki" ~/.local/bin/
 irkki --version
 ```
 
-The binaries are not code-signed. If macOS refuses to open one you downloaded in a browser, run `xattr -d com.apple.quarantine irkki` once.
+The binaries are not notarized or signed with a developer certificate. If macOS refuses to open one you downloaded in a browser, run `xattr -d com.apple.quarantine irkki` once.
 
-**Linux AppImage.** Pass `--gui` to the AppImage to open the desktop window from a terminal. See [running the Linux AppImage](docs/getting-started.md#run-the-linux-appimage) for the commands.
+**Linux AppImage.** The AppImage is the OTR build, so it includes OTRv3 and Signal. Pass `--gui` to the AppImage to open the desktop window from a terminal. See [running the Linux AppImage](docs/getting-started.md#run-the-linux-appimage) for the commands.
 
 **With Go.** You need Go 1.26 or newer. Check the active toolchain before building:
 
@@ -95,6 +107,8 @@ In Classic and on desktop, open [network diagnostics](docs/connections.md#networ
 - [Using Irkki](docs/usage.md) covers navigation, copying, pasting and uploads
 - [Commands](docs/commands.md) lists every slash command
 - [Writing scripts](docs/writing-scripts.md) is a short guide to Lua scripting, with examples
+- [Scripting reference](docs/scripting.md) has every event, function and permission
+- [Encrypted messages](docs/otr.md) covers OTR, Signal and their limits
 - [Connections](docs/connections.md) explains bouncers, SSH, TLS, WeeChat Relay and the keychain
 - [Configuration](docs/configuration.md) covers themes, key bindings, layout and the files Irkki writes
 - [`config.toml.example`](config.toml.example) shows the default shared configuration
@@ -107,4 +121,4 @@ Irkki is in early development. Run `irkki` for the terminal client or `irkki --g
 
 ## License
 
-[MIT](LICENSE). Bundled themes and fonts keep their own licenses, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+[MIT](LICENSE). The `irkki-desktop-otr` downloads (archives, AppImage and disk image) link Signal's libsignal, so those binaries are AGPL-3.0 as a whole. Bundled themes and fonts keep their own licenses, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

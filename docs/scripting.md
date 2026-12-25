@@ -98,7 +98,7 @@ needs no permission. Everything else is off until the user approves it.
 | `log` | Append lines to files under `logs/<script name>/` through `irkki.log`. |
 | `net` | HTTP and HTTPS requests through `irkki.http`. |
 | `encryption` | Control OTR sessions and fingerprint trust, including explicitly allowing plaintext through `irkki.otr`. |
-| `control` | Switch the buffer on screen, change the ignore list, join and leave channels, open private conversations and set your away message through `irkki.switch`, `irkki.ignore`, `irkki.unignore`, `irkki.join`, `irkki.part`, `irkki.query` and `irkki.away`. |
+| `control` | Switch the buffer on screen, change the ignore list and per-buffer mute and hide-events settings, join and leave channels, open private conversations and set your away message through `irkki.switch`, `irkki.ignore`, `irkki.unignore`, `irkki.join`, `irkki.part`, `irkki.query` and `irkki.away`. |
 
 Requested permissions are listed in the header. A script that asks for none
 loads without a prompt. A script that asks for any is held until the user
@@ -352,6 +352,13 @@ commas and at most 50 bytes. Nicknames are at most 32 bytes and cannot look like
 channel or a mask. Keys and reasons must be one line, and reasons are capped at 300
 bytes. The network has to exist, and `irkki.part` needs a buffer for the channel.
 `irkki.join` leaves the window where it is. `irkki.query` shows the new buffer.
+On a relay or Injected connection in the terminal client, `irkki.join`,
+`irkki.query` and `irkki.away` act on the server of the buffer on screen. When
+that buffer has no server, the connection's only server is used. With several,
+the command runs in the buffer on screen if it is on that connection, as if you
+had typed it there, and otherwise the call fails. When two servers have a channel
+of the same name, `irkki.part` leaves the one on the server of the buffer on
+screen, or fails.
 All of them count against the same send limit as `irkki.send`, and a failure such
 as a lost connection shows up as a script notice.
 

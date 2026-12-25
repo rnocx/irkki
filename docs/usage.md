@@ -38,11 +38,13 @@ The desktop sidebar lists the networks that are in use: connected, connecting, o
 
 ## Desktop chat and search
 
-The desktop transcript has three columns: the time (`14:32:05`), the nickname and the message. Messages use the monospace chat font, size 14 by default. Change the font, its size and the theme in **Settings → Appearance**; the theme list also takes Ghostty theme files, and **Choose font file…** loads a TTF or OTF font. **Match the colours to the desktop wallpaper** replaces the theme with colours taken from your wallpaper (or from an image you choose); the window itself stays opaque, since Gio windows cannot be translucent. IRC colours and styles (bold, italic, underline, strike-through, mIRC and hex colours) are drawn; turn them off in **Settings → Layout** to see the plain text.
+The desktop transcript has three columns: the time (`14:32:05`), the nickname and the message. Messages use the monospace chat font, size 14 by default. Change the font, its size and the theme in **Settings → Appearance**; the theme list also takes Ghostty theme files, and **Choose font file…** loads a TTF or OTF font. Characters the chosen font lacks, such as Japanese, Korean or emoji, come from the fonts installed on your system. Emoji from a colour font in the COLR format can show as blank space, so Windows uses the outline shapes in Segoe UI Symbol. **Match the colours to the desktop wallpaper** replaces the theme with colours taken from your wallpaper (or from an image you choose); the window itself stays opaque, since Gio windows cannot be translucent. IRC colours and styles (bold, italic, underline, strike-through, mIRC and hex colours) are drawn; turn them off in **Settings → Layout** to see the plain text.
 
 In **Settings → Layout**, **Show a timestamp before each line** removes the time column, **Show the speaker's status symbol** puts the highest rank (`~ & @ % +`) before each nick, and the two **Around the nick** fields add up to four characters of text before and after it. With both empty a nick is shown bare; enter `<` and `>` for `<alex>`. The same keys (`nick_prefix`, `nick_suffix`, `show_modes`) are read by the terminal client. The window title shows the number of mentions and unread lines, for example `(2 mentions, 9 unread) Irkki`.
 
 Click and drag inside a message to select text. To select whole lines, press on the time or nick column and drag over other rows, or click one line and Shift+click another. `Ctrl+C` (`Cmd+C` on macOS) copies the selected lines as `HH:MM:SS <nick> text`, and Escape clears the selection. `Ctrl+Shift+L` copies the whole buffer. Right-click a line to copy it, save it, message its author, search for the author or open a link in it. Click or right-click a nickname, in the transcript or the member list, for the nickname menu (message, whois, user info, mention, search messages from them, copy, ignore, CTCP queries and channel actions such as op, voice, kick and ban). The input line completes nicks, channels, commands and emoji with `Tab`.
+
+**Mentions.** Opening the Mentions view, in either client, reads each buffer up to its newest mention and clears the badge. Lines after that mention stay unread until you open the buffer. A desktop window in the background reads nothing until you return to it. WeeChat can only mark a whole buffer read, so while later lines are unread Irkki keeps the position to itself and WeeChat still counts the mention until you open the buffer.
 
 **IRC events.** Desktop starts in **Grouped** mode. Two or more consecutive joins, parts or quits share a summary such as `2 joins · 1 part · 1 quit`. Click the summary to reveal timestamps and any supplied part or quit reasons. Click it again to fold the lines. Single events stay visible. A chat message, highlight, day boundary or the unread divider starts a new group.
 
@@ -71,7 +73,7 @@ Use **Channels** to switch between all conversations, only selected channels or 
 
 **Find a message.** Press `Ctrl+F`, click **Find** or type `/find lunch`. Matches update as you type, newest first. The search covers timestamps, nicknames and text loaded in this buffer, including events inside folded groups. Enter or a click reveals the original line. Escape cancels. Use `/search` for saved history across networks.
 
-![Finding messages from ronny in the Classic chat buffer](screenshots/tui-find.svg)
+[![Find in the Classic layout, listing the two #irkki lines that contain "lunch"](screenshots/tui-find.png)](screenshots/tui-find.png)
 
 **Read and quote.** Click a message or press Page Up to pause at a message. Use ↑ and ↓ or `k` and `j` to move, `g` to reach the oldest loaded line and `/` to find text. Press `q` or click **Quote** to put the message before your draft. Review it before pressing Enter. Press `G`, Escape or Ctrl+End to follow live chat again. The scrollback controls share the status bar and disappear when you return live. Drag to select text for copying as usual.
 
@@ -83,13 +85,13 @@ Use **Channels** to switch between all conversations, only selected channels or 
 - **Only selected** shows just the checked channels. Private messages stay out, and an empty selection shows nothing.
 - **Exclude selected** hides the checked channels and keeps other channels and private messages.
 
-Click channel rows or use Tab and Space, then choose **Save**. To follow three channels, choose **Only selected** and check those three rows. Each row includes the network, so selecting `libera / #go` leaves `oftc / #go` independent. Closed selections remain available for when you rejoin.
+Click channel rows or use Tab and Space, then choose **Save**. To follow three channels, choose **Only selected** and check those three rows. Each row includes the network, so selecting `Libera / #general` leaves `OFTC / #general` independent. Closed selections remain available for when you rejoin.
 
-![Selecting three channels across two networks](screenshots/tui-filter.svg)
+[![The catch-up filter with three channels checked across two networks](screenshots/tui-filter.png)](screenshots/tui-filter.png)
 
 The filter applies to the Catch up count and its Unread and Mentions tabs. It leaves activity numbers, normal unread badges, alerts, the separate Mentions window and saved lines unchanged.
 
-![Classic with the catch-up panel open](screenshots/tui-catchup.svg)
+[![The catch-up panel open on its Unread tab](screenshots/tui-catchup.png)](screenshots/tui-catchup.png)
 
 Use Left and Right or Tab to change tabs, Up and Down to select a result, and Enter to jump to the original message. You can also click a tab or result. Escape closes the panel. Opening the panel leaves unread buffers alone. Visiting a result uses the usual read behavior. If a relay reports unread traffic older than the loaded history, the row opens the buffer.
 
@@ -97,7 +99,7 @@ Use Left and Right or Tab to change tabs, Up and Down to select a result, and En
 
 **Use nickname actions.** Click a nick in the author column or the nicklist. Choose **Address** to put `nick: ` before your draft, **Query** to open a private conversation, **WHOIS** to request server information or **Find lines** to search messages by that author in the current buffer. Use the arrow keys and Enter to choose an action or Escape to cancel. The existing `/nickmenu` still offers moderation and CTCP actions.
 
-![Nickname actions in Classic](screenshots/tui-nick.svg)
+[![Actions for Emma under the chat: Address, Query, WHOIS and Find lines](screenshots/tui-nick.png)](screenshots/tui-nick.png)
 
 **Toggle the nicklist and event groups.** Click the nick count to hide or show the list. Click a summary such as `+ 2 joins, 1 quit` to open it and click its first event to fold it again. [Layout settings](configuration.md) control grouping, panel widths and status fields.
 
@@ -170,11 +172,11 @@ Right, then press Enter. You can still type chat or commands in the composer. Se
 
 In Classic, click **Layouts** on the status bar or enter `/layout`. Choose an **Active buffer** and a **Second pane**. Both lists show the network alongside each channel or private conversation. Choose **Stacked** or **Side by side** and set the second pane’s share from 20 to 80 percent. **Apply** changes the current view. To reuse it later, enter a name under **Save as** and choose **Save**. Choose **No split** to save a single buffer.
 
-![Classic buffer layout manager](screenshots/tui-layouts.svg)
+[![The Buffer layouts dialog with #irkki and #development side by side](screenshots/tui-layouts.png)](screenshots/tui-layouts.png)
 
 **Switch focus.** Press `F4`, type `/focus`, or click the other conversation or its **Focus** control. The buffers stay in place. The nicklist, topic and prompt follow the active conversation. Check the network and buffer beside the prompt before sending, especially when both channels have the same name. Each buffer keeps its draft during the session.
 
-![Classic showing two channels named #go on separate networks](screenshots/tui-split.svg)
+[![Two channels named #general, one on Libera and one on OFTC, side by side](screenshots/tui-split.png)](screenshots/tui-split.png)
 
 The buffer list marks the other pane with `▸` and an unsent draft with `✎`. Messages in the other pane continue to count as unread until you visit that buffer. Click **Change** to edit the split or **×** to keep just the active conversation. On narrow screens use `/layout` and `/unsplit` if the controls do not fit.
 
@@ -288,4 +290,4 @@ The host and anyone with the link can read what you upload. Cancelling a transfe
 
 ## Safety and limits
 
-Irkki strips terminal control sequences from server text before drawing it, so a message can't inject escape codes. It renders IRC styles, mIRC colors and ANSI colors. Link previews aren't built yet.
+Irkki strips terminal control sequences from server text before drawing it, so a message can't inject escape codes. It renders IRC styles, mIRC colors and ANSI colors. The desktop client can preview a link when you press its **preview** button and fetches nothing before that. **Settings → Layout** can remove the buttons. The terminal client has no previews.

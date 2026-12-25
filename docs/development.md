@@ -2,7 +2,7 @@
 
 ## Build and test
 
-Irkki requires Go 1.26 or newer and selects Go 1.26.11 through `go.mod` for patched release builds. Verify the toolchain used by the shell with:
+Irkki requires Go 1.26 or newer and selects Go 1.26.12 through `go.mod` for patched release builds. Verify the toolchain used by the shell with:
 
 ```sh
 go version
@@ -39,15 +39,15 @@ The table in [commands.md](commands.md) is generated from the command registry. 
 
 ## Desktop client layers
 
-`internal/gioui` draws the window and nothing else. Connections live in `internal/session`, which imports neither Gio nor Fyne: a `Manager` owns the networks (direct IRC, soju and ZNC children, WeeChat Relay and Injected servers grouped per IRC server), folds events into `core.State`, and handles IRCv3 history and read markers, typing, ignore rules, the SQLite log, per-buffer flags and the saved layout. The window takes the manager lock while it draws, and goroutines reach shared state only through `Manager.Update`. The terminal client still drives `core.State` and `irc.Client` itself; it could adopt `internal/session` later. `internal/crashlog` and `internal/openurl` are small, toolkit-free helpers.
+`internal/gioui` draws the window and nothing else. Connections live in `internal/session`, which does not import Gio: a `Manager` owns the networks (direct IRC, soju and ZNC children, WeeChat Relay and Injected servers grouped per IRC server), folds events into `core.State`, and handles IRCv3 history and read markers, typing, ignore rules, the SQLite log, per-buffer flags and the saved layout. The window takes the manager lock while it draws, and goroutines reach shared state only through `Manager.Update`. The terminal client still drives `core.State` and `irc.Client` itself; it could adopt `internal/session` later. `internal/crashlog` and `internal/openurl` are small, toolkit-free helpers.
 
-The sidebar lists a network only while `session.Network.Listed()` is true: it is connected, connecting or waiting to reconnect, or it hangs under a bouncer or relay that is. Offline saved profiles live in the Connections window. `UserDisconnect` (the `/disconnect` command, closing the Server buffer, the window's Disconnect button) is the user-action path; `Disconnect` is for internal restarts. See [gio-parity.md](gio-parity.md#intentional-differences).
+The sidebar lists a network only while `session.Network.Listed()` is true: it is connected, connecting or waiting to reconnect, or it hangs under a bouncer or relay that is. Offline saved profiles live in the Connections window. `UserDisconnect` (the `/disconnect` command, closing the Server buffer, the window's Disconnect button) is the user-action path; `Disconnect` is for internal restarts. See [gio-parity.md](https://github.com/rnocx/irkki/blob/main/docs/gio-parity.md#intentional-differences).
 
 The `font_size` setting scales the whole interface (`internal/gioui/scale.go`): `frame` multiplies `gtx.Metric` by `size/14`, so write sizes in `dp` and `sp` as they should look at 14, and never read the setting in a widget. Text in the transcript is `chatSize` (14 sp), which comes out at the chosen size. Avoid sizes in raw pixels, apart from hairlines.
 
 Settings are saved through one ordered queue (`saveQueue` in `internal/gioui/settings_store.go`): each change reads `config.toml`, changes a key and writes it back, so running them as separate goroutines could let an older value win. Tests that start a demo app wait for the queue to drain before their temporary directories go (`demoApp` registers that), and poll with generous deadlines instead of sleeping.
 
-For screenshots, `IRKKI_GIO_DEMO=1` fills the window with fake networks, and `IRKKI_GIO_DEMO_BUFFER=#styles` (or `#general`, for grouped events) opens a buffer other than `#irkki`. `IRKKI_GIO_DEMO_CONFIG=1` makes demo mode read (never write) `config.toml`, so a throwaway `XDG_CONFIG_HOME` can show saved settings, and `IRKKI_GIO_DEMO_RECOVERY=1` shows the reconnect recovery bar. The demo networks carry sample latency data for `/netstatus`. Under Xvfb, `xdotool` can drive keys and clicks and `import -window root` captures the window.
+For screenshots, `IRKKI_GIO_DEMO=1` fills the window with sample networks that it never connects to, and `IRKKI_GIO_DEMO_BUFFER=#styles` (or `#general`, for grouped events) opens a buffer other than `#irkki`. `IRKKI_GIO_DEMO_CONFIG=1` makes demo mode read (never write) `config.toml`, so a throwaway config directory can show saved settings (set `HOME` to a temporary directory on macOS, where `XDG_CONFIG_HOME` is ignored, and `XDG_CONFIG_HOME` on Linux), and `IRKKI_GIO_DEMO_RECOVERY=1` shows the reconnect recovery bar. The demo networks carry sample latency data for `/netstatus`. Under Xvfb, `xdotool` can drive keys and clicks and `import -window root` captures the window.
 
 The Connections window (`internal/gioui/connections.go` for the list and actions, `connform.go` for the form and its validation, `connsave.go` for autosave, `connview.go` for drawing) has no Save button. Each frame `autosaveStep` compares a signature of the form with the last one; 600 ms after the last change `flushForm` builds the profile, validates it (errors are shown inline and nothing is written), and `commitProfile` applies it and queues the write on `saveQueue`. A profile that is connected keeps running on its old settings: the new ones wait in `network.saved` and become `Profile` in `adoptSaved`, which `connectSaved` calls. Tests move the clock through `connectDialog.clock` and call `autosaveStep`. Demo mode opens the window with `IRKKI_GIO_DEMO_CONNECTIONS` (`1`, `new` or a profile id; the demo adds retrying, paused and offline profiles), `IRKKI_GIO_DEMO_CONNTAB` (0 to 4, or 5 for Networks), `IRKKI_GIO_DEMO_UPSTREAM` (`add`, `edit` or `remove`, the soju network dialogs), `IRKKI_GIO_DEMO_FILTER` and `IRKKI_GIO_DEMO_CONNERR`.
 
@@ -55,7 +55,7 @@ The desktop client watches `config.toml` (`internal/gioui/configwatch.go`). Ever
 
 Keys and focus: every control is a Tab stop (`internal/gioui/focus.go`). Draw a button with `App.clickable` (or `App.button`, `App.chip`, `App.check`, `App.field`, `App.area`, which do), so it is recorded and gets a focus ring. Where a `Flex` with a `Flexed` child holds controls, use `App.ordered`, because Gio draws the rigid children first. Draw a scrolling list of controls with `App.list`, and give a page that scrolls small items, so Tab can bring each control into view. A control that is only a picture gets `App.tooltip`. State that changes without an event must ask for a frame, as `otr.Watch` does for OTR sessions. Selected rows use `colors.Lit` and `colors.LitFg`, which `TestSelectionReadsInEveryBundledTheme` checks for contrast in every bundled theme. `realkeys_test.go` runs whole frames through a Gio `input.Router`, so key, focus and pointer behaviour goes through the same filters as in a window; under Xvfb the same can be checked with `xdotool` (type, Tab, click, drag, wheel).
 
-On macOS Gio panics if a window is created while no display is awake (its display link cannot be created and the half-built view is released before it has a handle). `internal/gioui/display.go` therefore waits for `CGGetActiveDisplayList` to report a display before `app.Window` is touched, asks the system to wake it (`IOPMAssertionDeclareUserActivity`, `display_darwin.go`), and gives up with an error after 60 s. To check it on a Mac: run `pmset displaysleepnow`, start `irkki --gui` from a shell (or over SSH) while the display sleeps, and expect the log line `no active display; waiting…` and then the window once the display wakes, instead of a panic. Details and the upstream report draft are in [upstream/gio-displaylink-panic.md](upstream/gio-displaylink-panic.md).
+On macOS Gio panics if a window is created while no display is awake (its display link cannot be created and the half-built view is released before it has a handle). `internal/gioui/display.go` therefore waits for `CGGetActiveDisplayList` to report a display before `app.Window` is touched, asks the system to wake it (`IOPMAssertionDeclareUserActivity`, `display_darwin.go`), and gives up with an error after 60 s. To check it on a Mac: run `pmset displaysleepnow`, start `irkki --gui` from a shell (or over SSH) while the display sleeps, and expect the log line `no active display; waiting…` and then the window once the display wakes, instead of a panic. Details and the upstream report draft are in [upstream/gio-displaylink-panic.md](https://github.com/rnocx/irkki/blob/main/docs/upstream/gio-displaylink-panic.md).
 
 Gio has no window-icon API, so the launcher icon comes from the desktop entry (Linux, matched by the `local.irkki.irc` application ID) or the app bundle (macOS, `packaging/irkki.icns`).
 
@@ -122,19 +122,20 @@ On GitHub, pushing the tag in step 1 starts the release workflow, which builds a
 1. Tag the commit: `git tag -s v0.3.0`, and push the tag.
 2. Build from a clean checkout of that tag:
 
-   ```sh
-   scripts/release.sh 0.3.0
-   ```
+    ```sh
+    scripts/release.sh 0.3.0
+    ```
 
-   This writes `irkki_0.3.0_<os>_<arch>.tar.gz` (`.zip` on Windows) and `SHA256SUMS-0.3.0` into `dist/`. It refuses to run if the tree is dirty or the tag isn't on the current commit (`ALLOW_DIRTY=1` overrides that for a trial build). Set `SOURCE_DATE_EPOCH` for a repeatable build time.
+    This writes `irkki_0.3.0_<os>_<arch>.tar.gz` (`.zip` on Windows) and `SHA256SUMS-0.3.0` into `dist/`. It refuses to run if the tree is dirty or the tag isn't on the current commit (`ALLOW_DIRTY=1` overrides that for a trial build). Set `SOURCE_DATE_EPOCH` for a repeatable build time.
+
 3. Publish the files in `dist/` as a release for the tag. The script never uploads, so the host can change.
 
-   GitHub, with [`gh`](https://cli.github.com/):
+    GitHub, with [`gh`](https://cli.github.com/):
 
-   ```sh
-   gh release create v0.3.0 --title v0.3.0 --notes-file notes.md \
-     dist/irkki_0.3.0_*.tar.gz dist/irkki_0.3.0_*.zip dist/SHA256SUMS-0.3.0
-   ```
+    ```sh
+    gh release create v0.3.0 --title v0.3.0 --notes-file notes.md \
+      dist/irkki_0.3.0_*.tar.gz dist/irkki_0.3.0_*.zip dist/SHA256SUMS-0.3.0
+    ```
 
 ### Releases with the desktop client
 
@@ -145,7 +146,10 @@ On GitHub, pushing the tag in step 1 starts the release workflow, which builds a
 - `irkki-desktop-otr_<version>_darwin_<arch>` archives hold an OTR-enabled `Irkki.app` (OTRv3 through libotr, plus Signal) and a bare `irkki` binary. The OTR libraries sit in `Irkki.app/Contents/Frameworks` and in `lib/` next to the binary. `scripts/bundle-otr.sh` copies them and points the binary at them with `@executable_path`, then the build is re-signed ad hoc
 - `irkki-desktop_<version>_macos-universal.dmg` and `irkki-desktop-otr_<version>_macos-universal.dmg`: one disk image per variant with a universal `Irkki.app` that runs on Apple silicon and Intel. `scripts/make-universal-dmg.sh` joins the arm64 and amd64 apps with `lipo`, including every bundled library, signs the result ad hoc and wraps it with `hdiutil`. The apps are not notarized, so macOS asks for confirmation the first time. Both need the macOS version the runners build on (15 at the time of writing)
 - `irkki-desktop-otr_<version>_linux_<arch>` archives next to the plain Linux ones: the same OTR build with the libraries in `lib/`, found through `$ORIGIN`. They need the glibc of Ubuntu 24.04 or newer. Each also ships as `irkki-desktop-otr_<version>_linux_<arch>.AppImage` with OTRv3 and Signal in one file. `chmod +x` it and run it. Started from a launcher it opens the window, and from a shell it takes the usual arguments, so `./Irkki.AppImage --gui` opens the window and no arguments gives the terminal client. It needs FUSE 2 (`libfuse2` on Ubuntu 24.04) or `--appimage-extract-and-run`. `scripts/build-appimage.sh` makes it from a built binary, after the same libsignal build the tarball uses. Windows has no OTR build yet
+- the source archives and patches of the LGPL libraries the OTR builds ship (`otr-source-*` from Homebrew, the `libotr`, `libgcrypt20` and `libgpg-error` source packages from Ubuntu)
 - one `SHA256SUMS-<version>` file for all of them
+
+`scripts/otr-licenses.sh`, run by `bundle-otr.sh`, puts each bundled library's license texts from `packaging/licenses` into the download as `LICENSE-*` files, with a note of the version and source. It fails the build if a bundled library has no license there, or if its version can't be traced to a Homebrew or Debian package. When a new library turns up in the bundle, add its upstream license under `packaging/licenses`.
 
 The terminal-only archives stay because a desktop build on Linux links against libGL and X11, so it won't start on a server that lacks them, even for the terminal interface.
 
@@ -156,6 +160,20 @@ Published releases are available at [github.com/rnocx/irkki/releases](https://gi
 The icon is `packaging/irkki.svg`. After editing it, `go run packaging/mkicons.go` regenerates `packaging/icons/*.png`, `packaging/irkki.ico`, and `packaging/irkki.icns`. Then run `go generate ./cmd/irkki`, which turns the `.ico` into `cmd/irkki/rsrc_windows_amd64.syso`, the icon resource Windows executables carry (it needs network access the first time, to fetch `go-winres`). Commit the generated files. Gio has no window-icon API, so each platform gets its icon from its package: the `.syso` on Windows, `Irkki.icns` in `Irkki.app` on macOS, and the desktop entry plus hicolor icons on Linux.
 
 `scripts/install.sh` (Linux, macOS) and `scripts/install.ps1` (Windows) build `irkki` with the desktop client from a checkout, or take a finished binary with `--binary` / `-Binary`, and put it in place with the icon. `scripts/release.sh` builds with `CGO_ENABLED=0` so it can cross-compile, which leaves the Gio client out. Terminal-only release binaries print an error for `--gui`. Desktop-enabled builds choose the GUI when launched without a terminal, while app bundles explicitly launch with `--gui`.
+
+## Documentation site
+
+The guides in `docs/` are also published at [rnocx.github.io/irkki](https://rnocx.github.io/irkki/), with the hand-written `docs/index.html` as its home page. It shares `docs/site.css` with the guides. `.github/workflows/pages.yml` rebuilds the site when a push to `main` changes the docs. To build it yourself, with Python 3.11 or newer:
+
+```sh
+python3 -m venv /tmp/irkki-docs
+. /tmp/irkki-docs/bin/activate
+pip install -r requirements-docs.txt
+scripts/build-docs.sh /tmp/irkki-site/irkki
+python3 -m http.server -d /tmp/irkki-site
+```
+
+Then open <http://localhost:8000/irkki/>. The build fails on a broken link or heading anchor between pages. A new guide needs an entry under `nav` in `mkdocs.yml`. Link to files that aren't published, such as `README.md`, by their full GitHub URL.
 
 ## Layout
 
@@ -182,15 +200,17 @@ The module path is `github.com/rnocx/irkki`.
 
 ## Screenshots
 
-The README and [feature showcase](index.html) use Irkki's visual fixtures with sample conversations. To regenerate the source captures, run:
+To redraw every picture in `docs/screenshots` except the icon, run this on macOS:
 
 ```sh
-preview_dir=$(mktemp -d)
-IRKKI_RENDER_DIR="$preview_dir" IRKKI_PREVIEW_DIR="$preview_dir" \
-  go test -tags ci ./internal/tui -run 'Test(RenderDump)$' -count=1
+./scripts/screenshots.sh
 ```
 
-The desktop images (`desktop-modern.png`, `desktop-light.png`, 1280 × 800) are captures of the desktop client in demo mode under Xvfb: `IRKKI_GIO_DEMO=1 irkki --gui`, with `IRKKI_GIO_DEMO_CONFIG=1` and a throwaway `XDG_CONFIG_HOME` whose `config.toml` sets `[theme] name = "Catppuccin Latte"` for the light one, then `import -window root`. The terminal PNGs are browser captures of `render-off-120x36.html` and `render-off-split-v.html`, with each terminal cell sized to one or two monospace columns. The browser viewport is 1038 × 630 CSS pixels with a device scale factor of 2. The earlier terminal SVGs came from a tmux session against a scripted local IRC server.
+It needs Google Chrome (set `CHROME` if it is installed somewhere else) and opens no windows, so macOS asks for no screen permission. Run it after a change to anything the pictures show, then look at each file before committing it.
+
+Neither set is a capture of a running client. `TestTerminalScreenshots` in `internal/tui` opens each view through the app's own code on a simulated screen, writes the cells out as HTML, and Chrome turns that into a PNG at twice the size. Fonts, colours and box lines in your terminal may differ from the picture. `TestDesktopScreenshots` in `internal/gioui` draws demo mode into an offscreen GPU surface at 1280 × 800, in the default theme and in Catppuccin Latte. Both tests skip unless `IRKKI_SHOTS` names an output directory, and both point `HOME` at a temporary directory so your config and logs stay out of the pictures.
+
+The sample networks, people and messages are in `internal/showcase`. Change them there and both clients follow. The networks carry the names and addresses of public IRC networks, and nothing connects to them. Keep new chat lines in scripts the bundled fonts cover, since the desktop pictures are drawn without the installed fonts. To show a new view, add a scene to the list in `internal/tui/screenshot_test.go`.
 
 ## Feature showcase
 

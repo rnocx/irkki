@@ -1,6 +1,6 @@
 # Connections
 
-Open Connections with `Ctrl+N`. Profiles live in [config.toml](configuration.md#files), which never holds passwords, API tokens, or one-time codes.
+Open Connections with `Ctrl+N`. Profiles live in [config.toml](configuration.md#files). Irkki never writes passwords, API tokens or one-time codes there, though you can [add a password by hand](configuration.md#passwords).
 
 ## The desktop Connections window
 
@@ -98,7 +98,7 @@ Choose **WeeChat Relay**, enter the full `ws://` or `wss://` URL ending in `/api
 /set relay.network.websocket_allowed_origins "^irkki://app$"
 ```
 
-With TOTP on, Irkki asks for a fresh code on every connect and never stores it. Buffers, history, nicklists and read state all come from WeeChat, and slash commands Irkki doesn't know get forwarded to it. The `fset.fset` buffer is rendered as a typed settings table in the terminal; Irkki temporarily requests a machine-readable fset format and restores your original format when you leave it. `/script` remains a normal WeeChat command buffer. Irkki works with WeeChat 4.3 and later, including the development branch. `/otr` goes to WeeChat's own OTR plugin, which exists only in the development branch (see [OTR](otr.md#weechat-relay-development-branch-only)). It offers hashed passwords (`pbkdf2+sha512`, `pbkdf2+sha256`, `sha512`, `sha256`) and falls back to `plain` only over TLS or when you allow an unencrypted connection. Typing notifications need WeeChat 5.0. Irkki loads at most 512 buffers up front and keeps 1,000 lines per buffer.
+With TOTP on, Irkki asks for a fresh code on every connect and never stores it. Buffers, history, nicklists and read state all come from WeeChat, and slash commands Irkki doesn't know get forwarded to it. The `fset.fset` buffer is rendered as a typed settings table in the terminal; Irkki temporarily requests a machine-readable fset format and restores your original format when you leave it. `/script` remains a normal WeeChat command buffer. Irkki works with WeeChat 4.3 and later, including the development branch. `/otr` goes to WeeChat's own OTR plugin, which exists only in the development branch (see [OTR](otr.md#weechat-relay-development-branch-only)). It offers hashed passwords (`pbkdf2+sha512`, `pbkdf2+sha256`, `sha512`, `sha256`) and falls back to `plain` only over TLS or when you allow an unencrypted connection. Typing notifications need WeeChat 5.0. The desktop client shows at most 512 relay buffers. Irkki asks for at most 1,000 lines of each.
 
 ## Injected
 
@@ -134,7 +134,7 @@ Network edits preserve hidden passwords and perform commands unless you replace 
 
 Tick **Save password in OS keychain** to use macOS Keychain, Windows Credential Manager or a Linux Secret Service such as GNOME Keyring or KWallet. Without it, secrets stay in memory for the session. A field reading "Saved in Keychain, leave blank to reuse" is fine empty. Secrets are tied to the profile's destination, so changing the server means entering them again.
 
-Irkki has no plaintext fallback. If the vault is unavailable you get an error, and you can still connect with storage turned off. **Forget secrets** and deleting a profile both remove the stored entries.
+Irkki never falls back to storing a secret in plain text. If the store is unavailable you get an error, and you can still connect with storage turned off. **Forget secrets** and deleting a profile both remove the stored entries.
 
 ### No keychain? Use the encrypted file
 
