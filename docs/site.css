@@ -1,0 +1,193 @@
+/* Shared by the home page (docs/index.html) and the guides (extra_css in mkdocs.yml). */
+
+:root {
+  color-scheme: light dark;
+  --bg: #fff;
+  --fg: #222;
+  --muted: #5c5c5c;
+  --line: #d6d6d6;
+  --code-bg: #f4f4f4;
+  --link: #0b57a4;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+
+  /* Variables the guide theme reads. */
+  --md-default-bg-color: var(--bg);
+  --md-default-bg-color--light: var(--bg);
+  --md-default-bg-color--lighter: var(--bg);
+  --md-default-bg-color--lightest: var(--bg);
+  --md-default-fg-color: var(--fg);
+  --md-typeset-color: var(--fg);
+  --md-default-fg-color--light: var(--muted);
+  --md-default-fg-color--lighter: var(--muted);
+  --md-default-fg-color--lightest: var(--line);
+  --md-primary-fg-color: var(--link);
+  --md-primary-fg-color--light: var(--link);
+  --md-primary-fg-color--dark: var(--link);
+  --md-primary-bg-color: var(--bg);
+  --md-accent-fg-color: var(--link);
+  --md-accent-fg-color--transparent: var(--code-bg);
+  --md-typeset-a-color: var(--link);
+  --md-typeset-table-color: var(--line);
+  --md-typeset-table-color--light: var(--code-bg);
+  --md-typeset-kbd-color: var(--code-bg);
+  --md-typeset-kbd-accent-color: var(--code-bg);
+  --md-typeset-kbd-border-color: var(--line);
+  --md-primary-bg-color--light: var(--muted);
+  --md-accent-bg-color: var(--bg);
+  --md-accent-bg-color--light: var(--muted);
+  --md-admonition-bg-color: var(--bg);
+  --md-admonition-fg-color: var(--fg);
+  --md-code-bg-color--light: var(--code-bg);
+  --md-code-bg-color--lighter: var(--code-bg);
+  --md-code-bg-color: var(--code-bg);
+  --md-code-fg-color: var(--fg);
+  --md-code-hl-color: var(--link);
+  --md-code-hl-color--light: transparent;
+  --md-code-hl-number-color: #a32f2f;
+  --md-code-hl-special-color: #a3245f;
+  --md-code-hl-function-color: #6b32a8;
+  --md-code-hl-constant-color: #4a46a8;
+  --md-code-hl-keyword-color: #0b57a4;
+  --md-code-hl-string-color: #1d6b35;
+  --md-code-hl-name-color: var(--fg);
+  --md-code-hl-operator-color: var(--muted);
+  --md-code-hl-punctuation-color: var(--muted);
+  --md-code-hl-comment-color: var(--muted);
+  --md-code-hl-generic-color: var(--muted);
+  --md-code-hl-variable-color: var(--muted);
+  --md-footer-bg-color: var(--bg);
+  --md-footer-bg-color--dark: var(--bg);
+  --md-footer-fg-color: var(--fg);
+  --md-footer-fg-color--light: var(--muted);
+  --md-footer-fg-color--lighter: var(--muted);
+  --md-shadow-z1: none;
+  --md-shadow-z2: none;
+  --md-shadow-z3: none;
+  /* The search window wants bare RGB values. */
+  --color-foreground: 0 0 0;
+  --color-background: 255 255 255;
+  --color-background-subtle: 244 244 244;
+  --color-backdrop: 255 255 255;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #161616;
+    --fg: #dcdcdc;
+    --muted: #a0a0a0;
+    --line: #3a3a3a;
+    --code-bg: #222;
+    --link: #7db4ec;
+    --md-code-hl-number-color: #f0918a;
+    --md-code-hl-special-color: #f08cb8;
+    --md-code-hl-function-color: #c9a3f0;
+    --md-code-hl-constant-color: #aaa8f0;
+    --md-code-hl-keyword-color: #7db4ec;
+    --md-code-hl-string-color: #8fcf9d;
+    --color-foreground: 255 255 255;
+    --color-background: 22 22 22;
+    --color-background-subtle: 34 34 34;
+    --color-backdrop: 0 0 0;
+  }
+}
+
+/* Header links, on the home page and in the guides. */
+.site-links { display: flex; gap: 16px; font-size: 15px; white-space: nowrap; }
+.site-links a { color: var(--link); }
+.site-links a:hover { text-decoration: underline; }
+
+/* ---------- home page ---------- */
+
+.home {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font: 16px/1.55 var(--sans);
+}
+.home a { color: var(--link); }
+.home img { display: block; max-width: 100%; height: auto; }
+.home-wrap { box-sizing: border-box; max-width: 800px; margin: 0 auto; padding: 0 16px; }
+.home-header { border-bottom: 1px solid var(--line); }
+.home-header .home-wrap { display: flex; align-items: center; justify-content: space-between; height: 48px; }
+.home .home-brand { display: flex; align-items: center; gap: 8px; color: var(--fg); font-weight: 600; text-decoration: none; }
+.home .site-links a { text-decoration: none; }
+.home .site-links a:hover { text-decoration: underline; }
+.home h1 { margin: 28px 0 20px; font-size: 20px; font-weight: 400; }
+.home h2 { margin: 32px 0 12px; padding-bottom: 4px; border-bottom: 1px solid var(--line); font-size: 18px; }
+.home figure { margin: 0 0 20px; }
+.home figure img { box-sizing: border-box; border: 1px solid var(--line); }
+.home figcaption { margin-top: 4px; color: var(--muted); font-size: 14px; }
+.home pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 10px 12px; background: var(--code-bg); border: 1px solid var(--line); }
+.home code, .home kbd { font-family: var(--mono); font-size: 0.9em; }
+.home ul { padding-left: 22px; }
+.home li { margin: 4px 0; }
+.home-footer { margin-top: 36px; color: var(--muted); font-size: 14px; }
+.home-footer p { margin: 0; padding: 12px 0 16px; border-top: 1px solid var(--line); }
+
+/* ---------- guides ---------- */
+
+body:not(.home) {
+  --md-text-font-family: var(--sans);
+  --md-code-font-family: var(--mono);
+}
+
+.md-header,
+.md-header--shadow {
+  background: var(--bg);
+  color: var(--fg);
+  border-bottom: 1px solid var(--line);
+  box-shadow: none;
+}
+.md-header__source { display: block; width: auto; max-width: none; margin-left: 8px; }
+.md-header__title { font-size: 16px; }
+
+/* Headings sized like the ones on the home page. */
+.md-typeset h1, .md-typeset h2, .md-typeset h3, .md-typeset h4 { color: var(--fg); font-weight: 600; letter-spacing: normal; }
+.md-typeset h1 { margin-bottom: 0.8em; font-size: 22px; }
+.md-typeset h2 { margin-top: 32px; padding-bottom: 4px; border-bottom: 1px solid var(--line); font-size: 18px; }
+.md-typeset h3 { font-size: 16px; }
+
+/* Search button. The results window takes its colours from the variables above. */
+@media screen and (min-width: 45em) {
+  .md-search__button,
+  .md-search__button:hover,
+  .md-search__button:focus {
+    color: var(--muted);
+    background-color: var(--code-bg);
+    border: 1px solid var(--line);
+    border-radius: 0;
+  }
+  .md-search__button::before { background-color: var(--muted); }
+  .md-search__button::after { background: transparent; border-radius: 0; }
+}
+@media screen and (max-width: 44.984375em) {
+  .md-search__button::before { background-color: var(--fg); }
+}
+
+/* Mobile drawer */
+.md-nav--primary .md-nav__title[for="__drawer"],
+.md-nav--primary .md-nav__title,
+.md-nav__source { background: var(--code-bg); color: var(--fg); }
+.md-nav__source .site-links { padding: 12px 16px; }
+.md-header__source .site-links a, .md-nav__source .site-links a { color: var(--link); }
+@media screen and (max-width: 76.1875em) {
+  .md-nav--primary, .md-nav--primary .md-nav { background: var(--bg); }
+  .md-nav--primary .md-nav__title { background: var(--code-bg); }
+}
+@media screen and (max-width: 29.9375em) {
+  /* The page title would crowd out the links. */
+  .md-header__topic + .md-header__topic { display: none; }
+  .md-header__title { margin: 0 8px; }
+  .md-header__source { margin-left: 0; }
+  .md-header__source .site-links { gap: 10px; font-size: 14px; }
+}
+
+.md-typeset code, .md-typeset pre, .home code, .home pre { font-variant-ligatures: none; }
+
+/* Square corners, no shadows */
+.md-typeset code, .md-typeset pre > code, .md-typeset kbd, .md-typeset table:not([class]),
+.md-code__nav, .md-dialog { border-radius: 0; box-shadow: none; }
+.md-typeset kbd { border: 1px solid var(--line); background: var(--code-bg); }
+.md-footer { border-top: 1px solid var(--line); }
+.md-footer-meta { border-top: 1px solid var(--line); }

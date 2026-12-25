@@ -1,0 +1,67 @@
+# Documentation site, built with Zensical by scripts/build-docs.sh.
+# docs/index.html is the hand-written home page and is copied through as is,
+# so there is no index.md.
+site_name: Irkki
+site_description: Guides for Irkki, an IRC client for the terminal and the desktop.
+site_url: https://rnocx.github.io/irkki/
+repo_url: https://github.com/rnocx/irkki
+repo_name: rnocx/irkki
+
+docs_dir: docs
+site_dir: site
+
+# Notes for contributors stay on GitHub. Pages link to them by full URL.
+exclude_docs: |
+  benchmark.md
+  gio-parity.md
+  review-follow-up.md
+  upstream/
+  tui-scroll-indicator-mockup.html
+
+theme:
+  name: material
+  variant: classic
+  custom_dir: overrides
+  logo: screenshots/irkki-icon.png
+  favicon: screenshots/irkki-icon.png
+  # System fonts only, so pages load nothing from other sites. The colours
+  # follow the system setting through docs/site.css.
+  font: false
+  features:
+    - navigation.footer
+    - content.code.copy
+    - search.highlight
+
+extra_css:
+  - site.css
+
+extra:
+  generator: false
+
+copyright: MIT license. The irkki-desktop-otr downloads are AGPL-3.0 as a whole.
+
+markdown_extensions:
+  - tables
+  - toc:
+      permalink: true
+      # Keep heading anchors the same as the ones GitHub generates.
+      slugify: !!python/object/apply:pymdownx.slugs.slugify
+        kwds:
+          case: lower
+  - pymdownx.highlight
+  - pymdownx.inlinehilite
+  - pymdownx.superfences
+
+nav:
+  - Home: index.html
+  - Getting started: getting-started.md
+  - Using Irkki: usage.md
+  - Commands: commands.md
+  - Configuration: configuration.md
+  - Connections: connections.md
+  - OTR encryption: otr.md
+  - IRCv3 support: ircv3.md
+  - Scripting:
+      - Script reference: scripting.md
+      - Writing scripts: writing-scripts.md
+  - Development: development.md
