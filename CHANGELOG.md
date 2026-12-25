@@ -22,7 +22,7 @@ irkki --gui
 
 The desktop build requires CGO and the [Gio build dependencies](https://rnocx.github.io/irkki/development/#build-and-test). The desktop installers and prebuilt desktop downloads already include the GUI. For OTRv3 and Signal on macOS or Linux, choose `irkki-desktop-otr`.
 
-All three macOS downloads support Apple silicon and Intel. Verify your download against `SHA256SUMS-0.2.1`. The [third-party source archive](https://github.com/rnocx/irkki/releases/download/v0.2.1/irkki-third-party-sources_0.2.1.tar.gz) contains the LGPL sources and build recipes and is optional for installation.
+All three macOS downloads require macOS 26 Tahoe or later and support Apple silicon and Intel. Verify your download against `SHA256SUMS-0.2.1`. The [third-party source archive](https://github.com/rnocx/irkki/releases/download/v0.2.1/irkki-third-party-sources_0.2.1.tar.gz) contains the LGPL sources and build recipes and is optional for installation.
 
 ## [0.2.0](https://github.com/rnocx/irkki/releases/tag/v0.2.0) · 2026-12-25
 

@@ -8,6 +8,9 @@ on:
 permissions:
   contents: write
 
+env:
+  MACOSX_DEPLOYMENT_TARGET: "26.0"
+
 jobs:
   # Terminal-only archives: pure Go, cross-compiled, no C libraries needed at
   # run time. This is what scripts/release.sh has always produced.
@@ -36,8 +39,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: macos-15, goos: darwin, goarch: arm64 }
-          - { os: macos-15-intel, goos: darwin, goarch: amd64 }
+          - { os: macos-26, goos: darwin, goarch: arm64 }
+          - { os: macos-26-intel, goos: darwin, goarch: amd64 }
           - { os: ubuntu-24.04, goos: linux, goarch: amd64 }
           - { os: ubuntu-24.04-arm, goos: linux, goarch: arm64 }
           - { os: windows-latest, goos: windows, goarch: amd64 }
@@ -99,8 +102,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: macos-15, goos: darwin, goarch: arm64 }
-          - { os: macos-15-intel, goos: darwin, goarch: amd64 }
+          - { os: macos-26, goos: darwin, goarch: arm64 }
+          - { os: macos-26-intel, goos: darwin, goarch: amd64 }
           - { os: ubuntu-24.04, goos: linux, goarch: amd64 }
           - { os: ubuntu-24.04-arm, goos: linux, goarch: arm64 }
     runs-on: ${{ matrix.os }}
@@ -202,12 +205,15 @@ jobs:
   macos-dmg:
     needs: [desktop, desktop-otr, tui]
     # Manual branch builds skip the tag-only terminal job.
-    if: ${{ !cancelled() && !failure() }}
+    if: >-
+      ${{ !cancelled() && needs.desktop.result == 'success' &&
+          needs.desktop-otr.result == 'success' &&
+          (needs.tui.result == 'success' || needs.tui.result == 'skipped') }}
     strategy:
       fail-fast: false
       matrix:
         kind: [desktop, desktop-otr]
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -231,7 +237,12 @@ jobs:
           hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg" "$out" >/dev/null
           trap 'hdiutil detach "$RUNNER_TEMP/dmg" >/dev/null || true' EXIT
           app="$RUNNER_TEMP/dmg/Irkki.app/Contents"
-          lipo -archs "$app/MacOS/irkki-bin"
+          codesign --verify --deep --strict "$RUNNER_TEMP/dmg/Irkki.app"
+          test "$(plutil -extract LSMinimumSystemVersion raw "$app/Info.plist")" = "$MACOSX_DEPLOYMENT_TARGET"
+          for arch in arm64 x86_64; do
+            min=$(vtool -arch "$arch" -show-build "$app/MacOS/irkki-bin" | awk '/minos/ {print $2}')
+            test "$min" = "$MACOSX_DEPLOYMENT_TARGET"
+          done
           arch -arm64 "$app/MacOS/irkki-bin" --version
           if arch -x86_64 /usr/bin/true 2>/dev/null; then
             arch -x86_64 "$app/MacOS/irkki-bin" --version
@@ -273,6 +284,17 @@ jobs:
           lipo "$name/irkki" -thin x86_64 -output tui/check-amd64
           cmp tui/check-arm64 "$arm/irkki"
           cmp tui/check-amd64 "$amd/irkki"
+          # Pure Go cross-builds ignore MACOSX_DEPLOYMENT_TARGET. Keep the
+          # SDK recorded by the Go linker and set the minimum on both slices.
+          sdk=$(vtool -show-build "$name/irkki" | awk '/ sdk / {print $2}' | sort -u)
+          vtool -set-build-version macos "$MACOSX_DEPLOYMENT_TARGET" "$sdk" -replace -output tui/universal "$name/irkki"
+          mv tui/universal "$name/irkki"
+          codesign --force --sign - "$name/irkki"
+          codesign --verify --strict --all-architectures "$name/irkki"
+          for arch in arm64 x86_64; do
+            min=$(vtool -arch "$arch" -show-build "$name/irkki" | awk '/minos/ {print $2}')
+            test "$min" = "$MACOSX_DEPLOYMENT_TARGET"
+          done
           arch -arm64 "$name/irkki" --version
           if arch -x86_64 /usr/bin/true 2>/dev/null; then
             arch -x86_64 "$name/irkki" --version
@@ -332,6 +354,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           archive="irkki-third-party-sources_${GITHUB_REF_NAME#v}.tar.gz"
-          notes="On macOS, choose the universal terminal archive or one of the two universal desktop disk images. All three support Apple silicon and Intel. The [third-party source archive]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/$archive) contains the LGPL library sources, patches and build recipes for the OTR downloads. You can skip it when installing Irkki."
+          notes="On macOS 26 Tahoe or later, choose the universal terminal archive or one of the two universal desktop disk images. All three support Apple silicon and Intel. The [third-party source archive]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/$archive) contains the LGPL library sources, patches and build recipes for the OTR downloads. You can skip it when installing Irkki."
           gh release create "$GITHUB_REF_NAME" dist/* \
             --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes --notes "$notes"

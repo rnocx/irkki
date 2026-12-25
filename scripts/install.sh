@@ -112,6 +112,7 @@ LAUNCHER
 	<key>CFBundlePackageType</key><string>APPL</string>
 	<key>CFBundleShortVersionString</key><string>${version:-0}</string>
 	<key>LSApplicationCategoryType</key><string>public.app-category.social-networking</string>
+	<key>LSMinimumSystemVersion</key><string>${MACOSX_DEPLOYMENT_TARGET:-26.0}</string>
 	<key>NSHighResolutionCapable</key><true/>
 </dict>
 </plist>
@@ -127,7 +128,7 @@ PLIST
 
 case $os in
 Linux) target=linux ;;
-Darwin) target=macos ;;
+Darwin) target=macos; export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-26.0}" ;;
 *) echo "unsupported system: $os (on Windows use scripts/install.ps1)" >&2; exit 1 ;;
 esac
 

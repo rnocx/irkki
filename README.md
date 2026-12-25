@@ -32,7 +32,7 @@ Irkki is an IRC client for the terminal and desktop. Keep channels, private mess
 
 Testers must install Irkki fresh and manually remove the previous app and its saved data. Irkki does not import previous settings, credentials, scripts, or chat history.
 
-**Prebuilt binaries.** Choose a download from the [releases page](https://github.com/rnocx/irkki/releases). All three macOS downloads run on Apple silicon and Intel. For Linux, choose amd64 or arm64. Windows builds are amd64.
+**Prebuilt binaries.** Choose a download from the [releases page](https://github.com/rnocx/irkki/releases). Starting with v0.2.1, all three macOS downloads require macOS 26 Tahoe or later on Apple silicon or Intel. For Linux, choose amd64 or arm64. Windows builds are amd64.
 
 | Client | macOS | Linux and Windows |
 | --- | --- | --- |

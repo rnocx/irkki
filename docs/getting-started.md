@@ -26,7 +26,7 @@ Both commands install `irkki` to the same location. Keep using `-tags gui` when 
 
 ### Choose a macOS download
 
-Apple silicon and Intel Macs use the same three downloads. Pick one from the [releases page](https://github.com/rnocx/irkki/releases).
+From v0.2.1, all three downloads require macOS 26 Tahoe or later. Apple silicon and Intel Macs use the same files. Pick one from the [releases page](https://github.com/rnocx/irkki/releases).
 
 | To use | Download |
 | --- | --- |
