@@ -42,7 +42,7 @@ func (a *App) compactPromptRow(gtx layout.Context) layout.Dimensions {
 	}
 	return layout.Background{}.Layout(gtx,
 		func(gtx layout.Context) layout.Dimensions {
-			fill(gtx, mix(a.col.Bg, a.col.Panel, .5), gtx.Constraints.Min)
+			fill(gtx, a.col.Input, gtx.Constraints.Min)
 			return layout.Dimensions{Size: gtx.Constraints.Min}
 		},
 		func(gtx layout.Context) layout.Dimensions {
@@ -64,7 +64,7 @@ func (a *App) compactPromptRow(gtx layout.Context) layout.Dimensions {
 						ed.TextSize = unit.Sp(chatSize)
 						ed.Color = a.col.Fg
 						ed.HintColor = a.col.Muted
-						ed.SelectionColor = a.col.Lit
+						ed.SelectionColor = a.col.Selection
 						return ed.Layout(gtx)
 					}).
 					rigid(spacer(8, 0)).

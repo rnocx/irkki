@@ -745,7 +745,7 @@ func (a *App) area(e *widget.Editor, hint string, h unit.Dp) layout.Widget {
 				ed := material.Editor(a.th, e, hint)
 				ed.Font.Typeface = a.stack(monoTypeface)
 				ed.TextSize = 13
-				ed.Color, ed.HintColor, ed.SelectionColor = a.col.Fg, a.col.Muted, a.col.Lit
+				ed.Color, ed.HintColor, ed.SelectionColor = a.col.Fg, a.col.Muted, a.col.Selection
 				return ed.Layout(gtx)
 			})
 		})

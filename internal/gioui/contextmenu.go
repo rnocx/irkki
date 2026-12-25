@@ -138,7 +138,7 @@ func (a *App) layoutPopup(gtx layout.Context) {
 	at.X = max(gtx.Dp(8), min(at.X, size.X-dims.Size.X-gtx.Dp(8)))
 	at.Y = max(gtx.Dp(8), min(at.Y, size.Y-dims.Size.Y-gtx.Dp(8)))
 	defer op.Offset(at).Push(gtx.Ops).Pop()
-	fillRound(gtx, mix(a.col.Bg, a.col.Panel, .8), dims.Size, gtx.Dp(10))
+	fillRound(gtx, a.col.Dialog, dims.Size, gtx.Dp(10))
 	strokeRound(gtx, a.col.Border, dims.Size, gtx.Dp(10), gtx.Dp(1))
 	panel := clip.Rect{Max: dims.Size}.Push(gtx.Ops)
 	event.Op(gtx.Ops, &a.panelTag)

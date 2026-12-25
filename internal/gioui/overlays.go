@@ -61,7 +61,7 @@ func (a *App) panel(gtx layout.Context, width, top, pad, height unit.Dp, content
 	call := m.Stop()
 	off := image.Pt((size.X-dims.Size.X)/2, gtx.Dp(top))
 	defer op.Offset(off).Push(gtx.Ops).Pop()
-	fillRound(gtx, mix(a.col.Bg, a.col.Panel, .8), dims.Size, gtx.Dp(14))
+	fillRound(gtx, a.col.Dialog, dims.Size, gtx.Dp(14))
 	panel := clip.UniformRRect(image.Rectangle{Max: dims.Size}, gtx.Dp(14)).Push(gtx.Ops)
 	event.Op(gtx.Ops, &a.panelTag)
 	panel.Pop()
@@ -238,7 +238,7 @@ func (a *App) layoutSwitcher(gtx layout.Context) {
 				ed := material.Editor(a.th, &s.ed, "Switch to buffer…")
 				ed.Font.Typeface = a.stack(monoTypeface)
 				ed.TextSize = 15
-				ed.Color, ed.HintColor, ed.SelectionColor = a.col.Fg, a.col.Muted, a.col.Lit
+				ed.Color, ed.HintColor, ed.SelectionColor = a.col.Fg, a.col.Muted, a.col.Selection
 				return layout.Inset{Bottom: 10}.Layout(gtx, ed.Layout)
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return hline(gtx, a.col.Border) }),

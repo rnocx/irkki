@@ -40,7 +40,7 @@ func hasFormatting(s string) bool {
 // palette is the current theme as an appearance.Palette, which the shared
 // colour lookup wants.
 func (a *App) palette() appearance.Palette {
-	return appearance.Palette{Background: a.col.Bg, Foreground: a.col.Fg, Accent: a.col.Accent, Selection: a.col.Selection, ANSI: a.col.ANSI}
+	return a.col.source
 }
 
 // styledPiece is a run of text with one style, ready to lay out.

@@ -362,7 +362,7 @@ func (a *App) layoutSidebarRowBody(gtx layout.Context, r sbRow, btn *widget.Clic
 		bold := r.unread > 0 || r.hl > 0
 		fg := a.col.Fg
 		if !selected && !bold && !r.header && !r.mentions {
-			fg = mix(a.col.Fg, a.col.Bg, .22)
+			fg = a.col.Secondary
 		}
 		row := func(gtx layout.Context) layout.Dimensions {
 			left := pad
@@ -442,7 +442,7 @@ func (a *App) layoutSidebarRowBody(gtx layout.Context, r sbRow, btn *widget.Clic
 		}
 		switch {
 		case selected:
-			return background(gtx, a.col.Lit, 8, row)
+			return markedRow(gtx, a.col.Lit, a.col.LitFg, 8, row)
 		case btn.Hovered():
 			return background(gtx, a.col.Hover, 8, row)
 		}
@@ -528,7 +528,7 @@ func (a *App) layoutHeader(gtx layout.Context) layout.Dimensions {
 				}),
 				layout.Rigid(spacer(12, 0)),
 				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-					return oneLine(a.sans(14, mix(a.col.Fg, a.col.Bg, .25), stripFormatting(sub))).Layout(gtx)
+					return oneLine(a.sans(14, a.col.Secondary, stripFormatting(sub))).Layout(gtx)
 				}),
 				layout.Rigid(a.layoutOTRHeader),
 			)
@@ -691,11 +691,10 @@ func (a *App) layoutLine(gtx layout.Context, e core.Entry, source string, nickCo
 		}
 	case lineEvent:
 		if slot := l.Event.Slot(); slot >= 0 {
-			nickCol = a.col.ANSI[slot]
-			bodyCol = mix(a.col.ANSI[slot], a.col.Fg, .15)
+			nickCol, bodyCol = a.col.Event[slot], a.col.Event[slot]
 		}
 	case lineNotice:
-		bodyCol = mix(a.col.Fg, a.col.Bg, .2)
+		bodyCol = a.col.Secondary
 	}
 	body := stripFormatting(l.Body)
 	raw := l.Body
@@ -717,10 +716,10 @@ func (a *App) layoutLine(gtx layout.Context, e core.Entry, source string, nickCo
 		toggle = func() { a.toggleSaved(n, buffer, e) }
 	}
 	if hook != nil {
-		hook.gutter = gtx.Dp(2) + a.stampWidth(gtx) + monoWidth(gtx, chatSize, nickCols) + gtx.Dp(14)
+		hook.gutter = gtx.Dp(6) + a.stampWidth(gtx) + monoWidth(gtx, chatSize, nickCols) + gtx.Dp(14)
 	}
 	row := func(gtx layout.Context) layout.Dimensions {
-		return layout.Inset{Top: 1, Bottom: 1, Left: 2, Right: 2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return layout.Inset{Top: 1, Bottom: 1, Left: 6, Right: 2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Alignment: layout.Start}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return a.layoutStamp(gtx, l.Time, key, saved, toggle)
@@ -771,7 +770,7 @@ func (a *App) layoutLine(gtx layout.Context, e core.Entry, source string, nickCo
 						lbl := a.mono(chatSize, bodyCol, body)
 						lbl.Alignment = text.Start
 						lbl.State = a.selectable(key)
-						lbl.SelectionColor = a.col.Lit
+						lbl.SelectionColor = a.col.Selection
 						return lbl.Layout(gtx)
 					}
 					if len(links) == 0 {
@@ -791,7 +790,11 @@ func (a *App) layoutLine(gtx layout.Context, e core.Entry, source string, nickCo
 		}
 	}
 	if l.Highlight {
-		return a.layoutRow(gtx, hook, func(gtx layout.Context) layout.Dimensions { return background(gtx, a.col.Highlight, 4, row) })
+		bg := a.col.Highlight
+		if hook != nil && hook.selected {
+			bg = a.col.Selection
+		}
+		return a.layoutRow(gtx, hook, func(gtx layout.Context) layout.Dimensions { return markedRow(gtx, bg, a.col.Mention, 4, row) })
 	}
 	return a.layoutRow(gtx, hook, row)
 }
@@ -895,7 +898,7 @@ func (a *App) layoutInput(gtx layout.Context) layout.Dimensions {
 		return layout.Stack{}.Layout(gtx,
 			layout.Expanded(func(gtx layout.Context) layout.Dimensions {
 				size := gtx.Constraints.Min
-				fillRound(gtx, mix(a.col.Bg, a.col.Panel, .5), size, size.Y/2)
+				fillRound(gtx, a.col.Input, size, size.Y/2)
 				strokeRound(gtx, border, size, size.Y/2, gtx.Dp(1.5))
 				return layout.Dimensions{Size: size}
 			}),
@@ -913,7 +916,7 @@ func (a *App) layoutInput(gtx layout.Context) layout.Dimensions {
 							ed.TextSize = unit.Sp(chatSize)
 							ed.Color = a.col.Fg
 							ed.HintColor = a.col.Muted
-							ed.SelectionColor = a.col.Lit
+							ed.SelectionColor = a.col.Selection
 							return layout.Inset{Top: 8, Bottom: 8}.Layout(gtx, ed.Layout)
 						}).
 						rigid(a.sendButton).
@@ -964,7 +967,11 @@ func (a *App) sendButton(gtx layout.Context) layout.Dimensions {
 	}
 	d := a.clickable(gtx, &a.send, 20, func(gtx layout.Context) layout.Dimensions {
 		size := gtx.Dp(34)
-		fillRound(gtx, a.col.Accent, image.Pt(size, size), size/2)
+		arrow := a.col.Accent
+		if a.send.Hovered() {
+			fillRound(gtx, a.col.Lit, image.Pt(size, size), size/2)
+			arrow = a.col.LitFg
+		}
 		// A paper-plane style arrow, drawn as a path (no font has a glyph for it).
 		var p clip.Path
 		f := func(x, y float32) f32.Point { return f32.Pt(float32(size)*x, float32(size)*y) }
@@ -974,7 +981,7 @@ func (a *App) sendButton(gtx layout.Context) layout.Dimensions {
 		p.LineTo(f(.28, .73))
 		p.LineTo(f(.38, .5))
 		p.Close()
-		paint.FillShape(gtx.Ops, a.col.Bg, clip.Outline{Path: p.End()}.Op())
+		paint.FillShape(gtx.Ops, arrow, clip.Outline{Path: p.End()}.Op())
 		return layout.Dimensions{Size: image.Pt(size, size)}
 	})
 	a.tooltip(gtx, &a.send, a.send.Hovered(), "Send")
@@ -1042,7 +1049,7 @@ func (a *App) layoutNickRow(gtx layout.Context, n *network, r nickRow) layout.Di
 		col = a.col.nick(m.Nick)
 	}
 	if m.Away {
-		col = mix(col, a.col.Bg, .4)
+		col = a.col.Muted
 	}
 	btn := a.click("member:" + n.ID + "\x00" + m.Nick)
 	pick := nickPick{n.ID, a.sel.name, m.Nick}
@@ -1105,7 +1112,7 @@ func (a *App) layoutStamp(gtx layout.Context, label, key string, saved bool, tog
 			case btn.Hovered():
 				return a.mono(chatSize, a.col.Fg, label).Layout(gtx)
 			}
-			return a.mono(chatSize, a.col.Muted, label).Layout(gtx)
+			return a.mono(chatSize, a.col.Timestamp, label).Layout(gtx)
 		})
 	})
 }

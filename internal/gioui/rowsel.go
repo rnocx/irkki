@@ -257,7 +257,7 @@ func (a *App) layoutRow(gtx layout.Context, hook *rowHook, w layout.Widget) layo
 	hook.sel.drawn[hook.index] = dims.Size.Y
 
 	if hook.selected {
-		fill(gtx, a.col.Lit, dims.Size)
+		fill(gtx, a.col.Selection, dims.Size)
 	}
 	call.Add(gtx.Ops)
 

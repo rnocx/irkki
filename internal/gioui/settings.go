@@ -752,7 +752,7 @@ func (a *App) scrollbackRow(gtx layout.Context) layout.Dimensions {
 	note := fmt.Sprintf("Lines kept per buffer, %d to %d. Lowering it drops the oldest lines now; more lines use more memory.", core.MinScrollback, core.MaxScrollback)
 	col := a.col.Muted
 	if s.scrollBad {
-		note, col = fmt.Sprintf("Enter a whole number from %d to %d; the current limit stays.", core.MinScrollback, core.MaxScrollback), a.col.Badge
+		note, col = fmt.Sprintf("Enter a whole number from %d to %d; the current limit stays.", core.MinScrollback, core.MaxScrollback), a.col.ANSI[1]
 	}
 	return layout.Inset{Bottom: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,

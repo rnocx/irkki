@@ -24,16 +24,14 @@ var fontFiles embed.FS
 // monoTypeface is the bundled monospace face used for the transcript.
 var monoTypeface font.Typeface = "JetBrains Mono"
 
-// colors is the dark mint palette, derived from appearance.DefaultPalette so
-// it stays in step with the terminal client's default theme.
+// colors holds desktop roles, computed once per theme change. Keep the
+// original palette for explicit IRC formatting (including background codes).
 type colors struct {
-	Bg, Panel, Fg, Muted, Accent, Selection color.NRGBA
-	Border, Hover, Highlight, Badge         color.NRGBA
-	// Lit is the background of a selected row or chip and LitFg the text on
-	// it. Unlike Selection, which a theme may make as dark as its text, the
-	// pair always reads (contrast 4.5:1 or better where the theme allows it).
-	Lit, LitFg color.NRGBA
-	ANSI       [16]color.NRGBA
+	source                                                    appearance.Palette
+	Bg, Panel, Input, Dialog, Border, Hover                   color.NRGBA
+	Fg, Secondary, Muted, Timestamp, Accent                   color.NRGBA
+	Lit, LitFg, Selection, Highlight, Mention, Badge, BadgeFg color.NRGBA
+	ANSI, Event                                               [16]color.NRGBA
 }
 
 func mix(a, b color.NRGBA, t float64) color.NRGBA {
@@ -41,44 +39,86 @@ func mix(a, b color.NRGBA, t float64) color.NRGBA {
 	return color.NRGBA{f(a.R, b.R), f(a.G, b.G), f(a.B, b.B), 255}
 }
 
-func newColors(p appearance.Palette) colors {
-	c := colors{Bg: p.Background, Fg: p.Foreground, Accent: p.Accent, Selection: p.Selection, ANSI: p.ANSI}
-	c.Panel = mix(p.Background, p.Foreground, .035)
-	c.Muted = p.ANSI[8]
-	c.Border = mix(p.Background, p.Accent, .12)
-	c.Hover = mix(p.Background, p.Foreground, .08)
-	c.Highlight = mix(p.Background, p.Accent, .10)
-	c.Badge = mix(p.Background, p.Accent, .22)
-	c.Lit, c.LitFg = selectionPair(p)
-	return c
-}
-
-// minContrast is the WCAG AA ratio for body text.
 const minContrast = 4.5
 
-// selectionPair picks the selected-row background and its text colour: the
-// accent over the window colour, weakened until the foreground reads on it,
-// and the accent for the text when that reads too, else the foreground.
-func selectionPair(p appearance.Palette) (bg, fg color.NRGBA) {
-	want := selectionTarget(p)
-	bg = p.Background
-	for _, t := range []float64{.22, .18, .14, .10, .07, .05, .035, .025, .018, .012} {
-		bg = mix(p.Background, p.Accent, t)
-		if appearance.Contrast(p.Foreground, bg) >= want {
-			break
+// toward stops at the first readable shade along the line to end. Mixing
+// with black or white preserves the hue of a colourful terminal swatch.
+func toward(start, end, bg color.NRGBA, ratio float64) color.NRGBA {
+	if appearance.Contrast(start, bg) >= ratio {
+		return start
+	}
+	lo, hi := 0., 1.
+	for range 10 {
+		mid := (lo + hi) / 2
+		if appearance.Contrast(mix(start, end, mid), bg) >= ratio {
+			hi = mid
+		} else {
+			lo = mid
 		}
 	}
-	fg = p.Accent
-	if appearance.Contrast(fg, bg) < want {
-		fg = p.Foreground
-	}
-	return bg, fg
+	return mix(start, end, hi)
 }
 
-// selectionTarget is the contrast the selection aims for: 4.5:1, or a little
-// under the theme's own text contrast when the theme itself is below that.
-func selectionTarget(p appearance.Palette) float64 {
-	return min(minContrast, appearance.Contrast(p.Foreground, p.Background)*.95)
+func newColors(p appearance.Palette) colors {
+	c := colors{source: p, Bg: p.Background}
+	ink, paper := color.NRGBA{A: 255}, color.NRGBA{255, 255, 255, 255}
+	if appearance.Contrast(ink, c.Bg) < appearance.Contrast(paper, c.Bg) {
+		ink = paper
+	}
+
+	// Reserve enough contrast for text even on a selected row. A mid-tone
+	// custom background may leave little room for tinting.
+	limit := appearance.Contrast(ink, c.Bg) / minContrast
+	surface := func(tint color.NRGBA, ratio float64) color.NRGBA {
+		for i := 1; i <= 100; i++ {
+			shade := mix(c.Bg, tint, float64(i)/100)
+			if appearance.Contrast(shade, ink) < minContrast {
+				return mix(c.Bg, tint, float64(i-1)/100)
+			}
+			if appearance.Contrast(shade, c.Bg) >= min(limit, ratio) {
+				return shade
+			}
+		}
+		return tint
+	}
+	accent := p.Accent
+	if accent == p.Foreground || accent == p.Background {
+		accent = p.ANSI[6]
+	}
+	accent = toward(accent, ink, c.Bg, minContrast)
+	c.Panel = surface(p.Foreground, 1.12)
+	c.Input = surface(p.Foreground, 1.07)
+	c.Dialog = surface(p.Foreground, 1.16)
+	c.Hover = surface(p.Foreground, 1.25)
+	c.Border = mix(c.Bg, p.Foreground, .19)
+	c.Lit = surface(accent, 1.58)
+	c.Badge = surface(accent, 1.32)
+	c.Highlight = surface(toward(p.ANSI[1], ink, c.Bg, minContrast), 1.18)
+
+	// A terminal selection may be nearly invisible or designed for reverse
+	// video. Keep its tint where possible, with a separate navigation fill.
+	c.Selection = p.Selection
+	if appearance.Contrast(c.Selection, c.Bg) < 1.45 || appearance.Contrast(c.Selection, ink) < minContrast || appearance.Contrast(c.Selection, c.Bg) > 2 {
+		c.Selection = surface(ink, 1.8)
+	}
+	read := func(col, bg color.NRGBA) color.NRGBA { return toward(col, ink, bg, minContrast) }
+	c.Fg = read(p.Foreground, c.Selection)
+	c.Fg = read(c.Fg, c.Lit)
+	c.Accent = read(accent, c.Hover)
+	c.LitFg = read(c.Accent, c.Lit)
+	c.BadgeFg = read(c.Accent, c.Badge)
+	c.Secondary = read(mix(c.Fg, c.Bg, .20), c.Hover)
+	c.Muted = read(p.ANSI[8], c.Hover)
+	c.Timestamp = read(mix(c.Muted, c.Bg, .15), c.Highlight)
+	c.Mention = read(p.ANSI[1], c.Highlight)
+	// Slots 0 and 15 are the endpoints used for explicit black/white IRC text.
+	c.ANSI = p.ANSI
+	for i := 1; i < 15; i++ {
+		col := p.ANSI[i]
+		c.ANSI[i] = read(col, c.Hover)
+		c.Event[i] = read(mix(c.ANSI[i], c.Muted, .60), c.Highlight)
+	}
+	return c
 }
 
 // nickPalette is the ANSI slots a nick colour is picked from, as in the Fyne client.

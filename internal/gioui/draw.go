@@ -77,6 +77,18 @@ func background(gtx layout.Context, c color.NRGBA, radius unit.Dp, w layout.Widg
 	return dims
 }
 
+// markedRow paints a leading bar in the row's existing padding so choosing
+// a channel or highlighting a message never moves its text.
+func markedRow(gtx layout.Context, bg, mark color.NRGBA, radius unit.Dp, w layout.Widget) layout.Dimensions {
+	d := background(gtx, bg, radius, w)
+	pad := gtx.Dp(3)
+	if d.Size.Y > 2*pad {
+		defer op.Offset(image.Pt(0, pad)).Push(gtx.Ops).Pop()
+		fillRound(gtx, mark, image.Pt(gtx.Dp(3), d.Size.Y-2*pad), gtx.Dp(1))
+	}
+	return d
+}
+
 // fixedWidth lays w out in exactly px pixels of width.
 func fixedWidth(gtx layout.Context, px int, w layout.Widget) layout.Dimensions {
 	gtx.Constraints.Min.X, gtx.Constraints.Max.X = px, px
@@ -114,9 +126,9 @@ func inset(l, t, r, b unit.Dp, w layout.Widget) layout.Widget {
 
 // badge draws a count pill.
 func (a *App) badge(gtx layout.Context, n int, mention bool) layout.Dimensions {
-	bg, fg := a.col.Badge, a.col.Accent
+	bg, fg := a.col.Badge, a.col.BadgeFg
 	if mention {
-		bg, fg = a.col.Accent, a.col.Bg
+		bg, fg = a.col.Mention, a.col.Bg
 	}
 	s := strconv.Itoa(n)
 	if n > 99 {
@@ -246,7 +258,7 @@ func (a *App) field(e *widget.Editor, hint string) layout.Widget {
 				ed := material.Editor(a.th, e, hint)
 				ed.Font.Typeface = a.stack(monoTypeface)
 				ed.TextSize = 13
-				ed.Color, ed.HintColor, ed.SelectionColor = a.col.Fg, a.col.Muted, a.col.Lit
+				ed.Color, ed.HintColor, ed.SelectionColor = a.col.Fg, a.col.Muted, a.col.Selection
 				return ed.Layout(gtx)
 			})
 		})
