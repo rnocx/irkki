@@ -146,7 +146,7 @@ On GitHub, pushing the tag in step 1 starts the release workflow, which builds a
 - `irkki-desktop-otr_<version>_darwin_<arch>` archives hold an OTR-enabled `Irkki.app` (OTRv3 through libotr, plus Signal) and a bare `irkki` binary. The OTR libraries sit in `Irkki.app/Contents/Frameworks` and in `lib/` next to the binary. `scripts/bundle-otr.sh` copies them and points the binary at them with `@executable_path`, then the build is re-signed ad hoc
 - `irkki-desktop_<version>_macos-universal.dmg` and `irkki-desktop-otr_<version>_macos-universal.dmg`: one disk image per variant with a universal `Irkki.app` that runs on Apple silicon and Intel. `scripts/make-universal-dmg.sh` joins the arm64 and amd64 apps with `lipo`, including every bundled library, signs the result ad hoc and wraps it with `hdiutil`. The apps are not notarized, so macOS asks for confirmation the first time. Both need the macOS version the runners build on (15 at the time of writing)
 - `irkki-desktop-otr_<version>_linux_<arch>` archives next to the plain Linux ones: the same OTR build with the libraries in `lib/`, found through `$ORIGIN`. They need the glibc of Ubuntu 24.04 or newer. Each also ships as `irkki-desktop-otr_<version>_linux_<arch>.AppImage` with OTRv3 and Signal in one file. `chmod +x` it and run it. Started from a launcher it opens the window, and from a shell it takes the usual arguments, so `./Irkki.AppImage --gui` opens the window and no arguments gives the terminal client. It needs FUSE 2 (`libfuse2` on Ubuntu 24.04) or `--appimage-extract-and-run`. `scripts/build-appimage.sh` makes it from a built binary, after the same libsignal build the tarball uses. Windows has no OTR build yet
-- the source archives and patches of the LGPL libraries the OTR builds ship (`otr-source-*` from Homebrew, the `libotr`, `libgcrypt20` and `libgpg-error` source packages from Ubuntu)
+- one [third-party source archive](#third-party-sources) for the LGPL libraries in the OTR builds
 - one `SHA256SUMS-<version>` file for all of them
 
 `scripts/otr-licenses.sh`, run by `bundle-otr.sh`, puts each bundled library's license texts from `packaging/licenses` into the download as `LICENSE-*` files, with a note of the version and source. It fails the build if a bundled library has no license there, or if its version can't be traced to a Homebrew or Debian package. When a new library turns up in the bundle, add its upstream license under `packaging/licenses`.
@@ -154,6 +154,23 @@ On GitHub, pushing the tag in step 1 starts the release workflow, which builds a
 The terminal-only archives stay because a desktop build on Linux links against libGL and X11, so it won't start on a server that lacks them, even for the terminal interface.
 
 Published releases are available at [github.com/rnocx/irkki/releases](https://github.com/rnocx/irkki/releases).
+
+## Third-party sources
+
+To install Irkki, choose the application for your platform. You can skip the source archive.
+
+To inspect or rebuild the shared libraries in an OTR download, open [the matching release](https://github.com/rnocx/irkki/releases) and download `irkki-third-party-sources_<version>.tar.gz`. Verify it against `SHA256SUMS-<version>`. The `linux/` folder holds Ubuntu source packages, including Debian packaging changes. The `macos/` folder holds Homebrew source archives, formulas and patches. If the architectures differ, choose the `amd64/` or `arm64/` subfolder for your build.
+
+These versions apply to [Irkki v0.2.0’s source archive](https://github.com/rnocx/irkki/releases/download/v0.2.0/irkki-third-party-sources_0.2.0.tar.gz). For another build, check `LICENSE-OTR-LIBRARIES.txt` in the download.
+
+| Library | Ubuntu source version | Homebrew upstream version | Shared library license |
+| --- | --- | --- | --- |
+| [libotr](https://otr.cypherpunks.ca/) | 4.1.1-5.1build1 | 4.1.1 | LGPL-2.1-only |
+| [libgcrypt](https://gnupg.org/related_software/libgcrypt/) | 1.10.3-2ubuntu0.2 | 1.12.5 | LGPL-2.1-or-later |
+| [libgpg-error](https://www.gnupg.org/related_software/libgpg-error/) | 1.47-3build2.1 | 1.62 | LGPL-2.1-or-later |
+| [libintl from GNU gettext](https://www.gnu.org/software/gettext/) | Not bundled | 1.0 | LGPL-2.1-or-later |
+
+The OTR builds also link [libsignal v0.109.1](https://github.com/signalapp/libsignal/tree/v0.109.1) under AGPL-3.0. Its source is separate from the LGPL bundle. See [Third-party notices](https://github.com/rnocx/irkki/blob/main/THIRD_PARTY_NOTICES.md#optional-otrv3-support) for attribution and licensing.
 
 ## Icon and installers
 

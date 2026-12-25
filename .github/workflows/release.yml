@@ -256,18 +256,40 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          path: dist
-          merge-multiple: true
+          path: artifacts
+      - name: Bundle third-party sources
+        shell: bash
+        run: |
+          mkdir dist sources
+          mv artifacts/*/irkki* dist/
+          # Keep both architectures if the runners fetched different sources.
+          for os in linux darwin; do
+            platform=${os/darwin/macos}
+            amd=artifacts/otr-source-$os-amd64
+            arm=artifacts/otr-source-$os-arm64
+            test -n "$(ls -A "$amd")"
+            test -n "$(ls -A "$arm")"
+            if diff -qr "$amd" "$arm"; then
+              mv "$amd" "sources/$platform"
+            else
+              mkdir "sources/$platform"
+              mv "$amd" "sources/$platform/amd64"
+              mv "$arm" "sources/$platform/arm64"
+            fi
+          done
+          tar -czf "dist/irkki-third-party-sources_${GITHUB_REF_NAME#v}.tar.gz" -C sources linux macos
       - name: Checksums
         run: |
           cd dist
           sha256sum irkki_*.tar.gz irkki_*.zip irkki-desktop_*.tar.gz irkki-desktop_*.zip irkki-desktop-otr_*.tar.gz irkki-desktop-otr_*.AppImage irkki-desktop*_*.dmg \
-            otr-source-* libotr_* libgcrypt20_* libgpg-error_* \
+            irkki-third-party-sources_*.tar.gz \
             >"SHA256SUMS-${GITHUB_REF_NAME#v}"
           cat "SHA256SUMS-${GITHUB_REF_NAME#v}"
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          archive="irkki-third-party-sources_${GITHUB_REF_NAME#v}.tar.gz"
+          notes="The [third-party source archive]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/$archive) contains the LGPL library sources, patches and build recipes for the OTR downloads. You can skip it when installing Irkki."
           gh release create "$GITHUB_REF_NAME" dist/* \
-            --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
+            --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes --notes "$notes"

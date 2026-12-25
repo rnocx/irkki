@@ -1,0 +1,48 @@
+# Changelog
+
+## [0.2.0](https://github.com/rnocx/irkki/releases/tag/v0.2.0) · 2026-12-25
+
+Irkki 0.2.0 replaces the Fyne desktop client with Gio. Classic and desktop now share tools for catching up on conversations, reviewing missed messages after a disconnect and testing Lua scripts inside Irkki.
+
+### Before you upgrade
+
+- **Back up your data first.** This release expects a fresh installation. It does not import settings, credentials, scripts or chat history from a previous installation. See the [installation notes](https://github.com/rnocx/irkki/blob/v0.2.0/README.md#install).
+- **`/sysinfo` moved to the official Lua script.** Run `/script install sysinfo`, then `/script load sysinfo` and review the permission request. Use `/sysinfo show` to preview the summary locally before sharing it.
+
+### Reading and navigating chat
+
+- Enable **Catch up** and use `/catchup filter` to choose channels by network. Review unread conversations and mentions in one place.
+- Click a timestamp to bookmark a line. Use `/saved` to return to it while it remains in the open buffer’s scrollback. Bookmarks last for the current session.
+- Use `/find` to search the current buffer, or `/search` for saved history. On desktop, `/go` now jumps to a buffer by name or number.
+- In Classic, save a pair of conversations with `/layout`, switch panes with F4 and customize the status bar with `/status`.
+
+### Desktop
+
+- Open **Connections** with Ctrl+N to manage profiles. Valid edits save automatically. Choose which profiles connect at startup.
+- Drag buffers to reorder them, resize the sidebar and nicklist, and right-click messages or nicknames for common actions. Font size now scales the entire interface.
+- Use `/config` to open the configuration file or `/config path` to locate it. The desktop client reloads changes while running.
+
+### Networks and recovery
+
+- Open `/netstatus` to inspect latency, negotiated IRCv3 capabilities and recent connection events. Pause or resume retries and review recovered messages where the server supports playback.
+- Drafts typed during an outage stay local for review after reconnecting. Irkki never sends them automatically.
+- Manage soju networks from desktop and open networks on a ZNC account in the terminal. ZNC playback now skips messages already received.
+- On Injected, disconnect or reconnect a single network without dropping the account. Closing its Server buffer on desktop hides the sidebar entry while Injected stays connected.
+
+### Lua scripting
+
+- Open `/script` in Classic or desktop to inspect source, edit a draft and try a sample event with temporary storage. Use `/script events` to investigate callbacks and errors.
+- Scripts can inspect channel members, topics and unread counts, and react to kicks, mode changes, reconnects and restored history. Joining, leaving and opening queries require the `control` permission.
+- The official `nowplaying` script adds `/np`. Use `/np show` to preview track information locally. Media and system information have separate permissions.
+
+### Known issues
+
+The [release test run](https://github.com/rnocx/irkki/actions/runs/51770503259) reported inconsistent unread counts after viewing Mentions on Windows, a Windows profile-saving failure and desktop test timeouts involving the password vault and tooltips. Linux test runners shut down before completing. The [release builds](https://github.com/rnocx/irkki/actions/runs/51770503245) passed.
+
+### Downloads and documentation
+
+Choose `irkki` for the terminal or `irkki-desktop` for both interfaces. For OTRv3 and Signal support on macOS and Linux, choose `irkki-desktop-otr`. Verify downloads against `SHA256SUMS-0.2.0`.
+
+The [third-party source archive](https://github.com/rnocx/irkki/releases/download/v0.2.0/irkki-third-party-sources_0.2.0.tar.gz) contains the LGPL library sources, patches and build recipes for the OTR downloads. You can skip it when installing Irkki.
+
+[Catch up and search](https://rnocx.github.io/irkki/daily/) · [Connection troubleshooting](https://rnocx.github.io/irkki/recovery/) · [Lua examples](https://rnocx.github.io/irkki/recipes/) · [Full changelog](https://github.com/rnocx/irkki/commits/v0.2.0)

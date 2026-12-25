@@ -1084,8 +1084,18 @@ The `irkki-desktop-otr` downloads ship libotr, libgcrypt and libgpg-error as
 shared files, and the macOS ones also ship libintl from GNU gettext
 (LGPL-2.1-or-later). Each download carries the license texts and authors, kept
 under [packaging/licenses](packaging/licenses), and `LICENSE-OTR-LIBRARIES.txt`
-with the versions and where to get their source. The source archives are
-attached to the same release.
+with the versions and source locations. For the matching source files, open
+[the release for your version](https://github.com/rnocx/irkki/releases)
+and download `irkki-third-party-sources_<version>.tar.gz` (starting with v0.2.0).
+
+The [v0.2.0 source bundle](https://github.com/rnocx/irkki/releases/download/v0.2.0/irkki-third-party-sources_0.2.0.tar.gz) covers these shared libraries.
+
+| Library | Ubuntu source version | Homebrew upstream version | Shared library license |
+| --- | --- | --- | --- |
+| [libotr](https://otr.cypherpunks.ca/) | 4.1.1-5.1build1 | 4.1.1 | LGPL-2.1-only |
+| [libgcrypt](https://gnupg.org/related_software/libgcrypt/) | 1.10.3-2ubuntu0.2 | 1.12.5 | LGPL-2.1-or-later |
+| [libgpg-error](https://www.gnupg.org/related_software/libgpg-error/) | 1.47-3build2.1 | 1.62 | LGPL-2.1-or-later |
+| [libintl from GNU gettext](https://www.gnu.org/software/gettext/) | Not bundled | 1.0 | LGPL-2.1-or-later |
 
 # Optional Signal protocol support
 
