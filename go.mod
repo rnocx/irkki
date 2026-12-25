@@ -2,7 +2,7 @@ module github.com/rnocx/irkki
 
 go 1.26.0
 
-toolchain go1.26.11
+toolchain go1.26.12
 
 require (
 	gioui.org v0.10.3
@@ -14,10 +14,10 @@ require (
 	github.com/rivo/tview v0.42.0
 	github.com/yuin/gopher-lua v1.1.1
 	github.com/zalando/go-keyring v0.2.6
-	golang.org/x/crypto v0.58.0
+	golang.org/x/crypto v0.60.0
 	golang.org/x/exp/shiny v0.0.0-20250408133849-7e4ce0ab07d0
 	golang.org/x/image v0.48.0
-	golang.org/x/net v0.62.0
+	golang.org/x/net v0.64.0
 	modernc.org/sqlite v1.62.0
 )
 
@@ -47,6 +47,6 @@ require (
 	github.com/rivo/uniseg v0.4.7 // indirect
 	github.com/stretchr/testify v1.11.1 // indirect
 	golang.org/x/sys v0.50.0
-	golang.org/x/term v0.47.0
+	golang.org/x/term v0.48.0
 	golang.org/x/text v0.44.0 // indirect
 )
