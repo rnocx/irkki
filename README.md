@@ -32,17 +32,17 @@ Irkki is an IRC client for the terminal and desktop. Keep channels, private mess
 
 Testers must install Irkki fresh and manually remove the previous app and its saved data. Irkki does not import previous settings, credentials, scripts, or chat history.
 
-**Prebuilt binaries.** The [releases page](https://github.com/rnocx/irkki/releases) has downloads for macOS and Linux on amd64 and arm64, and for Windows on amd64. There are three flavors.
+**Prebuilt binaries.** Choose a download from the [releases page](https://github.com/rnocx/irkki/releases). All three macOS downloads run on Apple silicon and Intel. For Linux, choose amd64 or arm64. Windows builds are amd64.
 
-| Download | Contents |
-| --- | --- |
-| `irkki_<version>_<os>_<arch>` | The terminal client, a single binary that needs no C compiler or graphics libraries |
-| `irkki-desktop_<version>_<os>_<arch>` | Terminal and desktop client, so `irkki --gui` works |
-| `irkki-desktop-otr_<version>_<os>_<arch>` | The desktop build plus OTRv3 and Signal encryption. macOS and Linux only |
+| Client | macOS | Linux and Windows |
+| --- | --- | --- |
+| Terminal only | `irkki_<version>_macos-universal.tar.gz` | `irkki_<version>_<os>_<arch>` |
+| Desktop | `irkki-desktop_<version>_macos-universal.dmg` | `irkki-desktop_<version>_<os>_<arch>` |
+| Desktop with OTRv3 and Signal | `irkki-desktop-otr_<version>_macos-universal.dmg` | `irkki-desktop-otr_<version>_linux_<arch>` (Linux only) |
 
-The macOS desktop archives include `Irkki.app`, which opens the GUI when double-clicked, and both desktop flavors also ship as universal disk images (`macos-universal.dmg`) that run on Apple silicon and Intel. On Linux the desktop builds need the OpenGL and X11 libraries, so pick the terminal archive for a server.
+Check your download against `SHA256SUMS-<version>` from the same release. On macOS, open the disk image and drag `Irkki.app` to Applications. For the terminal client, unpack the archive and put `irkki` on your `PATH`.
 
-Check your download against `SHA256SUMS-<version>` from the same page, unpack it and put `irkki` somewhere on your `PATH`. On Linux amd64, set `version` to the release you downloaded.
+On Linux the desktop builds need OpenGL and X11 libraries, so pick the terminal archive for a server. On Linux amd64, set `version` to the release you downloaded.
 
 ```sh
 version=X.Y.Z

@@ -200,7 +200,9 @@ jobs:
   # app and wraps it in a disk image (scripts/make-universal-dmg.sh). The app is
   # signed ad hoc, not notarized, so Gatekeeper asks on first launch.
   macos-dmg:
-    needs: [desktop, desktop-otr]
+    needs: [desktop, desktop-otr, tui]
+    # Manual branch builds skip the tag-only terminal job.
+    if: ${{ !cancelled() && !failure() }}
     strategy:
       fail-fast: false
       matrix:
@@ -249,6 +251,40 @@ jobs:
           name: macos-dmg-${{ matrix.kind }}
           path: dist/*.dmg
 
+      - uses: actions/download-artifact@v8
+        if: matrix.kind == 'desktop' && needs.tui.result == 'success'
+        with:
+          name: tui
+          path: tui
+      - name: Build universal terminal archive
+        if: matrix.kind == 'desktop' && needs.tui.result == 'success'
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          name=irkki_${version}_macos-universal
+          for cpu in arm64 amd64; do
+            tar -xzf "tui/irkki_${version}_darwin_$cpu.tar.gz" -C tui
+          done
+          arm=tui/irkki_${version}_darwin_arm64
+          amd=tui/irkki_${version}_darwin_amd64
+          mkdir "$name"
+          cp "$arm"/{LICENSE,README.md,THIRD_PARTY_NOTICES.md} "$name/"
+          lipo -create "$arm/irkki" "$amd/irkki" -output "$name/irkki"
+          lipo "$name/irkki" -thin arm64 -output tui/check-arm64
+          lipo "$name/irkki" -thin x86_64 -output tui/check-amd64
+          cmp tui/check-arm64 "$arm/irkki"
+          cmp tui/check-amd64 "$amd/irkki"
+          arch -arm64 "$name/irkki" --version
+          if arch -x86_64 /usr/bin/true 2>/dev/null; then
+            arch -x86_64 "$name/irkki" --version
+          fi
+          COPYFILE_DISABLE=1 tar -czf "dist/$name.tar.gz" "$name"
+      - uses: actions/upload-artifact@v7
+        if: matrix.kind == 'desktop' && needs.tui.result == 'success'
+        with:
+          name: macos-tui
+          path: dist/irkki_*_macos-universal.tar.gz
+          if-no-files-found: error
+
   publish:
     needs: [tui, desktop, desktop-otr, macos-dmg]
     if: startsWith(github.ref, 'refs/tags/')
@@ -261,7 +297,13 @@ jobs:
         shell: bash
         run: |
           mkdir dist sources
-          mv artifacts/*/irkki* dist/
+          # The Darwin archives are inputs to the universal builds only.
+          mv artifacts/*/irkki*_{linux,windows}_* dist/
+          version=${GITHUB_REF_NAME#v}
+          mv "artifacts/macos-tui/irkki_${version}_macos-universal.tar.gz" dist/
+          for kind in desktop desktop-otr; do
+            mv "artifacts/macos-dmg-$kind/irkki-${kind}_${version}_macos-universal.dmg" dist/
+          done
           # Keep both architectures if the runners fetched different sources.
           for os in linux darwin; do
             platform=${os/darwin/macos}
@@ -290,6 +332,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           archive="irkki-third-party-sources_${GITHUB_REF_NAME#v}.tar.gz"
-          notes="The [third-party source archive]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/$archive) contains the LGPL library sources, patches and build recipes for the OTR downloads. You can skip it when installing Irkki."
+          notes="On macOS, choose the universal terminal archive or one of the two universal desktop disk images. All three support Apple silicon and Intel. The [third-party source archive]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/$archive) contains the LGPL library sources, patches and build recipes for the OTR downloads. You can skip it when installing Irkki."
           gh release create "$GITHUB_REF_NAME" dist/* \
             --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes --notes "$notes"

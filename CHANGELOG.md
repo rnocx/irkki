@@ -43,6 +43,12 @@ The [release test run](https://github.com/rnocx/irkki/actions/runs/51770503259) 
 
 Choose `irkki` for the terminal or `irkki-desktop` for both interfaces. For OTRv3 and Signal support on macOS and Linux, choose `irkki-desktop-otr`. Verify downloads against `SHA256SUMS-0.2.0`.
 
+**macOS** — All three downloads run on Apple silicon and Intel.
+
+- [Terminal client (.tar.gz)](https://github.com/rnocx/irkki/releases/download/v0.2.0/irkki_0.2.0_macos-universal.tar.gz)
+- [Desktop app (.dmg)](https://github.com/rnocx/irkki/releases/download/v0.2.0/irkki-desktop_0.2.0_macos-universal.dmg)
+- [Desktop app with OTRv3 and Signal (.dmg)](https://github.com/rnocx/irkki/releases/download/v0.2.0/irkki-desktop-otr_0.2.0_macos-universal.dmg)
+
 The [third-party source archive](https://github.com/rnocx/irkki/releases/download/v0.2.0/irkki-third-party-sources_0.2.0.tar.gz) contains the LGPL library sources, patches and build recipes for the OTR downloads. You can skip it when installing Irkki.
 
 [Catch up and search](https://rnocx.github.io/irkki/daily/) · [Connection troubleshooting](https://rnocx.github.io/irkki/recovery/) · [Lua examples](https://rnocx.github.io/irkki/recipes/) · [Full changelog](https://github.com/rnocx/irkki/commits/v0.2.0)

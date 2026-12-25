@@ -8,9 +8,21 @@ go install github.com/rnocx/irkki/cmd/irkki@latest
 
 You need Go 1.26 or newer. The desktop client also needs a C compiler and the graphics libraries in the [development notes](development.md), and without them you get the terminal client alone. Check the Go version with `go version` before installing or building Irkki. Prebuilt downloads are on the [releases page](https://github.com/rnocx/irkki/releases), and the [README](https://github.com/rnocx/irkki/blob/main/README.md#install) says which one to pick. On Linux, update the active Go installation if it reports an older release; older Go versions can report `invalid go version` while parsing Irkki's module file. Irkki runs in macOS, Linux and Windows terminals. A terminal with true color and OSC 8 hyperlinks gives the best result.
 
+### Choose a macOS download
+
+Apple silicon and Intel Macs use the same three downloads. Pick one from the [releases page](https://github.com/rnocx/irkki/releases).
+
+| To use | Download |
+| --- | --- |
+| Irkki in Terminal | `irkki_<version>_macos-universal.tar.gz` |
+| The desktop app | `irkki-desktop_<version>_macos-universal.dmg` |
+| The desktop app with [OTRv3 and Signal](otr.md) | `irkki-desktop-otr_<version>_macos-universal.dmg` |
+
+For either disk image, open it and drag `Irkki.app` to Applications. For the terminal client, unpack the archive and put the `irkki` executable on your `PATH`. Run `irkki --version` to check the installation.
+
 ## Choose an interface
 
-`irkki` starts the terminal client when run in a terminal. Desktop-enabled builds open the GUI when launched without a terminal, and Windows desktop builds also detect a double-click launch with a new console. `irkki --tui` and `irkki --gui` explicitly choose an interface, and `irkki --version` (or `-v`) prints the build. On macOS, double-click `Irkki.app` from the desktop release archive; Finder can open a bare executable through Terminal, where Irkki keeps the terminal default. Terminal-only release archives and `CGO_ENABLED=0` builds print an error for `--gui`. `scripts/install.sh` and `scripts/install.ps1` build a desktop-enabled binary and add a launcher.
+`irkki` starts the terminal client when run in a terminal. Desktop-enabled builds open the GUI when launched without a terminal, and Windows desktop builds also detect a double-click launch with a new console. `irkki --tui` and `irkki --gui` explicitly choose an interface, and `irkki --version` (or `-v`) prints the build. On macOS, double-click `Irkki.app` in Applications; Finder can open a bare executable through Terminal, where Irkki keeps the terminal default. Terminal-only release archives and `CGO_ENABLED=0` builds print an error for `--gui`. `scripts/install.sh` and `scripts/install.ps1` build a desktop-enabled binary and add a launcher.
 
 ### Run the Linux AppImage
 

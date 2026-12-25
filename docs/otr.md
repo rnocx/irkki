@@ -7,8 +7,7 @@ sends independently of Lua. There is no helper process or encryption service.
 ## Build and load
 
 Use a CGO-enabled Irkki build with `-tags libotr`, which links the system
-libotr for OTRv3. The `irkki-desktop-otr` downloads for macOS (archives and the
-universal disk image) and Linux (archives and AppImages) are built that way and
+libotr for OTRv3. The `irkki-desktop-otr` downloads for macOS (universal disk image) and Linux (archives and AppImages) are built that way and
 carry libotr and its libraries with them, along with Signal support. The other
 archives do not. See [development.md](development.md#optional-otr-builds) for
 dependencies and build commands. Builds without libotr retain the plaintext
@@ -231,8 +230,8 @@ keychain is a possible follow-up. Group chats are not supported.
 
 **License.** libsignal is AGPL-3.0, so any binary built with `-tags libsignal`
 is AGPL-3.0 as a whole. In releases that means the `irkki-desktop-otr`
-downloads: the macOS and Linux archives, the macOS disk image and the Linux
-AppImages. The archives and AppImages carry the AGPL text and a note on where
+downloads on macOS and Linux. The disk image, Linux archives and
+AppImages carry the AGPL text and a note on where
 the source is. The `irkki` and `irkki-desktop` downloads, default builds and
 builds with only `-tags libotr` do not include libsignal and stay MIT. This
 protocol has automated tests, including two accounts talking through the real
