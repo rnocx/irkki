@@ -7,7 +7,8 @@
 # aarch64. The OTR libraries it links are copied into the image and the binary
 # is pointed at them (scripts/bundle-otr.sh), so it needs patchelf and the
 # libraries on LD_LIBRARY_PATH, like the tarball build. Anything after ARCH is
-# a license file to ship inside the image. appimagetool is downloaded at a
+# a license file to ship inside the image. The bundled libraries' own licenses
+# are added to them. appimagetool is downloaded at a
 # pinned version and checked against a pinned checksum first.
 set -eu
 if [ "$#" -lt 3 ]; then
@@ -33,7 +34,7 @@ app=$work/Irkki.AppDir
 mkdir -p "$app/usr/bin" "$app/usr/lib" "$app/usr/share/doc/irkki"
 
 install -m 755 "$binary" "$app/usr/bin/irkki"
-"$root/scripts/bundle-otr.sh" "$app/usr/bin/irkki" "$app/usr/lib" '$ORIGIN/../lib'
+"$root/scripts/bundle-otr.sh" "$app/usr/bin/irkki" "$app/usr/lib" '$ORIGIN/../lib' "$app/usr/share/doc/irkki"
 
 for size in 16 32 48 64 128 256 512; do
     dir=$app/usr/share/icons/hicolor/${size}x${size}/apps

@@ -10,5 +10,7 @@ runs:
           sudo apt-get update
           sudo apt-get install -y gcc pkg-config patchelf libotr5-dev libgcrypt20-dev
         else
-          brew install pkg-config libotr libgcrypt
+          # libgpg-error and gettext come in as dependencies, but naming them
+          # upgrades outdated copies: the license note needs current ones.
+          brew install pkg-config libotr libgcrypt libgpg-error gettext
         fi

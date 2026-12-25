@@ -73,6 +73,6 @@ jobs:
         run: |
           go build -tags 'ci libotr' -o "$RUNNER_TEMP/irkki" ./cmd/irkki
           if [ "$RUNNER_OS" = Linux ]; then rpath='$ORIGIN/lib'; else rpath='@executable_path/lib'; fi
-          scripts/bundle-otr.sh "$RUNNER_TEMP/irkki" "$RUNNER_TEMP/lib" "$rpath"
+          scripts/bundle-otr.sh "$RUNNER_TEMP/irkki" "$RUNNER_TEMP/lib" "$rpath" "$RUNNER_TEMP/licenses"
           # The bundled copy has to start without the system libraries on its path.
           env -u LD_LIBRARY_PATH "$RUNNER_TEMP/irkki" --version

@@ -120,9 +120,16 @@ jobs:
           sudo apt-get install -y gcc pkg-config libwayland-dev libx11-dev libx11-xcb-dev libxkbcommon-x11-dev libgles2-mesa-dev libegl1-mesa-dev libffi-dev libxcursor-dev libvulkan-dev
       - uses: ./.github/actions/libotr-deps
       - uses: ./.github/actions/signal-deps
+      - name: Enable package sources
+        if: matrix.goos == 'linux'
+        run: |
+          # apt-get source needs them, for the LGPL libraries the build ships.
+          sudo sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get update
       - name: Build
         env:
           CGO_ENABLED: "1"
+          IRKKI_OTR_SOURCES: ${{ github.workspace }}/dist/otr-source
           CGO_CFLAGS: -I${{ github.workspace }}/.signal-prefix/include
           CGO_LDFLAGS: -L${{ github.workspace }}/.signal-prefix/lib
         run: |
@@ -148,13 +155,13 @@ jobs:
             # The app gets its own copy of the libraries, the bare binary another.
             scripts/install.sh --binary "$PWD/irkki" --apps "$PWD/dist/$name"
             app="dist/$name/Irkki.app/Contents"
-            scripts/bundle-otr.sh "$app/MacOS/irkki-bin" "$app/Frameworks" '@executable_path/../Frameworks'
+            scripts/bundle-otr.sh "$app/MacOS/irkki-bin" "$app/Frameworks" '@executable_path/../Frameworks' "$app/Resources"
             codesign --force --deep --sign - "dist/$name/Irkki.app"
             install -m 755 irkki "dist/$name/irkki"
-            scripts/bundle-otr.sh "dist/$name/irkki" "dist/$name/lib" '@executable_path/lib'
+            scripts/bundle-otr.sh "dist/$name/irkki" "dist/$name/lib" '@executable_path/lib' "dist/$name"
           else
             install -m 755 irkki "dist/$name/irkki"
-            scripts/bundle-otr.sh "dist/$name/irkki" "dist/$name/lib" '$ORIGIN/lib'
+            scripts/bundle-otr.sh "dist/$name/irkki" "dist/$name/lib" '$ORIGIN/lib' "dist/$name"
           fi
           # Fail the release if the bundle still reaches outside itself.
           if [ "${{ matrix.goos }}" = darwin ]; then
@@ -183,6 +190,11 @@ jobs:
           path: |
             dist/irkki-desktop*_*.tar.gz
             dist/irkki-desktop*_*.AppImage
+      - uses: actions/upload-artifact@v7
+        with:
+          name: otr-source-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: dist/otr-source
+          if-no-files-found: error
 
   # Joins the arm64 and x86_64 Irkki.app of each variant into one universal
   # app and wraps it in a disk image (scripts/make-universal-dmg.sh). The app is
@@ -250,6 +262,7 @@ jobs:
         run: |
           cd dist
           sha256sum irkki_*.tar.gz irkki_*.zip irkki-desktop_*.tar.gz irkki-desktop_*.zip irkki-desktop-otr_*.tar.gz irkki-desktop-otr_*.AppImage irkki-desktop*_*.dmg \
+            otr-source-* libotr_* libgcrypt20_* libgpg-error_* \
             >"SHA256SUMS-${GITHUB_REF_NAME#v}"
           cat "SHA256SUMS-${GITHUB_REF_NAME#v}"
       - name: Create the release

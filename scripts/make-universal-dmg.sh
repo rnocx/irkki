@@ -49,6 +49,14 @@ if [ -d "$arm/Contents/Frameworks" ]; then
     for f in $a; do join "Frameworks/$f"; done
 fi
 
+# The two builds may have bundled different library versions. Then the x86_64
+# note goes in beside the arm64 one, in the app and in the image.
+notes=LICENSE-OTR-LIBRARIES.txt
+if [ -f "$amd/Contents/Resources/$notes" ] && ! cmp -s "$arm/Contents/Resources/$notes" "$amd/Contents/Resources/$notes"; then
+    cp "$amd/Contents/Resources/$notes" "$app/Resources/LICENSE-OTR-LIBRARIES-x86_64.txt"
+    cp "$amd/Contents/Resources/$notes" "$stage/LICENSE-OTR-LIBRARIES-x86_64.txt"
+fi
+
 codesign --force --deep --sign - "$stage/Irkki.app"
 codesign --verify --deep --strict "$stage/Irkki.app"
 
