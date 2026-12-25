@@ -191,3 +191,61 @@ body:not(.home) {
 .md-typeset kbd { border: 1px solid var(--line); background: var(--code-bg); }
 .md-footer { border-top: 1px solid var(--line); }
 .md-footer-meta { border-top: 1px solid var(--line); }
+
+:root { --ink:#101d2a; --mint:#68e0c3; --link:#066960; --fg:#142738; --muted:#526478; --line:#d5dfe3; --code-bg:#eff5f5; }
+@media(prefers-color-scheme:dark){:root{--bg:#101821;--fg:#e3edf3;--line:#354754;--muted:#afc0cc;--link:var(--mint);--code-bg:#1b2a36}}
+.home-wrap {max-width:1120px;padding-inline:24px}
+.home-header,.md-header,.md-header--shadow{background:var(--ink);color:white;border:0}
+.home-header .home-wrap{height:60px}
+.home .home-brand,.md-header__topic:first-child{color:white;font:700 21px var(--mono)}
+.home .site-links a,.md-header__source .site-links a{color:#e1ebef}
+.site-links{gap:24px;font-size:14px}
+.home .site-links a:hover,.md-header__source .site-links a:hover{color:var(--mint)}
+.home .intro{display:grid;grid-template-columns:42fr 55fr;gap:5%;align-items:center;padding:44px 0}
+.home h1{font-size:clamp(28px,3.55vw,45px);letter-spacing:-.043em;font-weight:720;line-height:1.13;margin:0}
+.home h1:after{content:'';display:inline-block;background:var(--link);width:.45em;height:.84em;vertical-align:-.05em;margin-left:.11em}
+.intro p{font-size:17px;line-height:1.65;color:var(--muted);max-width:41ch}
+.actions{display:flex;align-items:center;gap:24px;margin:26px 0 15px;font-weight:600}
+.home .actions a:first-child{color:var(--bg);background:var(--link);padding:10px 18px;border-radius:4px;text-decoration:none}
+.actions a:hover{opacity:.82}
+.intro small{color:var(--muted);font:13px var(--mono)}
+.intro fieldset{margin:0;padding:0;min-width:0;border:1px solid #293c4b;background:#10161e;border-radius:6px;overflow:hidden;font:13px var(--mono);color:#bfced9}
+.intro legend,.intro input{position:absolute;clip-path:inset(50%);width:1px;height:1px}
+.intro label{cursor:pointer;display:inline-block;padding:11px 14px;border-bottom:2px solid transparent}
+.intro input:checked+label{color:var(--mint);border-color:currentColor;background:#1d2b37}
+.intro input:focus-visible+label{outline:2px solid white;outline-offset:-3px}
+.intro label:hover{color:white}
+.intro fieldset a{display:none;border-top:1px solid #293c4b}
+#term:checked~.term,#gui:checked~.gui,#split:checked~.split{display:block}
+.intro img{width:100%;aspect-ratio:1.54;object-fit:contain}
+#docs{border-top:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:24px 0 19px}
+.home #docs h2{border:0;margin:0;padding:0;font-size:24px;letter-spacing:-.025em}
+#docs a{font-size:14px}
+.guides{display:grid;grid-template-columns:repeat(3,1fr);gap:24px;padding-bottom:8px}
+.guides h3{margin:0 0 8px;font:700 17px var(--mono)}
+.guides h3:before{content:'# ';color:var(--link)}
+.guides a{display:block;width:fit-content;padding:4px 0;font-size:15px;text-decoration:none}
+.guides a:hover{text-decoration:underline}
+.md-typeset h1{font-size:32px;letter-spacing:-.035em;font-weight:700}
+.md-typeset h2{font-size:22px;letter-spacing:-.02em}
+.md-typeset h2:before{content:'# ';color:var(--link);font-family:var(--mono)}
+.md-typeset pre>code,.home pre{border:1px solid var(--line);border-left:3px solid var(--link);border-radius:3px}
+.md-typeset table:not([class]) th{background:var(--code-bg)}
+.md-nav__link--active{font-weight:700}
+.md-header .md-search__button{background:#223445;border-color:#485966;color:#e3edf3}
+.md-header .md-search__button:before{background:white}
+@media(max-width:800px){
+.home .intro,.guides{grid-template-columns:1fr;gap:26px}
+.home .intro{padding:30px 0}
+.home h1{font-size:clamp(29px,7vw,41px)}
+.intro p{max-width:60ch;font-size:16px}
+.home-wrap{padding-inline:16px}
+.intro label{padding:10px 7px;font-size:12px}
+.site-links{gap:12px;font-size:13px}
+#docs{align-items:start;flex-direction:column;gap:5px}
+.md-header__topic:first-child{font-size:16px}
+}
+.md-header__topic:first-child{line-height:2.4rem}
+.md-header .md-search__button:hover,.md-header .md-search__button:focus{background:#304659;color:white}
+@media(max-width:360px){.md-header__source a:first-child{display:none}.home .site-links{gap:8px}}
+@media(min-width:76.25em){.md-nav--primary .md-nav__title[for="__drawer"]{display:none}}

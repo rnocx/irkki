@@ -1,5 +1,7 @@
 # Lua scripting reference
 
+[Try the worked Lua examples](recipes.md) to test a message handler, store a count and debug a shortcut.
+
 See [Writing your first script](writing-scripts.md) for a working example.
 Irkki scripts can react to IRC events, filter chat lines, register commands,
 publish status items and keep their own state.

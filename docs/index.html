@@ -13,26 +13,32 @@
     <div class="home-wrap">
       <a class="home-brand" href="./"><img src="screenshots/irkki-icon.png" width="24" height="24" alt="">Irkki</a>
       <nav class="site-links" aria-label="Main">
-        <a href="getting-started/">Docs</a>
+        <a href="#docs">Guides</a>
         <a href="https://github.com/rnocx/irkki/releases">Releases</a>
-        <a href="https://github.com/rnocx/irkki">Source</a>
+        <a href="https://github.com/rnocx/irkki">GitHub</a>
       </nav>
     </div>
   </header>
 
   <main class="home-wrap">
-    <h1>Irkki is an IRC client for the terminal and the desktop.</h1>
-
-    <figure>
-      <a href="screenshots/terminal-chat.png"><img src="screenshots/terminal-chat.png" width="1848" height="1200" alt="Irkki in a terminal, showing a channel, the buffer list and the nicklist"></a>
-      <figcaption>The terminal client. Click for full size.</figcaption>
-    </figure>
-    <figure>
-      <a href="screenshots/desktop-modern.png"><img src="screenshots/desktop-modern.png" width="1280" height="800" alt="The Irkki desktop client, showing a channel, the sidebar and the member list"></a>
-      <figcaption>The desktop client. Click for full size.</figcaption>
-    </figure>
-
-    <h2 id="install">Install</h2>
+    <section class="intro">
+      <div>
+        <h1>IRC for the terminal<br>and desktop.</h1>
+        <p>Keep channels, private chats and mentions from all your networks in one window. Use keyboard shortcuts to move around and Lua to add your own commands.</p>
+        <div class="actions"><a href="getting-started/">Get started →</a><a href="#install">Install Irkki</a></div>
+        <small>macOS · Linux · Windows</small>
+      </div>
+      <fieldset><legend>Client screenshots</legend>
+<input type="radio" name="view" id="term" checked><label for="term">Terminal</label>
+<input type="radio" name="view" id="gui" ><label for="gui">Desktop</label>
+<input type="radio" name="view" id="split" ><label for="split">Split view</label>
+<a class="term" href="screenshots/terminal-chat.png"><img src="screenshots/terminal-chat.png" alt="Irkki Terminal — open full size"></a>
+<a class="gui" href="screenshots/desktop-modern.png"><img src="screenshots/desktop-modern.png" alt="Irkki Desktop — open full size"></a>
+<a class="split" href="screenshots/terminal-split.png"><img src="screenshots/terminal-split.png" alt="Irkki Split view — open full size"></a>
+</fieldset>
+    </section>
+    <div id="docs"><h2>Documentation</h2><a href="commands/">Command reference →</a></div>
+    <nav class="guides" aria-label="Guides"><section><h3>Using Irkki</h3><a href="getting-started/">Install and connect</a><a href="daily/">Catch up and search history</a><a href="usage/">Keys, layouts and sharing</a><a href="configuration/">Configuration</a></section><section><h3>Networks</h3><a href="connections/">IRC, bouncers and relays</a><a href="recovery/">Troubleshoot a connection</a><a href="ircv3/">IRCv3 support</a><a href="otr/">OTR and Signal</a></section><section><h3>Lua scripting</h3><a href="writing-scripts/">Write your first script</a><a href="recipes/">Lua examples and debugging</a><a href="scripting/">API reference</a><a href="scripting/#permissions">Script permissions</a></section></nav>    <h2 id="install">Install</h2>
     <p>With Go 1.26 or newer:</p>
     <pre><code>go install github.com/<wbr>rnocx/irkki/<wbr>cmd/irkki@latest</code></pre>
     <p>You can also download a prebuilt binary from the <a href="https://github.com/rnocx/irkki/releases">releases page</a>, for macOS and Linux (amd64 and arm64) or Windows (amd64). The <a href="https://github.com/rnocx/irkki#install">install notes</a> say which file to pick.</p>
@@ -54,20 +60,9 @@ irkki --gui  # desktop client</code></pre>
       <li>Lua scripts that react to events and add slash commands.</li>
     </ul>
 
-    <h2 id="docs">Documentation</h2>
-    <ul>
-      <li><a href="getting-started/">Getting started</a></li>
-      <li><a href="usage/">Using Irkki</a></li>
-      <li><a href="commands/">Commands</a></li>
-      <li><a href="configuration/">Configuration</a></li>
-      <li><a href="connections/">Connections</a></li>
-      <li><a href="otr/">OTR encryption</a></li>
-      <li><a href="ircv3/">IRCv3 support</a></li>
-      <li><a href="writing-scripts/">Writing scripts</a></li>
-      <li><a href="scripting/">Script reference</a></li>
-      <li><a href="development/">Development</a></li>
-    </ul>
+<p><a href="development/">Build from source and contribute →</a></p>
   </main>
+
 
   <footer class="home-wrap home-footer">
     <p>Irkki is in early development. <a href="https://github.com/rnocx/irkki/blob/main/LICENSE">MIT license</a>. The <code>irkki-desktop-otr</code> downloads are AGPL-3.0 as a whole.</p>

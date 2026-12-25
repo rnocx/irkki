@@ -1,6 +1,6 @@
 # Writing your first script
 
-Irkki runs small Lua scripts that react to chat, change what you see, add slash commands and call web APIs. This page gets you from nothing to a working script. [scripting.md](scripting.md) is the full reference and explains the limits.
+Irkki runs small Lua scripts that react to chat, change what you see, add slash commands and call web APIs. This page gets you from nothing to a working script. [The Lua API reference](scripting.md) is the full reference and explains the limits.
 
 ## 1. Put a file in the scripts folder
 
@@ -147,6 +147,9 @@ hosts = ["wttr.in"]
 The first `/script load` shows what the script asks for. Cancel is the default, so pressing Enter alone grants nothing. A script can only reach the hosts you approved, and `/script revoke weather` takes the approval back. Read a script's header before you allow it.
 
 ## Examples
+
+[Try two complete scripts](recipes.md) with local test steps and expected results.
+
 
 These are the official scripts in the [irkki-scripts](https://github.com/rnocx/irkki-scripts) repository. `/script available` lists them, and `/script install name` downloads one into your scripts folder. Installing does not load it or grant it anything: `/script load name` shows what it asks for first.
 

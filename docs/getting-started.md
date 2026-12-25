@@ -47,6 +47,12 @@ Profiles never connect on launch. Open Connections and choose one from **Saved**
 
 Profiles and shared appearance settings are stored in `config.toml`. See the [configuration guide](configuration.md) and the repository's [`config.toml.example`](https://github.com/rnocx/irkki/blob/main/config.toml.example) for the file location and available options.
 
+## Join your first channel
+
+Once the server accepts your nickname, type `/join #example` with the name of a channel on that network. Check the channel name above the conversation before typing a message. Press Enter to send it. Use `/part` to leave the channel while staying connected.
+
+To speak privately, type `/query alice` with the other person’s nickname. Use `Ctrl+P` to return to the channel. If the connection drops, see [Troubleshooting](recovery.md). For unread conversations, see [Catch up and search](daily.md).
+
 ## The screen
 
 Classic opens with numbered buffers on the left, chat in the middle and a channel nicklist on the right. A `!` marks highlights and a divider marks new messages. Click the nick count to toggle the list, or click a nick for **Address**, **Query**, **WHOIS** and **Find lines**. On narrow terminals the side panels make room for chat.

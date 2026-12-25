@@ -28,6 +28,7 @@ theme:
   # follow the system setting through docs/site.css.
   font: false
   features:
+    - navigation.sections
     - navigation.footer
     - content.code.copy
     - search.highlight
@@ -54,14 +55,19 @@ markdown_extensions:
 
 nav:
   - Home: index.html
-  - Getting started: getting-started.md
-  - Using Irkki: usage.md
-  - Commands: commands.md
-  - Configuration: configuration.md
-  - Connections: connections.md
-  - OTR encryption: otr.md
-  - IRCv3 support: ircv3.md
-  - Scripting:
-      - Script reference: scripting.md
-      - Writing scripts: writing-scripts.md
+  - Using Irkki:
+      - Getting started: getting-started.md
+      - Catch up and search: daily.md
+      - Interface guide: usage.md
+      - Commands: commands.md
+      - Configuration: configuration.md
+  - Networks:
+      - Connections: connections.md
+      - Troubleshooting: recovery.md
+      - IRCv3 support: ircv3.md
+      - OTR and Signal: otr.md
+  - Lua scripting:
+      - Your first script: writing-scripts.md
+      - Examples and debugging: recipes.md
+      - API reference: scripting.md
   - Development: development.md
