@@ -64,7 +64,20 @@ func (a *App) submit(text string) {
 		v.histIdx, v.histScratch, v.draft = -1, "", ""
 		n.TypingStop()
 	}
-	a.comp.reset()
+	a.resetCompletion()
+	localOnly := false
+	if n := a.sel.net; n != nil && core.IsWeeChatBackend(n.Profile.Backend) {
+		route, err := command.RouteWeeChat(text, false)
+		if err != nil {
+			a.localNotice(err.Error())
+			return
+		}
+		if route.Remote {
+			a.forwardCommand(n, route.Text)
+			return
+		}
+		text, localOnly = route.Text, route.Local
+	}
 	inv := command.Parse(text)
 	if inv.Name == "" {
 		if n, _ := a.currentBuffer(); n != nil && a.sel.name != "Server" && a.scriptInput(n, text) {
@@ -83,11 +96,11 @@ func (a *App) submit(text string) {
 	// As in the terminal client, a script's command goes first. A script cannot
 	// take a registry name, so this only overrides /away, which is left out of
 	// the registry for that reason.
-	if n, _ := a.currentBuffer(); a.scriptCommandLine(n, inv.Name, inv.Rest) {
+	if n, _ := a.currentBuffer(); !localOnly && a.scriptCommandLine(n, inv.Name, inv.Rest) {
 		return
 	}
 	// WeeChat has its own /help; "/help irkki ..." is how to reach ours there.
-	if n, _ := a.currentBuffer(); n != nil {
+	if n, _ := a.currentBuffer(); !localOnly && n != nil {
 		if forward, local := core.WeeChatHelp(n.Profile.Backend, text); forward {
 			a.forwardCommand(n, text)
 			return
@@ -100,6 +113,14 @@ func (a *App) submit(text string) {
 			a.localNotice(err.Error())
 			return
 		}
+	}
+	if !localOnly && inv.Name == "/search" && a.sel.net != nil && core.IsWeeChatBackend(a.sel.net.Profile.Backend) {
+		a.openSearch(true, "")
+		a.search.remote = true
+		a.search.title = "Search WeeChat · latest 1,000 lines"
+		a.search.ed.SetText(inv.Rest)
+		a.runHistorySearch(inv.Rest)
+		return
 	}
 	a.runCommand(inv)
 }
@@ -203,7 +224,7 @@ func (a *App) runCommand(inv command.Invocation) {
 		if n != nil {
 			b := n.State.Buffer(a.sel.name)
 			b.Entries, b.Lines = nil, nil
-			b.Unread, b.Highlights = 0, 0
+			b.SetCounts(0, 0)
 		}
 	case "/close":
 		if a.sel.net == nil && isWindowPane(a.sel.name) {
@@ -251,8 +272,13 @@ func (a *App) runCommand(inv command.Invocation) {
 		channels := strings.Split(fields[0], ",")
 		from, here := a.sel.name, ""
 		for i, channel := range channels {
+			closed := n.Closed.Has(n.State.Roster, channel)
 			back := n.Reopen(channel)
-			if name, in := n.InChannel(channel); i == 0 && (in || back) {
+			if closed && len(channels) == 1 && n.WeeChatBufferID(channel) > 0 {
+				a.selectBuffer(n, channel)
+				return
+			}
+			if name, in := n.InChannel(channel); i == 0 && (in || back || n.WeeChatBufferID(channel) > 0) {
 				here = channel
 				if in {
 					here = name
@@ -342,6 +368,10 @@ func (a *App) runCommand(inv command.Invocation) {
 	case "/config":
 		a.configCommand(rest)
 	case "/settings", "/theme":
+		if inv.Name == "/settings" && strings.EqualFold(rest, "weechat") {
+			a.weeChatSettings(n)
+			return
+		}
 		if strings.HasPrefix("keys", strings.ToLower(rest)) && rest != "" || strings.HasPrefix(strings.ToLower(rest), "keybind") {
 			a.openKeybindings()
 			return
@@ -388,6 +418,10 @@ func (a *App) runCommand(inv command.Invocation) {
 		}
 		n.RequestHistory(a.sel.name, true)
 	case "/networks":
+		if n != nil && core.IsWeeChatBackend(n.Profile.Backend) {
+			a.weeChatNetworks(n)
+			return
+		}
 		if n == nil {
 			a.localNotice("Select a network first.")
 			return
@@ -456,7 +490,11 @@ func (a *App) runCommand(inv command.Invocation) {
 // forwardCommand hands a line to the backend of a relay connection. It reports
 // false for other connections.
 func (a *App) forwardCommand(n *network, text string) bool {
-	buffer, gen := a.sel.name, n.Gen
+	return a.forwardBufferCommand(n, a.sel.name, text)
+}
+
+func (a *App) forwardBufferCommand(n *network, buffer, text string) bool {
+	gen := n.Gen
 	handled, err := n.ForwardCommand(buffer, text, func(err error) {
 		a.update(func() {
 			if n.Gen == gen {

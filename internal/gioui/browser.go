@@ -33,6 +33,8 @@ type browserState struct {
 	sortBtn  widget.Clickable
 	results  []session.ListedChannel
 	stamp    time.Time
+	filter   string
+	lastList *session.ChannelList
 }
 
 func (a *App) openBrowser(n *network, query string) {
@@ -41,10 +43,18 @@ func (a *App) openBrowser(n *network, query string) {
 		a.showNotice("Not connected", "Connect before requesting the channel list.")
 		return
 	}
+	if !a.demo {
+		target, err := n.ChannelBrowserNetwork()
+		if err != nil {
+			a.showNotice("Channel browser", err.Error())
+			return
+		}
+		n = a.netOf(target)
+	}
 	*b = browserState{open: true, net: n, gen: n.Gen}
 	b.query.SingleLine, b.min.SingleLine = true, true
 	b.query.SetText(query)
-	b.min.SetText("10")
+	b.min.SetText("0")
 	b.hideJoin.Value = true
 	b.list.Axis = layout.Vertical
 	a.focusTag = &b.query
@@ -60,17 +70,23 @@ func (a *App) closeBrowser() {
 func (a *App) fetchList() {
 	b := &a.browser
 	n := b.net
-	if a.demo || n.List != nil && n.List.Loading {
-		return // demo mode keeps its canned list
+	if a.demo || n.Client == nil || !n.Ready {
+		return
 	}
-	n.BeginList()
+	if n.List != nil {
+		n.List.Expire(time.Now())
+		if n.List.Loading {
+			return
+		}
+	}
+	request := n.BeginList()
+	b.list.Position = layout.Position{}
 	c, gen := n.Client, n.Gen
 	go func() {
 		if err := c.List(); err != nil {
 			a.update(func() {
-				if n.Gen == gen {
-					n.EndList()
-					a.showNotice("Cannot list channels", err.Error())
+				if n.Gen == gen && n.List == request && request.Loading {
+					request.Fail("Cannot list channels. " + err.Error())
 				}
 			})
 		}
@@ -86,6 +102,16 @@ func (a *App) browserResults() []session.ListedChannel {
 	}
 	q := strings.ToLower(strings.TrimSpace(b.query.Text()))
 	minimum, _ := strconv.Atoi(strings.TrimSpace(b.min.Text()))
+	// Large LIST bursts can trigger a frame per row. Re-sort at most
+	// four times a second while streaming, but always show the final rows.
+	filter := fmt.Sprintf("%d/%t/%t/%s", minimum, b.hideJoin.Value, b.byName, q)
+	if filter != b.filter {
+		b.list.Position = layout.Position{}
+	}
+	if n.List.Loading && b.lastList == n.List && filter == b.filter && time.Since(b.stamp) < 250*time.Millisecond {
+		return b.results
+	}
+	b.filter, b.lastList, b.stamp = filter, n.List, time.Now()
 	out := b.results[:0]
 	for _, e := range n.List.Entries {
 		if e.Users < minimum || !strings.Contains(strings.ToLower(e.Name+" "+e.Topic), q) {
@@ -109,9 +135,12 @@ func (a *App) browserResults() []session.ListedChannel {
 func (a *App) layoutBrowser(gtx layout.Context) {
 	b := &a.browser
 	n := b.net
-	if b.closeB.Clicked(gtx) || n.Gen != b.gen {
+	if b.closeB.Clicked(gtx) || n.Gen != b.gen || (!a.demo && (!n.Ready || n.Client == nil)) {
 		a.closeBrowser()
 		return
+	}
+	if n.List != nil {
+		n.List.Expire(time.Now())
 	}
 	if b.fetch.Clicked(gtx) {
 		a.fetchList()
@@ -142,8 +171,18 @@ func (a *App) layoutBrowser(gtx layout.Context) {
 	}
 	if a.modal(gtx, 820, 50, func(gtx layout.Context) layout.Dimensions {
 		status := fmt.Sprintf("%d channels · %d matching", total, len(rows))
+		empty := "No channels match. Check the search, minimum users and Hide joined."
 		if loading {
 			status += " · loading"
+			empty = "Waiting for the server’s channel list…"
+		} else if n.List != nil && n.List.Error != "" {
+			if total == 0 {
+				empty = n.List.Error
+			} else {
+				status += " · " + n.List.Error
+			}
+		} else if total == 0 {
+			empty = "The server returned no channels."
 		}
 		if n.List != nil && n.List.Truncated {
 			status += " · first 10,000 retained"
@@ -168,7 +207,7 @@ func (a *App) layoutBrowser(gtx layout.Context) {
 					sortLabel = "Sort: name"
 				}
 				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-					layout.Rigid(a.sans(13, a.col.Muted, "Min users").Layout),
+					layout.Rigid(a.sans(13, a.col.Fg, "Min users").Layout),
 					layout.Rigid(spacer(8, 0)),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						gtx.Constraints.Max.X = gtx.Dp(70)
@@ -191,7 +230,7 @@ func (a *App) layoutBrowser(gtx layout.Context) {
 				gtx.Constraints.Min.Y, gtx.Constraints.Max.Y = h, h
 				return a.framed(gtx, func(gtx layout.Context) layout.Dimensions {
 					if len(rows) == 0 {
-						return layout.Center.Layout(gtx, a.sans(14, a.col.Muted, "No channels match.").Layout)
+						return layout.Center.Layout(gtx, a.sans(14, a.col.Secondary, empty).Layout)
 					}
 					return a.list(gtx, &b.list, len(rows), func(gtx layout.Context, i int) layout.Dimensions {
 						return a.browserRow(gtx, rows[i])

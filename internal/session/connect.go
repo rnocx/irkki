@@ -232,6 +232,7 @@ func (n *Network) teardown() {
 	n.Client, n.IRC, n.Relay = nil, nil, nil
 	n.failRequests(errors.New("the connection to the bouncer closed"))
 	n.relayS = nil
+	n.List = nil
 	n.Gen++
 	n.Ready = false
 	n.Typing = core.NewTyping(n.State.Roster.Fold)
@@ -255,6 +256,7 @@ func (n *Network) Disconnect() {
 func (n *Network) pauseChildren() {
 	for _, c := range n.m.Children(n) {
 		if c.relayChild() {
+			c.List = nil
 			c.Ready = false
 			c.Client = nil
 			c.Status = "Offline · waiting for " + n.Label()

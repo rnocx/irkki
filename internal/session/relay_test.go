@@ -486,3 +486,172 @@ func TestWeeChatOTRLockFollowsTheBuffer(t *testing.T) {
 		t.Errorf("new buffer after a close: lock %v, want none", got)
 	}
 }
+
+func TestWeeChatBufferLifecycle(t *testing.T) {
+	m, n, _ := relayNetwork(t)
+	m.Lock()
+	defer m.Unlock()
+	b := relay.Buffer{ID: 7, Name: "test", LastRead: -1}
+	n.relayBuffer(b, false)
+	buf := n.State.Buffer("test")
+	line := relay.Line{ID: 0, Displayed: true, Message: "before", Prefix: "alice", Date: "2026-01-02T03:04:05Z"}
+	send := func(event string) {
+		n.relayResponse(relay.Response{Event: event, Type: "line", BufferID: 7, Body: body(t, line)})
+	}
+	send("buffer_line_added")
+	buf.SetCounts(0, 0)
+	line.Message = "after"
+	send("buffer_line_data_changed")
+	if len(buf.Lines) != 1 || !strings.Contains(buf.Lines[0], "after") || buf.Unread != 0 {
+		t.Fatal(buf)
+	}
+	line.Displayed = false
+	b.Lines = []relay.Line{line}
+	n.relayResponse(relay.Response{RequestID: "filters:7", Type: "buffer", Body: body(t, b)})
+	if len(buf.Entries) != 0 {
+		t.Fatal("filtered line still visible")
+	}
+	line.Displayed = true
+	b.Lines = []relay.Line{line}
+	n.relayResponse(relay.Response{RequestID: "filters:7", Type: "buffer", Body: body(t, b)})
+	if len(buf.Lines) != 1 || buf.Unread != 0 {
+		t.Fatal("unhidden line should be silent")
+	}
+	send("buffer_line_removed")
+	if len(buf.Lines) != 0 {
+		t.Fatal("removed line still visible")
+	}
+	send("buffer_line_added")
+	if len(buf.Lines) != 1 {
+		t.Fatal("line ID could not be reused")
+	}
+	n.Typing.Set("test", "alice", "active", time.Now())
+	n.relayResponse(relay.Response{Event: "typing_buffer_reset", BufferID: 7})
+	if n.Typing.Any("test", time.Now()) {
+		t.Fatal("typing not reset")
+	}
+	n.relayResponse(relay.Response{Event: "buffer_closed", BufferID: 7})
+	if n.relayS.bindings[7] != nil {
+		t.Fatal("closed buffer still bound")
+	}
+}
+
+func TestWeeChatCloseKeepsChannel(t *testing.T) {
+	m, n, stub := relayNetwork(t)
+	m.Lock()
+	n.relayBuffer(relay.Buffer{ID: 7, Name: "#go"}, false)
+	n.CloseBuffer("#go")
+	if !n.Closed.Has(n.State.Roster, "#go") || n.WeeChatBufferID("#go") != 7 {
+		t.Error("local close lost binding")
+	}
+	n.Reopen("#go")
+	m.Unlock()
+	if stub.sent() != "" {
+		t.Fatal(stub.sent())
+	}
+}
+
+func TestWeeChatMergedTargetsAndUpgrade(t *testing.T) {
+	m, n, stub := relayNetwork(t)
+	m.Lock()
+	defer m.Unlock()
+	n.Profile.WeeChat.FollowHidden = true
+	var buffers []relay.Buffer
+	for i, name := range []string{"#a", "#b", "#c"} {
+		b := relay.Buffer{ID: relay.ID(i + 1), Name: "irc.net." + name, Number: 3, Hidden: i == 2, LastRead: -1, Local: map[string]string{"plugin": "irc", "server": "net", "channel": name, "type": "channel"}, Lines: []relay.Line{{ID: 1, Date: "2026-01-01T10:00:00Z", Message: name, Displayed: true}}}
+		buffers = append(buffers, b)
+		n.relayBuffer(b, false)
+	}
+	child := m.Network("r1/relay/irc:net")
+	base := child.State.Buffer("#b")
+	view := child.WeeChatTranscript(base)
+	if len(view.Entries) != 2 || len(base.Entries) != 1 || !strings.Contains(view.Entries[0].Text, "irc.net.#a") {
+		t.Fatal(view)
+	}
+	if err := child.Client.(*relayClient).input("#b", "hello"); err != nil || stub.sent() != "2:hello" {
+		t.Fatal(err, stub.sent())
+	}
+	child.Profile.WeeChat.SeparateBuffers = true
+	if child.WeeChatTranscript(base) != base {
+		t.Fatal("separate preference ignored")
+	}
+	n.relayResponse(relay.Response{Type: "buffers", RequestID: "snapshot", Body: body(t, buffers[:1])})
+	if child.WeeChatBufferID("#b") != 0 || child.WeeChatBufferID("#a") != 1 {
+		t.Fatal("stale binding after upgrade")
+	}
+}
+
+func TestWeeChatUnreadSelectionFetchesMissingLines(t *testing.T) {
+	for _, leave := range []bool{false, true} {
+		m, n, stub := relayNetwork(t)
+		m.Lock()
+		cached := make([]relay.Line, 40)
+		for i := range cached {
+			cached[i] = relayLine(i, i, "cached")
+		}
+		b := mentionChannel(n, -1, cached...)
+		child := m.Network("r1/relay/irc:libera")
+		m.Focused = true
+		hotlist(t, n, 1, 1)
+		if !b.NeedsRelayLines() {
+			m.Unlock()
+			t.Fatal("missing hotlist gap")
+		}
+		stub.fetch = relay.Response{Type: "lines", BufferID: 2, Body: body(t, []relay.Line{cached[39], relayLine(40, 40, "missing"), relayLine(41, 41, "me: ping", "notify_highlight")})}
+		m.SetViewing(child, "#go")
+		done := make(chan struct{})
+		if !child.RefreshWeeChatUnread("#go", func() { close(done) }) {
+			m.Unlock()
+			t.Fatal("skipped refresh")
+		}
+		child.MarkRead("#go")
+		if b.Unread != 2 {
+			m.Unlock()
+			t.Fatal("cleared before fetching")
+		}
+		if leave {
+			m.SetViewing(n, "Server")
+		}
+		m.Unlock()
+		select {
+		case <-done:
+		case <-time.After(2 * time.Second):
+			t.Fatal("did not finish refresh")
+		}
+		m.Lock()
+		if len(b.Entries) != 42 || !strings.Contains(b.Entries[40].Text, "missing") || b.NeedsRelayLines() {
+			t.Errorf("entries %d, counts %d/%d", len(b.Entries), b.Unread, b.Highlights)
+		}
+		if leave && (b.Unread != 2 || b.Highlights != 1) || !leave && b.Unread != 0 {
+			t.Errorf("leave=%v unread=%d highlights=%d", leave, b.Unread, b.Highlights)
+		}
+		m.Unlock()
+	}
+}
+
+func TestWeeChatRenamePreservesSelection(t *testing.T) {
+	m, n, _ := relayNetwork(t)
+	m.Lock()
+	defer m.Unlock()
+	n.relayBuffer(relay.Buffer{ID: 7, Name: "old", LastRead: -1}, false)
+	b := n.State.Buffer("old")
+	m.SetViewing(n, "old")
+	n.relayBuffer(relay.Buffer{ID: 7, Name: "new", LastRead: -1}, false)
+	if _, target := m.Viewing(); target != "new" || b != n.State.Buffer("new") || n.WeeChatBufferID("old") != 0 || n.WeeChatBufferID("new") != 7 {
+		t.Fatal(target)
+	}
+}
+
+func TestIRCartRelayEntry(t *testing.T) {
+	m, n, _ := relayNetwork(t)
+	m.Lock()
+	defer m.Unlock()
+	raw := "  \x1b[91;40m▀▄\x1b[48;2;8;9;10m  \x1b[0m  "
+	line := relay.Line{ID: 2, Prefix: "artist", Message: raw, Displayed: true, Tags: []string{"nick_artist", "irc_privmsg"}}
+	for _, live := range []bool{false, true} {
+		entry := n.relayEntry(relay.Buffer{ID: 1}, line, live)
+		if entry.Text != "<artist> "+raw {
+			t.Errorf("live=%t: relay altered art: %q", live, entry.Text)
+		}
+	}
+}

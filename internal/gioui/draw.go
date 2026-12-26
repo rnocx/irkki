@@ -242,7 +242,7 @@ func (a *App) formRow(label string, w layout.Widget) layout.Widget {
 		return layout.Inset{Bottom: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return fixedWidth(gtx, gtx.Dp(150), a.sans(13, a.col.Muted, label).Layout)
+					return fixedWidth(gtx, gtx.Dp(150), a.sans(13, a.col.Fg, label).Layout)
 				}),
 				layout.Flexed(1, w),
 			)
@@ -251,18 +251,45 @@ func (a *App) formRow(label string, w layout.Widget) layout.Widget {
 }
 
 func (a *App) field(e *widget.Editor, hint string) layout.Widget {
+	return a.textField(e, hint, 0)
+}
+
+// Keep the field edge visible against both the dialog and its inset cards.
+func (c colors) fieldBorder() color.NRGBA {
+	return toward(c.Bg, c.Muted, c.Dialog, 3)
+}
+
+func (a *App) textField(e *widget.Editor, hint string, height unit.Dp) layout.Widget {
 	return func(gtx layout.Context) layout.Dimensions {
-		a.stop(e)
-		return background(gtx, mix(a.col.Bg, a.col.Fg, .07), 8, func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Left: 10, Right: 10, Top: 7, Bottom: 7}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				ed := material.Editor(a.th, e, hint)
-				ed.Font.Typeface = a.stack(monoTypeface)
-				ed.TextSize = 13
-				ed.Color, ed.HintColor, ed.SelectionColor = a.col.Fg, a.col.Muted, a.col.Selection
-				return ed.Layout(gtx)
+		if gtx.Enabled() {
+			a.stop(e)
+		}
+		gtx.Constraints.Min.X = gtx.Constraints.Max.X
+		if height > 0 {
+			gtx.Constraints.Min.Y = min(gtx.Dp(height), gtx.Constraints.Max.Y)
+		}
+		border := widget.Border{Color: a.col.fieldBorder(), CornerRadius: 7, Width: 1}
+		if gtx.Focused(e) {
+			border.Color, border.Width = a.col.Accent, 2
+		}
+		return background(gtx, a.col.Bg, 7, func(gtx layout.Context) layout.Dimensions {
+			return border.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return layout.Inset{Left: 10, Right: 10, Top: 8, Bottom: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					ed := a.editorStyle(e, hint, 14)
+					return ed.Layout(gtx)
+				})
 			})
 		})
 	}
+}
+
+// editorStyle also supplies the text colours for both composer layouts.
+func (a *App) editorStyle(e *widget.Editor, hint string, size unit.Sp) material.EditorStyle {
+	ed := material.Editor(a.th, e, hint)
+	ed.Font.Typeface = a.stack(monoTypeface)
+	ed.TextSize = size
+	ed.Color, ed.HintColor, ed.SelectionColor = a.col.Fg, a.col.Secondary, a.col.Selection
+	return ed
 }
 
 func (a *App) check(b *widget.Bool, label string) layout.Widget {

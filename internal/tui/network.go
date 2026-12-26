@@ -72,6 +72,7 @@ func (a *app) connectNetwork(p core.Profile, password, totp string, focus bool) 
 	n.recovery.RetryPaused = false
 	a.suspendConnectionBuffers(n)
 	n.profile = p
+	n.weeChatClock = ""
 	a.loadPlayback(n, p)
 	n.znc.token = ""
 	n.secret = password
@@ -98,6 +99,10 @@ func (a *app) connectNetwork(p core.Profile, password, totp string, focus bool) 
 	if p.Backend == "weechat" || core.IsInjectedBackend(p.Backend) {
 		n.state.Roster.Apply(irc.Message{Command: "005", Params: []string{p.Nick, "PREFIX=(qaohv)~&@%+", "supported"}}, p.Nick)
 	}
+	n.windows = relay.Windows{}
+	n.metadata = nil
+	n.merged = core.TranscriptCache{}
+	n.loadingUnread = nil
 	n.ids = map[relay.ID]string{}
 	n.scriptIDs = &sync.Map{}
 	n.remote = map[string]relay.ID{}
@@ -133,7 +138,7 @@ func (a *app) connectNetwork(p core.Profile, password, totp string, focus bool) 
 			return
 		}
 		if p.Backend == "weechat" || core.IsInjectedBackend(p.Backend) {
-			cfg := relay.Config{URL: p.Address, Password: password, TOTP: totp, AllowPlain: p.DisableTLS, TLS: tlsConfig, DialContext: dial}
+			cfg := relay.Config{OnDemand: core.IsWeeChatBackend(p.Backend), URL: p.Address, Password: password, TOTP: totp, AllowPlain: p.DisableTLS, TLS: tlsConfig, DialContext: dial}
 			client, e := backend.Connect(ctx, p.Backend, cfg)
 			if e != nil {
 				a.postEvent(func() {
@@ -331,10 +336,76 @@ func (a *app) connectNetwork(p core.Profile, password, totp string, focus bool) 
 		}
 	}()
 }
+func (a *app) closeRelayBuffer(n *network, b relay.Buffer) {
+	name, ok := n.ids[b.ID]
+	if !ok {
+		return
+	}
+	n.typingTracker().ClearBuffer(name)
+	delete(n.groups, name)
+	if core.IsWeeChatBackend(n.profile.Backend) {
+		n.state.Roster.ForgetRelayChannel(name)
+		a.view(selection{n, name}).Read = core.ReadSync{}
+	}
+	if b.Local["left"] != "" {
+		a.reopenClosedBuffer(n, name)
+	}
+	n.windows.Forget(b.ID)
+	delete(n.loadingUnread, b.ID)
+	delete(n.ids, b.ID)
+	if n.scriptIDs != nil {
+		n.scriptIDs.Delete(b.ID)
+	}
+	delete(n.remote, name)
+	delete(n.metadata, name)
+	for i, item := range n.state.Buffers {
+		if item.Name == name {
+			n.state.Buffers = append(n.state.Buffers[:i], n.state.Buffers[i+1:]...)
+			break
+		}
+	}
+	if a.selected.n == n && a.selected.name == name {
+		a.selected.name = "Server"
+	}
+}
+
 func (a *app) relayEvent(n *network, r relay.Response) {
 	if core.DebugOn() {
 		name, known := n.ids[r.BufferID]
 		core.Debugf("relay %s/%s buffer=%d name=%q known=%t selected=%q", r.Type, r.Event, r.BufferID, name, known, a.selected.name)
+	}
+	if handled, valid := n.windows.Accept(r); handled && !valid {
+		if r.Code >= 400 {
+			a.message("WeeChat history failed. Reopen the channel to retry.")
+		}
+		return
+	}
+	if clock, ok := relay.ClockUpdate(r); ok {
+		n.weeChatClock = clock
+		a.chatCache = nil
+	}
+	if msg := relay.OptionNotice(r); msg != "" {
+		a.message(msg)
+		return
+	}
+	if r.Event == "upgrade" {
+		a.message("WeeChat upgrading…")
+		return
+	}
+	if r.Event == "upgrade_ended" {
+		a.message("Resynchronizing WeeChat…")
+		return
+	}
+	if r.Event == "buffer_closed" && r.Type == "" {
+		a.closeRelayBuffer(n, relay.Buffer{ID: r.BufferID})
+		return
+	}
+	if r.Event == "typing_buffer_reset" || r.Event == "typing_reset_buffer" {
+		if name, ok := n.ids[r.BufferID]; ok {
+			n.typingTracker().ClearBuffer(name)
+			a.refreshTyping()
+		}
+		return
 	}
 	switch r.Type {
 	case "typing":
@@ -344,6 +415,12 @@ func (a *app) relayEvent(n *network, r relay.Response) {
 			a.refreshTyping()
 		}
 	case "hotlist":
+		if n.windows.Expire(time.Now()) > 0 {
+			a.message("WeeChat history timed out. Select the affected buffer to retry.")
+		}
+		if n.profile.WeeChat.LocalReads && core.IsWeeChatBackend(n.profile.Backend) {
+			return
+		}
 		var entries []struct {
 			ID    relay.ID `json:"buffer_id"`
 			Count []int    `json:"count"`
@@ -351,26 +428,33 @@ func (a *app) relayEvent(n *network, r relay.Response) {
 		if json.Unmarshal(r.Body, &entries) == nil {
 			locallyRead := map[string]bool{}
 			for _, b := range n.state.Buffers {
-				locallyRead[b.Name] = a.view(selection{n, b.Name}).LocallyRead && b.Unread == 0
+				locallyRead[b.Name] = !core.IsWeeChatBackend(n.profile.Backend) && a.view(selection{n, b.Name}).LocallyRead && b.Unread == 0
 			}
 			unread, highlights := map[string]int{}, map[string]int{}
 			for _, item := range entries {
 				if target, ok := n.ids[item.ID]; ok && !locallyRead[target] {
-					for _, count := range item.Count {
-						unread[target] += max(0, count)
-					}
-					if len(item.Count) > 3 {
-						highlights[target] = max(0, item.Count[3])
+					channel := core.IsWeeChatBackend(n.profile.Backend) && n.metadata[target].Local["type"] == "channel"
+					unread[target], highlights[target] = relay.HotlistCounts(item.Count, channel)
+					if highlights[target] > 0 {
+						n.windows.Queue(item.ID, relay.HighlightWindow)
 					}
 				}
 			}
 			for _, b := range n.state.Buffers {
 				if !locallyRead[b.Name] {
-					b.SetHotlist(unread[b.Name], highlights[b.Name])
+					if core.IsWeeChatBackend(n.profile.Backend) {
+						id := n.remote[b.Name]
+						if unread[b.Name] > 0 {
+							n.windows.Queue(id, relay.UnreadWindow)
+						}
+						b.SetWeeChatHotlist(unread[b.Name], highlights[b.Name], n.windows.Deferred(id))
+					} else {
+						b.SetHotlist(unread[b.Name], highlights[b.Name])
+					}
 				}
 			}
 			for _, b := range n.state.Buffers {
-				if b.Unread == 0 && len(b.Entries) > 0 {
+				if b.Unread == 0 && len(b.Entries) > 0 && b.Entries[len(b.Entries)-1].At.After(b.ReadAt) {
 					b.MarkRead(b.Entries[len(b.Entries)-1].At)
 					a.saveRead(n, b)
 				}
@@ -380,7 +464,24 @@ func (a *app) relayEvent(n *network, r relay.Response) {
 
 	case "buffers":
 		var buffers []relay.Buffer
-		if json.Unmarshal(r.Body, &buffers) == nil {
+		if json.Unmarshal(r.Body, &buffers) == nil && buffers != nil {
+			if r.RequestID == "snapshot" && core.IsWeeChatBackend(n.profile.Backend) {
+				n.windows.Reset(n.relay, buffers)
+				n.weeChatClock = ""
+				a.chatCache = nil
+				if n.profile.WeeChat.FollowClock {
+					relay.RequestClock(n.relay)
+				}
+				seen := map[relay.ID]bool{}
+				for _, b := range buffers {
+					seen[b.ID] = true
+				}
+				for id := range n.ids {
+					if !seen[id] {
+						a.closeRelayBuffer(n, relay.Buffer{ID: id})
+					}
+				}
+			}
 			for _, b := range buffers {
 				a.relayBuffer(n, b)
 			}
@@ -394,53 +495,79 @@ func (a *app) relayEvent(n *network, r relay.Response) {
 				a.reopenClosedBuffer(n, b.Name)
 			}
 			if r.Event == "buffer_closed" {
-				name := n.ids[b.ID]
-				if b.Local["left"] != "" {
-					a.reopenClosedBuffer(n, name)
+				a.closeRelayBuffer(n, b)
+			} else {
+				if strings.HasPrefix(r.RequestID, "filters:") {
+					name, ok := n.ids[b.ID]
+					if !ok {
+						return
+					}
+					n.state.Buffer(name).RefreshRelayFilter("relay:", b.Lines, func(line relay.Line) core.Entry {
+						return relayEntryWithHighlights(line, false, n.ownNick(name), a.relayWords(n))
+					})
+					return
 				}
-				delete(n.ids, b.ID)
-				if n.scriptIDs != nil {
-					n.scriptIDs.Delete(b.ID)
-				}
-				delete(n.remote, name)
-				delete(n.metadata, name)
-				for i, item := range n.state.Buffers {
-					if item.Name == name {
-						n.state.Buffers = append(n.state.Buffers[:i], n.state.Buffers[i+1:]...)
-						break
+				if r.Event == "buffer_cleared" {
+					if name, ok := n.ids[b.ID]; ok {
+						buf := n.state.Buffer(name)
+						buf.Entries, buf.Lines = nil, nil
+						buf.SetCounts(0, 0)
 					}
 				}
-				if a.selected.n == n && a.selected.name == name {
-					a.selected.name = "Server"
+				if strings.HasPrefix(r.RequestID, "window:") && !n.profile.WeeChat.LocalReads {
+					buf := n.state.Buffer(b.Name)
+					if buf.NeedsRelayLines() && !buf.MergeHotlistLines(b.Lines, func(l relay.Line) core.Entry {
+						return relayEntryWithHighlights(l, true, n.ownNick(b.Name), a.relayWords(n))
+					}) {
+						if n.loadingUnread == nil {
+							n.loadingUnread = map[relay.ID]*core.Buffer{}
+						}
+						n.loadingUnread[b.ID] = nil
+						a.message("WeeChat returned no visible history for " + b.Name + ". Select it again to retry.")
+						return
+					}
 				}
-			} else {
 				a.relayBuffer(n, b)
 			}
 		}
 	case "line":
 		var line relay.Line
-		if json.Unmarshal(r.Body, &line) == nil && line.Displayed {
+		if json.Unmarshal(r.Body, &line) == nil {
 			if target, ok := n.ids[r.BufferID]; ok {
-				entry := relayEntryWithHighlights(line, true, n.ownNick(target), a.visual.HighlightKeywords)
+				entry := relayEntryWithHighlights(line, true, n.ownNick(target), a.relayWords(n))
 				entry.Lock = relayLock(n, line)
-				n.state.Buffer(target).Add(entry)
+				if core.IsWeeChatBackend(n.profile.Backend) {
+					entry.SuppressAlert = n.profile.WeeChat.Silences(line)
+				}
+				buf := n.state.Buffer(target)
+				if !buf.ApplyRelayEdit(r.Event, line.Displayed, entry) && line.Displayed {
+					buf.Add(entry)
+				}
 			}
 		}
 	}
-	// Nicklist deltas are initially refreshed from the authoritative buffer
-	// snapshot, avoiding assumptions about group IDs or partial nick objects.
+	// Unknown parents and incomplete deltas need a fresh roster.
 	if strings.HasPrefix(r.Event, "nicklist_") {
+		if n.windows.Deferred(r.BufferID) {
+			return
+		}
+		if name, ok := n.ids[r.BufferID]; ok {
+			if g, known := n.groups[name]; known && g.ApplyNickEvent(r) {
+				n.groups[name] = g
+				n.applyGroup(name)
+				return
+			}
+		}
 		client := n.relay
 		id := r.BufferID
 		gen := n.generation
 		if client != nil {
 			go func() {
-				response, e := client.Fetch(id, 0)
+				response, e := relay.FetchPart(client, id, 0)
 				if e == nil {
 					a.post(func() {
-						if n.generation == gen {
-							var b relay.Buffer
-							if json.Unmarshal(response.Body, &b) == nil {
+						if name, bound := n.ids[id]; bound && n.generation == gen {
+							if b, err := relay.MergePart(response, n.metadata[name]); err == nil {
 								b.Lines = nil
 								a.relayBuffer(n, b)
 							}
@@ -479,9 +606,40 @@ func (n *network) ownNick(buffer string) string {
 	return n.state.Nick
 }
 func (a *app) relayBuffer(n *network, b relay.Buffer) {
+	if n.profile.WeeChat.LocalReads && core.IsWeeChatBackend(n.profile.Backend) {
+		b.LastRead = -1
+	}
 	name := b.Name
 	if name == "" {
 		name = fmt.Sprintf("buffer-%d", b.ID)
+	}
+	if old := n.ids[b.ID]; old != "" && old != name && core.IsWeeChatBackend(n.profile.Backend) {
+		delete(n.remote, old)
+		delete(n.metadata, old)
+		if g, ok := n.groups[old]; ok {
+			delete(n.groups, old)
+			n.groups[name] = g
+		}
+		before, after := n.state.Roster.Fold(old), n.state.Roster.Fold(name)
+		n.state.Roster.ForgetRelayChannel(old)
+		if at, ok := n.profile.ReadMarkers[before]; ok {
+			delete(n.profile.ReadMarkers, before)
+			n.profile.ReadMarkers[after] = at
+		}
+		if a.previous == (selection{n, old}) {
+			a.previous.name = name
+		}
+		if v := n.views[before]; v != nil {
+			delete(n.views, before)
+			n.views[after] = v
+		}
+		n.state.Buffer(old).Name = name
+		if _, ok := n.groups[name]; ok {
+			n.applyGroup(name)
+		}
+		if a.selected == (selection{n, old}) {
+			a.selected.name = name
+		}
 	}
 	n.ids[b.ID] = name
 	if n.scriptIDs != nil {
@@ -503,11 +661,13 @@ func (a *app) relayBuffer(n *network, b relay.Buffer) {
 		start := true
 		for _, line := range b.Lines {
 			if line.Displayed {
-				entry := relayEntryWithHighlights(line, false, n.ownNick(name), a.visual.HighlightKeywords)
+				afterMarker := b.LastRead >= 0 && line.ID > b.LastRead || b.LastRead < 0 && b.FirstUnread != nil && *b.FirstUnread && !n.profile.WeeChat.LocalReads
+				entry := relayEntryWithHighlights(line, afterMarker, n.ownNick(name), a.relayWords(n))
+				entry.Live = false
+				entry.SuppressAlert = core.IsWeeChatBackend(n.profile.Backend)
 				entry.Lock = relayLock(n, line)
-				entry.Unread = b.LastRead >= 0 && line.ID > b.LastRead
 				for _, tag := range line.Tags {
-					if tag == "unread" {
+					if tag == "unread" && !(core.IsWeeChatBackend(n.profile.Backend) && n.profile.WeeChat.LocalReads) {
 						entry.Unread = true
 					}
 				}
@@ -519,35 +679,19 @@ func (a *app) relayBuffer(n *network, b relay.Buffer) {
 			}
 		}
 	}
-	if b.LastRead >= 0 {
-		for _, entry := range buffer.Entries {
-			if entry.ID == "relay:"+b.LastRead.String() {
-				buffer.MarkRead(entry.At)
-				a.saveRead(n, buffer)
-				break
-			}
-		}
+	if buffer.MarkRelayRead("relay:", b.LastRead) {
+		a.saveRead(n, buffer)
 	}
 	if at := n.profile.ReadMarkers[n.state.Roster.Fold(name)]; at.After(buffer.ReadAt) {
 		buffer.MarkRead(at)
 	}
-	if b.Root.ID != 0 || len(b.Root.Nicks) > 0 || len(b.Root.Groups) > 0 {
+	if b.Root.ID != 0 || b.Root.Nicks != nil || b.Root.Groups != nil {
 		n.groups[name] = b.Root
+		n.applyGroup(name)
 	}
-	var members []irc.Member
-	var walk func(relay.Group)
-	walk = func(group relay.Group) {
-		for _, nick := range group.Nicks {
-			if nick.Visible {
-				members = append(members, irc.Member{Nick: nick.Name, Prefix: nick.Prefix})
-			}
-		}
-		for _, child := range group.Groups {
-			walk(child)
-		}
-	}
-	walk(n.groups[name])
-	n.state.Roster.ReplaceMembers(name, members)
+}
+func (n *network) applyGroup(name string) {
+	core.SetRelayMembers(n.state.Roster, name, n.groups[name], core.IsWeeChatBackend(n.profile.Backend))
 }
 
 // attachHistory feeds a direct IRC network's chat lines to the on-disk log.

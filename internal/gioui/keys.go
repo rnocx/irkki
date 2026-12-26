@@ -9,6 +9,8 @@ import (
 	"gioui.org/io/key"
 	"gioui.org/layout"
 	"gioui.org/widget"
+
+	"github.com/rnocx/irkki/internal/relay"
 )
 
 // shortcut is one global key binding.
@@ -199,6 +201,62 @@ func (a *App) dispatchKey(gtx layout.Context, ke key.Event, sc []shortcut, overl
 func (a *App) tabComplete(back bool) {
 	text := a.input.Text()
 	_, caret := a.input.Selection()
+	if a.remoteComp.Cycle(text, caret, back) {
+		a.applyRemoteCompletion()
+		return
+	}
+	a.remoteComp = nil
+	if n := a.sel.net; n != nil && n.Relay != nil && !n.Profile.WeeChat.LocalCompletion {
+		if id := n.WeeChatBufferID(a.sel.name); id > 0 && !(a.comp.active && text == a.comp.lastOut && caret == a.comp.lastPos) {
+			if a.completionBusy {
+				return
+			}
+			a.completionBusy = true
+			a.completionRequest++
+			req, sel, gen, client, commands := a.completionRequest, a.sel, n.Gen, n.Relay, a.commandNames()
+			go func() {
+				state, _ := relay.CompleteInput(client, id, text, caret, false, commands)
+				a.update(func() {
+					if req != a.completionRequest {
+						return
+					}
+					a.completionBusy = false
+					_, pos := a.input.Selection()
+					if a.sel != sel || gen != n.Gen || n.Relay != client || n.WeeChatBufferID(sel.name) != id || a.input.Text() != text || pos != caret {
+						return
+					}
+					if state == nil {
+						a.localCompletion(text, caret, back)
+						return
+					}
+					if back {
+						state.Index = len(state.Matches) - 1
+					}
+					a.comp.reset()
+					a.remoteComp = state
+					a.applyRemoteCompletion()
+				})
+			}()
+			return
+		}
+	}
+	a.localCompletion(text, caret, back)
+}
+
+func (a *App) resetCompletion() {
+	a.comp.reset()
+	a.remoteComp = nil
+	a.completionRequest++
+	a.completionBusy = false
+}
+
+func (a *App) applyRemoteCompletion() {
+	out, pos := a.remoteComp.Apply()
+	a.input.SetText(out)
+	a.input.SetCaret(pos, pos)
+}
+
+func (a *App) localCompletion(text string, caret int, back bool) {
 	out, pos, ok := a.comp.complete(text, caret, back, a.completionCandidates)
 	if !ok {
 		return

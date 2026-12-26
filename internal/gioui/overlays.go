@@ -15,7 +15,6 @@ import (
 	"gioui.org/op/clip"
 	"gioui.org/unit"
 	"gioui.org/widget"
-	"gioui.org/widget/material"
 
 	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/crashlog"
@@ -235,11 +234,7 @@ func (a *App) layoutSwitcher(gtx layout.Context) {
 	if a.modal(gtx, 520, 110, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				ed := material.Editor(a.th, &s.ed, "Switch to buffer…")
-				ed.Font.Typeface = a.stack(monoTypeface)
-				ed.TextSize = 15
-				ed.Color, ed.HintColor, ed.SelectionColor = a.col.Fg, a.col.Muted, a.col.Selection
-				return layout.Inset{Bottom: 10}.Layout(gtx, ed.Layout)
+				return layout.Inset{Bottom: 10}.Layout(gtx, a.field(&s.ed, "Switch to buffer…"))
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return hline(gtx, a.col.Border) }),
 			layout.Rigid(spacer(0, 6)),

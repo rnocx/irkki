@@ -598,3 +598,34 @@ func TestUnreadCountWaitsForReadMarkers(t *testing.T) {
 		}
 	}
 }
+
+func TestChannelListInjectedAPI(t *testing.T) {
+	c := statusClient()
+	b := c.open("net", "@status")
+	c.api = &apiClient{base: "https://example.invalid", httpClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		var body map[string]string
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		if r.Method != "POST" || r.URL.Path != "/api/v1/networks/net/raw" || body["line"] != "LIST" {
+			t.Fatalf("request %s %s %v", r.Method, r.URL.Path, body)
+		}
+		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"ok":true}`))}, nil
+	})}}
+	if err := c.Input(b.wire.ID, "/list"); err != nil {
+		t.Fatal(err)
+	}
+	c.handle("irc:event:raw", json.RawMessage(`{"serverId":"net","command":"322","params":["alice","#small","3","test topic"]}`))
+	for len(c.events) > 0 {
+		r := (<-c.events).Response
+		if r.Type != "line" {
+			continue
+		}
+		var l relay.Line
+		if r.BufferID != b.wire.ID || json.Unmarshal(r.Body, &l) != nil || l.Message != "322 #small 3 test topic" || !slices.Contains(l.Tags, "irc_322") {
+			t.Fatalf("unexpected LIST line %+v", l)
+		}
+		return
+	}
+	t.Fatal("no tagged LIST reply")
+}

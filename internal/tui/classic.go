@@ -597,6 +597,9 @@ func (a *app) fitClassic(_ tcell.Screen, x, y, w, h int) (int, int, int, int) {
 	return x, y, w, h
 }
 func (a *app) clockFormat() string {
+	if clock := a.weeChatClock(); clock != "" {
+		return clock
+	}
 	if a.narrow(100) {
 		return "15:04"
 	}

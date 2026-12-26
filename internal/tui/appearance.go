@@ -160,7 +160,8 @@ func (a *app) applyVisual() {
 	a.nicks.SetTextColor(tc(p.Foreground))
 	a.status.SetTextColor(a.accentColor())
 	a.connectionBanner.SetTextColor(tc(appearance.Readable(p.ANSI[1], p)))
-	a.input.SetLabelStyle(a.normalStyle().Foreground(a.accentColor())).SetTextStyle(a.normalStyle())
+	field, _ := a.editorStyles(false)
+	a.input.SetLabelStyle(a.normalStyle().Foreground(a.accentColor())).SetTextStyle(field)
 	a.tree.SetGraphicsColor(a.accentColor())
 	a.render()
 }
@@ -346,6 +347,16 @@ func (a *app) rankColor(slot int) tcell.Color {
 	}
 	return tc(appearance.Readable(a.palette.ANSI[slot], a.palette))
 }
+
+func (a *app) editorStyles(form bool) (tcell.Style, tcell.Style) {
+	bg, style := a.palette.Background, a.normalStyle()
+	if form {
+		bg, style = a.palette.Selection, a.selectedStyle()
+	}
+	value, hint := appearance.FieldColors(a.palette, bg)
+	return style.Foreground(tc(value)), style.Foreground(tc(hint))
+}
+
 func (a *app) themePrimitive(p tview.Primitive) {
 	if p == nil {
 		return
@@ -353,9 +364,10 @@ func (a *app) themePrimitive(p tview.Primitive) {
 	normal, selected := a.normalStyle(), a.selectedStyle()
 	bg, fg, accent := a.backgroundColor(), tc(a.palette.Foreground), a.accentColor()
 	box := func(b *tview.Box) { b.SetBackgroundColor(bg).SetBorderColor(accent).SetTitleColor(fg) }
-	input := func(i *tview.InputField) {
+	input := func(i *tview.InputField, form bool) {
+		field, hint := a.editorStyles(form)
 		box(i.Box)
-		i.SetLabelStyle(normal.Foreground(accent)).SetFieldStyle(normal).SetPlaceholderStyle(normal.Foreground(tc(appearance.Readable(a.palette.ANSI[8], a.palette)))).SetAutocompleteStyles(bg, normal, selected)
+		i.SetLabelStyle(normal.Foreground(accent)).SetFieldStyle(field).SetPlaceholderStyle(hint).SetAutocompleteStyles(bg, normal, selected)
 	}
 	switch w := p.(type) {
 	case *tview.Box:
@@ -373,18 +385,31 @@ func (a *app) themePrimitive(p tview.Primitive) {
 		}
 	case *tview.Form:
 		box(w.Box)
-		w.SetLabelColor(accent).SetFieldStyle(selected).SetButtonStyle(selected).SetButtonActivatedStyle(normal.Foreground(tc(a.palette.Background)).Background(accent)).SetButtonDisabledStyle(normal.Foreground(tc(a.palette.ANSI[8])))
+		field, hint := a.editorStyles(true)
+		w.SetLabelColor(accent).SetFieldStyle(field).SetButtonStyle(selected).SetButtonActivatedStyle(normal.Foreground(tc(a.palette.Background)).Background(accent)).SetButtonDisabledStyle(normal.Foreground(tc(a.palette.ANSI[8])))
 		for i := 0; i < w.GetFormItemCount(); i++ {
-			a.themePrimitive(w.GetFormItem(i))
+			item := w.GetFormItem(i)
+			// tview overwrites the field style at draw time but leaves
+			// placeholder backgrounds untouched.
+			switch v := item.(type) {
+			case *tview.InputField:
+				input(v, true)
+			case *tview.TextArea:
+				a.themePrimitive(v)
+				v.SetPlaceholderStyle(hint)
+			default:
+				a.themePrimitive(item)
+			}
 		}
 	case *tview.Button:
 		box(w.Box)
 		w.SetStyle(normal.Foreground(accent)).SetActivatedStyle(selected).SetDisabledStyle(normal.Foreground(tc(a.palette.ANSI[8])))
 	case *composer:
 		box(w.Box)
-		w.SetLabelStyle(normal.Foreground(accent)).SetTextStyle(normal).SetSelectedStyle(selected)
+		field, _ := a.editorStyles(false)
+		w.SetLabelStyle(normal.Foreground(accent)).SetTextStyle(field).SetSelectedStyle(selected)
 	case *tview.InputField:
-		input(w)
+		input(w, false)
 	case *tview.DropDown:
 		box(w.Box)
 		w.SetLabelStyle(normal.Foreground(accent)).SetFieldStyle(selected).SetFocusedStyle(normal.Foreground(tc(a.palette.Background)).Background(accent)).SetListStyles(normal.Background(tc(a.palette.Background)), selected.Foreground(tc(appearance.Readable(a.palette.Foreground, a.palette)))).SetPrefixStyle(selected).SetDisabledStyle(normal.Foreground(tc(a.palette.ANSI[8])))
@@ -393,7 +418,8 @@ func (a *app) themePrimitive(p tview.Primitive) {
 		w.SetLabelStyle(normal.Foreground(accent)).SetUncheckedStyle(selected).SetCheckedStyle(selected.Foreground(accent)).SetActivatedStyle(normal.Foreground(tc(a.palette.Background)).Background(accent))
 	case *tview.TextArea:
 		box(w.Box)
-		w.SetTextStyle(normal).SetSelectedStyle(selected).SetLabelStyle(normal.Foreground(accent)).SetPlaceholderStyle(normal.Foreground(tc(a.palette.ANSI[8])))
+		field, hint := a.editorStyles(false)
+		w.SetTextStyle(field).SetSelectedStyle(selected).SetLabelStyle(normal.Foreground(accent)).SetPlaceholderStyle(hint)
 	case *tview.TextView:
 		box(w.Box)
 		w.SetTextStyle(normal)

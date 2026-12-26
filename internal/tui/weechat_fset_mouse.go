@@ -8,7 +8,7 @@ import (
 )
 
 func (a *app) fsetMouse(e *tcell.EventMouse, action tview.MouseAction, x, y int) bool {
-	if e == nil || a.selected.n == nil || a.selected.n.profile.Backend != "weechat" || !isFSetBuffer(a.selected.name) {
+	if e == nil || a.selected.n == nil || a.selected.n.profile.Backend != "weechat" || !a.selected.n.profile.WeeChat.StructuredFSet || !isFSetBuffer(a.selected.name) {
 		return false
 	}
 	if action != tview.MouseLeftDown && action != tview.MouseRightDown {

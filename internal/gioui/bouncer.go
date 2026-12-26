@@ -108,6 +108,22 @@ func upstreamAddress(u session.Upstream) string {
 }
 
 func (a *App) networkItems(r connRow) []layout.Widget {
+	if r.p.Backend == "weechat" {
+		if r.n == nil || r.n.Relay == nil {
+			return []layout.Widget{a.note("Connect to WeeChat to manage its servers.")}
+		}
+		items := []layout.Widget{func(gtx layout.Context) layout.Dimensions {
+			button := a.click("weechat:manage:" + r.id)
+			if button.Clicked(gtx) {
+				a.weeChatNetworks(r.n)
+			}
+			return a.button(button, "Manage WeeChat servers…", true)(gtx)
+		}}
+		for _, name := range r.n.WeeChatServers() {
+			items = append(items, a.note(name))
+		}
+		return items
+	}
 	if injectedProfile(r.p) {
 		return a.injectedItems(r)
 	}

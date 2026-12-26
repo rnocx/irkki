@@ -654,7 +654,7 @@ func (a *App) errText(key string) layout.Widget {
 func (a *App) lf(label, key string, w layout.Widget) layout.Widget {
 	return func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-			layout.Rigid(a.sans(12, a.col.Muted, label).Layout),
+			layout.Rigid(a.sans(13, a.col.Fg, label).Layout),
 			layout.Rigid(spacer(0, 6)),
 			layout.Rigid(w),
 			layout.Rigid(a.errText(key)),
@@ -731,24 +731,6 @@ func (a *App) chips(btns []widget.Clickable, labels []string, sel int) layout.Wi
 			}
 		}
 		return flow(gtx, items)
-	}
-}
-
-// area is a multi-line field of a fixed height.
-func (a *App) area(e *widget.Editor, hint string, h unit.Dp) layout.Widget {
-	return func(gtx layout.Context) layout.Dimensions {
-		a.stop(e)
-		return background(gtx, mix(a.col.Bg, a.col.Fg, .07), 8, func(gtx layout.Context) layout.Dimensions {
-			gtx.Constraints.Min.Y = gtx.Dp(h)
-			return layout.Inset{Left: 10, Right: 10, Top: 7, Bottom: 7}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				gtx.Constraints.Min.Y = gtx.Dp(h) - gtx.Dp(14)
-				ed := material.Editor(a.th, e, hint)
-				ed.Font.Typeface = a.stack(monoTypeface)
-				ed.TextSize = 13
-				ed.Color, ed.HintColor, ed.SelectionColor = a.col.Fg, a.col.Muted, a.col.Selection
-				return ed.Layout(gtx)
-			})
-		})
 	}
 }
 
@@ -880,7 +862,7 @@ func (a *App) channelItems(r connRow) []layout.Widget {
 	var items []layout.Widget
 	if !f.relay() {
 		items = append(items,
-			a.lf("Autojoin channels", "channels", a.area(&f.channels, "#channel\n#another", 120)),
+			a.lf("Autojoin channels", "channels", a.textField(&f.channels, "#channel\n#another", 120)),
 			a.note(hintIf(f.kind == 0, "One channel per line, up to 20. They are joined each time this connection registers.",
 				"A bouncer keeps the channels of each network itself, so Irkki joins nothing on the account connection.")),
 		)

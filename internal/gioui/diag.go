@@ -8,6 +8,7 @@ import (
 
 	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/injected"
+	"github.com/rnocx/irkki/internal/relay"
 )
 
 // snapshot is the diagnostics of one network, as /netstatus shows them.
@@ -22,7 +23,15 @@ func (a *App) snapshot(n *network) core.NetworkSnapshot {
 	if n.Parent != nil && n.IRC == nil {
 		owner = a.netOf(n.Parent)
 	}
-	snap := n.Diag.Snapshot(owner.Profile, n.IRC, n.Ready, n.State.Nick, channels)
+	source := n
+	if core.IsWeeChatBackend(owner.Profile.Backend) {
+		source = owner
+	}
+	snap := source.Diag.Snapshot(owner.Profile, n.IRC, n.Ready, n.State.Nick, channels)
+	if desc := relay.Describe(owner.Relay); n.Ready && desc != "" {
+		snap.Transport = desc
+		snap.ApplyWeeChat(owner.Relay, n.State.Buffers, owner.WeeChatHistoryPending(), owner.Profile.WeeChat.LocalReads)
+	}
 	if len(n.demoPing) > 0 && n.IRC == nil {
 		// Demo mode and tests have no live client to measure.
 		snap.Samples = n.demoPing
@@ -48,6 +57,10 @@ func (a *App) capCommand(fields []string) {
 		return
 	}
 	n, _ := a.currentBuffer()
+	if n != nil && core.IsWeeChatBackend(n.Profile.Backend) {
+		a.localNotice(relay.Capabilities(n.WeeChatMetadata(a.sel.name), offered))
+		return
+	}
 	if n == nil || n.IRC == nil {
 		a.localNotice("Select a connected IRC network (WeeChat Relay has no IRCv3 negotiation).")
 		return

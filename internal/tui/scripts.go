@@ -660,6 +660,14 @@ func (a *app) scriptReport(name, msg string) {
 
 // scriptCommand handles /script. It reports whether text was a /script line.
 func (a *app) scriptCommand(text string) bool {
+	if n := a.selected.n; n != nil && core.IsWeeChatBackend(n.profile.Backend) && strings.EqualFold(strings.TrimSpace(text), "/script weechat") {
+		if a.classic() {
+			a.showStudio("WeeChat")
+		} else {
+			a.loadWeeChatScripts()
+		}
+		return true
+	}
 	cmd, ok := scripthost.ParseCommand(text)
 	if !ok {
 		return false

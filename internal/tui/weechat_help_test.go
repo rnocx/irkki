@@ -64,3 +64,42 @@ func TestWeeChatHelpIsSentToWeeChat(t *testing.T) {
 	case <-time.After(200 * time.Millisecond):
 	}
 }
+
+func TestWeeChatExplicitRoutesAndLocalClose(t *testing.T) {
+	a, n := workflowFixture(t)
+	s := &helpSession{sent: make(chan string, 8)}
+	n.profile.Backend = "weechat"
+	n.status, n.relay = "connected", s
+	n.remote = map[string]relay.ID{"irc.net.#go": 7, "irc.server.net": 3}
+	n.metadata = map[string]relay.Buffer{
+		"irc.net.#go":    {ID: 7, Local: map[string]string{"server": "net", "channel": "#go"}},
+		"irc.server.net": {ID: 3, Local: map[string]string{"server": "net", "type": "server"}},
+	}
+	a.selected = selection{n, "irc.net.#go"}
+	n.state.Buffer(a.selected.name)
+	runSim(t, a)
+	a.ui.QueueUpdateDraw(func() {
+		a.dispatch("/irkki version")
+		a.dispatch("/irkki bogus")
+		a.dispatch("/wc buffer list")
+		a.dispatch("/close")
+	})
+	select {
+	case got := <-s.sent:
+		if got != "/buffer list" {
+			t.Fatal(got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("missing explicit command")
+	}
+	a.ui.QueueUpdateDraw(func() {
+		if a.selected.name != "irc.server.net" || !n.closed.Has(n.state.Roster, "irc.net.#go") {
+			t.Error("wrong local close")
+		}
+	})
+	select {
+	case got := <-s.sent:
+		t.Fatalf("unexpected command %s", got)
+	case <-time.After(100 * time.Millisecond):
+	}
+}

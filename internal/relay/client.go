@@ -22,6 +22,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
 
 	"golang.org/x/net/websocket"
 )
@@ -46,16 +47,19 @@ func (id *ID) UnmarshalJSON(data []byte) error {
 func (id ID) String() string { return strconv.FormatInt(int64(id), 10) }
 
 type Line struct {
-	ID        ID       `json:"id"`
-	Date      string   `json:"date"`
-	Prefix    string   `json:"prefix"`
-	Message   string   `json:"message"`
-	Displayed bool     `json:"displayed"`
-	Highlight bool     `json:"highlight"`
-	Tags      []string `json:"tags"`
+	NotifyLevel *int     `json:"notify_level,omitempty"`
+	ID          ID       `json:"id"`
+	Date        string   `json:"date"`
+	Prefix      string   `json:"prefix"`
+	Message     string   `json:"message"`
+	Displayed   bool     `json:"displayed"`
+	Highlight   bool     `json:"highlight"`
+	Tags        []string `json:"tags"`
 }
 type Nick struct {
-	ID           ID `json:"id"`
+	Color        string `json:"color"`
+	PrefixColor  string `json:"prefix_color"`
+	ID           ID     `json:"id"`
 	Name, Prefix string
 	Visible      bool
 }
@@ -66,16 +70,20 @@ type Group struct {
 	Nicks  []Nick
 }
 type Buffer struct {
-	ID        ID                `json:"id"`
-	Name      string            `json:"name"`
-	ShortName string            `json:"short_name"`
-	Title     string            `json:"title"`
-	Hidden    bool              `json:"hidden"`
-	Type      string            `json:"type"`
-	Local     map[string]string `json:"local_variables"`
-	Lines     []Line            `json:"lines"`
-	Root      Group             `json:"nicklist_root"`
-	LastRead  ID                `json:"last_read_line_id"`
+	Modes       string            `json:"modes"`
+	Number      int               `json:"number"`
+	Notify      string            `json:"notify"`
+	ID          ID                `json:"id"`
+	Name        string            `json:"name"`
+	ShortName   string            `json:"short_name"`
+	Title       string            `json:"title"`
+	Hidden      bool              `json:"hidden"`
+	Type        string            `json:"type"`
+	Local       map[string]string `json:"local_variables"`
+	Lines       []Line            `json:"lines"`
+	Root        Group             `json:"nicklist_root"`
+	FirstUnread *bool             `json:"first_line_not_read"`
+	LastRead    ID                `json:"last_read_line_id"`
 }
 
 // UnmarshalJSON marks a buffer without a read marker. WeeChat older than 4.10
@@ -144,6 +152,7 @@ type AuthError struct {
 func (e *AuthError) Error() string { return e.Reason }
 
 type Config struct {
+	OnDemand                    bool
 	URL, Password, TOTP, Origin string
 	AllowPlain                  bool
 	TLS                         *tls.Config
@@ -155,6 +164,13 @@ type request struct {
 	Body    any    `json:"body,omitempty"`
 }
 type Client struct {
+	health                              syncHealth
+	verified                            atomic.Int64
+	failed                              atomic.Uint64
+	lastHotlist, lastRead, lastActivity atomic.Int64
+	samples                             []Ping
+
+	onDemand    bool
 	ws          *websocket.Conn
 	transport   net.Conn
 	ctx         context.Context
@@ -164,9 +180,10 @@ type Client struct {
 	pending     map[string]chan Response
 	// 4.3 does not echo request_id. Replies still carry the request line, so
 	// outstanding IDs are kept per request line and matched oldest first.
-	inflight map[string][]string
-	typing   atomic.Bool // relay API 0.7.0 or later: typing notifications
-	info     serverInfo
+	inflight  map[string][]string
+	upgrading atomic.Bool
+	typing    atomic.Bool // relay API 0.7.0 or later: typing notifications
+	info      serverInfo
 }
 
 // track records a request about to be sent; untrack drops it. claim names an
@@ -298,7 +315,7 @@ func Connect(ctx context.Context, cfg Config) (*Client, error) {
 	raw.SetDeadline(time.Time{})
 	ws.MaxPayloadBytes = 16 << 20
 	run, cancel := context.WithCancel(ctx)
-	c := &Client{ws: ws, transport: transport, ctx: run, cancel: cancel, pending: map[string]chan Response{}}
+	c := &Client{onDemand: cfg.OnDemand, ws: ws, transport: transport, ctx: run, cancel: cancel, pending: map[string]chan Response{}}
 	c.typing.Store(typingSupported(info.API))
 	c.info = info
 	return c, nil
@@ -316,39 +333,74 @@ func (c *Client) send(value any) error {
 	return websocket.JSON.Send(c.ws, value)
 }
 func (c *Client) Request(path string, body any) (Response, error) {
+	return c.requestFrame([]request{{Request: path, Body: body}})
+}
+
+// requestFrame waits for every reply, including errors from the first command
+// of a batched read. Each request has its own ID even for identical paths.
+func (c *Client) requestFrame(reqs []request) (_ Response, err error) {
+	defer func() {
+		if err != nil {
+			c.failed.Add(1)
+		}
+	}()
 	c.mu.Lock()
-	if len(c.pending) >= 64 {
+	if len(c.pending)+len(reqs) > 64 {
 		c.mu.Unlock()
 		return Response{}, errors.New("too many relay requests")
 	}
-	c.next++
-	id := strconv.FormatUint(c.next, 10)
-	ch := make(chan Response, 1)
-	c.pending[id] = ch
+	replies := make([]chan Response, len(reqs))
+	for i := range reqs {
+		c.next++
+		reqs[i].ID = strconv.FormatUint(c.next, 10)
+		replies[i] = make(chan Response, 1)
+		c.pending[reqs[i].ID] = replies[i]
+	}
 	c.mu.Unlock()
-	c.track(path, id)
-	defer func() { c.mu.Lock(); delete(c.pending, id); c.mu.Unlock(); c.untrack(path, id) }()
-	if err := c.send(request{path, id, body}); err != nil {
+	for _, r := range reqs {
+		c.track(r.Request, r.ID)
+	}
+	defer func() {
+		c.mu.Lock()
+		for _, r := range reqs {
+			delete(c.pending, r.ID)
+		}
+		c.mu.Unlock()
+		for _, r := range reqs {
+			c.untrack(r.Request, r.ID)
+		}
+	}()
+	var frame any = reqs
+	if len(reqs) == 1 {
+		frame = reqs[0]
+	}
+	if err := c.send(frame); err != nil {
 		return Response{}, err
 	}
 	timer := time.NewTimer(15 * time.Second)
 	defer timer.Stop()
-	select {
-	case <-c.ctx.Done():
-		return Response{}, c.ctx.Err()
-	case <-timer.C:
-		return Response{}, errors.New("relay request timed out")
-	case response := <-ch:
-		if response.Code == 401 || response.Code == 403 {
-			return response, &AuthError{Reason: "Relay authentication or permissions rejected"}
+	var response Response
+	for i, ch := range replies {
+		select {
+		case <-c.ctx.Done():
+			return Response{}, c.ctx.Err()
+		case <-timer.C:
+			return Response{}, errors.New("relay request timed out")
+		case response = <-ch:
+			if response.Code == 401 || response.Code == 403 {
+				return response, &AuthError{Reason: "Relay authentication or permissions rejected"}
+			}
+			if response.Code >= 400 {
+				return response, fmt.Errorf("relay returned %d for %s", response.Code, reqs[i].Request)
+			}
 		}
-		if response.Code >= 400 {
-			return response, fmt.Errorf("relay returned %d for %s", response.Code, path)
-		}
-		return response, nil
 	}
+	return response, nil
 }
 func (c *Client) Input(id ID, text string) error {
+	if c.upgrading.Load() {
+		return errors.New("WeeChat is upgrading, retry after synchronization")
+	}
 	if id <= 0 || text == "" || strings.ContainsAny(text, "\r\n\x00") {
 		return errors.New("invalid relay input")
 	}
@@ -403,14 +455,80 @@ func apiNumber(version string) int {
 	return n
 }
 
-// Read clears the buffer's hotlist entry. No relay version has a read
-// endpoint, so this goes through the input command every release accepts.
-func (c *Client) Read(id ID) error {
-	return c.Input(id, "/buffer set hotlist -1")
+// Read advances WeeChat's last_read_line_id and removes the hotlist entry.
+// These are separate operations. Submit them in one WebSocket frame on 4.5+
+// to avoid a network round trip between the marker and the hotlist clear.
+func (c *Client) Read(id ID) (err error) {
+	defer func() {
+		if err == nil {
+			c.lastRead.Store(time.Now().Unix())
+		}
+	}()
+	if id <= 0 {
+		return errors.New("invalid relay buffer")
+	}
+	if c.upgrading.Load() {
+		return errors.New("WeeChat is upgrading, retry after synchronization")
+	}
+	const marker = "/buffer set unread"
+	const clear = "/hotlist remove"
+	if c.serverInfo().API < 0x0300 {
+		if err := c.Input(id, marker); err != nil {
+			return err
+		}
+		return c.Input(id, clear)
+	}
+	_, err = c.requestFrame([]request{
+		{Request: "POST /api/input", Body: map[string]any{"buffer_id": id, "command": marker}},
+		{Request: "POST /api/input", Body: map[string]any{"buffer_id": id, "command": clear}},
+	})
+	return err
 }
 func (c *Client) Fetch(id ID, count int) (Response, error) {
-	return c.Request(fmt.Sprintf("GET /api/buffers/%s?lines=-%d&nicks=true&colors=ansi", id.String(), min(1000, max(1, count))), nil)
+	// A zero count is a nicklist refresh. Even one requested line can
+	// return the entire contents of a free buffer.
+	return c.Request(fmt.Sprintf("GET /api/buffers/%s?lines=%d&nicks=true&colors=ansi", id.String(), -min(1000, max(0, count))), nil)
 }
+
+// WeeChat 4.5+ accepts a request array. Taking the snapshot and subscribing
+// in the same frame avoids losing events between the two operations.
+func (c *Client) startSync(afterUpgrade bool) error {
+	c.mu.Lock()
+	c.health.begin(time.Now())
+	c.mu.Unlock()
+	options := map[string]any{"colors": "ansi", "input": false, "nicks": true}
+	if c.TypingAvailable() {
+		options["typing"] = true
+	}
+	if c.OptionsAvailable() {
+		options["options"] = ManagedOptions
+	}
+	initial := []request{
+		{Request: "GET /api/version", ID: "version"},
+		{Request: "GET /api/buffers?lines=-100&nicks=true&colors=ansi", ID: "snapshot"},
+		{Request: "POST /api/sync", ID: "sync", Body: options},
+		{Request: "GET /api/hotlist", ID: "hotlist"},
+	}
+	if c.lazy() {
+		initial[1].Request = "GET /api/buffers?lines=0&nicks=false&colors=ansi"
+	}
+	if afterUpgrade {
+		initial = initial[1:]
+	}
+	for _, r := range initial {
+		c.track(r.Request, r.ID)
+	}
+	if c.serverInfo().API >= 0x0300 {
+		return c.send(initial)
+	}
+	for _, r := range initial {
+		if err := c.send(r); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (c *Client) Run(events chan<- Event) {
 	defer close(events)
 	defer c.Close()
@@ -424,29 +542,55 @@ func (c *Client) Run(events chan<- Event) {
 	}
 	stop := context.AfterFunc(c.ctx, func() { c.transport.Close() })
 	defer stop()
-	// One request per frame: only 4.5 and later accept an array, and a single
-	// request is understood everywhere.
-	for _, r := range []request{{Request: "GET /api/version", ID: "version"}, {Request: "GET /api/buffers?lines=-100&nicks=true&colors=ansi", ID: "snapshot"}, {Request: "POST /api/sync", ID: "sync", Body: map[string]any{"colors": "ansi", "input": false, "nicks": true, "typing": true}}, {Request: "GET /api/hotlist", ID: "hotlist"}} {
-		c.track(r.Request, r.ID)
-		if err := c.send(r); err != nil {
-			emit(Event{Err: err})
-			return
-		}
+	if err := c.startSync(false); err != nil {
+		emit(Event{Err: err})
+		return
 	}
 	go func() {
-		ticker := time.NewTicker(30 * time.Second)
-		defer ticker.Stop()
+		ping := time.NewTicker(30 * time.Second)
+		defer ping.Stop()
+		// WeeChat has no push event for another client's hotlist removal.
+		c.lastActivity.Store(time.Now().Unix())
+		hotlist := time.NewTicker(5 * time.Second)
+		defer hotlist.Stop()
 		for {
 			select {
 			case <-c.ctx.Done():
 				return
-			case <-ticker.C:
+			case <-ping.C:
+				if c.upgrading.Load() {
+					continue
+				}
+				start := time.Now()
 				if _, e := c.Request("POST /api/ping", nil); e != nil {
 					c.transport.Close()
 					return
 				}
-				c.track("GET /api/hotlist", "hotlist")
-				_ = c.send(request{Request: "GET /api/hotlist", ID: "hotlist"})
+				c.recordPing(start)
+			case now := <-hotlist.C:
+				if c.upgrading.Load() {
+					continue
+				}
+				idle := now.Unix()-c.lastActivity.Load() > 60 && now.Unix()-c.lastHotlist.Load() < 29
+				c.mu.Lock()
+				due, err := c.health.tick(now, idle)
+				c.mu.Unlock()
+				if err != nil {
+					c.transport.Close()
+					return
+				}
+				if !due {
+					continue
+				}
+				const path = "GET /api/hotlist"
+				// Keep the response in the socket reader's event order with live lines.
+				if c.serverInfo().API < 0x0200 {
+					c.track(path, "hotlist")
+				}
+				if err := c.send(request{Request: path, ID: "hotlist"}); err != nil {
+					c.transport.Close()
+					return
+				}
 			}
 		}
 	}()
@@ -454,11 +598,40 @@ func (c *Client) Run(events chan<- Event) {
 		var response Response
 		if err := websocket.JSON.Receive(c.ws, &response); err != nil {
 			if c.ctx.Err() == nil {
+				c.mu.Lock()
+				if c.health.timeout != "" {
+					err = errors.New(c.health.timeout)
+				}
+				c.mu.Unlock()
 				emit(Event{Err: err})
 			}
 			return
 		}
 		c.claim(&response)
+		if response.Type == "hotlist" && response.Code < 400 {
+			c.lastHotlist.Store(time.Now().Unix())
+			if len(response.Body) > 2 {
+				c.lastActivity.Store(time.Now().Unix())
+			}
+		} else if response.Type == "line" {
+			c.lastActivity.Store(time.Now().Unix())
+		}
+		if response.Code >= 400 && strings.HasPrefix(response.RequestID, "window:") {
+			c.failed.Add(1)
+		}
+		switch response.Event {
+		case "upgrade":
+			c.upgrading.Store(true)
+			_ = c.transport.SetReadDeadline(time.Now().Add(90 * time.Second))
+		case "upgrade_ended":
+			c.upgrading.Store(true)
+			_ = c.transport.SetReadDeadline(time.Now().Add(90 * time.Second))
+			c.track("GET /api/version", "upgrade-version")
+			if err := c.send(request{Request: "GET /api/version", ID: "upgrade-version"}); err != nil {
+				emit(Event{Err: err})
+				return
+			}
+		}
 		c.mu.Lock()
 		pending := c.pending[response.RequestID]
 		c.mu.Unlock()
@@ -479,16 +652,64 @@ func (c *Client) Run(events chan<- Event) {
 			}
 			continue
 		}
-		if response.RequestID == "version" && response.Type == "version" {
-			var body struct {
-				Version string `json:"relay_api_version"`
-				Number  int    `json:"relay_api_version_number"`
-			}
-			if json.Unmarshal(response.Body, &body) == nil {
-				if body.Number == 0 {
-					body.Number = apiNumber(body.Version)
+		c.mu.Lock()
+		syncErr := c.health.observe(response, time.Now())
+		c.mu.Unlock()
+		if syncErr != nil {
+			emit(Event{Err: syncErr})
+			return
+		}
+		if c.upgrading.Load() {
+			switch response.RequestID {
+			case "upgrade-version", "snapshot", "sync":
+				if response.Code >= 400 || response.RequestID == "snapshot" && response.Type != "buffers" {
+					emit(Event{Err: fmt.Errorf("WeeChat upgrade sync failed (%d)", response.Code)})
+					return
 				}
-				c.typing.Store(typingSupported(body.Number))
+				if response.RequestID == "sync" {
+					_ = c.transport.SetReadDeadline(time.Time{})
+					c.upgrading.Store(false)
+				}
+			}
+		}
+		if response.RequestID == "version" || response.RequestID == "upgrade-version" {
+			info, ok := decodeVersion(response.Body)
+			if ok {
+				c.mu.Lock()
+				if info.Version == "" {
+					info.Version = c.info.Version
+					info.WeeChat = c.info.WeeChat
+				}
+				c.info = info
+				c.mu.Unlock()
+				c.typing.Store(typingSupported(info.API))
+			}
+			if response.RequestID == "upgrade-version" {
+				if !ok {
+					emit(Event{Err: errors.New("invalid WeeChat version after upgrade")})
+					return
+				}
+				if err := c.startSync(true); err != nil {
+					emit(Event{Err: err})
+					return
+				}
+			}
+		}
+		// Reordering a single buffer can renumber all its neighbours.
+		switch response.Event {
+		case "buffer_moved", "buffer_merged", "buffer_unmerged":
+			if err := c.send(request{Request: "GET /api/buffers?lines=0&nicks=false&colors=ansi", ID: "layout"}); err != nil {
+				emit(Event{Err: err})
+				return
+			}
+		}
+		// A filter change invalidates displayed flags. Request the same
+		// bounded window as history, keeping replies ordered with live events.
+		if response.Event == "buffer_lines_filtered" && response.BufferID > 0 {
+			path := "GET /api/buffers/" + response.BufferID.String() + "?lines=-1000&colors=ansi"
+			if err := c.send(request{Request: path, ID: "filters:" + response.BufferID.String()}); err != nil {
+				emit(Event{Err: err})
+				return
 			}
 		}
 		if !emit(Event{Response: response}) {
@@ -610,6 +831,15 @@ func probe(ctx context.Context, cfg Config, u *url.URL, dial func(context.Contex
 	if response.StatusCode != 200 {
 		return auth, serverInfo{}, fmt.Errorf("relay version endpoint returned HTTP %d", response.StatusCode)
 	}
+	info, ok := decodeVersion(data)
+	if !ok {
+		return auth, serverInfo{}, errors.New("endpoint is not a WeeChat API relay")
+	}
+	return auth, info, nil
+}
+func (c *Client) serverInfo() serverInfo { c.mu.Lock(); defer c.mu.Unlock(); return c.info }
+
+func decodeVersion(data []byte) (serverInfo, bool) {
 	var version struct {
 		API     string `json:"relay_api_version"`
 		Number  int    `json:"relay_api_version_number"`
@@ -617,12 +847,12 @@ func probe(ctx context.Context, cfg Config, u *url.URL, dial func(context.Contex
 		Build   int    `json:"weechat_version_number"`
 	}
 	if json.Unmarshal(data, &version) != nil || version.API == "" {
-		return auth, serverInfo{}, errors.New("endpoint is not a WeeChat API relay")
+		return serverInfo{}, false
 	}
 	if version.Number == 0 {
 		version.Number = apiNumber(version.API)
 	}
-	return auth, serverInfo{API: version.Number, WeeChat: version.Build, Version: version.WeeChat}, nil
+	return serverInfo{API: version.Number, WeeChat: version.Build, Version: version.WeeChat}, true
 }
 
 // nativeOTRNumber is WeeChat 5.0.0. The OTR plugin exists on the development
@@ -633,7 +863,8 @@ const nativeOTRNumber = 0x05000000
 // which WeeChat version it is. It says nothing about the plugin being built or
 // loaded: WeeChat answers that itself when /otr runs.
 func (c *Client) NativeOTR() (bool, string) {
-	return c.info.WeeChat >= nativeOTRNumber, c.info.Version
+	info := c.serverInfo()
+	return info.WeeChat >= nativeOTRNumber, info.Version
 }
 
 // OTRSupport is implemented by sessions that can run WeeChat's own OTR plugin.
@@ -662,4 +893,19 @@ func OTRCommandError(session Session, text string) error {
 		version = "an unknown version"
 	}
 	return fmt.Errorf("WeeChat's OTR plugin is only in the development branch (5.0.0-dev or newer); this relay runs WeeChat %s", version)
+}
+
+// RelayDescription is used by both network status views. Only report capabilities
+// known from the handshake, never infer which plugins the server has loaded.
+func (c *Client) RelayDescription() string {
+	info := c.serverInfo()
+	version := info.Version
+	if len(version) > 64 || strings.IndexFunc(version, unicode.IsControl) >= 0 {
+		version = ""
+	}
+	label := strings.TrimSpace("WeeChat "+version) + " · API " + fmt.Sprintf("%d.%d.%d", info.API>>16, info.API>>8&255, info.API&255)
+	if c.TypingAvailable() {
+		label += " · typing"
+	}
+	return label
 }

@@ -33,37 +33,52 @@ func (s *weechatStub) got() []string {
 func (s *weechatStub) serve(ws *websocket.Conn) {
 	defer ws.Close()
 	for {
-		var req struct {
+		type command struct {
 			Request string          `json:"request"`
 			ID      string          `json:"request_id"`
 			Body    json.RawMessage `json:"body"`
 		}
-		if websocket.JSON.Receive(ws, &req) != nil {
+		var frame json.RawMessage
+		if websocket.JSON.Receive(ws, &frame) != nil {
 			return
 		}
-		reply := map[string]any{"code": 204, "request_id": req.ID}
-		answer := func(kind, body string) {
-			reply["code"], reply["body_type"], reply["body"] = 200, kind, json.RawMessage(body)
-		}
-		switch req.ID {
-		case "version":
-			answer("version", `{"relay_api_version":"0.6.0"}`)
-		case "snapshot":
-			answer("buffers", `[{"id":7,"name":"irc.libera.#go","short_name":"#go","local_variables":{"server":"libera","plugin":"irc","type":"channel","nick":"me"},"lines":[],"last_read_line_id":-1}]`)
-		case "hotlist":
-			answer("hotlist", `[]`)
-		}
-		if req.Request == "POST /api/input" {
-			var input struct {
-				ID      int    `json:"buffer_id"`
-				Command string `json:"command"`
+		var commands []command
+		if len(frame) > 0 && frame[0] == '[' {
+			if json.Unmarshal(frame, &commands) != nil {
+				return
 			}
-			_ = json.Unmarshal(req.Body, &input)
-			s.mu.Lock()
-			s.inputs = append(s.inputs, input.Command)
-			s.mu.Unlock()
+		} else {
+			var single command
+			if json.Unmarshal(frame, &single) != nil {
+				return
+			}
+			commands = []command{single}
 		}
-		_ = websocket.JSON.Send(ws, reply)
+		for _, req := range commands {
+			reply := map[string]any{"code": 204, "request_id": req.ID}
+			answer := func(kind, body string) {
+				reply["code"], reply["body_type"], reply["body"] = 200, kind, json.RawMessage(body)
+			}
+			switch req.ID {
+			case "version":
+				answer("version", `{"relay_api_version":"0.6.0"}`)
+			case "snapshot":
+				answer("buffers", `[{"id":7,"name":"irc.libera.#go","short_name":"#go","local_variables":{"server":"libera","plugin":"irc","type":"channel","nick":"me"},"lines":[],"last_read_line_id":-1}]`)
+			case "hotlist":
+				answer("hotlist", `[]`)
+			}
+			if req.Request == "POST /api/input" {
+				var input struct {
+					ID      int    `json:"buffer_id"`
+					Command string `json:"command"`
+				}
+				_ = json.Unmarshal(req.Body, &input)
+				s.mu.Lock()
+				s.inputs = append(s.inputs, input.Command)
+				s.mu.Unlock()
+			}
+			_ = websocket.JSON.Send(ws, reply)
+		}
 	}
 }
 

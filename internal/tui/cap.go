@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"github.com/rnocx/irkki/internal/relay"
 	"strings"
 	"time"
 
@@ -21,6 +22,11 @@ func (a *app) capCommand(text string) bool {
 		return true
 	}
 	n := a.selected.n
+	if n != nil && core.IsWeeChatBackend(n.profile.Backend) {
+		n.state.Buffer(a.selected.name).Add(core.Entry{Text: relay.Capabilities(n.metadata[a.selected.name], offered), At: time.Now()})
+		a.render()
+		return true
+	}
 	if n == nil || n.irc == nil {
 		a.message("Select a connected IRC network (WeeChat Relay has no IRCv3 negotiation)")
 		return true

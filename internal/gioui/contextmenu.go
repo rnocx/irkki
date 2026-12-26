@@ -191,7 +191,21 @@ func (a *App) openBufferContext(n *network, name string) {
 		menuItem{label: "Manage buffers…", run: func() { a.openBufferManager(n) }},
 	)
 	closeLabel := "Close conversation"
-	if isChannel(name) {
+	if core.IsWeeChatBackend(n.Profile.Backend) {
+		closeLabel = "Close in Irkki"
+		if a.sel.net == n && n.State.Roster.Same(a.sel.name, name) {
+			items = append(items, menuItem{label: "Manage in WeeChat…", run: func() { a.weeChatManage(n, "") }})
+		}
+		items = append(items, menuItem{label: "Clear local transcript", rule: true, run: func() {
+			b := n.State.Buffer(name)
+			b.Entries, b.Lines = nil, nil
+			b.SetCounts(0, 0)
+		}})
+		if isChannel(name) {
+			items = append(items, menuItem{label: "Leave channel", run: func() { a.forwardBufferCommand(n, name, "/part") }})
+		}
+		items = append(items, menuItem{label: "Close in WeeChat", run: func() { a.forwardBufferCommand(n, name, "/buffer close") }})
+	} else if isChannel(name) {
 		closeLabel = "Leave channel"
 	}
 	items = append(items, menuItem{label: closeLabel, rule: true, run: func() {
@@ -213,11 +227,14 @@ func (a *App) openNetworkContext(n *network) {
 	if !a.sidebarTabs {
 		items = append(items, menuItem{label: toggle, run: func() { n.collapsed = !n.collapsed }})
 	}
+	if core.IsWeeChatBackend(n.Profile.Backend) {
+		items = append(items, menuItem{label: "WeeChat settings…", run: func() { a.weeChatSettings(n) }}, menuItem{label: "WeeChat servers…", run: func() { a.weeChatNetworks(n) }})
+	}
 	items = append(items, a.bouncerMenu(n)...)
 	items = append(items, a.injectedMenu(n)...)
 	// A network of an Injected account has no connection of its own here: the
 	// entries above tell Injected what to do with it.
-	if !n.InjectedGroup() {
+	if !n.InjectedGroup() && !(core.IsWeeChatBackend(n.Profile.Backend) && n.Parent != nil) {
 		items = append(items,
 			menuItem{label: "Reconnect", run: func() { a.connectSaved(n) }},
 			menuItem{label: disconnectLabel(n), run: func() { a.disconnect(n) }},

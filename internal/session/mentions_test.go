@@ -272,3 +272,22 @@ func TestViewingMentionsOnDirectIRC(t *testing.T) {
 		t.Errorf("after replay: unread %d highlights %d", b.Unread, b.Highlights)
 	}
 }
+
+func TestWeeChatOtherClientClearedHotlist(t *testing.T) {
+	m, n, stub := relayNetwork(t)
+	m.Lock()
+	defer m.Unlock()
+	b := mentionChannel(n, 1, chatter...)
+	child := m.Network("r1/relay/irc:libera")
+	hotlist(t, n, 1, 1)
+	if b.Unread != 2 {
+		t.Fatal(b.Unread)
+	}
+	hotlist(t, n, 0, 0)
+	if b.Unread != 0 || b.Highlights != 0 || !child.read[child.Fold("#go")].Equal(b.Entries[2].At) {
+		t.Fatal("peer read not applied", b.ReadAt, b.Unread)
+	}
+	if len(child.syncs) != 0 || len(stub.reads) != 0 {
+		t.Fatal("peer read echoed")
+	}
+}

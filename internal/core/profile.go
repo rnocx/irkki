@@ -19,6 +19,7 @@ type BufferSettings struct {
 	Quiet map[string]bool `toml:"quiet,omitempty" json:"Quiet,omitempty"`
 }
 type Profile struct {
+	WeeChat          WeeChatPreferences        `toml:"weechat,omitempty" json:"WeeChat,omitzero"`
 	AccountName      string                    `toml:"account_name,omitempty" json:"AccountName,omitempty"`
 	NetworkSettings  map[string]BufferSettings `toml:"network_settings,omitempty" json:"NetworkSettings,omitempty"`
 	BufferOrder      []string                  `toml:"buffer_order,omitempty" json:"BufferOrder,omitempty"`

@@ -40,6 +40,29 @@ func (a *App) newManager() {
 			a.selectBuffer(n, channel)
 		}
 	}
+	m.OnRelayRename = func(sn *session.Network, oldName, newName string) {
+		n := a.netOf(sn)
+		before, after := n.Fold(oldName), n.Fold(newName)
+		if v := n.views[before]; v != nil {
+			delete(n.views, before)
+			n.views[after] = v
+		}
+		if a.sel.net == n && n.Fold(a.sel.name) == before {
+			a.sel.name = newName
+		}
+		if a.prevSel.net == n && n.Fold(a.prevSel.name) == before {
+			a.prevSel.name = newName
+		}
+	}
+	m.OnRelayClosing = func(sn *session.Network, name string) {
+		n := a.netOf(sn)
+		if a.sel.net == n && n.State.Roster.Same(a.sel.name, name) {
+			a.selectBuffer(n, "Server")
+		}
+		if a.prevSel.net == n && n.State.Roster.Same(a.prevSel.name, name) {
+			a.prevSel = selection{}
+		}
+	}
 	m.OnNetworkRemoved = func(sn *session.Network) {
 		n := a.netOf(sn)
 		if a.sel.net == n {

@@ -6,6 +6,7 @@ import (
 
 	"github.com/rivo/tview"
 	"github.com/rnocx/irkki/internal/core"
+	"github.com/rnocx/irkki/internal/relay"
 )
 
 func (n *network) diagnosticSnapshot() core.NetworkSnapshot {
@@ -16,7 +17,12 @@ func (n *network) diagnosticSnapshot() core.NetworkSnapshot {
 			channels++
 		}
 	}
-	return n.diagnostics.Snapshot(n.profile, n.irc, online, n.ownNick("Server"), channels)
+	snap := n.diagnostics.Snapshot(n.profile, n.irc, online, n.ownNick("Server"), channels)
+	if desc := relay.Describe(n.relay); online && desc != "" {
+		snap.Transport = desc
+		snap.ApplyWeeChat(n.relay, n.state.Buffers, n.windows.Pending(), n.profile.WeeChat.LocalReads)
+	}
+	return snap
 }
 
 func (a *app) showNetworkStatus(selected *network) { a.diagnosticPage(selected, 0) }

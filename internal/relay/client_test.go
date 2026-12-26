@@ -337,11 +337,11 @@ func TestCorrelatedPermissionFailureStopsSession(t *testing.T) {
 		for _, req := range initial {
 			websocket.JSON.Send(ws, Response{Code: 204, RequestID: req.ID})
 		}
-		var req request
-		if websocket.JSON.Receive(ws, &req) != nil {
+		var requests []request
+		if websocket.JSON.Receive(ws, &requests) != nil || len(requests) != 2 {
 			return
 		}
-		websocket.JSON.Send(ws, Response{Code: 403, RequestID: req.ID})
+		websocket.JSON.Send(ws, Response{Code: 403, RequestID: requests[0].ID})
 		var extra request
 		if websocket.JSON.Receive(ws, &extra) == nil {
 			t.Error("permission failure triggered a fallback command")
@@ -382,15 +382,11 @@ func TestCorrelatedPermissionFailureStopsSession(t *testing.T) {
 	}
 }
 
-// readInitial collects the four requests Run sends on connect, one frame each.
+// These test servers advertise versions that accept batched requests.
 func readInitial(ws *websocket.Conn) ([]request, error) {
-	var out []request
-	for i := 0; i < 4; i++ {
-		var r request
-		if err := websocket.JSON.Receive(ws, &r); err != nil {
-			return nil, err
-		}
-		out = append(out, r)
+	var batch []request
+	if err := websocket.JSON.Receive(ws, &batch); err != nil {
+		return nil, err
 	}
-	return out, nil
+	return batch, nil
 }

@@ -324,6 +324,9 @@ func (a *app) requestHistory(n *network, target string, before bool) {
 		n.historyPending = map[string]bool{}
 	}
 	key := n.state.Roster.Fold(target)
+	if id := n.remote[target]; n.windows.Deferred(id) || n.loadingUnread[id] != nil {
+		return
+	}
 	if n.historyPending[key] {
 		a.message("History request already pending")
 		return
@@ -365,7 +368,7 @@ func (a *app) requestHistory(n *network, target string, before bool) {
 		}
 		count := min(1000, len(b.Entries)+100)
 		go func() {
-			response, err := client.Fetch(id, count)
+			response, err := relay.FetchPart(client, id, count)
 			a.post(func() {
 				if gen != n.generation {
 					return
@@ -379,7 +382,19 @@ func (a *app) requestHistory(n *network, target string, before bool) {
 				if len(b.Entries) > 0 {
 					anchor = entryKey(b.Entries[0])
 				}
-				a.relayEvent(n, response)
+				if response.Type == "lines" {
+					if n.remote[target] != id {
+						return
+					}
+					part, err := relay.MergePart(response, n.metadata[target])
+					if err != nil {
+						a.message(err.Error())
+						return
+					}
+					a.relayBuffer(n, part)
+				} else {
+					a.relayEvent(n, response)
+				}
 				if a.selected.n == n && a.selected.name == target {
 					v := a.view(a.selected)
 					if v.Hold {

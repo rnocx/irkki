@@ -184,7 +184,7 @@ func (n *Network) reset(p core.Profile) {
 	n.detected = ""
 	n.State.HighlightWords = append([]string(nil), n.m.Prefs.HighlightWords...)
 	n.State.OnAlert = func(buffer string, e core.Entry) {
-		if n.Muted(buffer) {
+		if n.Muted(buffer) || !n.Profile.WeeChat.AllowsAlert(n.WeeChatMetadata(buffer), e.Highlight) {
 			return
 		}
 		if n.m.OnAlert != nil {
@@ -218,12 +218,12 @@ func (n *Network) IsRelay() bool {
 func (n *Network) Buffers() []string {
 	var names []string
 	for _, b := range n.State.Buffers {
-		if b.Name != "Server" && (n.Closed.Has(n.State.Roster, b.Name) || n.Hidden[n.Fold(b.Name)]) {
+		if b.Name != "Server" && (n.Closed.Has(n.State.Roster, b.Name) || n.Hidden[n.Fold(b.Name)] || n.Profile.WeeChat.FollowHidden && n.WeeChatMetadata(b.Name).Hidden) {
 			continue
 		}
 		names = append(names, b.Name)
 	}
-	return OrderBuffers(names, n.Profile.BufferOrder, n.State.Roster.Fold)
+	return n.weeChatOrder(OrderBuffers(names, n.Profile.BufferOrder, n.State.Roster.Fold))
 }
 
 // AllBuffers lists hidden buffers too, for the buffer manager.
@@ -280,8 +280,8 @@ func (n *Network) Move(buffer string, pos int) {
 	n.saveLater()
 }
 
-// CloseBuffer hides a conversation for good: it parts a channel, and Server
-// disconnects the network. For a network of an Injected account, Server only
+// CloseBuffer hides a conversation locally on WeeChat. On other backends
+// it parts a channel. Server disconnects the network. For an Injected account, Server only
 // takes its group out of the sidebar, until Show or the account reconnects:
 // closing a buffer must not disconnect anything for other clients.
 func (n *Network) CloseBuffer(name string) {
@@ -293,7 +293,7 @@ func (n *Network) CloseBuffer(name string) {
 		n.UserDisconnect()
 		return
 	}
-	if IsChannel(name) && n.Client != nil && n.Ready {
+	if IsChannel(name) && !core.IsWeeChatBackend(n.relayBackend()) && n.Client != nil && n.Ready {
 		c := n.Client
 		go func() {
 			if err := c.Part(name, ""); err != nil {

@@ -27,6 +27,7 @@ type searchRow struct {
 // searchState is the search overlay: /search over the saved log and Ctrl+F
 // inside the current buffer share it.
 type searchState struct {
+	remote  bool
 	open    bool
 	history bool // true: /search over the log, false: find in this buffer
 	ed      widget.Editor
@@ -44,6 +45,8 @@ type searchFunc func(core.SearchSpec, []core.SearchNet) ([]core.SearchHit, error
 
 func (a *App) openSearch(historyMode bool, query string) {
 	s := &a.search
+	s.gen++
+	s.remote = false
 	s.open, s.history = true, historyMode
 	s.ed.SingleLine, s.ed.Submit = true, true
 	s.ed.SetText(query)
@@ -64,6 +67,7 @@ func (a *App) openSearch(historyMode bool, query string) {
 }
 
 func (a *App) closeSearch() {
+	a.search.gen++
 	a.search.open = false
 	a.wantFocus = true
 }
@@ -101,6 +105,8 @@ func (a *App) bufferLabel() string {
 // runHistorySearch parses args as /search does and runs it off the UI goroutine.
 func (a *App) runHistorySearch(args string) {
 	s := &a.search
+	s.gen++
+	s.busy = false
 	spec, err := core.ParseSearch(args)
 	if err != nil {
 		s.status, s.rows = err.Error(), nil
@@ -108,10 +114,28 @@ func (a *App) runHistorySearch(args string) {
 	}
 	nets := a.mgr.SearchNets()
 	run := a.searcher
+	if s.remote {
+		n, target := a.sel.net, a.sel.name
+		if n == nil {
+			s.status = "Select a WeeChat buffer"
+			return
+		}
+		if spec.In != "" {
+			target = spec.In
+		}
+		client, id, label := n.Relay, n.WeeChatBufferID(target), n.Profile.Name
+		if spec.Net != "" && !strings.EqualFold(spec.Net, label) && !strings.EqualFold(spec.Net, n.WeeChatMetadata(target).Local["server"]) {
+			s.status = "Select that WeeChat network first"
+			s.rows = nil
+			return
+		}
+		run = func(q core.SearchSpec, _ []core.SearchNet) ([]core.SearchHit, error) {
+			return core.SearchWeeChat(client, id, label, target, q)
+		}
+	}
 	if run == nil {
 		run = core.RunSearch
 	}
-	s.gen++
 	gen := s.gen
 	s.busy, s.status = true, "Searching…"
 	go func() {

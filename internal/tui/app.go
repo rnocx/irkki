@@ -30,6 +30,10 @@ import (
 )
 
 type network struct {
+	merged            core.TranscriptCache
+	windows           relay.Windows
+	loadingUnread     map[relay.ID]*core.Buffer
+	weeChatClock      string
 	diagnostics       core.Diagnostics
 	monitors          map[string]bool
 	metadata          map[string]relay.Buffer
@@ -82,6 +86,7 @@ type selection struct {
 	name string
 }
 type app struct {
+	remoteSearch                   uint64
 	nickCtx                        selection // the buffer being drawn, so nicks can show their status symbol
 	posting                        bool
 	redrawTimer                    *time.Timer
@@ -711,7 +716,7 @@ func (a *app) render() {
 	}
 	n := a.selected.n
 	b := n.state.Buffer(a.selected.name)
-	if n.profile.Backend == "weechat" && isFSetBuffer(a.selected.name) {
+	if n.profile.Backend == "weechat" && n.profile.WeeChat.StructuredFSet && isFSetBuffer(a.selected.name) {
 		a.ensureFSet(n, a.selected.name)
 		a.renderFSet(n, b)
 		return
@@ -728,7 +733,7 @@ func (a *app) render() {
 			}
 		}
 	}
-	transcript := a.transcriptText(b, v)
+	transcript := a.transcriptText(n.weeChatTranscript(b), v)
 	if a.chrome.cursor != "" && a.chatCache.position(a.chrome.cursor) < 0 {
 		a.chrome.cursor = ""
 	}
@@ -759,7 +764,9 @@ func (a *app) render() {
 			a.chat.ScrollTo(v.Row, v.Column)
 		} else {
 			a.chat.ScrollToEnd()
-			a.markRead(n, b)
+			if _, waiting := n.loadingUnread[n.remote[b.Name]]; !waiting && !n.windows.Queue(n.remote[b.Name], relay.SelectedWindow) {
+				a.markRead(n, b)
+			}
 		}
 	}
 	a.rendered = a.selected
@@ -791,6 +798,9 @@ func (a *app) render() {
 			nickColor := tc(a.palette.Foreground)
 			if a.visual.ColorNicks {
 				nickColor = a.nickColor(m.Nick)
+				if m.NickColor != "" {
+					nickColor = tc(appearance.Color(m.NickColor, a.palette.Foreground, a.palette))
+				}
 			}
 			// The classic list is flat, with the rank symbol attached to the nick.
 			gap := " "
@@ -798,7 +808,14 @@ func (a *app) render() {
 				gap = ""
 				a.chrome.names = append(a.chrome.names, m.Nick)
 			}
-			text.WriteString("[" + rank.String() + "]" + tview.Escape(cmp.Or(p, " ")) + gap + "[" + nickColor.String() + "]" + tview.Escape(clean(m.Nick)) + "[-]\n")
+			symbol := p
+			if core.IsWeeChatBackend(n.profile.Backend) {
+				symbol = m.Prefix
+				if m.PrefixColor != "" {
+					rank = tc(appearance.Color(m.PrefixColor, a.palette.Foreground, a.palette))
+				}
+			}
+			text.WriteString("[" + rank.String() + "]" + tview.Escape(cmp.Or(symbol, " ")) + gap + "[" + nickColor.String() + "]" + tview.Escape(clean(m.Nick)) + "[-]\n")
 		}
 	}
 	a.nicks.SetText(text.String())
@@ -859,7 +876,35 @@ func (a *app) dispatch(text string) {
 	if strings.TrimSpace(text) == "" {
 		return
 	}
-	if a.scriptRunCommand(text) {
+	localOnly := false
+	if n := a.selected.n; n != nil && core.IsWeeChatBackend(n.profile.Backend) {
+		route, err := command.RouteWeeChat(text, true)
+		if err != nil {
+			a.message(err.Error())
+			return
+		}
+		if route.Remote {
+			if n.relay == nil {
+				a.message("Not connected")
+				return
+			}
+			a.sendRelayInput(n, a.selected.name, route.Text, true)
+			return
+		}
+		text, localOnly = route.Text, route.Local
+		if inv := command.Parse(text); inv.Name == "/clear" {
+			if inv.Rest != "" || isVirtual(a.selected) {
+				a.message("Use /clear in a conversation or /wc buffer clear for WeeChat")
+				return
+			}
+			buf := n.state.Buffer(a.selected.name)
+			buf.Entries, buf.Lines = nil, nil
+			buf.SetCounts(0, 0)
+			a.render()
+			return
+		}
+	}
+	if !localOnly && a.scriptRunCommand(text) {
 		return
 	}
 	if inv := command.Parse(text); inv.Name != "" {
@@ -888,7 +933,7 @@ func (a *app) dispatch(text string) {
 	if a.typingCommand(text) || a.capCommand(text) || a.notifyCommand(text) || a.ignoreCommand(text) || a.bufferFlagCommand(text) {
 		return
 	}
-	if a.classicCommand(text) || a.settingsCommand(text) || a.searchCommand(text) || a.mentionsCommand(text) || a.debugCommand(text) || a.scriptCommand(text) {
+	if a.classicCommand(text) || a.settingsCommand(text) || a.searchCommand(text, localOnly) || a.mentionsCommand(text) || a.debugCommand(text) || a.scriptCommand(text) {
 		return
 	}
 	if isScripts(a.selected) && !strings.HasPrefix(text, "/") {
@@ -925,7 +970,7 @@ func (a *app) dispatch(text string) {
 	fields := strings.Fields(text)
 	// WeeChat has its own /help; "/help irkki ..." is how to reach ours there.
 	forwardHelp := false
-	if len(fields) > 0 && strings.EqualFold(fields[0], "/help") && a.selected.n != nil {
+	if !localOnly && len(fields) > 0 && strings.EqualFold(fields[0], "/help") && a.selected.n != nil {
 		var local string
 		forwardHelp, local = core.WeeChatHelp(a.selected.n.profile.Backend, text)
 		if !forwardHelp {
@@ -968,6 +1013,10 @@ func (a *app) dispatch(text string) {
 		return
 	}
 	if text == "/networks" {
+		if core.IsWeeChatBackend(n.profile.Backend) {
+			a.weeChatNetworks(n)
+			return
+		}
 		root := n
 		if n.profile.ParentID != "" {
 			for _, candidate := range a.networks {
@@ -1015,42 +1064,12 @@ func (a *app) dispatch(text string) {
 		a.disconnectNetwork(n)
 		return
 	}
+	if localOnly {
+		a.message("This Irkki command is unavailable here")
+		return
+	}
 	if n.relay != nil {
-		if err := core.BackendCommandError(n.profile.Backend, text); err != nil {
-			a.message(err.Error())
-			return
-		}
-		if err := relay.OTRCommandError(n.relay, text); err != nil {
-			a.message(err.Error())
-			return
-		}
-		id, ok := n.remote[target]
-		if !ok {
-			a.message("Choose a relay buffer first")
-			return
-		}
-		if len(fields) > 1 && strings.EqualFold(fields[0], "/join") {
-			a.reopenRelayChannels(n, target, fields[1])
-		}
-		client, gen := n.relay, n.generation
-		destination := selection{n, target}
-		chat := !strings.HasPrefix(text, "/") || strings.EqualFold(fields[0], "/me")
-		if text == "/topic -" {
-			text = "/topic -delete"
-		}
-		go func() {
-			err := client.Input(id, text)
-			a.post(func() {
-				if gen != n.generation {
-					return
-				}
-				if err != nil {
-					a.message(err.Error())
-				} else if chat {
-					a.sentTo(destination, gen)
-				}
-			})
-		}()
+		a.sendRelayInput(n, target, text, false)
 		return
 	}
 	if n.irc == nil {
@@ -1185,4 +1204,52 @@ func (a *app) disconnectNetwork(n *network) {
 	a.suspendConnectionBuffers(n)
 	a.message("Disconnected")
 	a.render()
+}
+
+func (a *app) sendRelayInput(n *network, target, text string, explicit bool) {
+	if err := core.BackendCommandError(n.profile.Backend, text); err != nil {
+		a.message(err.Error())
+		return
+	}
+	if err := relay.OTRCommandError(n.relay, text); err != nil {
+		a.message(err.Error())
+		return
+	}
+	fields := strings.Fields(text)
+	id, ok := n.remote[target]
+	if !ok || id <= 0 {
+		a.message("Choose a relay buffer first")
+		return
+	}
+	if len(fields) > 1 && (strings.EqualFold(fields[0], "/join") || core.IsWeeChatBackend(n.profile.Backend) && (strings.EqualFold(fields[0], "/query") || strings.EqualFold(fields[0], "/msg"))) {
+		if !explicit && core.IsWeeChatBackend(n.profile.Backend) && len(fields) == 2 && (strings.EqualFold(fields[0], "/join") || strings.EqualFold(fields[0], "/query")) {
+			for name, b := range n.metadata {
+				if b.Local["server"] == n.metadata[target].Local["server"] && n.state.Roster.Same(b.Local["channel"], fields[1]) && n.closed.Has(n.state.Roster, name) && n.remote[name] > 0 {
+					a.reopenClosedBuffer(n, name)
+					a.selectBuffer(selection{n, name})
+					return
+				}
+			}
+		}
+		a.reopenRelayChannels(n, target, fields[1])
+	}
+	client, gen := n.relay, n.generation
+	destination := selection{n, target}
+	chat := !strings.HasPrefix(text, "/") || strings.EqualFold(fields[0], "/me")
+	if !explicit && text == "/topic -" {
+		text = "/topic -delete"
+	}
+	go func() {
+		err := client.Input(id, text)
+		a.post(func() {
+			if gen != n.generation {
+				return
+			}
+			if err != nil {
+				a.message(err.Error())
+			} else if chat {
+				a.sentTo(destination, gen)
+			}
+		})
+	}()
 }

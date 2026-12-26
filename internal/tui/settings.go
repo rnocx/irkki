@@ -9,9 +9,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/rnocx/irkki/internal/command"
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
+	"github.com/rnocx/irkki/internal/command"
 )
 
 // One entry point for everything configurable: /settings (or F2) opens the
@@ -100,6 +100,10 @@ func (a *app) settingsCommand(text string) bool {
 	case "/settings":
 		if len(fields) > 1 {
 			section = fields[1]
+			if strings.EqualFold(section, "weechat") {
+				a.weeChatSettings(a.selected.n)
+				return true
+			}
 		}
 	case "/theme":
 		section = "appearance"

@@ -239,6 +239,7 @@ func mergeProfile(cfg *core.Config, p *core.Profile) {
 			p.BufferOrder, p.ClosedBuffers, p.HiddenBuffers = q.BufferOrder, q.ClosedBuffers, q.HiddenBuffers
 			p.MutedBuffers, p.QuietBuffers, p.ReadMarkers = q.MutedBuffers, q.QuietBuffers, q.ReadMarkers
 			p.NetworkSettings = q.NetworkSettings
+			p.WeeChat = q.WeeChat
 			p.Password = q.Password
 			cfg.Profiles[i] = *p
 			return

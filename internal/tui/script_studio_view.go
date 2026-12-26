@@ -23,8 +23,7 @@ func (a *app) studioPane() *tview.Flex {
 			d.preview.SetBackgroundColor(a.backgroundColor())
 			pane.AddItem(d.preview, 0, 1, false)
 		} else {
-			d.editor.SetTextStyle(a.normalStyle()).SetSelectedStyle(a.selectedStyle())
-			d.editor.SetBackgroundColor(a.backgroundColor())
+			a.themePrimitive(d.editor)
 			pane.AddItem(d.editor, 0, 1, false)
 		}
 	} else {
@@ -50,6 +49,9 @@ func (a *app) studioActions() []studioAction {
 	var actions []studioAction
 	if d.index < len(d.rows) {
 		actions = slices.Clone(d.rows[d.index].actions)
+	}
+	if d.tab == "WeeChat" {
+		return append(actions, studioAction{"Refresh", func() { a.showStudio("WeeChat") }})
 	}
 	if d.tab == "Browse" {
 		actions = append(actions, studioAction{"Refresh", func() { a.scriptCommand("/script available") }})
@@ -86,7 +88,7 @@ func (a *app) drawStudio(screen tcell.Screen, x, y, w, h int) {
 	if w >= 59 {
 		col = paint(col, 0, "Scripts   ", accent, nil)
 	}
-	for _, tab := range studioTabs {
+	for _, tab := range a.studioTabs() {
 		label := tab
 		if w < 47 {
 			label = label[:3]
@@ -233,6 +235,7 @@ func (a *app) studioKey(e *tcell.EventKey) bool {
 		return true
 	}
 	if e.Modifiers()&tcell.ModCtrl != 0 && (key == tcell.KeyLeft || key == tcell.KeyRight) {
+		studioTabs := a.studioTabs()
 		i := slices.Index(studioTabs, d.tab)
 		if key == tcell.KeyRight {
 			i++

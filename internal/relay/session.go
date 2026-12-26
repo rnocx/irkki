@@ -47,3 +47,11 @@ type Typer interface {
 type TypingGate interface {
 	TypingAvailable() bool
 }
+
+// Describe identifies WeeChat relays without imposing a version API on other backends.
+func Describe(s Session) string {
+	if client, ok := s.(interface{ RelayDescription() string }); ok {
+		return client.RelayDescription()
+	}
+	return ""
+}

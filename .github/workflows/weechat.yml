@@ -1,0 +1,57 @@
+name: WeeChat API relay
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '15 4 * * 1'
+  pull_request:
+    paths:
+      - 'internal/relay/**'
+      - 'internal/**/weechat*.go'
+      - 'internal/session/relay*.go'
+      - 'internal/tui/network.go'
+      - 'internal/core/relay*.go'
+      - 'scripts/test-weechat.py'
+      - '.github/workflows/weechat.yml'
+permissions:
+  contents: read
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [stable, main]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Check relay recovery and concurrent requests
+        run: go test -race -count=1 ./internal/relay ./internal/core
+      - name: Build headless WeeChat
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake pkgconf libcurl4-gnutls-dev libgcrypt20-dev libgnutls28-dev liblua5.4-dev libcjson-dev libzstd-dev libargon2-dev libsodium-dev zlib1g-dev
+          repo=https://github.com/weechat/weechat.git
+          branch=${{ matrix.version }}
+          if [[ "$branch" == stable ]]; then
+            branch=$(git ls-remote --tags --refs "$repo" | awk -F/ '{print $NF}' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+          fi
+          git clone --depth 1 --branch "$branch" "$repo" "$RUNNER_TEMP/weechat"
+          cd "$RUNNER_TEMP/weechat"
+          git rev-parse HEAD
+          prefix=ENABLE
+          if grep -q 'option(BUILD_PLUGIN_LUA' CMakeLists.txt; then prefix=BUILD_PLUGIN; fi
+          opts=()
+          for plugin in RUBY PERL PYTHON GUILE PHP JAVASCRIPT TCL SPELL; do
+            opts+=("-D${prefix}_${plugin}=OFF")
+          done
+          cmake -S . -B build -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/fixture" \
+            -DENABLE_NLS=OFF -DENABLE_NCURSES=OFF -DBUILD_NCURSES=OFF -DBUILD_PLUGIN_OTR=OFF "${opts[@]}"
+          cmake --build build --parallel 3 --target install
+      - name: Check markers, history and two clients
+        run: python3 scripts/test-weechat.py --binary "$RUNNER_TEMP/fixture/bin/weechat-headless"

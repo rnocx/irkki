@@ -3,6 +3,8 @@
 Every slash command, and which frontend has it. In Irkki's terminal client,
 `/help` shows the same list grouped by topic, and `/help command` describes one. On a WeeChat Relay connection `/help` goes to WeeChat instead, so `/help otr` or `/help irc.look.color_nicks_in_names` reads WeeChat's own documentation. Use `/help irkki` there for this list, and `/help irkki join` to describe one of Irkki's commands.
 
+On [WeeChat connections](connections.md#choosing-where-a-command-runs), `/wc command` and `/weechat command` run a remote command. `/irkki command` selects a built-in client command. Use `/script weechat` to manage loaded remote scripts. The terminal also supports local `/clear` on these connections.
+
 | Command | Action | Available in |
 | --- | --- | --- |
 | `/join #channel [key]` | join a channel, with its key if it has one | Both |
@@ -25,7 +27,7 @@ Every slash command, and which frontend has it. In Irkki's terminal client,
 | `/paste [text or file path]` | review text before sending it: as lines, one draft line, an upload or an encrypted PrivateBin paste | Both |
 | `/upload [path]` | upload a file after review (default files.nixsec.se) | Terminal |
 | `/cancel` | stop pending sends and uploads | Terminal |
-| `/list [search]` | browse channels | Desktop |
+| `/list [search]` | Browse channels by name or topic on the selected IRC network. Small channels are included. Uncheck **Hide joined** to include your own channels. On WeeChat, use `/wc list` for the native list instead. | Desktop |
 | `/buffer` | manage visible, hidden and ordered buffers | Desktop |
 | `/hide` | hide this buffer | Desktop |
 | `/close` | close this buffer (on Server, the network; on an Injected network in the desktop client, only its sidebar entry) | Both |
@@ -50,7 +52,7 @@ Every slash command, and which frontend has it. In Irkki's terminal client,
 | `/quiet` | limit membership events to recent speakers or turn the filter off | Desktop |
 | `/cap [offered]` | list negotiated IRCv3 capabilities (offered: what the server advertised) | Both |
 | `/history` | load older messages | Both |
-| `/networks` | manage Injected/soju networks or refresh bouncer networks | Both |
+| `/networks` | manage WeeChat, Injected or soju networks or refresh bouncer networks | Both |
 | `/layout` | open the Classic buffer layout manager | Terminal |
 | `/split [horizontal\|vertical] [buffer]` | show another buffer in a resizable split | Terminal |
 | `/focus [mentions]` | focus the other split buffer or global Mentions | Terminal |
@@ -59,7 +61,7 @@ Every slash command, and which frontend has it. In Irkki's terminal client,
 | `/disconnect` | disconnect this network | Both |
 | `/netstatus` | inspect latency, IRCv3 capabilities, connection events, reports and recovery controls | Both |
 | `/reconnect` | reconnect this network | Both |
-| `/settings [appearance\|chat\|layout\|notifications\|keys\|connections\|sharing\|history\|classic]` | open settings, or jump straight to a section | Both |
+| `/settings [appearance\|chat\|layout\|notifications\|keys\|connections\|sharing\|history\|weechat\|classic]` | open settings, or jump straight to a section | Both |
 | `/save` | save profiles, layout, theme, and other configuration | Both |
 | `/theme` | shortcut for /settings appearance | Both |
 | `/config [path]` | open config.toml in your editor, or print its path | Desktop |

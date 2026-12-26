@@ -137,7 +137,11 @@ func (a *App) layoutGroup(gtx layout.Context, v *bufView, b *core.Buffer, g *eve
 	if open {
 		arrow = "▾"
 	}
-	stamp := b.Entries[g.members[0]].At.Format("15:04:05")
+	clock := "15:04:05"
+	if a.sel.net != nil && a.sel.net.WeeChatClock() != "" {
+		clock = a.sel.net.WeeChatClock()
+	}
+	stamp := b.Entries[g.members[0]].At.Format(clock)
 	return btn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Inset{Top: 1, Bottom: 1, Left: 2, Right: 2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			col := a.col.Muted

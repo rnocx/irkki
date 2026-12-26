@@ -98,7 +98,60 @@ Choose **WeeChat Relay**, enter the full `ws://` or `wss://` URL ending in `/api
 /set relay.network.websocket_allowed_origins "^irkki://app$"
 ```
 
-With TOTP on, Irkki asks for a fresh code on every connect and never stores it. Buffers, history, nicklists and read state all come from WeeChat, and slash commands Irkki doesn't know get forwarded to it. The `fset.fset` buffer is rendered as a typed settings table in the terminal; Irkki temporarily requests a machine-readable fset format and restores your original format when you leave it. `/script` remains a normal WeeChat command buffer. Irkki works with WeeChat 4.3 and later, including the development branch. `/otr` goes to WeeChat's own OTR plugin, which exists only in the development branch (see [OTR](otr.md#weechat-relay-development-branch-only)). It offers hashed passwords (`pbkdf2+sha512`, `pbkdf2+sha256`, `sha512`, `sha256`) and falls back to `plain` only over TLS or when you allow an unencrypted connection. Typing notifications need WeeChat 5.0. The desktop client shows at most 512 relay buffers. Irkki asks for at most 1,000 lines of each.
+On WeeChat 4.5 and newer, Irkki requests the initial buffers and subscribes to live events in one WebSocket frame. Both the desktop and terminal follow remote buffer closes, clears and line edits. On WeeChat 5.0, changing a filter refreshes the latest 1,000 lines of the affected chat without sending new alerts for restored history. Older scrollback keeps its previous visibility.
+
+With TOTP on, Irkki asks for a fresh code on every connect and never stores it. Buffers, history, nicklists and read state all come from WeeChat, and slash commands Irkki doesn't know get forwarded to it. The terminal shows the standard FSet output by default. The optional structured table temporarily changes the shared FSet format and requests restoration when you leave it. Irkki works with WeeChat 4.3 and later, including the development branch. `/otr` goes to WeeChat's own OTR plugin, which exists only in the development branch (see [OTR](otr.md#weechat-relay-development-branch-only)). It offers hashed passwords (`pbkdf2+sha512`, `pbkdf2+sha256`, `sha512`, `sha256`) and falls back to `plain` only over TLS or when you allow an unencrypted connection. Typing notifications need WeeChat 5.0. On API 0.6 and later, Irkki lists all WeeChat buffers first, then loads up to 1,000 lines and the nicklist for the selected buffer, merged sources and buffers with unread messages. It prioritizes highlights and reserves a request slot for the next selection.
+
+### WeeChat profile preferences
+
+Open `/settings weechat` on a WeeChat connection in either client. Desktop users can also right-click the network header. **Save locally** applies to the whole relay profile, including its IRC servers. Themes, drafts and local buffer flags stay in Irkki.
+
+| Control | Default behavior | Optional behavior |
+| --- | --- | --- |
+| Completion | Ask WeeChat for contextual suggestions | Keep completion entirely local |
+| Read state | Reconcile line IDs and hotlist totals. Clear WeeChat’s hotlist entry only after a full read | Keep read state local |
+| Merged buffers | Combine transcripts by WeeChat buffer number within one connection and label their sources | Show each transcript separately |
+| Sidebar | Keep local order and visibility | Follow WeeChat order and hidden state independently |
+| Highlights | Add local keywords to WeeChat highlights and nickname matches | Skip extra keywords |
+| Alerts | Respect WeeChat buffer limits and muted lines | Use local alert rules alone |
+| Timestamps | Keep Irkki’s clock | Follow simple WeeChat clock formats on API 0.7 or later |
+
+Irkki checks WeeChat’s hotlist every five seconds while active. After a minute with no new lines and an empty hotlist, polling slows to about every 30 seconds. Reading a channel sends `/buffer set unread` and `/hotlist remove` in that buffer. The first command places the read marker after the newest line. The second clears the hotlist entry. WeeChat queues these commands and the relay must allow them. On API 0.6 and later, Irkki checks the returned read marker against the last displayed relay line. Other clients see the change when they refresh the marker or hotlist. The API does not broadcast a dedicated read event. Enable **Keep read state local** to stop sharing reads.
+
+Merged views keep a separate sidebar target, draft and local read position for each source. **Check the selected target before sending.** WeeChat’s `weechat.look.hotlist_remove` setting can clear the hotlist for other merged buffers too. Timestamps follow `%H:%M`, `%H:%M:%S`, `%R` or `%T`. More complex expressions fall back to local formatting.
+
+**Manage** opens forms for the current WeeChat buffer and shared server settings. Channel controls include modes, keys, limits and topics. Other menus cover buffer layout, server addresses, away messages, ignores, filters, highlights, aliases and installed scripts. Check the target before sending. A sent command may still be rejected by WeeChat or the IRC server. Check the server buffer for errors. Irkki checks the new display name, visibility, position and notification level when the relay exposes them. API 0.6 omits the notification level. Use `/wc buffer notify` to check it there.
+
+Use `/search from:alice in:#channel words` to search the latest 1,000 lines available from a WeeChat buffer. Without `in:`, Irkki searches the selected buffer. Results exclude filtered lines. This search does not save relay chat in the local database. Use `/irkki search words` for saved direct IRC history.
+
+**Remote options** groups 40 settings for hotlists, read markers, highlights, filtering, buffers, messages and nicknames. API 0.7 uses checkboxes for boolean options. On API 0.7 or later Irkki reads the current value, checks it again before submitting a change and reads it back to verify. Use literal text, `on` or `off`, or a numeric delay as appropriate. On API 0.6, selecting an option requests its current value through WeeChat’s `/set` command. Use `/wc set` for an explicit edit. Remote changes affect all clients. Irkki does not issue `/save` on WeeChat.
+
+Use `/networks` to choose a server with an open status buffer, enter a server name or request `/server list`. Connect, reconnect and disconnect affect the named upstream IRC server on WeeChat. Use `/cap` in a server or channel buffer to inspect negotiated capabilities when WeeChat exposes them.
+
+Use `/netstatus` to check the latest completed sync, hotlist refresh, history queue, missing lines, latency and read verification. A stalled history load gets one automatic retry. Select the affected buffer again to retry manually. A missing hotlist response or incomplete initial sync ends the stale session so the profile’s reconnect policy can take effect.
+
+During an in-place upgrade Irkki pauses input and refreshes the API version, buffers, subscriptions and hotlist. If the socket drops, the profile’s reconnect policy applies. A new TOTP code may be required. See the [relay test checklist](weechat-testing.md).
+
+### Choosing where a command runs
+
+On a WeeChat connection, use `/wc` or `/weechat` to send a command directly to the selected WeeChat buffer. Use `/irkki` to choose a built-in client command. Unknown commands under `/irkki` stay local. A command starting with `//` still sends literal text.
+
+| Action | Irkki | WeeChat |
+| --- | --- | --- |
+| Read help | `/irkki help join` | `/help join` |
+| Show the version | `/irkki version` | `/wc version` |
+| Manage scripts | `/script` | `/script weechat` |
+| Ignore a user | `/ignore nick` | `/ignore add nick server #channel` |
+| List ignores | `/irkki ignore` | `/ignore list` |
+| Close a conversation | `/close` | `/wc buffer close` |
+| Clear the displayed transcript | `/clear` | `/wc buffer clear` |
+| Disconnect | `/disconnect` closes the relay connection | `/wc disconnect libera` disconnects that IRC server for everyone using the relay |
+
+Closing a conversation in Irkki keeps the remote buffer open. Use `/join #channel` or `/query nick` on the same network to reopen it. Use `/part` to leave a channel. Commands sent with `/wc` can affect other clients, including `/wc quit`, which exits WeeChat.
+
+Open `/script weechat` and choose **Manage** on a script, or press Enter in the terminal list. Reload and Unload run on the shared WeeChat instance. Options opens the FSet buffer for that script. Refresh to see the updated list. To load an installed script, use **Manage** → **Scripts** in `/settings weechat`. The desktop and Classic script managers also have a **WeeChat** tab. Use `/netstatus` to inspect the connected WeeChat version, API version and typing support.
+
+Tab requests suggestions from WeeChat for the current conversation and combines command names with Irkki’s own commands. The relay receives the current input line when completing remotely. Irkki handles `/irkki` arguments locally. Shift+Tab cycles backwards.
 
 ## Injected
 

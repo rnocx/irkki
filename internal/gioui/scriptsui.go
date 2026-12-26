@@ -11,13 +11,15 @@ import (
 	"gioui.org/widget"
 	"gioui.org/widget/material"
 
+	"github.com/rnocx/irkki/internal/core"
+	"github.com/rnocx/irkki/internal/relay"
 	"github.com/rnocx/irkki/internal/scripthost"
 )
 
 // The Scripts window: installed and published scripts, an editor, and the log
 // of callbacks. It ports the Fyne "studio" minus its key-binding tab.
 
-var scriptTabs = []string{"Local", "Browse", "Editor", "Events", "Settings"}
+var scriptTabs = []string{"Local", "Browse", "Editor", "Events", "Settings", "WeeChat"}
 
 type scriptsUI struct {
 	open   bool
@@ -31,8 +33,15 @@ type scriptsUI struct {
 	detail widget.List
 	close  widget.Clickable
 
-	showStatus   widget.Bool
-	settingsList widget.List
+	showStatus    widget.Bool
+	settingsList  widget.List
+	remoteList    widget.List
+	remote        []relay.Script
+	remoteRequest uint64
+	remoteStatus  string
+	remoteOwner   *network
+	remoteGen     int
+	remoteClient  relay.Session
 }
 
 func (a *App) openScripts(tab string) {
@@ -48,6 +57,10 @@ func (a *App) openScripts(tab string) {
 		ui.editor.Submit = false
 	}
 	ui.open = true
+	ui.remoteRequest++
+	if tab == "WeeChat" {
+		a.loadWeeChatScripts()
+	}
 	for i, name := range scriptTabs {
 		if name == tab {
 			ui.tab = i
@@ -166,6 +179,8 @@ func (a *App) layoutScripts(gtx layout.Context) {
 					return a.scriptsEvents(gtx)
 				case 4:
 					return a.scriptsSettings(gtx)
+				case 5:
+					return a.weeChatScripts(gtx)
 				}
 				return a.scriptsList(gtx)
 			}),
@@ -187,6 +202,9 @@ func (a *App) scriptsHeader(gtx layout.Context) layout.Dimensions {
 	ui := &a.scripts.ui
 	children := []layout.FlexChild{layout.Rigid(a.bold(17, a.col.Fg, "Scripts").Layout), layout.Rigid(spacer(18, 0))}
 	for i, name := range scriptTabs {
+		if name == "WeeChat" && (a.sel.net == nil || !core.IsWeeChatBackend(a.sel.net.Profile.Backend)) {
+			continue
+		}
 		i, name := i, name
 		children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			clicked, dims := a.chip(gtx, "scrtab:"+name, name, ui.tab == i)
@@ -363,16 +381,8 @@ func (a *App) scriptsEditor(gtx layout.Context) layout.Dimensions {
 		rigid(oneLine(a.sans(12, a.col.Muted, scripthost.Clean(title))).Layout).
 		rigid(spacer(0, 6)).
 		flexed(1, func(gtx layout.Context) layout.Dimensions {
-			return a.framed(gtx, func(gtx layout.Context) layout.Dimensions {
-				if gtx.Enabled() {
-					a.stop(&ui.editor)
-				}
-				ed := material.Editor(a.th, &ui.editor, "Lua source")
-				ed.Font.Typeface = a.stack(monoTypeface)
-				ed.TextSize = 13
-				ed.Color, ed.HintColor, ed.SelectionColor = a.col.Fg, a.col.Muted, a.col.Selection
-				return ed.Layout(gtx)
-			})
+			gtx.Constraints.Min = gtx.Constraints.Max
+			return a.field(&ui.editor, "Lua source")(gtx)
 		}).
 		rigid(spacer(0, 10)).
 		rigid(func(gtx layout.Context) layout.Dimensions { return a.buttonBar(gtx, bar) }).
@@ -433,3 +443,118 @@ func (a *App) scriptsEvents(gtx layout.Context) layout.Dimensions {
 }
 
 var _ = time.Second
+
+func (a *App) loadWeeChatScripts() {
+	ui, n := &a.scripts.ui, a.sel.net
+	ui.remote = nil
+	ui.remoteList.Axis = layout.Vertical
+	ui.remoteStatus = "Select a connected WeeChat network."
+	if n == nil || !core.IsWeeChatBackend(n.Profile.Backend) || !n.Ready || n.Relay == nil {
+		return
+	}
+	client, gen, request := n.Relay, n.Gen, ui.remoteRequest
+	ui.remoteStatus = "Loading scripts…"
+	go func() {
+		rows, err := relay.LoadedScripts(client)
+		a.update(func() {
+			if !ui.open || ui.remoteRequest != request {
+				return
+			}
+			if a.sel.net != n || n.Gen != gen || client != n.Relay {
+				ui.remoteStatus = "Connection changed. Refresh to reload."
+				return
+			}
+			if err != nil {
+				ui.remoteStatus = err.Error()
+				return
+			}
+			ui.remoteOwner, ui.remoteGen, ui.remoteClient = n, gen, client
+			ui.remote = rows
+			ui.remoteStatus = itoa(len(rows)) + " loaded on " + n.Profile.Name
+		})
+	}()
+}
+
+func (a *App) weeChatScripts(gtx layout.Context) layout.Dimensions {
+	ui := &a.scripts.ui
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+				layout.Flexed(1, oneLine(a.sans(13, a.col.Muted, ui.remoteStatus)).Layout),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					clicked, dims := a.chip(gtx, "wc:refresh", "Refresh", false)
+					if clicked {
+						a.openScripts("WeeChat")
+					}
+					return dims
+				}))
+		}),
+		layout.Rigid(spacer(0, 8)),
+		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+			return a.list(gtx, &ui.remoteList, len(ui.remote), func(gtx layout.Context, i int) layout.Dimensions {
+				script := ui.remote[i]
+				return layout.UniformInset(6).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+								layout.Flexed(1, oneLine(a.bold(14, a.col.Fg, script.Name+"  "+script.Version)).Layout),
+								layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+									clicked, dims := a.chip(gtx, "wc:script:"+script.Name, "Manage", false)
+									if clicked {
+										a.manageRemoteScript(script)
+									}
+									return dims
+								}))
+						}),
+						layout.Rigid(oneLine(a.sans(13, a.col.Fg, script.Description)).Layout),
+						layout.Rigid(oneLine(a.sans(12, a.col.Muted, strings.Trim(script.Author+" · "+script.License, " ·"))).Layout))
+				})
+			})
+		}))
+}
+
+func (a *App) manageRemoteScript(script relay.Script) {
+	ui := &a.scripts.ui
+	n, gen, s := ui.remoteOwner, ui.remoteGen, ui.remoteClient
+	if n == nil || a.sel.net != n || n.Gen != gen || n.Relay != s {
+		ui.remoteStatus = "Connection changed. Refresh the list."
+		return
+	}
+	root := a.weeChatRoot(n)
+	id := root.WeeChatBufferID("Server")
+	if id <= 0 {
+		ui.remoteStatus = "Wait for the WeeChat core buffer."
+		return
+	}
+	d := &dialogState{title: script.Name, paras: []string{n.Profile.Name + " · " + script.Version, "Reload and unload affect everyone using this WeeChat instance. Options opens the shared FSet buffer."}}
+	d.actions = []*dlgAction{{label: "Cancel", run: a.closeDialog}}
+	for _, op := range []string{"Options", "Reload", "Unload"} {
+		d.actions = append(d.actions, &dlgAction{label: op, run: func() {
+			if a.sel.net != n || n.Gen != gen || n.Relay != s || root.WeeChatBufferID("Server") != id {
+				d.err = "Connection changed. Refresh the list."
+				return
+			}
+			a.closeDialog()
+			ui.remoteStatus = "Checking " + script.Name + "…"
+			request := ui.remoteRequest
+			go func() {
+				err := script.Execute(s, id, op)
+				a.update(func() {
+					if request != ui.remoteRequest || n.Gen != gen || n.Relay != s {
+						return
+					}
+					if err != nil {
+						ui.remoteStatus = err.Error()
+						return
+					}
+					ui.remoteStatus = op + " sent for " + script.Name + " · Refresh to check the list"
+					if op == "Options" {
+						a.closeScripts()
+						a.localNotice("Open the WeeChat FSet buffer for " + script.Name)
+					}
+				})
+			}()
+		}})
+	}
+	a.openDialog(d)
+}

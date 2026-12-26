@@ -21,6 +21,7 @@ import (
 	"gioui.org/widget"
 	"gioui.org/widget/material"
 
+	"github.com/rnocx/irkki/internal/appearance"
 	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/irc"
 	"github.com/rnocx/irkki/internal/openurl"
@@ -584,6 +585,7 @@ func (a *App) layoutTranscript(gtx layout.Context) layout.Dimensions {
 		return a.layoutMentions(gtx)
 	}
 	n, b := a.currentBuffer()
+	b = n.WeeChatTranscript(b)
 	v := n.view(a.sel.name)
 	idx := a.visibleEntries(v, b, n.Quiet(a.sel.name))
 	// The nick column width scans every line, so keep it until the lines change
@@ -679,6 +681,9 @@ const timeCols = 9
 // layoutLine draws one transcript row as timestamp | nick | text columns.
 func (a *App) layoutLine(gtx layout.Context, e core.Entry, source string, nickCols int, hook *rowHook) layout.Dimensions {
 	l := splitEntry(e)
+	if source == "" && a.sel.net != nil && a.sel.net.WeeChatClock() == "15:04" {
+		l.Time = e.At.Local().Format("15:04")
+	}
 	nickCol := a.col.Fg
 	bodyCol := a.col.Fg
 	switch l.Kind {
@@ -703,6 +708,7 @@ func (a *App) layoutLine(gtx layout.Context, e core.Entry, source string, nickCo
 		raw = "[" + source + "] " + raw
 	}
 	rich := !a.plainChat && hasFormatting(raw)
+	art := a.artPieces(body, raw, bodyCol, rich)
 	links := openurl.Find(body)
 	if len(links) > 2 {
 		links = links[:2]
@@ -718,8 +724,12 @@ func (a *App) layoutLine(gtx layout.Context, e core.Entry, source string, nickCo
 	if hook != nil {
 		hook.gutter = gtx.Dp(6) + a.stampWidth(gtx) + monoWidth(gtx, chatSize, nickCols) + gtx.Dp(14)
 	}
+	padding := layout.Inset{Top: 1, Bottom: 1, Left: 6, Right: 2}
+	if art != nil {
+		padding.Top, padding.Bottom = 0, 0
+	}
 	row := func(gtx layout.Context) layout.Dimensions {
-		return layout.Inset{Top: 1, Bottom: 1, Left: 6, Right: 2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return padding.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Alignment: layout.Start}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return a.layoutStamp(gtx, l.Time, key, saved, toggle)
@@ -764,6 +774,9 @@ func (a *App) layoutLine(gtx layout.Context, e core.Entry, source string, nickCo
 					// Each row is its own selectable text: click and drag to
 					// select, Ctrl/Cmd+C to copy.
 					text := func(gtx layout.Context) layout.Dimensions {
+						if art != nil {
+							return a.layoutArt(gtx, art)
+						}
 						if rich {
 							return a.formattedText(raw, bodyCol)(gtx)
 						}
@@ -891,7 +904,7 @@ func (a *App) layoutInput(gtx layout.Context) layout.Dimensions {
 	}
 	return layout.Inset{Left: 14, Right: 14, Top: 8, Bottom: 14}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		focused := gtx.Focused(&a.input)
-		border := a.col.Border
+		border := a.col.fieldBorder()
 		if focused {
 			border = a.col.Accent
 		}
@@ -911,12 +924,7 @@ func (a *App) layoutInput(gtx layout.Context) layout.Dimensions {
 							if gtx.Enabled() {
 								a.stop(&a.input)
 							}
-							ed := material.Editor(a.th, &a.input, a.inputHint())
-							ed.Font.Typeface = a.stack(monoTypeface)
-							ed.TextSize = unit.Sp(chatSize)
-							ed.Color = a.col.Fg
-							ed.HintColor = a.col.Muted
-							ed.SelectionColor = a.col.Selection
+							ed := a.editorStyle(&a.input, a.inputHint(), unit.Sp(chatSize))
 							return layout.Inset{Top: 8, Bottom: 8}.Layout(gtx, ed.Layout)
 						}).
 						rigid(a.sendButton).
@@ -1034,6 +1042,9 @@ func (a *App) layoutNickRow(gtx layout.Context, n *network, r nickRow) layout.Di
 	m := r.Member
 	prefix := core.HighestPrefix(m.Prefix)
 	sym := prefix
+	if core.IsWeeChatBackend(n.Profile.Backend) {
+		sym = m.Prefix
+	}
 	if sym == "" {
 		sym = " "
 	}
@@ -1047,6 +1058,9 @@ func (a *App) layoutNickRow(gtx layout.Context, n *network, r nickRow) layout.Di
 	col := a.col.Fg
 	if !a.plainNicklist {
 		col = a.col.nick(m.Nick)
+		if m.NickColor != "" {
+			col = color.NRGBAModel.Convert(appearance.Color(m.NickColor, col, a.palette())).(color.NRGBA)
+		}
 	}
 	if m.Away {
 		col = a.col.Muted
@@ -1082,7 +1096,11 @@ func (a *App) memberRow(gtx layout.Context, m irc.Member, sym, label string, col
 	return layout.Inset{Left: 8, Top: 2, Bottom: 2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return a.mono(13, a.col.rank(rankSlot(m.Prefix)), sym+" ").Layout(gtx)
+				rank := a.col.rank(rankSlot(m.Prefix))
+				if m.PrefixColor != "" {
+					rank = color.NRGBAModel.Convert(appearance.Color(m.PrefixColor, rank, a.palette())).(color.NRGBA)
+				}
+				return a.mono(13, rank, sym+" ").Layout(gtx)
 			}),
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 				return oneLine(a.mono(13, col, label)).Layout(gtx)

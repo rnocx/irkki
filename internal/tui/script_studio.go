@@ -9,6 +9,7 @@ import (
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
 	"github.com/rnocx/irkki/internal/core"
+	"github.com/rnocx/irkki/internal/relay"
 	"github.com/rnocx/irkki/internal/script"
 	"github.com/rnocx/irkki/internal/scripthost"
 )
@@ -38,12 +39,20 @@ type scriptStudio struct {
 	previewName            string
 	hits                   []studioHit
 	rows, events           []studioRow
+	remoteRows             []studioRow
+	remoteRequest          uint64
 	index, action          int
 	keys                   map[string]string
 	buttons                map[string]windowButton
 }
 
-var studioTabs = []string{"Local", "Browse", "Editor", "Events", "Settings"}
+func (a *app) studioTabs() []string {
+	tabs := []string{"Local", "Browse", "Editor", "Events", "Settings"}
+	if n := a.selected.n; n != nil && core.IsWeeChatBackend(n.profile.Backend) {
+		tabs = append(tabs, "WeeChat")
+	}
+	return tabs
+}
 
 func (a *app) emitLayout() {
 	a.emit("layout_changed", map[string]any{"buffer": a.selected.name, "split": a.splitSelection.name, "horizontal": a.splitSelection.n != nil && a.splitHorizontal})
@@ -133,9 +142,13 @@ func (a *app) showStudio(tab string) {
 	a.clearChatSelection()
 	d.open = true
 	d.tab = tab
+	d.remoteRequest++
 	d.chooseAction = false
 	d.note = ""
 	d.index, d.action = 0, 0
+	if tab == "WeeChat" {
+		a.loadWeeChatScripts()
+	}
 	a.refreshStudio()
 	if tab == "Events" {
 		d.index = max(0, len(d.rows)-1)
@@ -168,6 +181,8 @@ func (a *app) refreshStudio() {
 	d.rows = nil
 	d.action = 0
 	switch d.tab {
+	case "WeeChat":
+		d.rows = d.remoteRows
 	case "Events":
 		d.rows = d.events
 	case "Settings":
@@ -495,4 +510,103 @@ func (a *app) tryScript() {
 	})
 	a.afterDismiss = func() { a.ui.SetFocus(d.editor) }
 	a.modal("Isolated trial · no live sends or permissions", form)
+}
+
+func (a *app) loadWeeChatScripts() {
+	d, n := &a.studio, a.selected.n
+	d.remoteRows = nil
+	dock := a.classic()
+	status := func(msg string) {
+		if dock {
+			d.note = msg
+		} else {
+			a.message(msg)
+		}
+	}
+	if n == nil || !core.IsWeeChatBackend(n.profile.Backend) || n.relay == nil {
+		status("Select a connected WeeChat network.")
+		return
+	}
+	client, gen := n.relay, n.generation
+	d.remoteRequest++
+	request := d.remoteRequest
+	status("Loading WeeChat scripts…")
+	go func() {
+		rows, err := relay.LoadedScripts(client)
+		a.post(func() {
+			if request != d.remoteRequest || dock && (!d.open || d.tab != "WeeChat") {
+				return
+			}
+			if a.selected.n != n || n.generation != gen || n.relay != client {
+				status("Connection changed. Refresh to reload.")
+				return
+			}
+			if err != nil {
+				status(err.Error())
+				return
+			}
+			if len(rows) == 0 {
+				status("No scripts loaded in WeeChat.")
+				return
+			}
+			list := tview.NewList()
+			for _, script := range rows {
+				text := script.Name + " " + script.Version + "  " + script.Description
+				detail := strings.Trim(n.profile.Name+" · "+script.Author+" · "+script.License, " ·")
+				manage := func() {
+					if !dock {
+						a.dismiss()
+					}
+					if a.selected.n != n || n.generation != gen || n.relay != client {
+						a.message("Connection changed. Refresh the script list.")
+						return
+					}
+					a.manageRemoteScript(n, script)
+				}
+				if dock {
+					d.remoteRows = append(d.remoteRows, studioRow{text: text, detail: detail, actions: []studioAction{{"Manage", manage}}})
+				} else {
+					list.AddItem(tview.Escape(text), tview.Escape(detail), 0, manage)
+				}
+			}
+			if dock {
+				d.note = ""
+				a.refreshStudio()
+			} else {
+				a.listModal("WeeChat scripts · Enter to manage", list, len(rows)*2)
+			}
+		})
+	}()
+}
+
+func (a *app) manageRemoteScript(n *network, script relay.Script) {
+	s, id, gen := n.relay, n.remote["core.weechat"], n.generation
+	if id <= 0 || s == nil {
+		a.message("Wait for the WeeChat core buffer.")
+		return
+	}
+	form := tview.NewForm().AddButton("Cancel", a.dismiss).SetCancelFunc(a.dismiss)
+	for _, op := range []string{"Options", "Reload", "Unload"} {
+		form.AddButton(op, func() {
+			a.dismiss()
+			if a.selected.n != n || n.generation != gen || n.relay != s || n.remote["core.weechat"] != id {
+				a.message("Connection changed. Refresh the list.")
+				return
+			}
+			go func() {
+				err := script.Execute(s, id, op)
+				a.post(func() {
+					if n.generation != gen || n.relay != s {
+						return
+					}
+					if err != nil {
+						a.message(err.Error())
+						return
+					}
+					a.message(op + " sent for " + script.Name + " · Refresh to check the list")
+				})
+			}()
+		})
+	}
+	a.modal("WeeChat · "+tview.Escape(script.Name)+" · shared", form)
 }

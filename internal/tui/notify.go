@@ -26,6 +26,9 @@ func normalizeNotify(mode string) string {
 
 // alert is called for each new unread mention or private message.
 func (a *app) alert(n *network, buffer string, e core.Entry) {
+	if core.IsWeeChatBackend(n.profile.Backend) && !n.profile.WeeChat.AllowsAlert(n.metadata[buffer], e.Highlight) {
+		return
+	}
 	mode := normalizeNotify(a.visual.Notify)
 	if mode == "off" || e.Kind != core.EventNone || n.closed.Has(n.state.Roster, buffer) || n.profile.BufferFlag(n.state.Roster, buffer, core.FlagMute) {
 		return

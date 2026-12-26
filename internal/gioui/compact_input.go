@@ -11,7 +11,6 @@ import (
 	"gioui.org/layout"
 	"gioui.org/op/clip"
 	"gioui.org/unit"
-	"gioui.org/widget/material"
 )
 
 // layoutCompactInput is the IRC-style input: one flat line with the nick as a
@@ -59,12 +58,7 @@ func (a *App) compactPromptRow(gtx layout.Context) layout.Dimensions {
 						if gtx.Enabled() {
 							a.stop(&a.input)
 						}
-						ed := material.Editor(a.th, &a.input, a.inputHint())
-						ed.Font.Typeface = a.stack(monoTypeface)
-						ed.TextSize = unit.Sp(chatSize)
-						ed.Color = a.col.Fg
-						ed.HintColor = a.col.Muted
-						ed.SelectionColor = a.col.Selection
+						ed := a.editorStyle(&a.input, a.inputHint(), unit.Sp(chatSize))
 						return ed.Layout(gtx)
 					}).
 					rigid(spacer(8, 0)).

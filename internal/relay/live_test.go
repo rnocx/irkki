@@ -21,7 +21,7 @@ func TestLiveRelay(t *testing.T) {
 		t.Run(addr, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 			defer cancel()
-			c, err := Connect(ctx, Config{URL: "ws://" + addr + "/api", Password: "testpass", AllowPlain: true})
+			c, err := Connect(ctx, Config{OnDemand: true, URL: "ws://" + addr + "/api", Password: "testpass", AllowPlain: true})
 			if err != nil {
 				t.Fatal("connect:", err)
 			}
@@ -30,6 +30,7 @@ func TestLiveRelay(t *testing.T) {
 			go c.Run(events)
 			var version string
 			var scratch *Buffer
+			var windows Windows
 			sawHotlist := false
 			deadline := time.After(4 * time.Second)
 		collect:
@@ -54,13 +55,26 @@ func TestLiveRelay(t *testing.T) {
 						if err := json.Unmarshal(e.Response.Body, &buffers); err != nil {
 							t.Fatal("buffers:", err)
 						}
+						windows.Reset(c, buffers)
 						for i := range buffers {
 							if strings.HasSuffix(buffers[i].Name, "scratch") {
 								scratch = &buffers[i]
+								if c.lazy() && !windows.Queue(scratch.ID, SelectedWindow) {
+									t.Fatal("expected metadata only")
+								}
+							}
+						}
+					case "buffer":
+						if handled, valid := windows.Accept(e.Response); handled {
+							if !valid || scratch == nil || json.Unmarshal(e.Response.Body, scratch) != nil {
+								t.Fatal("failed to hydrate scratch buffer")
 							}
 						}
 					case "hotlist":
 						sawHotlist = true
+					}
+					if scratch != nil && len(scratch.Lines) >= 2 && sawHotlist && version != "" {
+						break collect
 					}
 				case <-deadline:
 					break collect
@@ -84,7 +98,27 @@ func TestLiveRelay(t *testing.T) {
 			} else if r.Type != "buffer" {
 				t.Errorf("fetch type %q", r.Type)
 			}
-			if err := c.Input(scratch.ID, "/print -buffer scratch live line"); err != nil {
+			if c.serverInfo().API >= 0x0600 {
+				for _, count := range []int{0, 50} {
+					r, err := FetchPart(c, scratch.ID, count)
+					if err != nil {
+						t.Fatal(err)
+					}
+					merged, err := MergePart(r, *scratch)
+					if err != nil || merged.ID != scratch.ID || count > 0 && len(merged.Lines) < 2 {
+						t.Fatalf("partial fetch %d: type %q, err %v", count, r.Type, err)
+					}
+				}
+				if _, err := LoadedScripts(c); err != nil {
+					t.Error("scripts:", err)
+				}
+			}
+			if c.OptionsAvailable() {
+				if _, err := FetchOption(c, clockOption); err != nil {
+					t.Error("clock:", err)
+				}
+			}
+			if err := c.Input(scratch.ID, "/print -buffer "+scratch.Name+" live line"); err != nil {
 				t.Error("input:", err)
 			}
 			gotLine := false
@@ -100,7 +134,9 @@ func TestLiveRelay(t *testing.T) {
 					gotLine = true
 				}
 			}
-			if err := c.Read(scratch.ID); err != nil {
+			if c.serverInfo().API >= 0x0600 && scratch.Type == "formatted" {
+				checkPeerRead(t, ctx, addr, c, scratch.ID)
+			} else if err := c.Read(scratch.ID); err != nil {
 				t.Error("read:", err)
 			}
 		})
@@ -177,4 +213,152 @@ func TestLiveRelayOTR(t *testing.T) {
 			}
 		})
 	}
+}
+
+// checkPeerRead exercises the API from a second connected client. Input
+// replies acknowledge scheduling, so wait for the command to actually run.
+func checkPeerRead(t *testing.T, ctx context.Context, addr string, writer *Client, id ID) {
+	t.Helper()
+	peer, err := Connect(ctx, Config{URL: "ws://" + addr + "/api", Password: "testpass", AllowPlain: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer peer.Close()
+	events := make(chan Event, 64)
+	go peer.Run(events)
+	go func() {
+		for range events {
+		}
+	}()
+	listed := func() bool {
+		r, err := peer.Request("GET /api/hotlist", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var entries []struct {
+			BufferID ID `json:"buffer_id"`
+		}
+		if err := json.Unmarshal(r.Body, &entries); err != nil {
+			t.Fatal(err)
+		}
+		for _, item := range entries {
+			if item.BufferID == id {
+				return true
+			}
+		}
+		return false
+	}
+	if err := writer.Input(id, "/hotlist add message"); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for !listed() {
+		if time.Now().After(deadline) {
+			t.Fatal("scratch did not appear in the second client's hotlist")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	latest, err := peer.Fetch(id, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fresh Buffer
+	if err = json.Unmarshal(latest.Body, &fresh); err != nil || len(fresh.Lines) == 0 {
+		t.Fatal("missing scratch history", err)
+	}
+	if err := ReadThrough(writer, id, time.Now(), "relay:"+fresh.Lines[len(fresh.Lines)-1].ID.String()); err != nil {
+		t.Fatal(err)
+	}
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		r, err := peer.Fetch(id, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var b Buffer
+		if err := json.Unmarshal(r.Body, &b); err != nil {
+			t.Fatal(err)
+		}
+		if len(b.Lines) > 0 && b.LastRead == b.Lines[len(b.Lines)-1].ID && !listed() {
+			writer.Close()
+			checkReconnect(t, ctx, addr, peer, b)
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatal("second client did not see both updated read marker and cleared hotlist")
+}
+
+// A second client writes while the original client is offline. The next
+// session must load that line once, behind the previous read marker.
+func checkReconnect(t *testing.T, ctx context.Context, addr string, peer *Client, previous Buffer) {
+	t.Helper()
+	const message = "irkki offline recovery probe"
+	if err := peer.Input(previous.ID, "/print -buffer "+previous.Name+" "+message); err != nil {
+		t.Fatal(err)
+	}
+	var probe ID
+	deadline := time.Now().Add(3 * time.Second)
+	for probe == 0 {
+		r, err := peer.Fetch(previous.ID, 5)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var b Buffer
+		if err = json.Unmarshal(r.Body, &b); err != nil {
+			t.Fatal(err)
+		}
+		for _, l := range b.Lines {
+			if l.ID > previous.LastRead && strings.Contains(l.Message, message) {
+				probe = l.ID
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("offline line never reached WeeChat")
+		}
+		if probe == 0 {
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+	c, err := Connect(ctx, Config{OnDemand: true, URL: "ws://" + addr + "/api", Password: "testpass", AllowPlain: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	events := make(chan Event, 64)
+	go c.Run(events)
+	var w Windows
+	for e := range events {
+		if e.Err != nil {
+			t.Fatal(e.Err)
+		}
+		r := e.Response
+		if r.RequestID == "snapshot" {
+			var all []Buffer
+			if json.Unmarshal(r.Body, &all) != nil {
+				t.Fatal("bad reconnect snapshot")
+			}
+			w.Reset(c, all)
+			if !w.Queue(previous.ID, SelectedWindow) {
+				t.Fatal("missing buffer after reconnect")
+			}
+		}
+		if handled, valid := w.Accept(r); handled {
+			var b Buffer
+			if !valid || json.Unmarshal(r.Body, &b) != nil || b.LastRead != previous.LastRead {
+				t.Fatal("read marker changed during recovery")
+			}
+			count := 0
+			for _, l := range b.Lines {
+				if l.ID == probe {
+					count++
+				}
+			}
+			if count != 1 {
+				t.Fatalf("offline probe appeared %d times", count)
+			}
+			return
+		}
+	}
+	t.Fatal("session ended during reconnect")
 }

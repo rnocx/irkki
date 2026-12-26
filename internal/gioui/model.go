@@ -20,6 +20,7 @@ import (
 
 	"github.com/rnocx/irkki/internal/appearance"
 
+	"github.com/rnocx/irkki/internal/completion"
 	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/credentials"
 	"github.com/rnocx/irkki/internal/irc"
@@ -129,10 +130,13 @@ type App struct {
 	showEvents             bool
 	individualEvents       bool // list every join/part/quit line instead of grouping runs
 
-	input     widget.Editor
-	comp      completer
-	wantFocus bool
-	copyNext  bool // copy the transcript on the next frame
+	input             widget.Editor
+	comp              completer
+	remoteComp        *completion.State
+	completionRequest uint64
+	completionBusy    bool
+	wantFocus         bool
+	copyNext          bool // copy the transcript on the next frame
 
 	sidebar  widget.List
 	nicklist widget.List
@@ -342,7 +346,7 @@ func (a *App) selectBuffer(n *network, name string) {
 		a.prevSel = a.sel
 	}
 	a.sel = selection{n, name}
-	a.comp.reset()
+	a.resetCompletion()
 	if n == nil {
 		a.mgr.SetViewing(nil, "")
 		a.mentions = a.collectMentions()
@@ -359,21 +363,27 @@ func (a *App) selectBuffer(n *network, name string) {
 	n.Reopen(name)
 	b := n.State.Buffer(name)
 	v := n.view(name)
-	v.hasDivider = false
-	v.visFor = visKey{}
-	for _, e := range b.Entries {
-		if e.Unread {
-			v.divider, v.hasDivider = e.At, true
-			break
+	updateDivider := func() {
+		v.hasDivider = false
+		v.visFor = visKey{}
+		for _, e := range b.Entries {
+			if e.Unread {
+				v.divider, v.hasDivider = e.At, true
+				break
+			}
 		}
 	}
+	updateDivider()
 	v.list.ScrollToEnd = true
 	v.list.Position.BeforeEnd = false
 	a.input.SetText(v.draft)
 	a.input.SetCaret(len([]rune(v.draft)), len([]rune(v.draft)))
 	a.mgr.SetViewing(n.Network, name)
-	a.markSelectedRead()
 	a.wantFocus = true
+	if n.RefreshWeeChatUnread(name, updateDivider) {
+		return
+	}
+	a.markSelectedRead()
 	if len(b.Entries) < 20 && name != "Server" {
 		n.RequestHistory(name, false)
 	}

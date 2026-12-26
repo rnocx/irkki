@@ -16,7 +16,11 @@ func (a *app) entryText(e core.Entry) string {
 	if at.IsZero() {
 		at = time.Now()
 	}
-	clock := at.Local().Format("15:04:05")
+	layout := a.weeChatClock()
+	if layout == "" {
+		layout = "15:04:05"
+	}
+	clock := at.Local().Format(layout)
 	stamp := "[" + tc(appearance.Readable(a.palette.ANSI[8], a.palette)).String() + "::BUILDSR]" + tview.Escape("["+clock+"]") + "[-:-:BUILDSR] "
 	if slot := e.Kind.Slot(); slot >= 0 {
 		// Join/part/quit/mode lines take their colour from the active theme.

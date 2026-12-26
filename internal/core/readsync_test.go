@@ -43,3 +43,24 @@ func TestReadSyncLifecycle(t *testing.T) {
 		t.Fatal("a reconnect starts a fresh state")
 	}
 }
+
+func TestWeeChatReadsWithIdenticalTimestamps(t *testing.T) {
+	now := time.Now()
+	b := &Buffer{ReadAt: now, Entries: []Entry{{ID: "relay:7:1", At: now}}}
+	var r ReadSync
+	if !r.BeginBufferRead(1, b, true, now) {
+		t.Fatal("first read suppressed")
+	}
+	b.Entries = append(b.Entries, Entry{ID: "relay:7:2", At: now})
+	if r.BeginBufferRead(1, b, true, now) {
+		t.Fatal("overlapping read")
+	}
+	r.Done(now, now, nil)
+	if !r.BeginBufferRead(1, b, true, now) {
+		t.Fatal("different line suppressed")
+	}
+	r.Done(now, now, nil)
+	if r.BeginBufferRead(1, b, true, now) {
+		t.Fatal("duplicate read")
+	}
+}

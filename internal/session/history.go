@@ -14,6 +14,9 @@ var errNotConnected = errors.New("not connected")
 
 // HistoryPending reports whether an older-lines request is in flight.
 func (n *Network) HistoryPending(buffer string) bool {
+	if n.relayS != nil && (n.relayS.windows.Deferred(n.WeeChatBufferID(buffer)) || n.relayS.loading[n.WeeChatBufferID(buffer)] != nil) {
+		return true
+	}
 	_, ok := n.hist[n.Fold(buffer)]
 	return ok
 }
@@ -45,6 +48,9 @@ func (n *Network) RequestHistory(target string, before bool) {
 		return
 	}
 	key := n.Fold(target)
+	if n.relayS != nil && core.IsWeeChatBackend(n.Profile.Backend) && n.HistoryPending(target) {
+		return
+	}
 	if at, busy := n.hist[key]; busy && time.Since(at) < 15*time.Second {
 		return
 	}
@@ -205,6 +211,11 @@ func (n *Network) applySavedRead(b *core.Buffer) {
 // MarkRead marks everything in the buffer as read, remembers the position and
 // tells the server. A buffer the user is not looking at stays unread.
 func (n *Network) MarkRead(buffer string) {
+	if n.relayS != nil {
+		if _, waiting := n.relayS.loading[n.WeeChatBufferID(buffer)]; waiting || n.relayS.windows.Deferred(n.WeeChatBufferID(buffer)) {
+			return
+		}
+	}
 	b := n.State.Buffer(buffer)
 	if len(b.Entries) == 0 {
 		return
@@ -252,6 +263,9 @@ func (n *Network) remoteRead(m irc.Message) {
 // syncRead writes the read boundary to the server, one write in flight per
 // conversation, backing off after a failure.
 func (n *Network) syncRead(b *core.Buffer) {
+	if core.IsWeeChatBackend(n.Profile.Backend) && n.Profile.WeeChat.LocalReads {
+		return
+	}
 	c := n.Client
 	if c == nil || !n.Ready || c.ReadCommand() == "" || b.ReadAt.IsZero() || b.Name == "Server" {
 		return
@@ -268,19 +282,28 @@ func (n *Network) syncRead(b *core.Buffer) {
 		n.syncs[key] = rs
 	}
 	at, gen := b.ReadAt, n.Gen
-	if !rs.Due(gen, at, time.Now()) {
+	if !rs.BeginBufferRead(gen, b, core.IsWeeChatBackend(n.Profile.Backend), time.Now()) {
 		return
 	}
-	rs.Begin()
 	name := b.Name
+	send := func() error { return c.ReadMarker(name, at) }
+	if rc, ok := c.(*relayClient); ok && core.IsWeeChatBackend(n.Profile.Backend) && len(b.Entries) > 0 {
+		if meta, bound := rc.buffer(name); bound {
+			last := b.Entries[len(b.Entries)-1].ID
+			send = func() error { return relay.ReadThrough(rc.session, meta.ID, at, last) }
+		}
+	}
 	go func() {
-		err := c.ReadMarker(name, at)
+		err := send()
 		n.m.Update(func() {
-			if n.Gen != gen {
+			if n.Gen != gen || n.syncs[key] != rs {
 				return
 			}
 			rs.Done(at, time.Now(), err)
-			if err == nil && b.ReadAt.After(at) {
+			if err != nil && core.IsWeeChatBackend(n.Profile.Backend) {
+				n.Notice("Server", "Read marker for "+name+" was not synchronized: "+err.Error())
+			}
+			if err == nil {
 				n.syncRead(b)
 			}
 		})

@@ -92,6 +92,7 @@ func (a *app) selectBuffer(s selection) {
 	a.typingQuiet = true
 	a.input.SetText(a.view(s).Draft)
 	a.typingQuiet = false
+	a.refreshWeeChatUnread(s)
 	a.render()
 	a.refreshTyping()
 	a.ui.SetFocus(a.input)
@@ -154,7 +155,10 @@ func (a *app) recall(up bool) {
 func (a *app) nextUnread(mentions bool) {
 	all := []selection{}
 	for _, n := range a.networks {
-		for _, b := range n.state.Buffers {
+		for _, b := range n.sidebarBuffers() {
+			if n.skipWeeChatBuffer(b.Name) {
+				continue
+			}
 			all = append(all, selection{n, b.Name})
 		}
 	}
@@ -346,11 +350,14 @@ func (a *app) markRead(n *network, b *core.Buffer) {
 
 // Synchronize the already-read boundary, never the newest unseen entry.
 func (a *app) syncRead(n *network, b *core.Buffer) {
+	if core.IsWeeChatBackend(n.profile.Backend) && n.profile.WeeChat.LocalReads {
+		return
+	}
 	if n.closed.Has(n.state.Roster, b.Name) {
 		return
 	}
 	v := a.view(selection{n, b.Name})
-	if !v.Read.Due(n.generation, b.ReadAt, time.Now()) || n.status != "connected" {
+	if n.status != "connected" {
 		return
 	}
 	at, gen := b.ReadAt, n.generation
@@ -363,16 +370,27 @@ func (a *app) syncRead(n *network, b *core.Buffer) {
 		// the buffer is opened.
 		if id, ok := n.remote[b.Name]; ok {
 			client := n.relay
-			send = func() error { return relay.ReadAt(client, id, at) }
+			last := ""
+			if len(b.Entries) > 0 {
+				last = b.Entries[len(b.Entries)-1].ID
+			}
+			send = func() error { return relay.ReadThrough(client, id, at, last) }
 		}
 	}
-	if send == nil {
+	if send == nil || !v.Read.BeginBufferRead(gen, b, core.IsWeeChatBackend(n.profile.Backend), time.Now()) {
 		return
 	}
-	v.Read.Begin()
 	go func() {
 		err := send()
-		a.post(func() { a.readSyncResult(n, b, gen, at, err) })
+		a.post(func() {
+			if gen != n.generation {
+				return
+			}
+			if core.IsWeeChatBackend(n.profile.Backend) && !v.Read.InFlight() {
+				return
+			}
+			a.readSyncResult(n, b, gen, at, err)
+		})
 	}()
 }
 
@@ -457,6 +475,26 @@ func (a *app) closeBuffer() {
 	name := a.selected.name
 	if name == "Server" {
 		a.closeNetwork(n)
+		return
+	}
+	if core.IsWeeChatBackend(n.profile.Backend) {
+		// Keep the remote binding and transcript for /join and /query.
+		n.closed = n.closed.Close(n.state.Roster, name)
+		n.profile.ClosedBuffers = n.closed
+		a.saveSettings()
+		next := "Server"
+		if b, ok := n.metadata[name]; ok && b.Local["server"] != "" {
+			for candidate, meta := range n.metadata {
+				if meta.Local["type"] == "server" && meta.Local["server"] == b.Local["server"] && candidate != name {
+					next = candidate
+					break
+				}
+			}
+		}
+		if next == "Server" && name != "core.weechat" && n.remote["core.weechat"] > 0 {
+			next = "core.weechat"
+		}
+		a.selectBuffer(selection{n, next})
 		return
 	}
 	// Injected says when a channel has been left, which can be before the

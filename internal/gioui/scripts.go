@@ -600,6 +600,11 @@ func (a *App) scriptCommand(text string) {
 	fields := strings.Fields(text)
 	if len(fields) >= 2 {
 		switch strings.ToLower(fields[1]) {
+		case "weechat":
+			if len(fields) == 2 && a.sel.net != nil && core.IsWeeChatBackend(a.sel.net.Profile.Backend) {
+				a.openScripts("WeeChat")
+				return
+			}
 		case "edit":
 			if len(fields) == 3 {
 				a.openScripts("Editor")

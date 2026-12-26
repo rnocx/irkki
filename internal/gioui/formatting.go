@@ -54,7 +54,14 @@ type styledPiece struct {
 // formatPieces turns text with codes into pieces: words with the whitespace
 // that follows them, cut so none is longer than formatChunk runes.
 func (a *App) formatPieces(text string, base color.NRGBA) []styledPiece {
+	return a.spanPieces(appearance.Parse(text), base, false)
+}
+
+func (a *App) spanPieces(spans []appearance.Span, base color.NRGBA, art bool) []styledPiece {
 	pal := a.palette()
+	if art {
+		pal.ANSI = artANSI
+	}
 	pick := func(spec string, fallback color.NRGBA) (color.NRGBA, bool) {
 		if spec == "" {
 			return fallback, false
@@ -67,7 +74,7 @@ func (a *App) formatPieces(text string, base color.NRGBA) []styledPiece {
 		return n, true
 	}
 	var out []styledPiece
-	for _, span := range appearance.Parse(text) {
+	for _, span := range spans {
 		st := span.Style
 		fg, _ := pick(st.FG, base)
 		bg, hasBG := pick(st.BG, a.col.Bg)
@@ -75,6 +82,11 @@ func (a *App) formatPieces(text string, base color.NRGBA) []styledPiece {
 			// Swap what the text looks like with what is behind it; either
 			// may be the theme default.
 			fg, bg, hasBG = bg, fg, true
+		}
+		if art {
+			// Equal foreground and background colours are intentional in IRC art.
+			out = append(out, styledPiece{text: strings.ReplaceAll(span.Text, "\t", "    "), fg: fg, bg: bg, hasBG: hasBG, style: st})
+			continue
 		}
 		if hasBG {
 			// Keep text legible on whatever background the sender chose.

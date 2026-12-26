@@ -36,7 +36,7 @@ func (a *app) completeDirection(back bool) {
 			a.input.setCompletion(value, pos)
 		}
 	}
-	if n == nil || n.profile.Backend != "weechat" || n.relay == nil {
+	if n == nil || n.profile.Backend != "weechat" || n.profile.WeeChat.LocalCompletion || n.relay == nil {
 		local()
 		return
 	}
@@ -47,8 +47,9 @@ func (a *app) completeDirection(back bool) {
 	request := a.completionRequest
 	a.completionBusy = true
 	selected, gen, session, id := a.selected, n.generation, n.relay, n.remote[a.selected.name]
+	commands := append(completion.CommandsFor(true), a.scriptCommandNames()...)
 	go func() {
-		state, err := relay.Complete(session, id, text, cursor)
+		state, err := relay.CompleteInput(session, id, text, cursor, true, commands)
 		a.post(func() {
 			if request != a.completionRequest {
 				return
@@ -57,7 +58,7 @@ func (a *app) completeDirection(back bool) {
 			if a.selected != selected || n.generation != gen || a.input.GetText() != text || a.input.cursor() != cursor {
 				return
 			}
-			if err != nil || state == nil {
+			if state == nil {
 				local()
 				if err != nil {
 					a.message("Remote completion unavailable; using local matches")
@@ -65,6 +66,9 @@ func (a *app) completeDirection(back bool) {
 				return
 			}
 			a.completion = state
+			if back {
+				state.Index = len(state.Matches) - 1
+			}
 			value, pos := state.Apply()
 			a.input.setCompletion(value, pos)
 		})

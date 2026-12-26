@@ -1,9 +1,11 @@
 package tui
 
 import (
+	"cmp"
 	"github.com/rivo/tview"
 	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/relay"
+	"slices"
 	"strconv"
 )
 
@@ -130,6 +132,9 @@ func (a *app) bufferNode(n *network, b *core.Buffer) *tview.TreeNode {
 // or server group still shows that something happened inside it.
 func (a *app) networkUnread(n *network) (unread, highlights int) {
 	for _, b := range n.state.Buffers {
+		if n.skipWeeChatBuffer(b.Name) {
+			continue
+		}
 		if a.badgeShown(n, b) {
 			u, h := a.badgeCounts(n, b)
 			unread += u
@@ -142,7 +147,10 @@ func (a *app) networkBuffers(n *network, node *tview.TreeNode, expanded map[any]
 	groups := map[string]*tview.TreeNode{}
 	groupText := map[string]string{}
 	groupCount := map[string][2]int{}
-	for _, b := range n.state.Buffers {
+	for _, b := range n.sidebarBuffers() {
+		if n.skipWeeChatBuffer(b.Name) {
+			continue
+		}
 		meta, known := n.metadata[b.Name]
 		// The network row itself opens the status window, so it has no child row.
 		if b.Name == "Server" {
@@ -178,7 +186,7 @@ func (n *network) rememberMetadata(b relay.Buffer) {
 	if n.metadata == nil {
 		n.metadata = map[string]relay.Buffer{}
 	}
-	if b.Local != nil {
+	if b.Local != nil || core.IsWeeChatBackend(n.profile.Backend) {
 		b.Lines = nil
 		b.Root = relay.Group{}
 		n.metadata[b.Name] = b
@@ -235,4 +243,44 @@ func (a *app) groupNode(n *network, meta relay.Buffer, groups map[string]*tview.
 	groups[id] = node
 	parentNode.AddChild(node)
 	return node
+}
+
+func (a *app) relayWords(n *network) []string {
+	if n.profile.WeeChat.RemoteKeywords && core.IsWeeChatBackend(n.profile.Backend) {
+		return nil
+	}
+	return a.visual.HighlightKeywords
+}
+
+func (n *network) weeChatTranscript(b *core.Buffer) *core.Buffer {
+	num := n.metadata[b.Name].Number
+	if num <= 0 || n.profile.WeeChat.SeparateBuffers || !core.IsWeeChatBackend(n.profile.Backend) {
+		return b
+	}
+	var parts []core.TranscriptPart
+	for _, src := range n.state.Buffers {
+		meta := n.metadata[src.Name]
+		if meta.Number == num && !n.closed.Has(n.state.Roster, src.Name) && !(n.profile.WeeChat.FollowHidden && meta.Hidden) {
+			parts = append(parts, core.TranscriptPart{Label: src.Name, Buffer: src})
+		}
+	}
+	for _, p := range parts {
+		if p.Buffer != b {
+			n.windows.Queue(n.remote[p.Label], relay.UnreadWindow)
+		}
+	}
+	return n.merged.Merge(b, parts)
+}
+
+func (n *network) skipWeeChatBuffer(name string) bool {
+	return core.IsWeeChatBackend(n.profile.Backend) && (n.closed.Has(n.state.Roster, name) || n.profile.WeeChat.FollowHidden && n.metadata[name].Hidden)
+}
+
+func (n *network) sidebarBuffers() []*core.Buffer {
+	buffers := n.state.Buffers
+	if core.IsWeeChatBackend(n.profile.Backend) && n.profile.WeeChat.FollowOrder {
+		buffers = slices.Clone(buffers)
+		slices.SortStableFunc(buffers, func(a, b *core.Buffer) int { return cmp.Compare(n.metadata[a.Name].Number, n.metadata[b.Name].Number) })
+	}
+	return buffers
 }

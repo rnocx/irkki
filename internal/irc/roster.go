@@ -16,7 +16,8 @@ type UserInfo struct {
 	IdleSeconds, Signon                        int64
 }
 type Member struct {
-	Nick, Prefix string
+	NickColor, PrefixColor string
+	Nick, Prefix           string
 	UserInfo
 }
 type membership struct {
@@ -25,6 +26,7 @@ type membership struct {
 	info  UserInfo
 }
 type channelMembers struct {
+	ordered []Member
 	flags   string
 	users   map[string]*membership
 	loading bool
@@ -113,6 +115,9 @@ func (r *Roster) Members(channel string) []Member {
 	c := r.channels[r.key(channel)]
 	if c == nil {
 		return nil
+	}
+	if c.ordered != nil {
+		return append([]Member(nil), c.ordered...)
 	}
 	result := make([]Member, 0, len(c.users))
 	for _, u := range c.users {
@@ -429,3 +434,12 @@ func (r *Roster) ChannelFlags(name string) string {
 	}
 	return ""
 }
+
+// ReplaceOrderedMembers retains plugin-defined ordering and prefix symbols.
+func (r *Roster) ReplaceOrderedMembers(channel string, members []Member) {
+	r.ReplaceMembers(channel, members)
+	r.channels[r.key(channel)].ordered = append([]Member(nil), members...)
+}
+
+// ForgetRelayChannel removes a closed or renamed remote roster.
+func (r *Roster) ForgetRelayChannel(name string) { delete(r.channels, r.key(name)) }

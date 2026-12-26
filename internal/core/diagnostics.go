@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/rnocx/irkki/internal/irc"
+	"github.com/rnocx/irkki/internal/relay"
 )
 
 var DiagnosticPages = []string{"Overview", "Capabilities", "Server log", "Report"}
@@ -85,10 +86,12 @@ func (d *Diagnostics) Restored(count int) {
 }
 
 type NetworkSnapshot struct {
+	RelaySync, RelayRead                                                   string
 	Server, Transport, Nick, Status, Duration, LastReply, History, Latency string
 	Channels, Reconnects                                                   int
 	Online                                                                 bool
 	Capabilities                                                           []string
+	RelayFeatures                                                          []string
 	Samples                                                                []irc.PingSample
 	Log                                                                    []string
 }
@@ -192,10 +195,14 @@ func (s NetworkSnapshot) Fields() [][2]string {
 	if !s.Online {
 		duration, count = "Offline for", "cached"
 	}
-	return [][2]string{
+	rows := [][2]string{
 		{"Server", s.Server}, {"Transport", s.Transport}, {"Nickname", s.Nick}, {"Channels", fmt.Sprintf("%d %s", s.Channels, count)},
 		{duration, s.Duration}, {"Reconnects", strconv.Itoa(s.Reconnects)}, {"Last reply", s.LastReply}, {"History", s.History}, {"Latency", s.Latency},
 	}
+	if s.RelaySync != "" {
+		rows = append(rows, [2]string{"Relay sync", s.RelaySync}, [2]string{"Read marker", s.RelayRead})
+	}
+	return rows
 }
 
 func (s NetworkSnapshot) Overview() string {
@@ -275,6 +282,9 @@ var capabilityInfo = map[string]string{
 }
 
 func (s NetworkSnapshot) CapabilityText() string {
+	if len(s.RelayFeatures) > 0 {
+		return "WeeChat API features\n" + strings.Join(s.RelayFeatures, "\n")
+	}
 	if len(s.Capabilities) == 0 {
 		return "No negotiated IRC capabilities available."
 	}
@@ -321,5 +331,57 @@ func (s NetworkSnapshot) Report() string {
 			caps = append(caps, name)
 		}
 	}
-	return fmt.Sprintf("Irkki network diagnostics\nServer: %s\nStatus: %s\nTransport: %s\nChannels: %d\nReconnects: %d\nLast reply: %s\nHistory: %s\nLatency: %s\n%s\nIRCv3: %s", server, s.Status, s.Transport, s.Channels, s.Reconnects, s.LastReply, s.History, s.Latency, s.PingSummary(), strings.Join(caps, " "))
+	report := fmt.Sprintf("Irkki network diagnostics\nServer: %s\nStatus: %s\nTransport: %s\nChannels: %d\nReconnects: %d\nLast reply: %s\nHistory: %s\nLatency: %s\n%s\nIRCv3: %s", server, s.Status, s.Transport, s.Channels, s.Reconnects, s.LastReply, s.History, s.Latency, s.PingSummary(), strings.Join(caps, " "))
+	if s.RelaySync != "" {
+		report += "\nRelay sync: " + s.RelaySync + "\nRead marker: " + s.RelayRead + "\nRelay features: " + strings.Join(s.RelayFeatures, ", ")
+	}
+	return report
+}
+
+// ApplyWeeChat reports relay observations without copying user input or URLs.
+func (s *NetworkSnapshot) ApplyWeeChat(client relay.Session, buffers []*Buffer, historyPending int, localReads bool) {
+	m, ok := relay.Statistics(client)
+	if !ok {
+		return
+	}
+	stamp := func(v int64) string {
+		if v == 0 {
+			return "—"
+		}
+		return time.Unix(v, 0).Format("15:04:05")
+	}
+	missing := 0
+	for _, b := range buffers {
+		if b.NeedsRelayLines() {
+			missing++
+		}
+	}
+	s.RelayFeatures = []string{"Buffer history", "Hotlist and read markers"}
+	s.LastReply = "Hotlist " + stamp(m.Hotlist)
+	s.RelaySync = "Waiting for snapshot"
+	if !m.LastSync.IsZero() {
+		s.RelaySync = "Completed " + m.LastSync.Format("15:04:05")
+	}
+	if m.Syncing {
+		s.RelaySync = "Synchronizing…"
+	} else if m.Polling {
+		s.LastReply += " · refreshing"
+	}
+	s.RelayRead = "Sent " + stamp(m.ReadAccepted) + " · verified " + stamp(m.Verified)
+	if localReads {
+		s.RelayRead = "Local only"
+	}
+	s.History = fmt.Sprintf("%d gaps · %d history loads · %d pending · %d failed", missing, historyPending, m.Pending, m.Failed)
+	s.Log = append(s.Log, "Last read request accepted "+stamp(m.ReadAccepted)+" · last marker verified "+stamp(m.Verified))
+	s.Samples = nil
+	for _, p := range m.Samples {
+		s.Samples = append(s.Samples, irc.PingSample{At: p.At, RTT: p.RTT})
+		s.Latency = p.RTT.Round(time.Millisecond).String()
+	}
+	if gate, ok := client.(relay.TypingGate); ok && gate.TypingAvailable() {
+		s.RelayFeatures = append(s.RelayFeatures, "Typing notifications")
+	}
+	if relay.OptionsAvailable(client) {
+		s.RelayFeatures = append(s.RelayFeatures, "Remote options")
+	}
 }

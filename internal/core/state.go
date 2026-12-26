@@ -23,7 +23,9 @@ type Buffer struct {
 	Topic   string
 	// Backend-reported unread/mention counts that no loaded entry accounts for
 	// (a hotlist can cover lines older than the retained history).
-	extraUnread, extraHighlights int
+	extraUnread, extraHighlights   int
+	remoteUnread, remoteHighlights int
+	remoteKnown                    bool
 	// The last highlight count the backend reported, and how many of those the
 	// reader has already seen. gapEnd is where history resumes after a hole.
 	hotHighlights, seenHighlights int
@@ -113,7 +115,8 @@ type Entry struct {
 	// Live marks a line that just arrived (not replayed history). Its server
 	// timestamp may trail a read marker set from a skewed clock or a local echo,
 	// which must not turn a brand-new message into an already-read one.
-	Live bool
+	Live          bool
+	SuppressAlert bool // replayed or explicitly muted by the relay
 }
 
 func (b *Buffer) Append(line string) { b.Add(Entry{Text: line, At: time.Now(), Unread: true}) }
@@ -192,7 +195,7 @@ func (b *Buffer) trim() {
 }
 
 func (b *Buffer) alert(e Entry) {
-	if b.owner != nil && b.owner.OnAlert != nil && e.Unread && e.Highlight {
+	if b.owner != nil && b.owner.OnAlert != nil && !e.SuppressAlert && e.Unread && e.Highlight {
 		b.owner.OnAlert(b.Name, e)
 	}
 }
