@@ -256,7 +256,11 @@ func (n *Network) remoteRead(m irc.Message) {
 		return
 	}
 	b := n.State.Buffer(m.Params[0])
-	b.MarkRead(at)
+	// The server echoes our own marker. One that doesn't move the position must
+	// not clear a later line with the same timestamp.
+	if at.After(b.ReadAt) {
+		b.MarkRead(at)
+	}
 	n.noteRead(b)
 }
 

@@ -119,7 +119,11 @@ func (a *app) ircMessage(n *network, m irc.Message) {
 			raw := strings.TrimPrefix(m.Params[1], "timestamp=")
 			if at, e := time.Parse(time.RFC3339Nano, raw); e == nil {
 				b := n.state.Buffer(m.Params[0])
-				b.MarkRead(at)
+				// The server echoes our own marker. One that doesn't move the
+				// position must not clear a later line with the same timestamp.
+				if at.After(b.ReadAt) {
+					b.MarkRead(at)
+				}
 				a.saveRead(n, b)
 			}
 		}

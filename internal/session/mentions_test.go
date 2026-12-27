@@ -273,6 +273,36 @@ func TestViewingMentionsOnDirectIRC(t *testing.T) {
 	}
 }
 
+// Our own marker comes back from the server. It carries the mention's time,
+// which a later line can share.
+func TestEchoedMarkerLeavesATiedLineUnread(t *testing.T) {
+	m := NewManager()
+	m.Lock()
+	defer m.Unlock()
+	n := m.Add(core.Profile{ID: "i1", Name: "IRC", Address: "irc.example.invalid:6697", Nick: "me"})
+	for _, line := range []string{
+		"@time=2024-05-01T10:01:00.000Z;msgid=a :bob!u@h PRIVMSG #go :me: hi",
+		"@time=2024-05-01T10:01:00.000Z;msgid=b :bob!u@h PRIVMSG #go :chatter",
+	} {
+		n.State.Message(mustParse(t, line), false)
+	}
+	n.MarkHighlightsRead("#go")
+	b := n.State.Buffer("#go")
+	for _, step := range []struct {
+		stamp  string
+		unread int
+	}{
+		{"2024-05-01T10:01:00.000Z", 1},
+		{"2024-05-01T10:00:00.000Z", 1},
+		{"2024-05-01T10:02:00.000Z", 0},
+	} {
+		n.remoteRead(mustParse(t, ":irc.example.invalid MARKREAD #go timestamp="+step.stamp))
+		if b.Unread != step.unread {
+			t.Errorf("after a marker at %s: unread %d, want %d", step.stamp, b.Unread, step.unread)
+		}
+	}
+}
+
 func TestWeeChatOtherClientClearedHotlist(t *testing.T) {
 	m, n, stub := relayNetwork(t)
 	m.Lock()

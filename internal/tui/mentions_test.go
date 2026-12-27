@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/rnocx/irkki/internal/core"
+	"github.com/rnocx/irkki/internal/irc"
 	"github.com/rnocx/irkki/internal/relay"
 )
 
@@ -64,5 +65,37 @@ func TestSwitcherIsABrowsableListWithMentionsFirst(t *testing.T) {
 	main, secondary := list.GetItemText(0)
 	if !strings.Contains(main, "Mentions") || !strings.Contains(secondary, "unread") {
 		t.Fatal("mentions should come first", main, secondary)
+	}
+}
+
+// A line after the mention can share its timestamp. Viewing Mentions leaves it
+// unread, and so does the server echoing that position back.
+func TestViewingMentionsKeepsATiedLineUnread(t *testing.T) {
+	a, n := workflowFixture(t)
+	n.state.Nick = "irkki"
+	n.state.Roster = irc.NewRoster()
+	n.state.Buffer("#other")
+	const at = "2026-12-25T10:17:09.489Z"
+	for _, text := range []string{"irkki: two", "just chatting"} {
+		a.ircMessage(n, irc.Message{Tags: map[string]string{"time": at}, Prefix: "bob!u@h", Command: "PRIVMSG", Params: []string{"#other", text}})
+	}
+	a.selectBuffer(a.mentionsSelection())
+	a.render()
+	b := n.state.Buffer("#other")
+	for _, step := range []struct {
+		stamp  string
+		unread int
+	}{
+		{"", 1},
+		{at, 1},
+		{"2026-12-25T10:17:08.000Z", 1},
+		{"2026-12-25T10:17:10.000Z", 0},
+	} {
+		if step.stamp != "" {
+			a.ircMessage(n, irc.Message{Command: "MARKREAD", Params: []string{"#other", "timestamp=" + step.stamp}})
+		}
+		if b.Unread != step.unread || b.Highlights != 0 {
+			t.Errorf("marker %q: unread %d highlights %d, want %d and 0", step.stamp, b.Unread, b.Highlights, step.unread)
+		}
 	}
 }

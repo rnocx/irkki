@@ -359,18 +359,28 @@ func (b *Buffer) MarkHighlightsRead() (time.Time, bool) {
 	if b.Highlights == 0 {
 		return b.ReadAt, false
 	}
-	var at time.Time
-	for i := len(b.Entries) - 1; i >= 0; i-- {
-		if b.Entries[i].Highlight {
-			at = b.Entries[i].At
-			break
+	if DebugOn() {
+		Debugf("markHighlightsRead %s by %s before: %s", b.Name, DebugCaller(1), b.Describe())
+	}
+	last := len(b.Entries) - 1
+	for last >= 0 && !b.Entries[last].Highlight {
+		last--
+	}
+	if last >= 0 {
+		if at := b.Entries[last].At; at.After(b.ReadAt) {
+			b.ReadAt = at
+		}
+		// Go by position. A line after the mention can carry the
+		// same timestamp and still be unseen.
+		for i := range b.Entries[:last+1] {
+			b.Entries[i].Unread = false
+		}
+		if last == len(b.Entries)-1 {
+			b.extraUnread, b.hotHighlights, b.seenHighlights = 0, 0, 0
 		}
 	}
-	if !at.IsZero() {
-		b.MarkRead(at)
-	}
-	// MarkRead only forgets the unaccounted counts when it reaches the newest
-	// line; the reader has seen every highlight, so they go either way.
+	// The reader has seen every highlight, so the unaccounted ones go even when
+	// later lines stay unread.
 	b.extraHighlights = 0
 	b.recount()
 	if b.Unread == 0 {
