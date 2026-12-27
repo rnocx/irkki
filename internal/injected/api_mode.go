@@ -530,9 +530,10 @@ func (c *Client) apiHistoryPage(id relay.ID, count int, older bool) (relay.Respo
 	if c.buffers[id] != b {
 		return relay.Response{}, errors.New("Injected buffer no longer exists")
 	}
+	occurrences := motdOccurrences{}
 	var newest int64
 	for _, message := range messages {
-		c.line(b, message, true)
+		c.mergeLine(b, message, true, occurrences)
 		newest = max(newest, number(message, "timestamp"))
 	}
 	c.sortLines(b)

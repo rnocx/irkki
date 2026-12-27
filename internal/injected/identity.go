@@ -59,6 +59,14 @@ func (b *buffer) matchMessage(primary, fingerprint string, metadata []string) (r
 			// Multiple equal lines can share one timestamp. Pair each with
 			// at most one identifier from the other source, in arrival order.
 			if primary != "" {
+				// A history row can claim a matching live 372 only once,
+				// even when the server omitted the history ID.
+				if strings.HasPrefix(fingerprint, "motd:") {
+					if slices.Contains(old.Tags, "irkki_event") {
+						continue
+					}
+					old.Tags = append(old.Tags, "irkki_event")
+				}
 				prefix := "injected_id="
 				if strings.HasPrefix(primary, "msgid:") {
 					prefix = "ircv3_msgid="

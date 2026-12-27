@@ -579,13 +579,14 @@ func (c *Client) backfill(id relay.ID, since int64, quiet bool) error {
 	if c.buffers[id] != b {
 		return nil
 	}
+	occurrences := motdOccurrences{}
 	// Merge oldest page first so even tied timestamps retain server order.
 	for i := len(pages) - 1; i >= 0; i-- {
 		for _, message := range pages[i] {
 			if since > 0 && number(message, "timestamp") <= since && !messageKind(str(message, "type")) {
 				continue
 			}
-			c.line(b, message, true)
+			c.mergeLine(b, message, true, occurrences)
 		}
 	}
 	c.sortLines(b)

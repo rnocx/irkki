@@ -114,8 +114,23 @@ func timestamp(v map[string]json.RawMessage) time.Time {
 	return time.Now().UTC()
 }
 func (c *Client) line(b *buffer, v map[string]json.RawMessage, history bool) (relay.Line, bool) {
+	return c.mergeLine(b, v, history, nil)
+}
+
+// Count equal MOTD rows within a history fetch. A repeated row is part of
+// the picture, but receiving the same page twice must not draw it twice.
+type motdOccurrences map[string]int
+
+func motdFingerprint(at time.Time, text string) string {
+	return fmt.Sprintf("motd:%d:%x", at.UnixMilli(), sha256.Sum256([]byte(text)))
+}
+
+// Injected can store the entire MOTD under one history ID. Split before
+// parsing formatting so each physical line starts at column zero with a
+// fresh colour state, exactly like a live 372. Keep the original API ID in
+// metadata, but give each row a distinct, replayable local identity.
+func (c *Client) mergeLine(b *buffer, v map[string]json.RawMessage, history bool, rows motdOccurrences) (relay.Line, bool) {
 	at := timestamp(v)
-	who := str(v, "nick")
 	text := str(v, "message")
 	if history {
 		text = str(v, "text")
@@ -123,15 +138,38 @@ func (c *Client) line(b *buffer, v map[string]json.RawMessage, history bool) (re
 	if len(text) > 65536 {
 		text = text[:65536]
 	}
-	if history && otr.IsFrame(text) {
-		text = otrHistoryNote // stored ciphertext can't be decrypted or replayed
+	if history && strings.EqualFold(str(v, "type"), "motd") {
+		text = strings.ReplaceAll(text, "\r\n", "\n")
+		text = strings.ReplaceAll(text, "\r", "\n")
+		if strings.Contains(text, "\n") {
+			if rows == nil {
+				rows = motdOccurrences{}
+			}
+			var last relay.Line
+			var added bool
+			for i, row := range strings.SplitN(text, "\n", historyLimit+1) {
+				if i == historyLimit {
+					break
+				}
+				line, fresh := c.mergeRow(b, v, true, rows, at, row, i)
+				last, added = line, added || fresh
+			}
+			return last, added
+		}
 	}
-	if strings.HasPrefix(text, "?IJE1") {
-		text = injectedEncryptedNote // Injected's own end-to-end chats, readable only in its apps
-	}
+	return c.mergeRow(b, v, history, rows, at, text, -1)
+}
+
+func (c *Client) mergeRow(b *buffer, v map[string]json.RawMessage, history bool, rows motdOccurrences, at time.Time, text string, row int) (relay.Line, bool) {
+	who := str(v, "nick")
 	kind := str(v, "type")
-	if history && kind == "motd" {
+	motd := history && strings.EqualFold(kind, "motd")
+	if motd {
 		text = strings.TrimPrefix(text, "- ")
+	} else if history && otr.IsFrame(text) {
+		text = otrHistoryNote // stored ciphertext can't be decrypted or replayed
+	} else if strings.HasPrefix(text, "?IJE1") {
+		text = injectedEncryptedNote // Injected's own end-to-end chats, readable only in its apps
 	}
 	action := kind == "action" || string(v["isAction"]) == "true"
 	own := fold(who) == fold(c.nicks[b.server]) || string(v["self"]) == "true"
@@ -152,6 +190,18 @@ func (c *Client) line(b *buffer, v map[string]json.RawMessage, history bool) (re
 	// Some relays reuse a placeholder msgid across unrelated messages.
 	if strings.HasPrefix(primary, "msgid:") {
 		primary += ":" + key
+	}
+	if motd {
+		// A raw 372 has no history nick. Match on the literal row instead.
+		key = motdFingerprint(at, text)
+		if rows != nil {
+			rows[key]++
+			if !strings.HasPrefix(primary, "history:") {
+				primary = key + ":" + strconv.Itoa(rows[key])
+			} else if row >= 0 {
+				primary = "motd-row:" + strconv.Itoa(row) + ":" + primary
+			}
+		}
 	}
 	if old, ok := b.matchMessage(primary, key, metadata); ok {
 		return old, false
@@ -265,6 +315,14 @@ func (c *Client) eventLine(b *buffer, tag, text string, v map[string]json.RawMes
 	}
 	line := relay.Line{ID: id, Date: at.Format(time.RFC3339Nano), Prefix: "--", Message: text, Displayed: true, Tags: []string{tag}}
 	b.remember(key, id)
+	if tag == "irc_372" {
+		if b.fingerprints == nil {
+			b.fingerprints = map[relay.ID]string{}
+		}
+		fingerprint := motdFingerprint(at, text)
+		b.fingerprints[id] = fingerprint
+		b.remember(fingerprint, id)
+	}
 
 	// LIST is a live command response. Keeping it in a snapshot replays
 	// browser rows into Server on the next connection-state update.

@@ -3,7 +3,9 @@ package injected
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/rnocx/irkki/internal/relay"
@@ -95,5 +97,84 @@ func TestServerArtPreservesMOTDRows(t *testing.T) {
 	line, _ := c.line(b, v, true)
 	if line.Message != "  banner  " || !slices.Contains(line.Tags, "irc_372") {
 		t.Fatal(line)
+	}
+}
+
+func TestServerArtHistoryReplay(t *testing.T) {
+	for _, live := range []bool{false, true} {
+		for _, ids := range []bool{false, true} {
+			rows := []string{"   /\\   ", "", "", "  ███  ", "  ███  ", "   \\/   "}
+			var messages []map[string]any
+			for i, row := range rows {
+				data := map[string]any{"type": "motd", "timestamp": 1234, "nick": "server", "text": "- " + row}
+				if ids {
+					data["id"] = i + 1
+				}
+				messages = append(messages, data)
+			}
+			c := mockAccountClient(func(*http.Request) string {
+				return string(mustJSON(map[string]any{"messages": messages}))
+			})
+			b := c.open("net", "@status")
+			if live {
+				for _, row := range rows {
+					c.handle("irc:event:raw", mustJSON(map[string]any{"serverId": "net", "timestamp": 1234, "command": "372", "line": ":irc.example 372 alice :- " + row}))
+				}
+			}
+			if _, err := c.apiHistoryPage(b.wire.ID, 100, false); err != nil {
+				t.Fatal(err)
+			}
+			if err := c.backfill(b.wire.ID, 0, false); err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, l := range b.wire.Lines {
+				if !slices.Contains(l.Tags, "irc_372") {
+					t.Fatal("lost MOTD tag")
+				}
+				got = append(got, l.Message)
+			}
+			if !slices.Equal(got, rows) {
+				t.Errorf("live=%v ids=%v: got %q want %q", live, ids, got, rows)
+			}
+		}
+	}
+}
+
+func TestServerArtBundledHistory(t *testing.T) {
+	rows := []string{"2026-12-27 06:33", "  \x0304,01██  ", "  \x0304,01██  ", "", "", "  ▀▄   ", "    https://www.umbrellanet.org   "}
+	for _, sep := range []string{"\n", "\r\n"} {
+		for _, withID := range []bool{false, true} {
+			msg := map[string]any{"type": "motd", "timestamp": 1234, "nick": "server", "text": strings.Join(rows, sep+"- ")}
+			if withID {
+				msg["id"] = 42
+			}
+			c := mockAccountClient(func(*http.Request) string { return string(mustJSON(map[string]any{"messages": []any{msg}})) })
+			b := c.open("net", "@status")
+			if _, err := c.apiHistoryPage(b.wire.ID, 100, false); err != nil {
+				t.Fatal(err)
+			}
+			if err := c.backfill(b.wire.ID, 0, false); err != nil {
+				t.Fatal(err)
+			}
+			response, err := c.apiHistoryPage(b.wire.ID, 100, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var snapshot relay.Buffer
+			if err := json.Unmarshal(response.Body, &snapshot); err != nil {
+				t.Fatal(err)
+			}
+			if len(snapshot.Lines) != len(rows) {
+				t.Fatalf("separator %q, id=%v: got %d lines, want %d", sep, withID, len(snapshot.Lines), len(rows))
+			}
+			ids := map[relay.ID]bool{}
+			for i, l := range snapshot.Lines {
+				if ids[l.ID] || !slices.Contains(l.Tags, "irc_372") || l.Message != rows[i] || l.ID != b.wire.Lines[i].ID {
+					t.Fatalf("row %d: %+v", i, l)
+				}
+				ids[l.ID] = true
+			}
+		}
 	}
 }
