@@ -546,6 +546,7 @@ func (a *app) showAwaitedQuery(n *network, name string) {
 	}
 	n.awaited = nil
 	if time.Since(q.at) < queryWait {
+		a.restoreQuery(n, n.remote[name])
 		a.reopenClosedBuffer(n, name)
 		a.selectBuffer(selection{n, name})
 	}

@@ -16,6 +16,7 @@ import (
 // optional read-only preview, form rows and a row of buttons. The paste guard,
 // upload review, link preview and similar confirmations are all built from it.
 type dialogState struct {
+	extra   layout.Widget
 	title   string
 	paras   []string
 	preview string
@@ -190,6 +191,9 @@ func (a *App) layoutDialog(gtx layout.Context) {
 				r := r
 				items = append(items, a.dialogRow(r))
 			}
+		}
+		if d.extra != nil {
+			items = append(items, d.extra)
 		}
 		if d.showProgress {
 			items = append(items, func(gtx layout.Context) layout.Dimensions {

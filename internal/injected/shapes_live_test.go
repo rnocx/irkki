@@ -85,7 +85,14 @@ func TestLiveAPIShapes(t *testing.T) {
 	if response.StatusCode != http.StatusOK {
 		t.Fatal("event stream: ", responseError(response))
 	}
-	t.Logf("stream open: %s, Content-Type %q; send a message now", response.Proto, response.Header.Get("Content-Type"))
+	t.Logf("Stream open (%s). Watching for event types without sending commands.", response.Proto)
+	watched := []string{"ban-list", "except-list", "invite-list", "list", "motd", "whois", "raw", "message"}
+	observed := map[string]bool{}
+	defer func() {
+		for _, event := range watched {
+			t.Logf("%s observed=%t", event, observed[event])
+		}
+	}()
 	seen := map[string]bool{}
 	name := ""
 	scanner := bufio.NewScanner(response.Body)
@@ -96,6 +103,10 @@ func TestLiveAPIShapes(t *testing.T) {
 			name = strings.TrimSpace(rest)
 		}
 		if rest, ok := strings.CutPrefix(line, "data:"); ok {
+			if !slices.Contains(apiEvents, name) {
+				continue
+			}
+			observed[name] = true
 			if entry := name + " " + shape([]byte(rest)); !seen[entry] {
 				seen[entry] = true
 				t.Logf("event %s (%d bytes)", entry, len(rest))

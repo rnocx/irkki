@@ -14,6 +14,7 @@ import (
 	"github.com/rnocx/irkki/internal/completion"
 	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/credentials"
+	"github.com/rnocx/irkki/internal/injected"
 	"github.com/rnocx/irkki/internal/irc"
 	"github.com/rnocx/irkki/internal/keybind"
 	"github.com/rnocx/irkki/internal/relay"
@@ -30,6 +31,9 @@ import (
 )
 
 type network struct {
+	whois             map[string]*irc.Roster
+	masks             *core.MaskList
+	maskServer        string
 	merged            core.TranscriptCache
 	windows           relay.Windows
 	loadingUnread     map[relay.ID]*core.Buffer
@@ -59,7 +63,8 @@ type network struct {
 	ids               map[relay.ID]string
 	scriptIDs         *sync.Map // buffer names by relay id, readable off the UI goroutine
 	remote            map[string]relay.ID
-	awaited           *awaitedQuery // a script's /query on a relay
+	parkedQueries     map[relay.ID]relay.Buffer // Injected history without an active conversation
+	awaited           *awaitedQuery             // a script's /query on a relay
 	groups            map[string]relay.Group
 	sojuNetworks      map[string]core.DiscoveredNetwork
 	zncNetworks       map[string]core.DiscoveredNetwork
@@ -754,6 +759,11 @@ func (a *app) render() {
 			title += ": " + appearance.Plain(b.Topic)
 		}
 	}
+	if core.IsInjectedBackend(n.profile.Backend) && a.channelSelected() {
+		if details := injected.ChannelDetails(n.metadata[b.Name].Local); details != "" {
+			title += " · " + details
+		}
+	}
 	a.chatTitle = " " + tview.Escape(clean(title)) + " "
 	a.updateScrollIndicator()
 	if a.chatSelection == nil {
@@ -951,6 +961,10 @@ func (a *app) dispatch(text string) {
 			a.message("Mentions is read-only · pick a channel or query to talk")
 			return
 		}
+	}
+	if text == "/masks" {
+		a.openMasks()
+		return
 	}
 	if a.presenceCommand(text) {
 		return
@@ -1220,6 +1234,9 @@ func (a *app) sendRelayInput(n *network, target, text string, explicit bool) {
 	if !ok || id <= 0 {
 		a.message("Choose a relay buffer first")
 		return
+	}
+	if core.IsInjectedBackend(n.profile.Backend) && len(fields) >= 2 && strings.EqualFold(fields[0], "/query") {
+		a.showRelayQuery(n, serverOf(n.metadata[target]), fields[1])
 	}
 	if len(fields) > 1 && (strings.EqualFold(fields[0], "/join") || core.IsWeeChatBackend(n.profile.Backend) && (strings.EqualFold(fields[0], "/query") || strings.EqualFold(fields[0], "/msg"))) {
 		if !explicit && core.IsWeeChatBackend(n.profile.Backend) && len(fields) == 2 && (strings.EqualFold(fields[0], "/join") || strings.EqualFold(fields[0], "/query")) {

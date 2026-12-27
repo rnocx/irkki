@@ -45,6 +45,10 @@ type line struct {
 func splitEntry(e core.Entry) line {
 	l := line{Time: e.At.Local().Format("15:04:05"), Highlight: e.Highlight, Event: e.Kind}
 	text := e.Text
+	if e.MOTD {
+		l.Kind, l.Body = lineNotice, text
+		return l
+	}
 	switch {
 	case e.Kind != core.EventNone:
 		l.Kind = lineEvent

@@ -21,6 +21,8 @@ type Client struct {
 	// Set once the server is seen sending timestamps as ISO 8601 strings, so
 	// read markers are written back in the same form.
 	stringTimes atomic.Bool
+	lastSync    atomic.Int64
+	streamLive  atomic.Bool
 	accountName string
 	discovering map[string]bool
 	// generation counts changes to servers, so an older list is not applied
@@ -79,9 +81,10 @@ type buffer struct {
 	// Latest history timestamp when the buffer first loaded with no read
 	// marker. Older messages are not counted as unread, since nothing says
 	// the user hasn't seen them.
-	floor     int64
-	seen      map[string]relay.ID
-	seenOrder []string
+	floor        int64
+	seen         map[string]relay.ID
+	seenOrder    []string
+	fingerprints map[relay.ID]string
 }
 
 func (c *Client) Close() error {

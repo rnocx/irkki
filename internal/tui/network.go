@@ -8,6 +8,7 @@ import (
 	"github.com/rivo/tview"
 	"github.com/rnocx/irkki/internal/backend"
 	"github.com/rnocx/irkki/internal/core"
+	"github.com/rnocx/irkki/internal/injected"
 	"github.com/rnocx/irkki/internal/irc"
 	"github.com/rnocx/irkki/internal/relay"
 	"strings"
@@ -73,6 +74,8 @@ func (a *app) connectNetwork(p core.Profile, password, totp string, focus bool) 
 	a.suspendConnectionBuffers(n)
 	n.profile = p
 	n.weeChatClock = ""
+	n.whois = nil
+	n.masks = nil
 	a.loadPlayback(n, p)
 	n.znc.token = ""
 	n.secret = password
@@ -101,6 +104,8 @@ func (a *app) connectNetwork(p core.Profile, password, totp string, focus bool) 
 	}
 	n.windows = relay.Windows{}
 	n.metadata = nil
+	n.parkedQueries = nil
+	n.awaited = nil
 	n.merged = core.TranscriptCache{}
 	n.loadingUnread = nil
 	n.ids = map[relay.ID]string{}
@@ -138,7 +143,7 @@ func (a *app) connectNetwork(p core.Profile, password, totp string, focus bool) 
 			return
 		}
 		if p.Backend == "weechat" || core.IsInjectedBackend(p.Backend) {
-			cfg := relay.Config{OnDemand: core.IsWeeChatBackend(p.Backend), URL: p.Address, Password: password, TOTP: totp, AllowPlain: p.DisableTLS, TLS: tlsConfig, DialContext: dial}
+			cfg := relay.Config{InjectedCountUnmarked: p.InjectedCountUnmarked, OnDemand: core.IsWeeChatBackend(p.Backend), URL: p.Address, Password: password, TOTP: totp, AllowPlain: p.DisableTLS, TLS: tlsConfig, DialContext: dial}
 			client, e := backend.Connect(ctx, p.Backend, cfg)
 			if e != nil {
 				a.postEvent(func() {
@@ -287,6 +292,7 @@ func (a *app) connectNetwork(p core.Profile, password, totp string, focus bool) 
 						a.lost(n, generation, event.Err)
 					}
 					if event.Message.Command != "" && !drop {
+						n.masks.Accept(n.state.Roster, event.Message)
 						a.sojuMessage(n, event.Message, password)
 						if !a.zncMessage(n, event.Message, password) && !a.playbackMessage(n, event.Message) {
 							a.ircMessage(n, event.Message)
@@ -350,6 +356,7 @@ func (a *app) closeRelayBuffer(n *network, b relay.Buffer) {
 	if b.Local["left"] != "" {
 		a.reopenClosedBuffer(n, name)
 	}
+	delete(n.parkedQueries, b.ID)
 	n.windows.Forget(b.ID)
 	delete(n.loadingUnread, b.ID)
 	delete(n.ids, b.ID)
@@ -408,6 +415,52 @@ func (a *app) relayEvent(n *network, r relay.Response) {
 		return
 	}
 	switch r.Type {
+	case "injected-delay":
+		var msg string
+		if core.IsInjectedBackend(n.profile.Backend) && json.Unmarshal(r.Body, &msg) == nil {
+			a.message(msg)
+		}
+	case "sync-state":
+		var s injected.SyncState
+		if core.IsInjectedBackend(n.profile.Backend) && json.Unmarshal(r.Body, &s) == nil && s.Label() != "" && a.injectedRoot(a.selected.n) == n {
+			a.networkMessage(s.Label() + " · " + n.displayName())
+		}
+	case "injected-whois", "injected-error":
+		server := serverOf(n.metadata[n.ids[r.BufferID]])
+		if server == "" || !core.IsInjectedBackend(n.profile.Backend) {
+			return
+		}
+		if r.Type == "injected-whois" {
+			var who injected.Whois
+			if json.Unmarshal(r.Body, &who) != nil {
+				return
+			}
+			if n.whois == nil {
+				n.whois = map[string]*irc.Roster{}
+			}
+			if n.whois[server] == nil {
+				n.whois[server] = irc.NewRoster()
+			}
+			n.whois[server].RememberWhois(who.Nick, who.Info)
+			return
+		}
+		var problem injected.CommandError
+		if json.Unmarshal(r.Body, &problem) != nil {
+			return
+		}
+		a.message(n.metadata[n.ids[r.BufferID]].Local["server"] + " · " + problem.Message)
+		if server == n.maskServer {
+			n.masks.FailFor(n.state.Roster, problem.Target, problem.Message)
+		}
+		for name, b := range n.metadata {
+			if problem.Target != "" && serverOf(b) == server && b.Local["type"] != "server" && n.state.Roster.Same(b.Local["channel"], problem.Target) {
+				if _, parked := n.parkedQueries[b.ID]; !parked {
+					n.state.Buffer(name).Append(problem.Message)
+				}
+				break
+			}
+		}
+
 	case "typing":
 		var t relay.Typing
 		if name, ok := n.ids[r.BufferID]; ok && a.visual.ShowTyping && json.Unmarshal(r.Body, &t) == nil && t.Nick != "" {
@@ -435,6 +488,9 @@ func (a *app) relayEvent(n *network, r relay.Response) {
 				if target, ok := n.ids[item.ID]; ok && !locallyRead[target] {
 					channel := core.IsWeeChatBackend(n.profile.Backend) && n.metadata[target].Local["type"] == "channel"
 					unread[target], highlights[target] = relay.HotlistCounts(item.Count, channel)
+					if b, parked := n.parkedQueries[item.ID]; parked && unread[target]+highlights[target] > 0 && !n.queryClosed(b) {
+						a.restoreQuery(n, item.ID)
+					}
 					if highlights[target] > 0 {
 						n.windows.Queue(item.ID, relay.HighlightWindow)
 					}
@@ -534,6 +590,15 @@ func (a *app) relayEvent(n *network, r relay.Response) {
 		var line relay.Line
 		if json.Unmarshal(r.Body, &line) == nil {
 			if target, ok := n.ids[r.BufferID]; ok {
+				if n.masks != nil && n.maskServer != "" && serverOf(n.metadata[target]) == n.maskServer && (r.Event == "" || r.Event == "buffer_line_added") {
+					n.masks.Relay(n.state.Roster, line, core.IsInjectedBackend(n.profile.Backend))
+				}
+				if _, parked := n.parkedQueries[r.BufferID]; parked {
+					if !line.Displayed || (r.Event != "" && r.Event != "buffer_line_added") {
+						return
+					}
+					a.restoreQuery(n, r.BufferID)
+				}
 				entry := relayEntryWithHighlights(line, true, n.ownNick(target), a.relayWords(n))
 				entry.Lock = relayLock(n, line)
 				if core.IsWeeChatBackend(n.profile.Backend) {
@@ -647,10 +712,26 @@ func (a *app) relayBuffer(n *network, b relay.Buffer) {
 	}
 	n.remote[name] = b.ID
 	n.rememberMetadata(b)
+	if core.IsInjectedBackend(n.profile.Backend) && b.Local["type"] == "private" && !a.selectionExists(selection{n, name}) {
+		// /buffers enumerates every historical correspondent, including chats
+		// closed in other clients. Keep the binding for /query and live traffic.
+		if n.parkedQueries == nil {
+			n.parkedQueries = map[relay.ID]relay.Buffer{}
+		}
+		if prev, ok := n.parkedQueries[b.ID]; ok && b.Lines == nil {
+			b.Lines = prev.Lines
+		}
+		n.parkedQueries[b.ID] = b
+		a.showAwaitedQuery(n, name)
+		return
+	}
 	if a.selected.n == n {
 		a.updatePrompt()
 	}
 	buffer := n.state.Buffer(name)
+	if core.IsInjectedBackend(n.profile.Backend) {
+		buffer.Topic = b.Title
+	}
 	a.showAwaitedQuery(n, name)
 	if b.Lines != nil {
 		// Merge replay snapshots by remote line ID; retain existing unread state.

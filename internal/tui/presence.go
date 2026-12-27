@@ -45,6 +45,11 @@ func (a *app) showUserInfo(nick string) {
 		return
 	}
 	info, known := n.state.Roster.Info(nick)
+	if r := n.whois[serverOf(n.metadata[a.selected.name])]; r != nil {
+		if cached, ok := r.Info(nick); ok {
+			info, known = cached, true
+		}
+	}
 	text := "No details yet. Use /whois " + nick + " for a server lookup."
 	if known {
 		presence := "Unknown"
@@ -78,7 +83,10 @@ func (a *app) showUserInfo(nick string) {
 		}
 		text = fmt.Sprintf("Presence: %s\nAccount: %s\nAway: %s\nHost: %s@%s\nReal name: %s\nServer: %s\nIdle: %s\nTLS: %s", presence, account, away, info.User, info.Host, info.RealName, info.Server, idle, secure)
 	}
-	form := tview.NewForm().AddTextView("User ", clean(nick), 48, 1, false, false).AddTextView("Details ", clean(text), 48, 9, false, false)
+	if info.Channels != "" {
+		text += "\nChannels: " + info.Channels
+	}
+	form := tview.NewForm().AddTextView("User ", clean(nick), 48, 1, false, false).AddTextView("Details ", clean(text), 48, 12, false, false)
 	form.AddButton("Whois", func() { a.dismiss(); a.send("/whois " + nick) }).AddButton("Close", a.dismiss)
 	a.modal("User information", form)
 }

@@ -514,6 +514,9 @@ func (a *App) bufferTitle() (title, sub string) {
 		}
 		return n.Label(), n.Status
 	case isChannel(a.sel.name):
+		if details := n.InjectedChannelDetails(a.sel.name); details != "" {
+			return a.sel.name + " · " + details, b.Topic
+		}
 		return a.sel.name, b.Topic
 	}
 	return a.sel.name, "Private conversation on " + n.Label()
@@ -710,6 +713,9 @@ func (a *App) layoutLine(gtx layout.Context, e core.Entry, source string, nickCo
 	rich := !a.plainChat && hasFormatting(raw)
 	art := a.artPieces(body, raw, bodyCol, rich)
 	links := openurl.Find(body)
+	if e.MOTD && art == nil && source == "" && len(links) == 0 {
+		art = a.motdPieces(body, raw, bodyCol, rich)
+	}
 	if len(links) > 2 {
 		links = links[:2]
 	}
@@ -725,7 +731,7 @@ func (a *App) layoutLine(gtx layout.Context, e core.Entry, source string, nickCo
 		hook.gutter = gtx.Dp(6) + a.stampWidth(gtx) + monoWidth(gtx, chatSize, nickCols) + gtx.Dp(14)
 	}
 	padding := layout.Inset{Top: 1, Bottom: 1, Left: 6, Right: 2}
-	if art != nil {
+	if art != nil || e.MOTD {
 		padding.Top, padding.Bottom = 0, 0
 	}
 	row := func(gtx layout.Context) layout.Dimensions {
@@ -892,6 +898,8 @@ func (a *App) inputHint() string {
 		return "This view is read-only"
 	case n == nil:
 		return "Mentions are read-only"
+	case n.InjectedReadOnly():
+		return "Read-only token · commands only"
 	case a.sel.name == "Server":
 		return "Type a command, e.g. /join #channel"
 	}

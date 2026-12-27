@@ -97,6 +97,7 @@ var Registry = []Spec{
 	{Name: "/voice", Usage: "nickname", Summary: "give voice", Where: Both},
 	{Name: "/devoice", Usage: "nickname", Summary: "remove voice", Where: Both},
 	{Name: "/kick", Usage: "nickname [reason]", Summary: "remove a channel member", Where: Both},
+	{Name: "/masks", Usage: "", Summary: "manage channel bans and exceptions", Where: Both, Args: args(0, 0)},
 	{Name: "/ban", Usage: "mask", Summary: "add a channel ban", Where: Both},
 	{Name: "/unban", Usage: "mask", Summary: "remove a channel ban", Where: Both},
 	{Name: "/ctcp", Usage: "nickname VERSION|PING|TIME", Summary: "query a client", Where: Both},
@@ -260,7 +261,7 @@ var groupOf = map[string]string{
 	"/connect": "Network", "/vault": "Network", "/disconnect": "Network", "/netstatus": "Network", "/reconnect": "Network", "/networks": "Network", "/cap": "Network", "/quit": "Network",
 	"/share": "Sharing", "/paste": "Sharing", "/upload": "Sharing", "/cancel": "Sharing",
 	"/settings": "Settings", "/save": "Settings", "/theme": "Settings", "/keybinds": "Settings", "/config": "Settings", "/width": "Settings",
-	"/op": "Moderation", "/deop": "Moderation", "/voice": "Moderation", "/devoice": "Moderation", "/kick": "Moderation", "/ban": "Moderation", "/unban": "Moderation",
+	"/masks": "Moderation", "/op": "Moderation", "/deop": "Moderation", "/voice": "Moderation", "/devoice": "Moderation", "/kick": "Moderation", "/ban": "Moderation", "/unban": "Moderation",
 }
 
 // Group returns the help section of a command.

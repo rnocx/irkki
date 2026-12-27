@@ -8,6 +8,7 @@ import (
 // Roster tracks channel membership on the caller's goroutine. NAMES replies can
 // span multiple messages; tombstones prevent late chunks resurrecting departures.
 type UserInfo struct {
+	Channels                                   string
 	Account, RealName, User, Host, AwayMessage string
 	Away, AwayKnown, AccountKnown              bool
 	Online, OnlineKnown, Secure                bool

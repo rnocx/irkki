@@ -27,7 +27,7 @@ On [WeeChat connections](connections.md#choosing-where-a-command-runs), `/wc com
 | `/paste [text or file path]` | review text before sending it: as lines, one draft line, an upload or an encrypted PrivateBin paste | Both |
 | `/upload [path]` | upload a file after review (default files.nixsec.se) | Terminal |
 | `/cancel` | stop pending sends and uploads | Terminal |
-| `/list [search]` | Browse channels by name or topic on the selected IRC network. Small channels are included. Uncheck **Hide joined** to include your own channels. On WeeChat, use `/wc list` for the native list instead. | Desktop |
+| `/list [search]` | browse channels | Desktop |
 | `/buffer` | manage visible, hidden and ordered buffers | Desktop |
 | `/hide` | hide this buffer | Desktop |
 | `/close` | close this buffer (on Server, the network; on an Injected network in the desktop client, only its sidebar entry) | Both |
@@ -72,6 +72,7 @@ On [WeeChat connections](connections.md#choosing-where-a-command-runs), `/wc com
 | `/voice nickname` | give voice | Both |
 | `/devoice nickname` | remove voice | Both |
 | `/kick nickname [reason]` | remove a channel member | Both |
+| `/masks` | manage channel bans and exceptions | Both |
 | `/ban mask` | add a channel ban | Both |
 | `/unban mask` | remove a channel ban | Both |
 | `/ctcp nickname VERSION\|PING\|TIME` | query a client | Both |
@@ -93,6 +94,16 @@ The official `nowplaying` script adds `/np [show]` to both clients. `/np` shares
 the playing artist, title and album; `/np show` previews locally, including
 paused tracks. Install and load it with `/script install nowplaying` and
 `/script load nowplaying`, then approve the `media` permission.
+
+## Channel discovery and moderation
+
+On desktop, `/list [search]` searches names and topics on the selected network. Small channels are included. Uncheck **Hide joined** to include your own channels. On WeeChat, use `/wc list` for the native list.
+
+Use `/masks` in a connected channel, or right-click a channel on desktop and choose **Channel management**. Choose **Bans** (`+b`), **Ban exceptions** (`+e`) or **Invite exceptions** (`+I`). Search by mask or setter. Click an entry on desktop or select it under **Entries** in the terminal to copy its mask. The setter and time appear when available.
+
+**Add** and **Remove** send the mask in the field to the selected channel immediately. Irkki requests the list again after each change. **Refresh** requests it without making a change. Your IRC server determines which modes and permissions are available. Injected requires a token with `send` access even to request lists. WeeChat provides formatted replies, so translated messages can omit setter or time details in Irkki.
+
+On Injected, run `/whois nick` and then `/userinfo nick` after the reply to see the account, host, channels, idle time and away status supplied by the network. The original replies remain in Server.
 
 ## IRC server commands
 

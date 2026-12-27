@@ -72,6 +72,24 @@ func (a *App) artPieces(body, raw string, base color.NRGBA, rich bool) []styledP
 	return a.spanPieces(spans, base, true)
 }
 
+// ASCII banners mix punctuation, lettering and spacer rows. Use the same
+// cell grid as block art, leaving ordinary MOTD prose selectable.
+func (a *App) motdPieces(body, raw string, base color.NRGBA, rich bool) []styledPiece {
+	if strings.TrimSpace(body) != "" && strings.IndexFunc(body, graphicRune) < 0 &&
+		!strings.ContainsAny(body, "_|/\\") && !strings.Contains(body, "  ") {
+		return nil
+	}
+	if rich {
+		if pieces := a.spanPieces(appearance.Parse(raw), base, true); len(pieces) > 0 {
+			return pieces
+		}
+	}
+	if body == "" {
+		body = " "
+	}
+	return []styledPiece{{text: body, fg: base}}
+}
+
 func graphicRune(r rune) bool { return r >= '\u2500' && r <= '\u259f' }
 
 // layoutArt measures the active font once for the row. Round absolute

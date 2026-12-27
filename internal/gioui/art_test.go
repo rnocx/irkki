@@ -117,3 +117,24 @@ func TestIRCartWeeChatANSI(t *testing.T) {
 		t.Fatalf("relay art lost colours or whitespace: %+v", ps)
 	}
 }
+
+func TestServerArtMOTDGrid(t *testing.T) {
+	a := testApp(t)
+	a.mgr.Lock()
+	defer a.mgr.Unlock()
+	for _, px := range []int{12, 14, 17} {
+		g := testGtx(700, 500)
+		g.Metric = scaleMetric(g.Metric, px)
+		g.Constraints.Min = image.Point{}
+		size := a.layoutArt(g, []styledPiece{{text: "█", fg: a.col.Fg}}).Size
+		for _, raw := range []string{"  /\\   ", "* |  | *", "<x>  |", "", "   ", "\x0304,01   ", "  ▀▄  "} {
+			e := core.Entry{MOTD: true, Text: raw}
+			if l := splitEntry(e); l.Body != raw || l.Kind != lineNotice {
+				t.Fatal(l)
+			}
+			if h := a.layoutLine(g, e, "", 8, nil).Size.Y; h != size.Y {
+				t.Fatalf("row %q got %d want %d", raw, h, size.Y)
+			}
+		}
+	}
+}

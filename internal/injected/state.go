@@ -19,9 +19,10 @@ import (
 	"github.com/rnocx/irkki/internal/relay"
 )
 
-func fold(s string) string {
-	return strings.NewReplacer("[", "{", "]", "}", "\\", "|", "^", "~").Replace(strings.ToLower(s))
-}
+var ircFold = strings.NewReplacer("[", "{", "]", "}", "\\", "|", "^", "~")
+
+func fold(s string) string { return ircFold.Replace(strings.ToLower(s)) }
+
 func (c *Client) open(server, target string) *buffer {
 	if target == "" || len(target) > 512 || strings.ContainsAny(target, "\r\n\x00") {
 		return nil
@@ -101,6 +102,15 @@ func timestamp(v map[string]json.RawMessage) time.Time {
 	if ms := number(v, "timestamp"); ms > 0 {
 		return time.UnixMilli(ms).UTC()
 	}
+	// Use IRCv3 server time only if Injected omitted its own timestamp.
+	var tags struct {
+		Time string `json:"time"`
+	}
+	if len(v["tags"]) != 0 && json.Unmarshal(v["tags"], &tags) == nil {
+		if at, err := time.Parse(time.RFC3339Nano, tags.Time); err == nil {
+			return at.UTC()
+		}
+	}
 	return time.Now().UTC()
 }
 func (c *Client) line(b *buffer, v map[string]json.RawMessage, history bool) (relay.Line, bool) {
@@ -120,15 +130,12 @@ func (c *Client) line(b *buffer, v map[string]json.RawMessage, history bool) (re
 		text = injectedEncryptedNote // Injected's own end-to-end chats, readable only in its apps
 	}
 	kind := str(v, "type")
-	var action bool
-	json.Unmarshal(v["isAction"], &action)
-	action = action || kind == "action"
-	own := fold(who) == fold(c.nicks[b.server])
-	var self bool
-	_ = json.Unmarshal(v["self"], &self)
-	own = own || self
-	var localEcho bool
-	json.Unmarshal(v["irkkiLocalEcho"], &localEcho)
+	if history && kind == "motd" {
+		text = strings.TrimPrefix(text, "- ")
+	}
+	action := kind == "action" || string(v["isAction"]) == "true"
+	own := fold(who) == fold(c.nicks[b.server]) || string(v["self"]) == "true"
+	localEcho := string(v["irkkiLocalEcho"]) == "true"
 	if own && !history {
 		for i, echo := range c.echoes {
 			if echo.buffer == b.wire.ID && echo.sender == fold(who) && echo.text == text && echo.action == action && echo.local != localEcho && at.Sub(echo.at).Abs() < 10*time.Second {
@@ -141,12 +148,17 @@ func (c *Client) line(b *buffer, v map[string]json.RawMessage, history bool) (re
 	key := fmt.Sprintf("%d|%s|%s|%t", at.UnixMilli(), fold(who), text, action)
 	digest := sha256.Sum256([]byte(key))
 	key = hex.EncodeToString(digest[:])
-	if id, ok := b.seen[key]; ok {
-		for _, old := range b.wire.Lines {
-			if old.ID == id {
-				return old, false
-			}
-		}
+	primary, metadata := messageMetadata(v, history)
+	// Some relays reuse a placeholder msgid across unrelated messages.
+	if strings.HasPrefix(primary, "msgid:") {
+		primary += ":" + key
+	}
+	if old, ok := b.matchMessage(primary, key, metadata); ok {
+		return old, false
+	}
+	fingerprint := key
+	if primary != "" {
+		key = primary
 	}
 	hash := sha256.Sum256([]byte(b.server + "|" + fold(b.target) + "|" + key))
 	id := relay.ID(binary.BigEndian.Uint64(hash[:8]) & ((1 << 48) - 1))
@@ -178,17 +190,21 @@ func (c *Client) line(b *buffer, v map[string]json.RawMessage, history bool) (re
 			// Kicks, nick changes, topics and MOTD lines are history, not mail.
 			line.Tags = append(line.Tags, "irkki_event")
 		case !own && !c.readPending[b.server]:
-			if marker := c.lastseen[b.server+":"+strings.ToLower(b.target)]; marker > 0 && at.UnixMilli() > marker {
+			if marker := c.lastseen[b.server+":"+strings.ToLower(b.target)]; (marker > 0 || c.api != nil && c.api.countUnmarked) && at.UnixMilli() > marker {
 				line.Tags = append(line.Tags, "unread")
 			}
 		}
 	}
-	b.seen[key] = id
-	b.seenOrder = append(b.seenOrder, key)
-	if len(b.seenOrder) > 2000 {
-		delete(b.seen, b.seenOrder[0])
-		b.seenOrder = b.seenOrder[1:]
+	line.Tags = append(line.Tags, metadata...)
+	if b.fingerprints == nil {
+		b.fingerprints = map[relay.ID]string{}
 	}
+	b.fingerprints[id] = fingerprint
+	b.remember(fingerprint, id)
+	if primary != "" {
+		b.remember(primary, id)
+	}
+
 	if own && !history {
 		c.echoes = append(c.echoes, echoRecord{buffer: b.wire.ID, sender: fold(who), text: text, action: action, local: localEcho, at: at, line: line})
 		if len(c.echoes) > 256 {
@@ -197,8 +213,8 @@ func (c *Client) line(b *buffer, v map[string]json.RawMessage, history bool) (re
 	}
 	b.latest = max(b.latest, at.UnixMilli())
 	b.wire.Lines = append(b.wire.Lines, line)
-	if len(b.wire.Lines) > 1000 {
-		b.wire.Lines = b.wire.Lines[len(b.wire.Lines)-1000:]
+	if !history {
+		b.trimHistory()
 	}
 	return line, true
 }
@@ -216,6 +232,8 @@ func messageKind(kind string) bool {
 
 func eventTag(kind string) string {
 	switch strings.ToLower(kind) {
+	case "motd":
+		return "irc_372"
 	case "join":
 		return "irc_join"
 	case "part":
@@ -232,6 +250,11 @@ func eventTag(kind string) string {
 func (c *Client) eventLine(b *buffer, tag, text string, v map[string]json.RawMessage) {
 	at := timestamp(v)
 	key := fmt.Sprintf("%s|%d|%s", tag, at.UnixMilli(), text)
+	// A single burst can contain identical rows in the same millisecond.
+	if tag == "irc_372" {
+		c.lineSequence++
+		key += fmt.Sprintf("|%d", c.lineSequence)
+	}
 	digest := sha256.Sum256([]byte(b.server + "|" + fold(b.target) + "|" + key))
 	id := relay.ID(binary.BigEndian.Uint64(digest[:8]) & ((1 << 48) - 1))
 	if id == 0 {
@@ -241,16 +264,14 @@ func (c *Client) eventLine(b *buffer, tag, text string, v map[string]json.RawMes
 		return
 	}
 	line := relay.Line{ID: id, Date: at.Format(time.RFC3339Nano), Prefix: "--", Message: text, Displayed: true, Tags: []string{tag}}
-	b.seen[key] = id
-	b.seenOrder = append(b.seenOrder, key)
-	if len(b.seenOrder) > 2000 {
-		delete(b.seen, b.seenOrder[0])
-		b.seenOrder = b.seenOrder[1:]
-	}
-	b.latest = max(b.latest, at.UnixMilli())
-	b.wire.Lines = append(b.wire.Lines, line)
-	if len(b.wire.Lines) > 1000 {
-		b.wire.Lines = b.wire.Lines[len(b.wire.Lines)-1000:]
+	b.remember(key, id)
+
+	// LIST is a live command response. Keeping it in a snapshot replays
+	// browser rows into Server on the next connection-state update.
+	if tag != "irc_321" && tag != "irc_322" && tag != "irc_323" {
+		b.latest = max(b.latest, at.UnixMilli())
+		b.wire.Lines = append(b.wire.Lines, line)
+		b.trimHistory()
 	}
 	c.queue(wireResponse("line", b.wire.ID, line, "buffer_line_added"))
 }
@@ -371,7 +392,13 @@ func (c *Client) handle(name string, raw json.RawMessage) {
 			b.wire.Local["nick"] = c.nicks[server]
 			b.wire.Title = "Network " + str(v, "status")
 			c.queue(wireResponse("buffer", b.wire.ID, c.snapshot(b), "buffer_updated"))
-			c.queue(wireResponse("network-state", 0, NetworkUpdate{ID: server, Status: str(v, "status"), Nickname: str(v, "nickname"), Error: str(v, "error")}, ""))
+			update := NetworkUpdate{ID: server, Status: str(v, "status"), Nickname: str(v, "nickname"), Error: str(v, "error")}
+			_ = json.Unmarshal(v["isOper"], &update.IsOper)
+			if raw, ok := v["modes"]; ok {
+				modes := text(raw)
+				update.Modes = &modes
+			}
+			c.queue(wireResponse("network-state", 0, update, ""))
 			if reason := str(v, "error"); reason != "" {
 				c.eventLine(b, "irc_error", "Network "+str(v, "status")+": "+reason, v)
 			}
@@ -385,9 +412,10 @@ func (c *Client) handle(name string, raw json.RawMessage) {
 		}
 	case "irc:event:channels-sync":
 		channels, listed := namedList(v["channels"])
-		var users, topics map[string]json.RawMessage
+		var users, topics, modes map[string]json.RawMessage
 		json.Unmarshal(v["users"], &users)
 		json.Unmarshal(v["topics"], &topics)
+		json.Unmarshal(v["modes"], &modes)
 		current := map[string]bool{}
 		for _, channel := range channels {
 			b := c.open(server, channel.name)
@@ -396,13 +424,17 @@ func (c *Client) handle(name string, raw json.RawMessage) {
 			}
 			current[fold(channel.name)] = true
 			c.users(b, lookupName(users, channel.name))
-			topic, found := topicText(lookupName(topics, channel.name))
-			if !found && channel.topic != nil {
-				topic, found = *channel.topic, true
+			b.channelInfo(channel.fields)
+			fields := map[string]json.RawMessage{}
+			if raw := lookupName(topics, channel.name); raw != nil {
+				if json.Unmarshal(raw, &fields) != nil || fields == nil {
+					fields = map[string]json.RawMessage{"topic": raw}
+				}
 			}
-			if found {
-				b.wire.Title = topic
+			if raw := lookupName(modes, channel.name); raw != nil {
+				fields["modes"] = raw
 			}
+			b.channelInfo(fields)
 			c.queue(wireResponse("buffer", b.wire.ID, c.snapshot(b), "buffer_updated"))
 			id := b.wire.ID
 			go func() {
@@ -416,6 +448,8 @@ func (c *Client) handle(name string, raw json.RawMessage) {
 		if !listed {
 			return
 		}
+		count := len(channels)
+		c.queue(wireResponse("network-state", 0, NetworkUpdate{ID: server, ChannelCount: &count}, ""))
 		for _, b := range c.buffers {
 			if b.server == server && b.wire.Local["type"] == "channel" && !current[fold(b.target)] {
 				c.removeLeft(b)
@@ -479,7 +513,11 @@ func (c *Client) handle(name string, raw json.RawMessage) {
 		}
 		b := c.open(server, target)
 		if b != nil {
-			b.wire.Title = str(v, "topic")
+			if name == "irc:event:topic" {
+				v["topicSetBy"] = v["nick"]
+				v["topicSetAt"] = v["timestamp"]
+			}
+			b.channelInfo(v)
 			c.queue(wireResponse("buffer", b.wire.ID, c.snapshot(b), "buffer_updated"))
 		}
 	case "irc:event:join":
@@ -504,6 +542,7 @@ func (c *Client) handle(name string, raw json.RawMessage) {
 		update := c.snapshot(b)
 		if fold(nick) == fold(c.nicks[server]) {
 			update.Local["joined"] = "1"
+			c.reportChannelCount(server)
 		}
 		c.queue(wireResponse("buffer", b.wire.ID, update, "nicklist_changed"))
 		if fold(nick) == fold(c.nicks[server]) {
@@ -550,6 +589,7 @@ func (c *Client) handle(name string, raw json.RawMessage) {
 		}
 		if fold(nick) == fold(c.nicks[server]) {
 			c.removeLeft(b)
+			c.reportChannelCount(server)
 			return
 		}
 		members := []relay.Nick{}
@@ -571,6 +611,7 @@ func (c *Client) handle(name string, raw json.RawMessage) {
 		}
 		if name == "irc:event:nick" && fold(old) == fold(c.nicks[server]) {
 			c.nicks[server] = newNick
+			c.queue(wireResponse("network-state", 0, NetworkUpdate{ID: server, Nickname: newNick}, ""))
 		}
 		for _, b := range c.buffers {
 			if b.server != server {
@@ -628,12 +669,23 @@ func (c *Client) handle(name string, raw json.RawMessage) {
 			}
 			c.eventLine(b, "irc_mode", who+" sets mode "+modes, v)
 			c.applyMemberModes(b, modeChanges, params)
+			if b.wire.Local["type"] == "channel" {
+				previous := b.wire.Local["channel_modes"]
+				b.changeModes(modeChanges)
+				if previous != b.wire.Local["channel_modes"] {
+					c.queue(wireResponse("buffer", b.wire.ID, c.snapshot(b), "buffer_updated"))
+				}
+			}
 		}
 	case "irc:event:invite":
 		if b := c.open(server, "@status"); b != nil {
 			c.eventLine(b, "irc_invite", str(v, "nick")+" invited you to "+target, v)
 		}
-	case "irc:event:whois", "irc:event:ctcp", "irc:event:wallops", "irc:event:snotice", "irc:event:motd", "irc:event:list", "irc:event:ban-list", "irc:event:invite-list", "irc:event:except-list":
+	case "irc:event:whois":
+		if b := c.open(server, "@status"); b != nil && str(v, "nick") != "" {
+			c.queue(wireResponse("injected-whois", b.wire.ID, parseWhois(v), ""))
+		}
+	case "irc:event:ctcp", "irc:event:wallops", "irc:event:snotice", "irc:event:motd", "irc:event:list", "irc:event:ban-list", "irc:event:invite-list", "irc:event:except-list":
 		// Raw numerics already render WHOIS, lists and MOTD. These dedicated events
 		// carry the remaining traffic without duplicating the numeric replies.
 		if name == "irc:event:ctcp" || name == "irc:event:wallops" || name == "irc:event:snotice" {
@@ -664,6 +716,7 @@ func (c *Client) handle(name string, raw json.RawMessage) {
 				message = target + ": " + message
 			}
 			c.eventLine(b, "irc_error", message, v)
+			c.queue(wireResponse("injected-error", b.wire.ID, CommandError{Target: target, Message: message}, ""))
 		}
 	}
 }
@@ -770,18 +823,30 @@ func (c *Client) statusFromRaw(server string, v map[string]json.RawMessage) {
 	}
 	var params []string
 	json.Unmarshal(v["params"], &params)
+	if command == "372" {
+		// The original IRC line preserves padding even when parsed params do not.
+		if m, err := irc.Parse(str(v, "line")); err == nil && m.Command == command && len(m.Params) >= 2 {
+			params = m.Params
+		}
+		if len(params) != 0 {
+			if b := c.open(server, "@status"); b != nil {
+				c.eventLine(b, "irc_372", strings.TrimPrefix(params[len(params)-1], "- "), v)
+			}
+		}
+		return
+	}
 	if numeric && len(params) > 1 {
 		params = params[1:] // the first parameter is our own nickname
 	}
 	text := strings.TrimSpace(strings.Join(params, " "))
-	if command == "372" || command == "375" {
+	if command == "375" {
 		text = strings.TrimPrefix(text, "- ")
 	}
 	if text == "" {
 		return
 	}
 	switch command {
-	case "001", "002", "003", "004", "005", "372", "375", "376", "ERROR":
+	case "001", "002", "003", "004", "005", "375", "376", "ERROR":
 	default:
 		text = command + " " + text
 	}

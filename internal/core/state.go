@@ -112,6 +112,7 @@ type Entry struct {
 	Unread, Highlight bool
 	Kind              EventKind
 	Lock              otr.Lock // the padlock shown beside the nick
+	MOTD              bool     // preserve literal row boundaries and whitespace in server banners
 	// Live marks a line that just arrived (not replayed history). Its server
 	// timestamp may trail a read marker set from a skewed clock or a local echo,
 	// which must not turn a brand-new message into an already-read one.
@@ -540,6 +541,10 @@ func (s *State) Apply(m irc.Message) {
 		if len(m.Params) > 0 {
 			s.Buffer(m.Params[0]).Append("* " + m.Nick() + " " + m.Command + " " + strings.Join(m.Params, " "))
 		}
+		return
+	}
+	if m.Command == "372" && len(m.Params) >= 2 {
+		s.Buffer("Server").Add(Entry{Text: strings.TrimPrefix(m.Params[len(m.Params)-1], "- "), MOTD: true, Unread: true})
 		return
 	}
 	s.Buffer("Server").Append(m.Command + " " + strings.Join(m.Params, " "))

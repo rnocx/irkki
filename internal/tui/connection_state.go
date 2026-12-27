@@ -50,6 +50,7 @@ func (a *app) suspendConnectionBuffers(n *network) {
 	}
 	n.state.Roster = irc.NewRoster()
 	n.groups = map[string]relay.Group{}
+	n.parkedQueries = nil
 	n.metadata = map[string]relay.Buffer{}
 	n.ids = map[relay.ID]string{}
 	n.remote = map[string]relay.ID{}

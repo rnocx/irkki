@@ -300,7 +300,7 @@ func (n *Network) syncRead(b *core.Buffer) {
 				return
 			}
 			rs.Done(at, time.Now(), err)
-			if err != nil && core.IsWeeChatBackend(n.Profile.Backend) {
+			if err != nil && (core.IsWeeChatBackend(n.Profile.Backend) || core.IsInjectedBackend(n.Profile.Backend)) {
 				n.Notice("Server", "Read marker for "+name+" was not synchronized: "+err.Error())
 			}
 			if err == nil {

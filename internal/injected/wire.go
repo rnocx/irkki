@@ -69,8 +69,8 @@ func text(raw json.RawMessage) string {
 }
 
 type namedEntry struct {
-	name  string
-	topic *string
+	fields map[string]json.RawMessage
+	name   string
 }
 
 // namedList reads a list of channels given as names, as objects carrying a
@@ -86,12 +86,10 @@ func namedList(raw json.RawMessage) (entries []namedEntry, ok bool) {
 			var entry namedEntry
 			var object map[string]json.RawMessage
 			if json.Unmarshal(item, &object) == nil && object != nil {
+				entry.fields = object
 				entry.name = scalar(object["name"])
 				if entry.name == "" {
 					entry.name = scalar(object["channel"])
-				}
-				if topic, found := topicText(object["topic"]); found {
-					entry.topic = &topic
 				}
 			} else {
 				entry.name = scalar(item)
@@ -108,7 +106,9 @@ func namedList(raw json.RawMessage) (entries []namedEntry, ok bool) {
 		return nil, false
 	}
 	for name := range object {
-		entries = append(entries, namedEntry{name: name})
+		var fields map[string]json.RawMessage
+		_ = json.Unmarshal(object[name], &fields)
+		entries = append(entries, namedEntry{name: name, fields: fields})
 	}
 	return entries, true
 }

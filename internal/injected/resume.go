@@ -18,7 +18,9 @@ const (
 	// SyncReconnecting means the live connection was lost and what was said
 	// since has not all been loaded.
 	SyncReconnecting = "reconnecting"
-	// SyncConnected means the connection is up with nothing missing.
+	SyncLoading      = "synchronizing"
+	SyncPartial      = "partial"
+	// SyncConnected means foreground synchronization completed.
 	SyncConnected = "connected"
 )
 
@@ -74,18 +76,36 @@ func (c *Client) setStream(up bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.streamDown = !up
+	c.streamLive.Store(up)
 	if !up {
 		c.queue(wireResponse("sync-state", 0, SyncState{State: SyncReconnecting}, ""))
 	}
 }
 
-// reportSynced tells the frontend nothing is missing, unless the stream has
-// dropped again meanwhile.
-func (c *Client) reportSynced() {
+func (s SyncState) Label() string {
+	switch s.State {
+	case SyncReconnecting:
+		return "Reconnecting"
+	case SyncLoading:
+		return "Synchronizing"
+	case SyncPartial:
+		return "Partially synchronized"
+	case SyncConnected:
+		return "Connected"
+	}
+	return ""
+}
+
+func (c *Client) reportSynced() { c.reportProgress(SyncConnected) }
+
+func (c *Client) reportProgress(state string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if !c.streamDown {
-		c.queue(wireResponse("sync-state", 0, SyncState{State: SyncConnected}, ""))
+		if state == SyncConnected {
+			c.lastSync.Store(time.Now().UnixMilli())
+		}
+		c.queue(wireResponse("sync-state", 0, SyncState{State: state}, ""))
 	}
 }
 

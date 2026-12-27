@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -72,7 +73,7 @@ func (n *Network) dialRelay(ctx context.Context, gen int, p core.Profile, passwo
 		n.failed(gen, &irc.AuthError{Reason: err.Error()})
 		return
 	}
-	cfg := relay.Config{OnDemand: core.IsWeeChatBackend(p.Backend), URL: p.Address, Password: password, TOTP: totp, AllowPlain: p.DisableTLS, TLS: tlsConfig, DialContext: dial}
+	cfg := relay.Config{InjectedCountUnmarked: p.InjectedCountUnmarked, OnDemand: core.IsWeeChatBackend(p.Backend), URL: p.Address, Password: password, TOTP: totp, AllowPlain: p.DisableTLS, TLS: tlsConfig, DialContext: dial}
 	client, err := backend.Connect(ctx, p.Backend, cfg)
 	if err != nil {
 		var auth *relay.AuthError
@@ -320,6 +321,10 @@ func (n *Network) relayEntry(b relay.Buffer, line relay.Line, live bool) core.En
 			}
 		}
 	}
+	motd := slices.Contains(line.Tags, "irc_372")
+	if motd {
+		text = line.Message
+	}
 	kind := core.KindFromTags(line.Tags)
 	if chat && !own && nick != "" && core.Mention(appearance.Plain(line.Message), nick) {
 		highlight = true
@@ -337,7 +342,7 @@ func (n *Network) relayEntry(b relay.Buffer, line relay.Line, live bool) core.En
 	if !live {
 		unread = (b.LastRead >= 0 && line.ID > b.LastRead || b.LastRead < 0 && b.FirstUnread != nil && *b.FirstUnread && !n.Profile.WeeChat.LocalReads) && !own && kind == core.EventNone
 	}
-	e := core.Entry{ID: "relay:" + b.ID.String() + ":" + line.ID.String(), Text: text, At: at.Local(), Unread: unread, Highlight: highlight, Kind: kind, Live: live}
+	e := core.Entry{ID: "relay:" + b.ID.String() + ":" + line.ID.String(), Text: text, MOTD: motd, At: at.Local(), Unread: unread, Highlight: highlight, Kind: kind, Live: live}
 	if core.IsWeeChatBackend(n.Profile.Backend) {
 		e.SuppressAlert = !live || n.Profile.WeeChat.Silences(line)
 	}
@@ -512,6 +517,43 @@ func (n *Network) relayResponse(r relay.Response) {
 		return
 	}
 	switch r.Type {
+	case "injected-whois", "injected-error":
+		bd := rs.bindings[r.BufferID]
+		if bd == nil || !core.IsInjectedBackend(n.Profile.Backend) {
+			return
+		}
+		g := bd.net
+		if r.Type == "injected-whois" {
+			var who injected.Whois
+			if json.Unmarshal(r.Body, &who) == nil {
+				g.State.Roster.RememberWhois(who.Nick, who.Info)
+			}
+			return
+		}
+		var problem injected.CommandError
+		if json.Unmarshal(r.Body, &problem) != nil {
+			return
+		}
+		if problem.Target != "" {
+			if g.State.Roster.Same(g.JoinFocus, problem.Target) {
+				g.JoinFocus = ""
+			}
+			for _, buf := range g.State.Buffers {
+				if buf.Name != "Server" && g.State.Roster.Same(buf.Name, problem.Target) {
+					g.Notice(buf.Name, problem.Message)
+					break
+				}
+			}
+			g.Masks.FailFor(g.State.Roster, problem.Target, problem.Message)
+		}
+		if n.m.OnCommandError != nil {
+			n.m.OnCommandError(g, problem.Message)
+		}
+	case "injected-delay":
+		var msg string
+		if core.IsInjectedBackend(n.Profile.Backend) && json.Unmarshal(r.Body, &msg) == nil && n.m.OnCommandError != nil {
+			n.m.OnCommandError(n, msg)
+		}
 	case "sync-state":
 		var s injected.SyncState
 		if json.Unmarshal(r.Body, &s) == nil {
@@ -636,6 +678,9 @@ func (n *Network) relayResponse(r relay.Response) {
 			break
 		}
 		g := bd.net
+		if r.Event == "" || r.Event == "buffer_line_added" {
+			g.Masks.Relay(g.State.Roster, line, core.IsInjectedBackend(g.Profile.Backend))
+		}
 		if (r.Event == "" || r.Event == "buffer_line_added") && g.relayListLine(line) {
 			break
 		}
@@ -787,9 +832,9 @@ func (n *Network) relayLeft(b relay.Buffer) {
 // syncState says in the status of an account and its networks whether the
 // live connection is up and the gap behind it filled.
 func (n *Network) syncState(state string) {
-	word := "Connected"
-	if state == injected.SyncReconnecting {
-		word = "Reconnecting"
+	word := (injected.SyncState{State: state}).Label()
+	if word == "" {
+		return
 	}
 	n.Status = word + " · " + n.Label()
 	for _, c := range n.m.Children(n) {

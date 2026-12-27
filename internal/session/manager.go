@@ -70,7 +70,8 @@ type Manager struct {
 	// held, from any goroutine.
 	Notify func()
 	// OnOwnJoin runs, with the lock held, when we join a channel.
-	OnOwnJoin func(n *Network, channel string)
+	OnOwnJoin      func(n *Network, channel string)
+	OnCommandError func(*Network, string)
 	// JoinWait is how long ConfirmJoin waits for the channel. Zero means
 	// joinWait.
 	JoinWait time.Duration

@@ -161,6 +161,12 @@ Profiles saved by older versions for the browser-session transport are switched 
 
 API tokens need `read` access to connect. Add `send` for messages, joins, typing, and shared read markers, and `manage` to change networks. A read-only token can browse chat; reading in Irkki does not move the account's shared read markers.
 
+To check a token before saving, enter it and use **Login → Test connection** on desktop or **More… → Test Injected token** in the terminal. This checks the account over TLS without opening a stream or starting any IRC connections. Enter the token explicitly for this check, even if a password is saved.
+
+Open **Networks** on desktop or press **i** in the terminal's `/networks` list to see your account, plan, token name, permissions, expiry, stream status and last sync. Irkki flags tokens that expire within seven days. With a read-only token you can still use local commands. Submitting a chat message keeps the draft.
+
+By default, Irkki treats initial history as read when Injected has no read marker for that conversation. Enable **Count loaded history as unread** on the Login tab or **Unread history without a marker** in the terminal connection form to count those messages instead. Reconnect for the change to take effect. An existing shared marker takes precedence.
+
 ### Injected networks
 
 On a connected Injected account the desktop client manages the account's networks in the **Networks** tab of Connections. `/networks` opens it and reads the list again. The right-click menu of the account in the sidebar has **Add network…**, **Networks…** and **Refresh networks**; the menu of each network under it has **Edit network…**, **Remove network…** and the actions that fit its state: **Disconnect network** and **Reconnect network** when it is connected, **Disconnect network** while it is connecting, and **Connect network** otherwise. The TUI has the same operations under `/networks`.
@@ -173,13 +179,21 @@ In the TUI's `/networks` screen, `d` asks before deleting a network: `y` deletes
 
 Changes made elsewhere, such as on Injected's website, show up after **Refresh networks**, after a reconnect, when a connection event names a new network or server address, and otherwise within five minutes. A renamed network keeps its place, its buffers and its hidden, muted and other buffer settings.
 
-The desktop editor offers name, server, port, TLS, accepting an invalid certificate, nickname, username, real name, server password, SASL username and password, connect automatically, auto-join channels and perform commands. Only the fields you change are sent. Injected never returns passwords or perform commands: a field marked **set** keeps what is stored while you leave it blank, typing replaces it, and a checkbox removes the stored commands. Changing the server, port or TLS setting may clear stored secrets.
+Both network editors let you reclaim your configured nickname and adjust flood protection by setting a burst count and interval in milliseconds. These settings apply to the network on Injected. The API request limits still apply. Joining or leaving a channel changes its auto-join setting for all clients. Remove managed ZNC networks in Injected itself.
+
+Channel headers show modes and who set the topic and when, as available. Network details show the assigned nickname alongside the configured nickname when they differ, plus user modes, IRC operator status and channel count.
+
+Both editors offer name, server, port, TLS, accepting an invalid certificate, nickname, username, real name, server password, SASL username and password, automatic connection, auto-join channels and perform commands. Separate auto-join channels with commas or spaces. Enter one perform command per line. Leave passwords and commands blank to keep stored values, or select the removal checkbox to clear stored commands. Only changed fields are sent.
 
 Without the `manage` scope the list is read-only and the controls are disabled. Create a token with `manage` access and reconnect with it.
 
-Injected's API lists every nick you've ever exchanged messages with, but not which conversations you left open. On connect Irkki lists all of them, the ones read most recently first, up to 384 buffers in total; if there are more, the server buffer says how many are left out, and `/query nick` opens one. A private conversation you closed with `/close` stays closed until one of you writes again, you run `/query`, or Irkki restarts.
+Injected lists past conversations without reporting which tabs are open in the web client. Irkki loads up to 384 buffers, prioritising recently read conversations. The desktop lists historical conversations unless you closed them. The terminal keeps read history out of the sidebar and shows unread conversations unless you closed them in Irkki. A new message or `/query nick` reopens a conversation. You can also use `/query nick` for conversations beyond the buffer limit.
 
-Channel and server history load at connect. A private conversation's history loads when you open it, and otherwise in the background, one conversation at a time, pausing while anything else is waiting and leaving part of Injected's request limit unused. Injected doesn't say which private conversations have unread messages, only how far each was read, so their unread counts appear as their history arrives. **Load earlier messages** follows Injected's history cursor, up to Irkki's 1,000-line display limit. Requests are paced to Injected's limits, and rate-limit responses delay subsequent requests. Typing updates are throttled because they share the IRC send limit with messages.
+Channel and server history load at connect. A private conversation's history loads when you open it, and otherwise in the background, one conversation at a time, pausing while anything else is waiting and leaving part of Injected's request limit unused. Injected doesn't say which private conversations have unread messages, only how far each was read, so their unread counts appear as their history arrives. **Load earlier messages** follows Injected's history cursor, up to Irkki's 1,000-line display limit. After reconnecting, Irkki merges the latest history in chronological order and keeps the newest 1,000 lines. Identical history messages with different Injected IDs stay separate.
+
+**Synchronizing** means the live stream is open and foreground data is loading. **Partially synchronized** means some data could not be refreshed. Irkki retries temporary failures with increasing delays. Private history can continue loading in the background. If a read marker update fails temporarily, Irkki retries once with the same timestamp so later messages stay unread.
+
+A single Injected connection shares a rolling allowance of 120 requests and 30 IRC-producing requests per minute across all its networks. Typing updates yield to user activity. Irkki reports longer send delays and respects server rate limits. Other sessions using the same token also consume its allowance.
 
 Network edits preserve hidden passwords and perform commands unless you replace them. Changing the host or port, disabling TLS, or enabling invalid certificates causes Injected to discard stored secrets unless you supply them again. A network can be saved even when its initial connection fails; Irkki reports that distinction.
 

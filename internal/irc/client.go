@@ -36,7 +36,9 @@ func Parse(line string) (Message, error) {
 	if strings.HasPrefix(line, ":") {
 		m.Prefix, line, _ = strings.Cut(line[1:], " ")
 	}
-	line = strings.TrimSpace(line)
+	// Spaces inside the trailing parameter are part of the message, including
+	// background-coloured cells at the right edge of a banner.
+	line = strings.TrimLeft(strings.TrimRight(line, "\r\n"), " ")
 	if line == "" {
 		return m, errors.New("missing command")
 	}

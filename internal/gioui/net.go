@@ -32,6 +32,7 @@ func (a *App) newManager() {
 		}
 	})
 	m.OnAlert = a.onAlert
+	m.OnCommandError = func(n *session.Network, message string) { a.setFlash(n.Label() + " · " + message) }
 	m.OnOwnJoin = func(sn *session.Network, channel string) {
 		n := a.netOf(sn)
 		wasServer := a.sel.net == n && a.sel.name == "Server"

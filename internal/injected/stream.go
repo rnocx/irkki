@@ -171,6 +171,7 @@ func (c *Client) readStream(state *streamState) (received bool, err error) {
 	c.mu.Lock()
 	c.apiHydrating = true
 	c.streamDown = false
+	c.streamLive.Store(true)
 	c.mu.Unlock()
 	if !state.opened {
 		state.opened = true
@@ -311,7 +312,8 @@ func (c *Client) notice(server, text string) {
 
 // syncLoop loads the initial state, then fills the gap after each reconnect.
 func (c *Client) syncLoop(resync <-chan struct{}) {
-	c.hydrateAPI()
+	c.reportProgress(SyncLoading)
+	complete := c.hydrateAPI()
 	every := c.api.listEvery
 	if every <= 0 {
 		every = networkListEvery
@@ -324,6 +326,13 @@ func (c *Client) syncLoop(resync <-chan struct{}) {
 	}
 	var retry <-chan time.Time
 	wait := base
+	if complete {
+		c.reportSynced()
+	} else {
+		c.reportProgress(SyncPartial)
+		c.markGaps()
+		retry = time.After(wait)
+	}
 	fill := func() {
 		retry = nil
 		ok := c.resync()
@@ -334,6 +343,7 @@ func (c *Client) syncLoop(resync <-chan struct{}) {
 			wait = base
 			return
 		}
+		c.reportProgress(SyncPartial)
 		retry = time.After(wait)
 		wait = min(2*wait, fillRetryMax)
 	}
@@ -346,6 +356,7 @@ func (c *Client) syncLoop(resync <-chan struct{}) {
 		case <-c.done:
 			return
 		case <-resync:
+			c.reportProgress(SyncLoading)
 			c.mu.Lock()
 			c.apiHydrating = true
 			c.mu.Unlock()
@@ -433,7 +444,9 @@ func (c *Client) resyncNetwork(network Network) bool {
 	c.handle("irc:event:connection-state", mustJSON(map[string]any{"serverId": server, "status": network.State.Status, "nickname": network.State.Nickname}))
 	c.mu.Unlock()
 	c.registerNetwork(network)
-	c.apiReadState(server)
+	if !c.apiReadState(server) {
+		failed.Store(true)
+	}
 
 	base := "/api/v1/networks/" + url.PathEscape(server)
 	var channels struct {
@@ -449,11 +462,7 @@ func (c *Client) resyncNetwork(network Network) bool {
 	current := map[string]bool{}
 	for _, channel := range joined {
 		current[fold(channel.name)] = true
-		topic := ""
-		if channel.topic != nil {
-			topic = *channel.topic
-		}
-		c.apiOpen(server, channel.name, topic)
+		c.apiOpen(server, channel)
 	}
 
 	var buffers struct {
@@ -512,12 +521,16 @@ func (c *Client) resyncNetwork(network Network) bool {
 		}
 	})
 	c.enqueueHistory(lazy...)
-	forEachParallel(c.ctx, apiHydrationWorkers, joined, func(channel namedEntry) { c.apiMembers(server, channel.name) })
+	forEachParallel(c.ctx, apiHydrationWorkers, joined, func(channel namedEntry) {
+		if retryable(c.apiMembers(server, channel.name)) {
+			failed.Store(true)
+		}
+	})
 	return !failed.Load()
 }
 
-// backfillPages bounds how far back a reconnect reads in one buffer.
-const backfillPages = 5
+// Allow short pages, but bound work if the service never ends a cursor chain.
+const backfillPages = 20
 
 // backfill merges the history written since the newest line we hold.
 func (c *Client) backfill(id relay.ID, since int64, quiet bool) error {
@@ -530,7 +543,10 @@ func (c *Client) backfill(id relay.ID, since int64, quiet bool) error {
 	server, target := b.server, b.target
 	c.mu.Unlock()
 	cursor, limit := "", 100
-	for range backfillPages {
+	loaded := 0
+	var pages [][]map[string]json.RawMessage
+	visited := map[string]bool{}
+	for page := 0; page < backfillPages; page++ {
 		messages, next, err := c.fetchHistory(server, target, limit, cursor)
 		if err != nil {
 			if c.ctx.Err() == nil {
@@ -542,28 +558,20 @@ func (c *Client) backfill(id relay.ID, since int64, quiet bool) error {
 			}
 			return err
 		}
-		var oldest int64
-		c.mu.Lock()
-		if c.buffers[id] != b {
-			c.mu.Unlock()
-			return nil
-		}
-		for _, message := range messages {
-			at := number(message, "timestamp")
-			if oldest == 0 || at < oldest {
-				oldest = at
-			}
-			// Joins and the like that arrived live are worded differently here.
-			if since > 0 && at <= since && !messageKind(str(message, "type")) {
-				continue
-			}
-			c.line(b, message, true)
-		}
-		c.sortLines(b)
-		c.mu.Unlock()
-		if since == 0 || oldest <= since || next == "" {
+		pages = append(pages, messages)
+		loaded += len(messages)
+		// History is oldest first within each page. Avoid exposing a partial
+		// window if a later request fails or the user closes the buffer.
+		if since == 0 || next == "" || len(messages) > 0 && number(messages[0], "timestamp") <= since {
 			break
 		}
+		if visited[next] || (page+1 == backfillPages && loaded < historyLimit) {
+			return errors.New("Injected history gap could not be filled within the page limit")
+		}
+		if loaded >= historyLimit {
+			break
+		}
+		visited[next] = true
 		cursor, limit = next, 500
 	}
 	c.mu.Lock()
@@ -571,6 +579,16 @@ func (c *Client) backfill(id relay.ID, since int64, quiet bool) error {
 	if c.buffers[id] != b {
 		return nil
 	}
+	// Merge oldest page first so even tied timestamps retain server order.
+	for i := len(pages) - 1; i >= 0; i-- {
+		for _, message := range pages[i] {
+			if since > 0 && number(message, "timestamp") <= since && !messageKind(str(message, "type")) {
+				continue
+			}
+			c.line(b, message, true)
+		}
+	}
+	c.sortLines(b)
 	c.hotlist()
 	c.queue(wireResponse("buffer", id, c.snapshot(b), ""))
 	return nil
@@ -603,6 +621,7 @@ func (c *Client) sortLines(b *buffer) {
 		bt, _ := time.Parse(time.RFC3339Nano, b.Date)
 		return at.Compare(bt)
 	})
+	b.trimHistory()
 }
 
 // removeNetwork drops a network and its buffers. The caller holds c.mu.

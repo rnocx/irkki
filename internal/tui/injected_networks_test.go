@@ -80,6 +80,7 @@ type keyedRelay struct {
 	dialogRelay
 	mu    *sync.Mutex
 	calls *[]string
+	saved chan injected.Network
 }
 
 func (r keyedRelay) log(call string) {
@@ -96,6 +97,9 @@ func (r keyedRelay) DeleteNetwork(_ context.Context, id string) error {
 	return nil
 }
 func (r keyedRelay) SaveNetwork(_ context.Context, n injected.Network) error {
+	if r.saved != nil {
+		r.saved <- n
+	}
 	r.log("save " + n.ID)
 	return nil
 }
@@ -165,7 +169,8 @@ func TestInjectedDeleteConfirmsAndSaveRefreshes(t *testing.T) {
 	press := func(r rune) { key(tcell.KeyRune, r) }
 	confirming := func() bool { _, ok := a.ui.GetFocus().(*tview.Button); return ok }
 
-	n := &network{profile: core.Profile{ID: "i", Name: "Injected", Backend: "injected-api"}, state: core.NewState("me"), relay: keyedRelay{mu: &mu, calls: &calls}, ids: map[relay.ID]string{}}
+	saved := make(chan injected.Network, 1)
+	n := &network{profile: core.Profile{ID: "i", Name: "Injected", Backend: "injected-api"}, state: core.NewState("me"), relay: keyedRelay{mu: &mu, calls: &calls, saved: saved}, ids: map[relay.ID]string{}}
 	a.ui.QueueUpdateDraw(func() {
 		a.networks = append(a.networks, n)
 		a.selected = selection{n, "Server"}
@@ -201,8 +206,16 @@ func TestInjectedDeleteConfirmsAndSaveRefreshes(t *testing.T) {
 	})
 	reads = count("list")
 	a.ui.QueueUpdateDraw(func() {
+		form.GetFormItemByLabel("Real name ").(*tview.InputField).SetText("Alice")
+		form.GetFormItemByLabel("Auto-join ").(*tview.InputField).SetText("#one, #two")
+		form.GetFormItemByLabel("Perform ").(*tview.TextArea).SetText("MODE me +i", false)
+		form.GetFormItemByLabel("Accept invalid certificates ").(*tview.Checkbox).SetChecked(true)
 		button := form.GetButton(form.GetButtonIndex("Save"))
 		button.InputHandler()(tcell.NewEventKey(tcell.KeyEnter, 0, tcell.ModNone), func(tview.Primitive) {})
 	})
 	wait("the save and a fresh list", func() bool { return count("save 1") == 1 && count("list") > reads && listed() })
+	got := <-saved
+	if got.Realname != "Alice" || !got.AcceptInvalidCert || strings.Join(got.AutoJoinChannels, ",") != "#one,#two" || strings.Join(got.PerformCommands, "") != "MODE me +i" {
+		t.Fatal("terminal network fields were not saved")
+	}
 }

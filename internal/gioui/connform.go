@@ -65,6 +65,8 @@ func newProfileID() string {
 // connForm is the editor on the right of the Connections window: one set of
 // fields that is loaded from a profile and read back into one.
 type connForm struct {
+	countUnmarked                                  widget.Bool
+	testToken                                      widget.Clickable
 	kind                                           int // index into connKinds
 	kindChips                                      [5]widget.Clickable
 	name, server, port, nick, sasl, pass, channels widget.Editor
@@ -119,6 +121,7 @@ func (f *connForm) load(p core.Profile) {
 	f.tls.Value = !p.DisableTLS
 	f.remember.Value = p.RememberPassword
 	f.onStart.Value = p.ConnectOnStart
+	f.countUnmarked.Value = p.InjectedCountUnmarked
 	f.reconnect.Value = p.Reconnect
 	f.tr.load(p)
 }
@@ -143,6 +146,7 @@ func (f *connForm) signature() string {
 	flag(f.remember.Value)
 	flag(f.onStart.Value)
 	flag(f.reconnect.Value)
+	flag(f.countUnmarked.Value)
 	if f.remember.Value {
 		w(f.pass.Text())
 	}
@@ -189,6 +193,7 @@ func (f *connForm) build(base core.Profile, taken func(name string) bool) (core.
 	p.DisableTLS = !f.tls.Value
 	p.RememberPassword = f.remember.Value
 	p.ConnectOnStart = f.onStart.Value
+	p.InjectedCountUnmarked = core.IsInjectedBackend(k.backend) && f.countUnmarked.Value
 	p.Reconnect = f.reconnect.Value
 
 	switch {
@@ -345,6 +350,7 @@ func onlyEmpty(errs []formErr) bool {
 // copyEdited copies the fields the Connections window edits from src to dst,
 // leaving buffer state and anything else dst carries alone.
 func copyEdited(dst *core.Profile, src core.Profile) {
+	dst.InjectedCountUnmarked = src.InjectedCountUnmarked
 	dst.Name, dst.Address, dst.Nick, dst.SASLUser = src.Name, src.Address, src.Nick, src.SASLUser
 	dst.Channels = append([]string(nil), src.Channels...)
 	dst.DisableTLS, dst.RememberPassword, dst.Reconnect, dst.ConnectOnStart = src.DisableTLS, src.RememberPassword, src.Reconnect, src.ConnectOnStart

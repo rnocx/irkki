@@ -8,6 +8,7 @@ import (
 	"github.com/rnocx/irkki/internal/irc"
 	"github.com/rnocx/irkki/internal/otr"
 	"github.com/rnocx/irkki/internal/relay"
+	"slices"
 	"strings"
 	"time"
 )
@@ -536,6 +537,10 @@ func relayEntryWithHighlights(line relay.Line, live bool, nick string, words []s
 			}
 		}
 	}
+	motd := slices.Contains(line.Tags, "irc_372")
+	if motd {
+		text = line.Message
+	}
 	kind := core.KindFromTags(line.Tags)
 	// The relay flags mentions itself (highlight, notify_highlight); fall back to
 	// our own word match for chat lines in case it did not.
@@ -561,7 +566,7 @@ func relayEntryWithHighlights(line relay.Line, live bool, nick string, words []s
 		}
 	}
 	highlight = highlight && !own && kind == core.EventNone
-	return core.Entry{ID: "relay:" + line.ID.String(), Text: text, At: at, Unread: live && !own && kind == core.EventNone, Highlight: highlight, Kind: kind, Live: live}
+	return core.Entry{ID: "relay:" + line.ID.String(), Text: text, MOTD: motd, At: at, Unread: live && !own && kind == core.EventNone, Highlight: highlight, Kind: kind, Live: live}
 }
 
 func (a *app) historyShift(b *core.Buffer, anchor string) int {

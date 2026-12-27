@@ -823,8 +823,15 @@ func (a *App) loginItems(r connRow) []layout.Widget {
 		)
 	case f.kind == 4:
 		items = append(items,
-			a.note("Create an API token in your Injected account settings."),
+			a.note("Create a token in Injected Account settings. Read loads chat, send allows messages and shared read markers, and manage changes networks."),
 			a.lf("API token", "pass", a.field(&f.pass, hintIf(r.p.RememberPassword, hint, "required"))),
+			func(gtx layout.Context) layout.Dimensions {
+				if f.testToken.Clicked(gtx) {
+					a.checkInjectedToken(r)
+				}
+				return a.button(&f.testToken, "Test connection", false)(gtx)
+			},
+			a.check(&f.countUnmarked, "Count loaded history as unread when no read marker exists"),
 		)
 	case f.kind == 1 || f.kind == 2:
 		items = append(items,

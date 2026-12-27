@@ -331,6 +331,8 @@ func (a *App) runCommand(inv command.Invocation) {
 		a.do(n, func(c session.Client) error { return c.Nick(fields[0]) })
 	case "/whois":
 		a.do(n, func(c session.Client) error { return c.Whois(fields[0]) })
+	case "/masks":
+		a.openMasks(n, a.sel.name)
 	case "/list":
 		a.openBrowser(n, rest)
 	case "/topic":

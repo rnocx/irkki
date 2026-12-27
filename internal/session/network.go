@@ -35,7 +35,8 @@ type Client interface {
 // Network is one connection and everything shown for it. Every field is
 // guarded by the Manager lock.
 type Network struct {
-	m *Manager
+	Masks *core.MaskList
+	m     *Manager
 
 	ID      string
 	Profile core.Profile
@@ -145,6 +146,7 @@ func (m *Manager) Add(p core.Profile) *Network {
 // so a reconnect keeps what was on screen; the roster starts over.
 func (n *Network) reset(p core.Profile) {
 	n.List = nil
+	n.Masks = nil
 	n.Profile = p
 	if n.State == nil {
 		n.State = core.NewState(p.Nick)

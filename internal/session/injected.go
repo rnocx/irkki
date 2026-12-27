@@ -232,6 +232,12 @@ func (n *Network) SaveInjected(network injected.Network, done func(error)) {
 
 // RemoveInjected deletes a network from the account.
 func (n *Network) RemoveInjected(id string, done func(error)) {
+	if known, ok := n.InjectedNetwork(id); ok && known.Bouncer {
+		if done != nil {
+			done(injected.ErrManagedZNC)
+		}
+		return
+	}
 	name := n.injectedName(id)
 	n.manageInjected("remove network "+name, "Injected: removed network "+name, done, func(m injected.NetworkManager) error {
 		return m.DeleteNetwork(context.Background(), id)
@@ -348,6 +354,20 @@ func (n *Network) injectedResponse(r relay.Response) {
 		return
 	}
 	state := &rs.nets.list[listed].State
+	if update.Modes != nil {
+		state.Modes = *update.Modes
+	}
+	if update.IsOper != nil {
+		state.IsOper = *update.IsOper
+	}
+	if update.ChannelCount != nil {
+		state.ChannelCount = *update.ChannelCount
+	}
+	if update.Status == "disconnected" {
+		state.Modes = ""
+		state.IsOper = false
+		state.ChannelCount = 0
+	}
 	if update.Status != "" {
 		state.Status = update.Status
 	}
@@ -446,4 +466,30 @@ func (n *Network) ShowInjected(manager injected.NetworkManager, groups map[strin
 	if err == nil {
 		n.relayS.nets.list, n.relayS.nets.loaded = list, true
 	}
+}
+
+func (n *Network) InjectedAccount() string {
+	if rs := n.injectedState(); rs != nil {
+		if info, ok := rs.manager.(interface{ AccountSummary() string }); ok {
+			return info.AccountSummary()
+		}
+	}
+	return ""
+}
+
+func (n *Network) InjectedReadOnly() bool {
+	if rs := n.injectedState(); rs != nil {
+		gate, ok := rs.manager.(interface{ APIScopeAllowed(string) bool })
+		return ok && !gate.APIScopeAllowed("send")
+	}
+	return false
+}
+
+func (n *Network) InjectedChannelDetails(target string) string {
+	if c, ok := n.Client.(*relayClient); ok && n.injectedState() != nil {
+		if b, found := c.buffer(target); found {
+			return injected.ChannelDetails(b.Local)
+		}
+	}
+	return ""
 }

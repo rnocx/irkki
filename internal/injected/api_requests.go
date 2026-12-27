@@ -121,6 +121,7 @@ func (a *apiClient) waitBackground(ctx context.Context) error {
 // Reserve a slot only after waiting, so cancellation never leaves a hole in
 // the queue. The stream itself is long-lived and does not consume send slots.
 func (a *apiClient) wait(ctx context.Context, send bool) error {
+	announced := false
 	for {
 		a.mu.Lock()
 		deadline := a.cooldown
@@ -129,11 +130,15 @@ func (a *apiClient) wait(ctx context.Context, send bool) error {
 		// user's own messages behind a 429.
 		burst := a.paced && a.haveWindow && time.Now().Before(a.windowEnds) && a.remaining > apiBurstReserve
 		if a.paced {
+			deadline = later(deadline, a.requestTimes[a.requestIndex].Add(time.Minute))
 			if a.nextRequest.After(deadline) && !burst {
 				deadline = a.nextRequest
 			}
 			// Sends drain like a bucket: a few go out together, then one per
 			// interval. Injected queues them for IRC the same way.
+			if send {
+				deadline = later(deadline, a.sendTimes[a.sendIndex].Add(time.Minute))
+			}
 			if allowed := a.nextSend.Add(-(apiSendBurst - 1) * apiSendInterval); send && allowed.After(deadline) {
 				deadline = allowed
 			}
@@ -141,6 +146,8 @@ func (a *apiClient) wait(ctx context.Context, send bool) error {
 		delay := time.Until(deadline)
 		if delay <= 0 {
 			if a.paced {
+				a.requestTimes[a.requestIndex] = time.Now()
+				a.requestIndex = (a.requestIndex + 1) % len(a.requestTimes)
 				if !burst {
 					a.nextRequest = time.Now().Add(500 * time.Millisecond)
 				}
@@ -148,6 +155,8 @@ func (a *apiClient) wait(ctx context.Context, send bool) error {
 					a.remaining--
 				}
 				if send {
+					a.sendTimes[a.sendIndex] = time.Now()
+					a.sendIndex = (a.sendIndex + 1) % len(a.sendTimes)
 					a.nextSend = later(a.nextSend, time.Now()).Add(apiSendInterval)
 				}
 			}
@@ -155,6 +164,10 @@ func (a *apiClient) wait(ctx context.Context, send bool) error {
 			return ctx.Err()
 		}
 		a.mu.Unlock()
+		if send && !announced && delay >= 3*time.Second && a.delayed != nil {
+			announced = true
+			a.delayed(delay)
+		}
 		if err := waitAPI(ctx, delay); err != nil {
 			return err
 		}
@@ -199,8 +212,7 @@ func (a *apiClient) observeLimits(r *http.Response) {
 	}
 }
 
-// resetDelay reads X-RateLimit-Reset. The documentation does not give its
-// unit, so a value too large to be a delay is read as an epoch time, and the
+// X-RateLimit-Reset is in seconds. Also accept legacy epoch times. The
 // result is capped: a misread header must never stall the client for good.
 func resetDelay(h http.Header) time.Duration {
 	value, err := strconv.ParseFloat(h.Get("X-RateLimit-Reset"), 64)
@@ -383,10 +395,9 @@ func (c *Client) applyMemberModes(b *buffer, changes string, params []string) {
 	}
 }
 
-// apiSendInterval and apiSendBurst match how fast Injected hands messages to
-// IRC: about four at once, then one every 1.5 seconds.
+// Smooth bursts independently of the strict rolling limit of 30 sends/minute.
 const (
-	apiSendInterval = 1500 * time.Millisecond
+	apiSendInterval = 2 * time.Second
 	apiSendBurst    = 4
 )
 

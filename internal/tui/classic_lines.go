@@ -38,6 +38,9 @@ type lineParts struct {
 // lines are normalised to it in relayEntry. Reading it back here keeps the
 // stored entries unchanged.
 func splitEntry(e core.Entry) lineParts {
+	if e.MOTD {
+		return lineParts{Kind: linePlain, Marker: "--", Body: e.Text}
+	}
 	// WeeChat right-aligns prefixes with leading spaces (" *"), which relayEntry
 	// keeps; they carry no meaning here.
 	e.Text = strings.TrimLeft(e.Text, " ")

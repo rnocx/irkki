@@ -3,8 +3,9 @@ package tui
 import (
 	"errors"
 	"fmt"
-	"github.com/rnocx/irkki/internal/core"
 	"github.com/rivo/tview"
+	"github.com/rnocx/irkki/internal/core"
+	"github.com/rnocx/irkki/internal/injected"
 	"net"
 	"net/url"
 	"strings"
@@ -43,6 +44,7 @@ func (a *app) connectionDialog() {
 	reconnect := tview.NewCheckbox().SetLabel("Reconnect automatically ").SetChecked(true)
 	remember := tview.NewCheckbox().SetLabel("Save password in " + a.storeName() + " ")
 	refreshCredentialHint := func() {}
+	countUnmarked := tview.NewCheckbox().SetLabel("Unread history without a marker ")
 	var savedItem tview.FormItem
 	backend.SetSelectedFunc(func(_ string, index int) {
 		password.SetText("")
@@ -55,7 +57,7 @@ func (a *app) connectionDialog() {
 			form.AddFormItem(savedItem)
 			items := []tview.FormItem{name, address, nick, user, password, backend, tls, remember, reconnect}
 			if index == 3 {
-				items = []tview.FormItem{name, address, account, password, backend, tls, remember, reconnect}
+				items = []tview.FormItem{name, address, account, password, backend, tls, remember, reconnect, countUnmarked}
 			}
 			for _, item := range items {
 				form.AddFormItem(item)
@@ -83,6 +85,7 @@ func (a *app) connectionDialog() {
 			backend.SetCurrentOption(0)
 			tls.SetChecked(true)
 			remember.SetChecked(false)
+			countUnmarked.SetChecked(false)
 			reconnect.SetChecked(true)
 			refreshCredentialHint()
 			return
@@ -97,6 +100,7 @@ func (a *app) connectionDialog() {
 		password.SetText("")
 		tls.SetChecked(!p.DisableTLS)
 		remember.SetChecked(p.RememberPassword)
+		countUnmarked.SetChecked(p.InjectedCountUnmarked)
 		reconnect.SetChecked(p.Reconnect)
 		index := 0
 		if p.Backend == "weechat" {
@@ -176,6 +180,7 @@ func (a *app) connectionDialog() {
 			p.Bouncer = "soju"
 			p.NetworkID = ""
 		}
+		p.InjectedCountUnmarked = kind == "Injected" && countUnmarked.IsChecked()
 		if kind == "Injected" {
 			p.Backend = "injected-api"
 			p.AccountName = strings.TrimSpace(account.GetText())
@@ -420,12 +425,39 @@ func (a *app) connectionDialog() {
 		}()
 	}
 	form.AddButton("Delete profile", deleteProfile)
+	form.AddButton("Test Injected token", func() {
+		candidate := p
+		candidate.Address = strings.TrimSpace(address.GetText())
+		candidate.Backend = "injected-api"
+		candidate.DisableTLS = !tls.IsChecked()
+		token := password.GetText()
+		go func() {
+			summary, err := injected.CheckToken(candidate, token)
+			a.post(func() {
+				if password.GetText() != token || strings.TrimSpace(address.GetText()) != candidate.Address {
+					return
+				}
+				if err != nil {
+					a.message(err.Error())
+					return
+				}
+				a.message("Verified: " + summary)
+			})
+		}()
+	})
 	utilities := []*tview.Button{}
 	for form.GetButtonCount() > 0 {
 		utilities = append(utilities, form.GetButton(0))
 		form.RemoveButton(0)
 	}
 	form.SetItemPadding(0)
-	form.AddButton("Connect", func() { submit(true) }).AddButton("Save", func() { submit(false) }).AddButton("Cancel", a.dismiss).AddButton("More…", func() { a.connectionActions(form, utilities) })
+	form.AddButton("Connect", func() { submit(true) }).AddButton("Save", func() { submit(false) }).AddButton("Cancel", a.dismiss).AddButton("More…", func() {
+		index, _ := backend.GetCurrentOption()
+		if index == 3 {
+			a.connectionActions(form, utilities)
+		} else {
+			a.connectionActions(form, utilities[:len(utilities)-1])
+		}
+	})
 	a.modal("Connection (existing SSH settings are retained)", form)
 }

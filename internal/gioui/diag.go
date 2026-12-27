@@ -116,6 +116,9 @@ func userInfoText(n *network, nick string) string {
 		}
 		lines = append(lines, "Presence: "+online)
 	}
+	if info.Channels != "" {
+		lines = append(lines, "Channels: "+info.Channels)
+	}
 	if info.Server != "" {
 		lines = append(lines, "Server: "+info.Server)
 	}

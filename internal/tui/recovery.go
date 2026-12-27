@@ -15,6 +15,10 @@ func plainDraft(text string) bool {
 // Check before clearing the composer, recording input or invoking Lua filters.
 func (a *app) holdOfflineDraft(text string) bool {
 	s := a.selected
+	if a.injectedReadOnly() && plainDraft(text) {
+		a.message("Read-only token: send access required")
+		return true
+	}
 	if s.n == nil || isVirtual(s) || s.name == "Server" || !plainDraft(text) {
 		return false
 	}

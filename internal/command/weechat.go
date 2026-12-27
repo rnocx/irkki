@@ -49,7 +49,7 @@ func LocalWeeChatCommand(name string, terminal bool) bool {
 	switch name {
 	case "/clear":
 		return true
-	case "/join", "/part", "/query", "/msg", "/me", "/nick", "/whois", "/topic", "/list", "/op", "/deop", "/voice", "/devoice", "/kick", "/ban", "/unban", "/ctcp":
+	case "/masks", "/join", "/part", "/query", "/msg", "/me", "/nick", "/whois", "/topic", "/list", "/op", "/deop", "/voice", "/devoice", "/kick", "/ban", "/unban", "/ctcp":
 		return false
 	}
 	spec, ok := Lookup(name)

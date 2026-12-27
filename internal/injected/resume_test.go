@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -87,6 +88,8 @@ func (f *resumeFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, `{"networks":[{"id":"net","name":"Libera","state":{"status":"connected","nickname":"alice"}}]}`)
 	case "/api/v1/networks/net/channels":
 		io.WriteString(w, `{"channels":[{"name":"#go"}]}`)
+	case "/api/v1/networks/net/members":
+		io.WriteString(w, `{"members":[]}`)
 	case "/api/v1/networks/net/messages":
 		f.mu.Lock()
 		missed := f.missed
@@ -204,7 +207,7 @@ func TestAPIFailedGapFillIsRetried(t *testing.T) {
 	if transport.closed.Load() == 0 {
 		t.Error("idle connections were kept after the stream was lost")
 	}
-	eventually(t, "reconnecting", func() bool { return w.last() == SyncReconnecting })
+	eventually(t, "incomplete sync", func() bool { return w.last() == SyncPartial })
 	// A line that arrives while the gap is still open must not hide the gap.
 	f.say("after", 3000)
 	eventually(t, "the live line", func() bool { return w.read(func() bool { return w.lines["after"] }) })
@@ -306,4 +309,24 @@ func TestAPIPrivateGapIsRetried(t *testing.T) {
 	gap.Store(true)
 	f.drop()
 	eventually(t, "the private gap", func() bool { return w.read(func() bool { return w.lines["missed in private"] }) })
+}
+
+func TestInjectedRetryMissingReadStateAndMembers(t *testing.T) {
+	for _, endpoint := range []string{"read-state", "members"} {
+		t.Run(endpoint, func(t *testing.T) {
+			var fail atomic.Bool
+			f, w, _ := startResume(t, nil, func(rw http.ResponseWriter, r *http.Request) bool {
+				if strings.HasSuffix(r.URL.Path, "/"+endpoint) && fail.Load() {
+					http.Error(rw, "{}", 503)
+					return true
+				}
+				return false
+			})
+			fail.Store(true)
+			f.drop()
+			eventually(t, "partial sync", func() bool { return w.last() == SyncPartial })
+			fail.Store(false)
+			eventually(t, "recovered sync", func() bool { return w.last() == SyncConnected })
+		})
+	}
 }

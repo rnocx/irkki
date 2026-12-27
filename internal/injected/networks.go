@@ -76,10 +76,13 @@ type NetworkState struct {
 // responses. A "networks-changed" response has no body: the list should be read
 // again.
 type NetworkUpdate struct {
-	ID       string `json:"id"`
-	Status   string `json:"status,omitempty"`
-	Nickname string `json:"nickname,omitempty"`
-	Error    string `json:"error,omitempty"`
+	Modes        *string `json:"modes,omitempty"`
+	IsOper       *bool   `json:"isOper,omitempty"`
+	ChannelCount *int    `json:"channelCount,omitempty"`
+	ID           string  `json:"id"`
+	Status       string  `json:"status,omitempty"`
+	Nickname     string  `json:"nickname,omitempty"`
+	Error        string  `json:"error,omitempty"`
 }
 
 func networksChanged() relay.Response { return wireResponse("networks-changed", 0, nil, "") }
@@ -311,6 +314,13 @@ func (c *Client) DeleteNetwork(ctx context.Context, id string) error {
 	if strings.TrimSpace(id) == "" || strings.ContainsAny(id, "/?#\r\n\x00") {
 		return errors.New("Injected network has an invalid ID")
 	}
+	c.mu.Lock()
+	var stored Network
+	_ = json.Unmarshal(c.servers[id], &stored)
+	c.mu.Unlock()
+	if stored.Bouncer {
+		return ErrManagedZNC
+	}
 	if err := c.api.request(ctx, http.MethodDelete, "/api/v1/networks/"+url.PathEscape(id), nil, nil); err != nil {
 		return err
 	}
@@ -343,6 +353,8 @@ func (c *Client) networkAction(ctx context.Context, id, action string) error {
 }
 
 type apiClient struct {
+	account                         Account
+	countUnmarked                   bool
 	ctx                             context.Context
 	base                            string
 	token                           string
@@ -351,6 +363,12 @@ type apiClient struct {
 	paced                           bool
 	mu                              sync.Mutex
 	nextRequest, nextSend, cooldown time.Time
+	// One sliding window per API session, shared by every network.
+	requestTimes [120]time.Time
+	requestIndex int
+	sendTimes    [30]time.Time
+	sendIndex    int
+	delayed      func(time.Duration)
 	// The server's own count of requests left in the current window, from the
 	// X-RateLimit headers. Without it the client falls back to fixed spacing.
 	remaining  int
@@ -473,6 +491,12 @@ func responseError(response *http.Response) error {
 	_ = json.NewDecoder(io.LimitReader(response.Body, 64<<10)).Decode(&failure)
 	result := &apiError{status: response.StatusCode, code: failure.Code, retryAfter: retryDelay(response.Header)}
 	switch {
+	case failure.Code == "bouncer_enabled":
+		result.message = ErrManagedZNC.Error()
+	case failure.Code == "plan_limit":
+		result.message = "Your Injected plan has reached its network limit"
+	case failure.Code == "not_connected":
+		result.message = "Connect this network to IRC before sending (refused: not_connected)"
 	case failure.Code == "insufficient_scope":
 		result.message = "Injected API token needs the required scope for this action"
 	case response.StatusCode == http.StatusUnauthorized:

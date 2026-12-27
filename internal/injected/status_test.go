@@ -3,6 +3,7 @@ package injected
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"testing"
 
 	"github.com/rnocx/irkki/internal/relay"
@@ -70,5 +71,29 @@ func TestAPIServerNoticeGoesToStatusNotAServerNamedConversation(t *testing.T) {
 	c.handle("irc:event:notice", json.RawMessage(`{"serverId":"net","nick":"NickServ","ident":"NickServ","hostname":"services.libera.chat","target":"alice","text":"hello"}`))
 	if _, ok := c.keys["net\x00"+fold("NickServ")]; !ok {
 		t.Error("a notice from a user lost its conversation")
+	}
+}
+
+func TestServerArtPreservesMOTDRows(t *testing.T) {
+	c := statusClient()
+	b := c.open("net", "@status")
+	rows := []string{"   /\\   ", "\x0304,01   ", "", "", "  ███  ", "  ███  "}
+	for _, row := range rows {
+		c.handle("irc:event:raw", mustJSON(map[string]any{"serverId": "net", "timestamp": 1234, "command": "372", "params": []string{"alice", "trimmed"}, "line": ":irc.example 372 alice :- " + row + "\r\n"}))
+	}
+	got := statusLines(c)
+	if len(got) != len(rows) || len(b.wire.Lines) != len(rows) {
+		t.Fatalf("missing rows: %q", got)
+	}
+	for i, want := range rows {
+		if got[i] != want || b.wire.Lines[i].Message != want {
+			t.Fatalf("row %d: %q want %q", i, got[i], want)
+		}
+	}
+	var v map[string]json.RawMessage
+	json.Unmarshal([]byte(`{"id":123,"type":"motd","text":"-   banner  ","timestamp":5678}`), &v)
+	line, _ := c.line(b, v, true)
+	if line.Message != "  banner  " || !slices.Contains(line.Tags, "irc_372") {
+		t.Fatal(line)
 	}
 }

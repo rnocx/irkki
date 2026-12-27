@@ -68,6 +68,10 @@ func (a *App) noteOutages() {
 // when the text must stay in the input and not be sent.
 func (a *App) holdOnSubmit(text string) bool {
 	n, _ := a.currentBuffer()
+	if n != nil && n.InjectedReadOnly() && draftText(text) {
+		a.setFlash("Read-only token · send access required")
+		return true
+	}
 	if n == nil || a.sel.name == "Server" || !draftText(text) {
 		return false
 	}
@@ -87,7 +91,7 @@ func (a *App) holdOnSubmit(text string) bool {
 // sendReviewed sends the held draft after the user pressed Send in the bar.
 func (a *App) sendReviewed() {
 	n, _ := a.currentBuffer()
-	if n == nil || !n.connected() {
+	if n == nil || !n.connected() || n.InjectedReadOnly() {
 		return
 	}
 	text := a.input.Text()

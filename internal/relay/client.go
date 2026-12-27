@@ -152,6 +152,7 @@ type AuthError struct {
 func (e *AuthError) Error() string { return e.Reason }
 
 type Config struct {
+	InjectedCountUnmarked       bool
 	OnDemand                    bool
 	URL, Password, TOTP, Origin string
 	AllowPlain                  bool

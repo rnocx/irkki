@@ -44,6 +44,7 @@ func (n *Network) handleIRC(gen int, e irc.Event) {
 	if n.playbackDone(m) {
 		return
 	}
+	n.Masks.Accept(n.State.Roster, m)
 	if n.listMessage(m) {
 		return
 	}

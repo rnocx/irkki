@@ -19,6 +19,8 @@ type BufferSettings struct {
 	Quiet map[string]bool `toml:"quiet,omitempty" json:"Quiet,omitempty"`
 }
 type Profile struct {
+	InjectedCountUnmarked bool `toml:"injected_count_unmarked,omitempty" json:"InjectedCountUnmarked,omitempty"`
+
 	WeeChat          WeeChatPreferences        `toml:"weechat,omitempty" json:"WeeChat,omitzero"`
 	AccountName      string                    `toml:"account_name,omitempty" json:"AccountName,omitempty"`
 	NetworkSettings  map[string]BufferSettings `toml:"network_settings,omitempty" json:"NetworkSettings,omitempty"`

@@ -155,3 +155,29 @@ func (r *Roster) presenceMessage(m Message) {
 }
 
 func (c *Client) hasWHOX() bool { c.capMu.RLock(); defer c.capMu.RUnlock(); return c.whox }
+
+// RememberWhois updates the identity cache and any existing shared memberships.
+func (r *Roster) RememberWhois(nick string, info UserInfo) {
+	r.remember(nick, func(old *UserInfo) {
+		if info.User == "" {
+			info.User = old.User
+		}
+		if info.Host == "" {
+			info.Host = old.Host
+		}
+		if info.RealName == "" {
+			info.RealName = old.RealName
+		}
+		if info.Server == "" {
+			info.Server = old.Server
+		}
+		if !info.AccountKnown {
+			info.Account, info.AccountKnown = old.Account, old.AccountKnown
+		}
+		if !info.AwayKnown {
+			info.Away, info.AwayKnown, info.AwayMessage = old.Away, old.AwayKnown, old.AwayMessage
+		}
+		info.Secure = info.Secure || old.Secure
+		*old = info
+	})
+}

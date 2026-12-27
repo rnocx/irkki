@@ -62,7 +62,7 @@ func TestAPIRequestPacing(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		// Only the 500ms request spacing applies, not the 1.5s send interval.
+		// Only the 500ms request spacing applies, not the 2s send interval.
 		if time.Since(start) != 2*time.Second {
 			t.Fatalf("a burst of sends was held back until %v", time.Since(start))
 		}

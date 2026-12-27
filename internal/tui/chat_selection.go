@@ -36,6 +36,10 @@ func (a *app) updatePrompt() {
 		a.input.SetLabel("> ")
 		return
 	}
+	if a.injectedReadOnly() {
+		a.input.SetLabel("Read-only · commands ❯ ")
+		return
+	}
 	if s := a.selected; a.classic() && s.n != nil && s.name != "Server" {
 		if s.n.recovery.Active {
 			a.input.SetLabel("Draft only ❯ ")

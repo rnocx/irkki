@@ -52,10 +52,11 @@ func (a *App) injectedMenu(n *network) []menuItem {
 	for _, action := range session.NetworkActions(n.UpstreamState) {
 		items = append(items, menuItem{label: actionLabel(action) + " network", run: func() { a.controlInjected(root, id, action) }})
 	}
-	return append(items,
-		menuItem{label: "Edit network…", rule: true, run: func() { a.withInjected(root, id, func() { a.openInjectedEditor(root, id) }) }},
-		menuItem{label: "Remove network…", run: func() { a.withInjected(root, id, func() { a.confirmRemoveInjected(root, id) }) }},
-	)
+	items = append(items, menuItem{label: "Edit network…", rule: true, run: func() { a.withInjected(root, id, func() { a.openInjectedEditor(root, id) }) }})
+	if known, ok := root.InjectedNetwork(id); !ok || !known.Bouncer {
+		items = append(items, menuItem{label: "Remove network…", run: func() { a.withInjected(root, id, func() { a.confirmRemoveInjected(root, id) }) }})
+	}
+	return items
 }
 
 // actionLabel is the word for a network action on a button or in a menu.
@@ -138,15 +139,9 @@ func injectedAddress(n injected.Network, state injected.NetworkState) string {
 	} else {
 		text += " · no TLS"
 	}
-	nick := state.Nickname
-	if nick == "" {
-		nick = n.Nickname
-	}
-	if nick != "" {
-		text += " · " + nick
-	}
-	if n.Bouncer {
-		text += " · bouncer"
+	n.State = state
+	if details := n.Details(); details != "" {
+		text += " · " + details
 	}
 	return text
 }
@@ -166,6 +161,10 @@ func (a *App) injectedItems(r connRow) []layout.Widget {
 	if !online {
 		return append(items, a.note("Connect to this Injected account to list, add and change its networks."))
 	}
+	if info := r.n.InjectedAccount(); info != "" {
+		items = append(items, a.note(info))
+	}
+	items = append(items, a.note("Joining or leaving a channel changes auto-join on every Injected client."))
 	if !manage {
 		items = append(items, a.note(injectedScopeMsg))
 	}
@@ -242,7 +241,7 @@ func (a *App) injectedCard(root *network, n session.InjectedNetwork, manage bool
 			if edit.Clicked(gtx) {
 				a.openInjectedEditor(root, n.ID)
 			}
-			if remove.Clicked(gtx) {
+			if remove.Clicked(gtx) && !n.Bouncer {
 				a.confirmRemoveInjected(root, n.ID)
 			}
 		}
@@ -264,7 +263,7 @@ func (a *App) injectedCard(root *network, n session.InjectedNetwork, manage bool
 			add(clicks[action], actionLabel(action))
 		}
 		add(edit, "Edit…")
-		if manage {
+		if manage && !n.Bouncer {
 			buttons = append(buttons, a.dangerButton(remove, "Remove…", false))
 		} else {
 			buttons = append(buttons, a.inactive("Remove…"))
@@ -283,6 +282,9 @@ func (a *App) injectedCard(root *network, n session.InjectedNetwork, manage bool
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions { return a.stateLabel(gtx, state, t, 12) }),
 			)
 		}}
+		if n.Bouncer {
+			rows = append(rows, a.note(injected.ErrManagedZNC.Error()))
+		}
 		if n.State.LastError != "" {
 			rows = append(rows, a.sans(12, a.col.ANSI[1], n.State.LastError).Layout)
 		}
@@ -338,25 +340,7 @@ func (f injectedForm) build(old injected.Network) (injected.Network, string) {
 	case strings.ContainsAny(n.Nickname, " :"):
 		return n, "A nickname cannot contain spaces or colons."
 	}
-	join := strings.FieldsFunc(f.autoJoin, func(r rune) bool { return r == ',' || r == ' ' || r == '\n' || r == '\t' })
-	// An empty list that was never set stays unset, so it is not sent.
-	if len(join) > 0 || old.AutoJoinChannels != nil {
-		n.AutoJoinChannels = append([]string{}, join...)
-	}
-	var commands []string
-	for _, line := range strings.Split(f.perform, "\n") {
-		if line = strings.TrimSpace(line); line != "" {
-			commands = append(commands, line)
-		}
-	}
-	switch {
-	case f.clearPerform:
-		n.PerformCommands = []string{}
-	case len(commands) > 0:
-		n.PerformCommands = commands
-	case len(old.PerformCommands) > 0:
-		n.PerformCommands = []string{}
-	}
+	n.SetStartup(f.autoJoin, f.perform, f.clearPerform)
 	return n, ""
 }
 
@@ -366,7 +350,7 @@ func (a *App) openInjectedEditor(root *network, id string) {
 		a.showNotice(injectedTitle, injectedScopeMsg)
 		return
 	}
-	old := injected.Network{SSL: true, AutoConnect: true}
+	old := injected.Network{SSL: true, AutoConnect: true, FloodProtection: injected.DefaultFlood()}
 	title, port := "Add network", ""
 	if id != "" {
 		found, ok := root.InjectedNetwork(id)
@@ -399,9 +383,13 @@ func (a *App) openInjectedEditor(root *network, id string) {
 	if old.PerformCommandCount > 0 && len(old.PerformCommands) == 0 {
 		performHint = plural(old.PerformCommandCount, "command", "commands") + " set · blank keeps them"
 	}
-	perform := textRow("Perform", performHint, false, strings.Join(old.PerformCommands, "\n"))
+	perform := textRow("Perform", performHint, false, "")
 	// Several lines: Enter starts a new one.
 	perform.ed.SingleLine, perform.ed.Submit = false, false
+	keep, flood := &widget.Bool{Value: old.KeepNick}, &widget.Bool{Value: old.FloodProtection.Enabled}
+	count, ms := old.FloodProtection.Fields()
+	burst := textRow("Burst count", "lines", false, count)
+	interval := textRow("Interval (ms)", "milliseconds", false, ms)
 	rows := []*dlgRow{name, host, portRow,
 		{label: "Security", check: tls, text: "Use TLS"},
 		{label: "", check: invalid, text: "Accept an invalid certificate"},
@@ -412,9 +400,10 @@ func (a *App) openInjectedEditor(root *network, id string) {
 	if old.PerformCommandCount > 0 {
 		rows = append(rows, &dlgRow{label: "", check: clearPerform, text: "Remove the stored perform commands"})
 	}
+	rows = append(rows, &dlgRow{label: "Advanced", check: keep, text: "Reclaim nickname when available"}, &dlgRow{check: flood, text: "Flood protection"}, burst, interval)
 	paras := []string{"Injected connects to this network for you. Changes apply to your account on " + root.Label() + "."}
 	if id != "" {
-		paras = append(paras, "Changing the server, port or TLS setting may clear the stored passwords and commands.")
+		paras = append(paras, injected.DestinationWarning)
 	}
 	d := &dialogState{title: title, rows: rows, width: 520, scrollRows: true, rowsMax: 400, paras: paras}
 	save := &dlgAction{label: "Save", primary: true}
@@ -428,6 +417,15 @@ func (a *App) openInjectedEditor(root *network, id string) {
 		if problem != "" {
 			d.err = problem
 			return
+		}
+		n.KeepNick = keep.Value
+		if flood.Value != old.FloodProtection.Enabled || text(burst) != count || text(interval) != ms {
+			settings, err := injected.ParseFlood(flood.Value, text(burst), text(interval))
+			if err != nil {
+				d.err = err.Error()
+				return
+			}
+			n.FloodProtection = settings
 		}
 		d.err, save.disabled, save.label = "", true, "Saving…"
 		root.SaveInjected(n, a.injectedDone(d, func() { save.disabled, save.label = false, "Save" }))
@@ -445,6 +443,10 @@ func (a *App) confirmRemoveInjected(root *network, id string) {
 	found, ok := root.InjectedNetwork(id)
 	if !ok {
 		a.showNotice(injectedTitle, "Injected no longer lists this network.")
+		return
+	}
+	if found.Bouncer {
+		a.showNotice(injectedTitle, injected.ErrManagedZNC.Error())
 		return
 	}
 	name := found.Name
@@ -478,4 +480,32 @@ func (a *App) injectedDone(d *dialogState, retry func()) func(error) {
 		}
 		done(err)
 	}
+}
+
+func (a *App) checkInjectedToken(r connRow) {
+	f := &a.connect.form
+	p := r.p
+	p.Backend = "injected-api"
+	p.Address = f.target()
+	p.DisableTLS = !f.tls.Value
+	if err := f.tr.apply(&p); err != nil {
+		a.showNotice("Injected connection", err.Error())
+		return
+	}
+	token := f.pass.Text()
+	id := a.connect.sel
+	a.setFlash("Checking Injected token…")
+	go func() {
+		summary, err := injected.CheckToken(p, token)
+		a.update(func() {
+			if !a.connect.open || a.connect.sel != id || f.kind != 4 || f.target() != p.Address || f.pass.Text() != token {
+				return
+			}
+			if err != nil {
+				a.showNotice("Injected connection", err.Error())
+				return
+			}
+			a.showNotice("Injected token verified", summary)
+		})
+	}()
 }

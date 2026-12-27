@@ -190,6 +190,9 @@ func (a *App) openBufferContext(n *network, name string) {
 		}},
 		menuItem{label: "Manage buffers…", run: func() { a.openBufferManager(n) }},
 	)
+	if isChannel(name) {
+		items = append(items, menuItem{label: "Channel management…", run: func() { a.openMasks(n, name) }})
+	}
 	closeLabel := "Close conversation"
 	if core.IsWeeChatBackend(n.Profile.Backend) {
 		closeLabel = "Close in Irkki"
