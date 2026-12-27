@@ -42,10 +42,7 @@ func scriptApp(t *testing.T, files map[string]string) (*App, *network, *fakeServ
 		}
 	}
 	srv := newFakeServer(t)
-	a, err := newApp()
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := testApp(t)
 	a.mgr.Lock()
 	a.startScriptsIn(dir)
 	a.mgr.Unlock()

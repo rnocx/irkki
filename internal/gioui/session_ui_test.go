@@ -14,10 +14,7 @@ import (
 
 func demoApp(t *testing.T) *App {
 	t.Helper()
-	a, err := newApp()
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := testApp(t)
 	// The demo profiles carry real addresses, so keep connect requests inert.
 	a.demo = true
 	a.loadDemo()
@@ -258,10 +255,7 @@ func TestConnectSavedUnlocksVaultFirst(t *testing.T) {
 
 func TestAlertsHonourModeFocusAndAway(t *testing.T) {
 	srv := newFakeServer(t)
-	a, err := newApp()
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := testApp(t)
 	type alert struct{ mode, title, body string }
 	var got []alert
 	a.notifier = func(mode, title, body string) { got = append(got, alert{mode, title, body}) }

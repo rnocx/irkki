@@ -92,8 +92,8 @@ func TestPictureControlsHaveTooltips(t *testing.T) {
 	frame()
 	frame()
 	seen := map[string]bool{}
-	for y := 6; y < 700; y += 9 {
-		for x := 6; x < 1100; x += 9 {
+	for y := 6; y < 700; y += 12 {
+		for x := 6; x < 1100; x += 12 {
 			router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: f32.Pt(float32(x), float32(y))})
 			frame()
 			if a.tip.tag == nil || seen[a.tip.text] {

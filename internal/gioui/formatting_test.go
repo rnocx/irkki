@@ -24,7 +24,7 @@ func TestHasFormatting(t *testing.T) {
 }
 
 func TestFormatPiecesStylesAndColours(t *testing.T) {
-	a, _ := newApp()
+	a := testApp(t)
 	base := a.col.Fg
 	ps := a.formatPieces("\x02bold\x02 \x0304red\x03 \x16rev\x16 \x0301,00bw\x0f end", base)
 	by := map[string]styledPiece{}
@@ -67,7 +67,7 @@ func TestSplitWordsKeepsTrailingSpaceAndChunks(t *testing.T) {
 	if len(got) != 3 || got[0] != "ab  " || got[1] != "cd " || got[2] != "e" {
 		t.Errorf("%q", got)
 	}
-	a, _ := newApp()
+	a := testApp(t)
 	long := ""
 	for i := 0; i < 60; i++ {
 		long += "x"

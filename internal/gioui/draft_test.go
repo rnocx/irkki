@@ -70,10 +70,7 @@ func TestSubmitWhileOfflineKeepsTheDraft(t *testing.T) {
 
 func TestReconnectedDraftNeedsReview(t *testing.T) {
 	srv := newFakeServer(t)
-	a, err := newApp()
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := testApp(t)
 	p := core.Profile{ID: "d1", Name: "Test", Address: srv.ln.Addr().String(), Nick: "tester", DisableTLS: true, Channels: []string{"#go"}}
 	a.mgr.Lock()
 	a.connectProfile(p, "")

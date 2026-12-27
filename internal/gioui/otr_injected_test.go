@@ -112,10 +112,7 @@ func TestOTRFromTheHeaderOnInjected(t *testing.T) {
 	alice, bob := newInjectedServer(t, "alice", "bob"), newInjectedServer(t, "bob", "alice")
 	alice.to, bob.to = bob, alice
 
-	a, err := newApp()
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := testApp(t)
 	t.Cleanup(a.saves.wait)
 	a.mgr.Lock()
 	for _, s := range []*injectedServer{alice, bob} {

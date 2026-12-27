@@ -14,10 +14,7 @@ import (
 
 func formApp(t *testing.T) *App {
 	t.Helper()
-	a, err := newApp()
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := testApp(t)
 	a.demo = true
 	a.mgr.Lock()
 	a.openConnect("")

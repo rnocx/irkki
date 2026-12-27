@@ -19,10 +19,7 @@ import (
 // text, and returns the path of the picture. It skips where there is no GPU.
 func fontFrame(t *testing.T, dir, name string, system, wide bool, extra []string) string {
 	t.Helper()
-	a, err := New(Options{Demo: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := demoNew(t)
 	if system {
 		a.useSystemFonts()
 	}

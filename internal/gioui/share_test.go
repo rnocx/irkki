@@ -22,10 +22,7 @@ func connectedApp(t *testing.T) (*App, *network, *fakeServer) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	srv := newFakeServer(t)
-	a, err := newApp()
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := testApp(t)
 	p := core.Profile{ID: "sh", Name: "Test", Address: srv.ln.Addr().String(), Nick: "tester", DisableTLS: true, Channels: []string{"#go"}}
 	a.mgr.Lock()
 	a.connectProfile(p, "")

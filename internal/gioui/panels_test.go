@@ -52,10 +52,7 @@ func TestPanelWidthsClampNarrowWindows(t *testing.T) {
 }
 
 func TestSavedPanelWidthsLoadAndSave(t *testing.T) {
-	a, err := newApp()
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := testApp(t)
 	a.applyConfig(core.Config{Theme: core.ThemeSettings{Name: "Irkki"}, Desktop: &core.DesktopSettings{SidebarWidth: 300, NicklistWidth: 20}})
 	if a.sideW != 300 || a.nickW != panelMin {
 		t.Errorf("loaded widths %v %v, want 300 and the %d minimum", a.sideW, a.nickW, panelMin)

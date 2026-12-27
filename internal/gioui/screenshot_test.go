@@ -49,10 +49,7 @@ func TestDesktopScreenshots(t *testing.T) {
 	t.Cleanup(func() { demoNow = oldNow })
 
 	for file, theme := range map[string]string{"desktop-modern.png": "", "desktop-light.png": "Catppuccin Latte"} {
-		a, err := New(Options{Demo: true})
-		if err != nil {
-			t.Fatal(err)
-		}
+		a := demoNew(t)
 		if theme != "" {
 			a.applyConfig(core.Config{Theme: core.ThemeSettings{Name: theme, ColorNicks: true, ShowTyping: true, CatchUp: true}})
 		}

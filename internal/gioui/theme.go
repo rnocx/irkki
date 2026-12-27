@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"hash/fnv"
 	"image/color"
+	"slices"
 	"strings"
+	"sync"
 
 	"gioui.org/font"
 	"gioui.org/font/gofont"
@@ -139,8 +141,17 @@ func (c colors) rank(slot int) color.NRGBA {
 	return c.ANSI[slot]
 }
 
-// bundledFaces loads the Go fonts and the bundled monospace fonts.
+// parsedFaces reads and parses the fonts on first use. A parsed face is safe to
+// share between shapers.
+var parsedFaces = sync.OnceValues(parseFaces)
+
+// bundledFaces returns the Go fonts and the bundled monospace fonts.
 func bundledFaces() ([]font.FontFace, error) {
+	faces, err := parsedFaces()
+	return slices.Clone(faces), err
+}
+
+func parseFaces() ([]font.FontFace, error) {
 	faces := gofont.Collection()
 	entries, err := fontFiles.ReadDir("fonts")
 	if err != nil {

@@ -11,10 +11,7 @@ import (
 
 func eventBuffer(t *testing.T) (*App, *network, *core.Buffer, *bufView) {
 	t.Helper()
-	a, err := newApp()
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := testApp(t)
 	sn := a.mgr.Add(core.Profile{ID: "e", Name: "E", Address: "x:1", Nick: "me"})
 	n := a.netOf(sn)
 	b := n.State.Buffer("#c")

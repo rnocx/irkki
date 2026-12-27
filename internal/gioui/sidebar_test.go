@@ -90,10 +90,7 @@ func TestCloseServerBufferUnlistsNetwork(t *testing.T) {
 }
 
 func TestEmptySidebarShowsHint(t *testing.T) {
-	a, err := newApp()
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := testApp(t)
 	a.mgr.Lock()
 	defer a.mgr.Unlock()
 	a.mgr.Add(profileFor("saved"))

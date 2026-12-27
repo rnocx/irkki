@@ -93,10 +93,7 @@ func TestWeeChatGetsTheCommandsIrkkiDoesNotHandle(t *testing.T) {
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
 
-	a, err := newApp()
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := testApp(t)
 	a.mgr.Lock()
 	a.connectProfile(core.Profile{ID: "w", Name: "Relay", Backend: "weechat", DisableTLS: true,
 		Address: "ws" + strings.TrimPrefix(server.URL, "http") + "/api"}, "secret")
@@ -158,10 +155,7 @@ func TestWeeChatGroupReconnectAndDisconnectActOnTheRelay(t *testing.T) {
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
 
-	a, err := newApp()
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := testApp(t)
 	a.mgr.Lock()
 	a.connectProfile(core.Profile{ID: "w", Name: "Relay", Backend: "weechat", DisableTLS: true,
 		Address: "ws" + strings.TrimPrefix(server.URL, "http") + "/api"}, "secret")

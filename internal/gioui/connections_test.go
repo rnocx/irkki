@@ -22,10 +22,7 @@ func clockApp(t *testing.T, profiles ...core.Profile) (*App, *time.Time) {
 	t.Helper()
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("HOME", t.TempDir())
-	a, err := newApp()
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := testApp(t)
 	a.mgr.Persist = true
 	if len(profiles) > 0 {
 		if err := core.SaveProfiles(profiles); err != nil {
@@ -671,7 +668,7 @@ func TestLockedVaultHoldsASavedPasswordUntilUnlocked(t *testing.T) {
 	a.mgr.Lock()
 	a.flushForm(true, nil)
 	a.mgr.Unlock()
-	waitFor(t, a, "the save", func() bool { a.saves.wait(); return a.connect.form.pass.Text() == "" })
+	waitFor(t, a, "the save", func() bool { return a.connect.form.pass.Text() == "" })
 	got := savedProfiles(t, a)[0]
 	if !got.RememberPassword {
 		t.Fatalf("saved: %+v", got)

@@ -48,10 +48,7 @@ func TestJoinShowsAHeldInjectedChannel(t *testing.T) {
 			reply(`{}`)
 		}
 	}))
-	a, err := newApp()
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := testApp(t)
 	p := core.Profile{ID: "i1", Name: "Injected", Backend: "injected-api", Address: strings.TrimPrefix(srv.URL, "http://"), DisableTLS: true, Nick: "me"}
 	p.SetBufferSettings("relay:id:1", core.BufferSettings{Closed: map[string]bool{"#blcknd": true}})
 	a.mgr.Lock()
