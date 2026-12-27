@@ -155,12 +155,22 @@ func (a *App) sidebarRows() []sbRow {
 	}
 	open := a.tabOpen()
 	for _, n := range a.sidebarNetworks() {
-		rows = append(rows, sbRow{net: n, key: "net:" + n.ID, header: true})
+		if !a.sidebarTabs && !a.flatNetworks && n.Parent != nil && a.netOf(n.Parent).collapsed {
+			continue
+		}
+		unread, hl := bufferCounts(n.State.Buffer("Server"))
+		if n.Muted("Server") {
+			unread = 0
+		}
+		rows = append(rows, sbRow{net: n, name: "Server", key: "net:" + n.ID, header: true, unread: unread, hl: hl})
 		if a.sidebarTabs && n != open || !a.sidebarTabs && n.collapsed {
 			continue
 		}
 		names := n.Buffers()
 		for i, name := range names {
+			if name == "Server" {
+				continue
+			}
 			b := n.State.Buffer(name)
 			unread, hl := bufferCounts(b)
 			if n.Muted(name) {
@@ -316,7 +326,7 @@ func (a *App) layoutSidebarRow(gtx layout.Context, r sbRow) layout.Dimensions {
 		selected = a.sel.net == nil && a.sel.name == windowPrefix+r.window
 	case r.mentions:
 		selected = a.sel.net == nil && !isPane(a.sel.name)
-	case !r.header:
+	default:
 		selected = a.sel.net == r.net && r.net.State.Roster.Same(r.name, a.sel.name)
 	}
 	if btn.Clicked(gtx) {
@@ -329,10 +339,6 @@ func (a *App) layoutSidebarRow(gtx layout.Context, r sbRow) layout.Dimensions {
 			a.selectBuffer(nil, windowPrefix+r.window)
 		case r.mentions:
 			a.selectBuffer(nil, "")
-		case r.header && a.sidebarTabs:
-			a.selectBuffer(r.net, "Server")
-		case r.header:
-			r.net.collapsed = !r.net.collapsed
 		default:
 			a.selectBuffer(r.net, r.name)
 		}
@@ -347,7 +353,7 @@ func (a *App) layoutSidebarRow(gtx layout.Context, r sbRow) layout.Dimensions {
 	draw := func(gtx layout.Context) layout.Dimensions {
 		return a.layoutSidebarRowBody(gtx, r, btn, selected)
 	}
-	if !r.header && !r.mentions && r.net != nil && r.name != "Server" {
+	if !r.header && !r.mentions && r.net != nil {
 		plain := draw
 		draw = func(gtx layout.Context) layout.Dimensions { return a.dragRow(gtx, r, plain) }
 	}
@@ -358,97 +364,122 @@ func (a *App) layoutSidebarRow(gtx layout.Context, r sbRow) layout.Dimensions {
 }
 
 func (a *App) layoutSidebarRowBody(gtx layout.Context, r sbRow, btn *widget.Clickable, selected bool) layout.Dimensions {
-	return btn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		pad := unit.Dp(10)
-		bold := r.unread > 0 || r.hl > 0
-		fg := a.col.Fg
-		if !selected && !bold && !r.header && !r.mentions {
-			fg = a.col.Secondary
-		}
-		row := func(gtx layout.Context) layout.Dimensions {
-			left := pad
-			switch {
-			case r.header && r.net.Parent != nil && !a.flatNetworks:
-				left = 22
-			case !r.header && !r.mentions && r.net.Parent != nil && !a.flatNetworks:
-				left = 34
-			case !r.header && !r.mentions:
-				left = 22
-			}
-			return layout.Inset{Left: left, Right: 8, Top: 5, Bottom: 5}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						if !r.header {
-							return layout.Dimensions{}
-						}
-						arrow := "▾"
-						if a.sidebarTabs && r.net != a.tabOpen() || !a.sidebarTabs && r.net.collapsed {
-							arrow = "▸"
-						}
-						return layout.Inset{Right: 6}.Layout(gtx, a.mono(12, a.col.Muted, arrow).Layout)
-					}),
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						if !r.header {
-							return layout.Dimensions{}
-						}
-						c := a.dotColor(r.net)
-						return layout.Inset{Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-							size := gtx.Dp(7)
-							fillRound(gtx, c, image.Pt(size, size), size/2)
-							return layout.Dimensions{Size: image.Pt(size, size)}
-						})
-					}),
-					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-						switch {
-						case r.catchup:
-							return oneLine(a.sans(14, fg, "Catch up")).Layout(gtx)
-						case r.saved:
-							return oneLine(a.sans(14, fg, "Saved")).Layout(gtx)
-						case r.window != "":
-							w := a.windowByKey(r.window)
-							if w == nil {
-								return layout.Dimensions{}
-							}
-							return oneLine(a.sans(14, fg, w.title+" · "+w.script)).Layout(gtx)
-						case r.mentions:
-							return oneLine(a.sans(14, fg, "Mentions")).Layout(gtx)
-						case r.header:
-							label := r.net.Label()
-							if r.net.Parent != nil {
-								label = strings.TrimPrefix(label, r.net.Parent.Label()+" / ")
-							}
-							return oneLine(a.bold(14, a.col.Fg, label)).Layout(gtx)
-						case bold:
-							return oneLine(a.bold(14, a.col.Fg, r.name)).Layout(gtx)
-						}
-						return oneLine(a.sans(14, fg, r.name)).Layout(gtx)
-					}),
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						if r.header || r.mentions || r.net == nil {
-							return layout.Dimensions{}
-						}
-						return a.listPadlock(gtx, r.net, r.name)
-					}),
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						switch {
-						case r.hl > 0:
-							return a.badge(gtx, r.hl, true)
-						case r.unread > 0 && !r.header:
-							return a.badge(gtx, r.unread, false)
-						}
-						return layout.Dimensions{}
-					}),
-				)
-			})
-		}
+	bold := r.unread > 0 || r.hl > 0
+	fg := a.col.Fg
+	if !selected && !bold && !r.header && !r.mentions {
+		fg = a.col.Secondary
+	}
+	content := func(gtx layout.Context) layout.Dimensions {
+		left := unit.Dp(10)
 		switch {
-		case selected:
-			return markedRow(gtx, a.col.Lit, a.col.LitFg, 8, row)
-		case btn.Hovered():
-			return background(gtx, a.col.Hover, 8, row)
+		case r.header:
+			left = 0
+		case !r.mentions && r.net.Parent != nil && !a.flatNetworks:
+			left = 34
+		case !r.mentions:
+			left = 22
 		}
-		return row(gtx)
-	})
+		return layout.Inset{Left: left, Right: 8, Top: 5, Bottom: 5}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					if !r.header {
+						return layout.Dimensions{}
+					}
+					c := a.dotColor(r.net)
+					return layout.Inset{Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+						size := gtx.Dp(7)
+						fillRound(gtx, c, image.Pt(size, size), size/2)
+						return layout.Dimensions{Size: image.Pt(size, size)}
+					})
+				}),
+				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+					switch {
+					case r.catchup:
+						return oneLine(a.sans(14, fg, "Catch up")).Layout(gtx)
+					case r.saved:
+						return oneLine(a.sans(14, fg, "Saved")).Layout(gtx)
+					case r.window != "":
+						w := a.windowByKey(r.window)
+						if w == nil {
+							return layout.Dimensions{}
+						}
+						return oneLine(a.sans(14, fg, w.title+" · "+w.script)).Layout(gtx)
+					case r.mentions:
+						return oneLine(a.sans(14, fg, "Mentions")).Layout(gtx)
+					case r.header:
+						label := r.net.Label()
+						if r.net.Parent != nil {
+							label = strings.TrimPrefix(label, r.net.Parent.Label()+" / ")
+						}
+						return oneLine(a.bold(14, a.col.Fg, label)).Layout(gtx)
+					case bold:
+						return oneLine(a.bold(14, a.col.Fg, r.name)).Layout(gtx)
+					}
+					return oneLine(a.sans(14, fg, r.name)).Layout(gtx)
+				}),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					if r.header || r.mentions || r.net == nil {
+						return layout.Dimensions{}
+					}
+					return a.listPadlock(gtx, r.net, r.name)
+				}),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					switch {
+					case r.hl > 0:
+						return a.badge(gtx, r.hl, true)
+					case r.unread > 0:
+						return a.badge(gtx, r.unread, false)
+					}
+					return layout.Dimensions{}
+				}),
+			)
+		})
+	}
+	row := func(gtx layout.Context) layout.Dimensions {
+		return btn.Layout(gtx, content)
+	}
+	hovered := btn.Hovered()
+	if r.header {
+		left := unit.Dp(10)
+		if r.net.Parent != nil && !a.flatNetworks {
+			left = 22
+		}
+		arrow := "▾"
+		if a.sidebarTabs && r.net != a.tabOpen() || !a.sidebarTabs && r.net.collapsed {
+			arrow = "▸"
+		}
+		chevron := layout.Inset{Left: left, Right: 6, Top: 5, Bottom: 5}
+		icon := func(gtx layout.Context) layout.Dimensions {
+			return chevron.Layout(gtx, a.mono(12, a.col.Muted, arrow).Layout)
+		}
+		// Tabs follow the selection. Only the tree has an independent fold control.
+		if a.sidebarTabs {
+			row = func(gtx layout.Context) layout.Dimensions {
+				return btn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return layout.Flex{Alignment: layout.Middle}.Layout(gtx, layout.Rigid(icon), layout.Flexed(1, content))
+				})
+			}
+		} else {
+			fold := a.click("fold:" + r.key)
+			if fold.Clicked(gtx) {
+				r.net.collapsed = !r.net.collapsed
+			}
+			hovered = hovered || fold.Hovered()
+			body := row
+			row = func(gtx layout.Context) layout.Dimensions {
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions { return fold.Layout(gtx, icon) }),
+					layout.Flexed(1, body))
+			}
+		}
+	}
+	switch {
+	case selected:
+		return markedRow(gtx, a.col.Lit, a.col.LitFg, 8, row)
+	case hovered:
+		return background(gtx, a.col.Hover, 8, row)
+	}
+	return row(gtx)
 }
 
 // ---- center ----------------------------------------------------------------

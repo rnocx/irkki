@@ -5,6 +5,8 @@ package gioui
 import (
 	"testing"
 
+	"gioui.org/io/pointer"
+
 	"github.com/rnocx/irkki/internal/core"
 )
 
@@ -121,6 +123,81 @@ func TestWindowTitle(t *testing.T) {
 	for _, c := range cases {
 		if got := windowTitle(c.m, c.u); got != c.want {
 			t.Errorf("%d/%d: %q want %q", c.m, c.u, got, c.want)
+		}
+	}
+}
+
+func TestSidebarNetworkIsServer(t *testing.T) {
+	a := demoApp(t)
+	a.mgr.Lock()
+	defer a.mgr.Unlock()
+	n := a.netOf(a.mgr.Network("demo-libera"))
+	b := n.State.Buffer("Server")
+	b.Unread, b.Highlights = 4, 2
+	for _, tabs := range []bool{false, true} {
+		a.sidebarTabs = tabs
+		n.collapsed = true
+		found := false
+		for _, row := range a.sidebarRows() {
+			if row.net == nil {
+				continue
+			}
+			if row.header != (row.name == "Server") {
+				t.Fatalf("unexpected server row %+v", row)
+			}
+			if row.net == n && row.header {
+				if found || row.unread != 4 || row.hl != 2 {
+					t.Fatalf("unexpected network row %+v", row)
+				}
+				found = true
+			}
+		}
+		if !found {
+			t.Fatal("missing server buffer")
+		}
+	}
+}
+
+func TestSidebarNetworkClickTargets(t *testing.T) {
+	r := newKeyRig(t)
+	a := r.a
+	a.mgr.Lock()
+	a.hideRows.mentions, a.hideRows.saved, a.hideRows.catchup, a.hideRows.scripts = true, true, true, true
+	n := a.netOf(a.mgr.Network("demo-libera"))
+	a.selectBuffer(n, "#irkki")
+	a.mgr.Unlock()
+	r.frames(3)
+	// With global rows hidden, Libera is directly below the Networks title.
+	r.click(19, 56, pointer.ButtonPrimary)
+	if !n.collapsed || a.sel != (selection{n, "#irkki"}) {
+		t.Fatalf("fold changed selection or failed: %+v collapsed=%v", a.sel, n.collapsed)
+	}
+	r.click(65, 56, pointer.ButtonPrimary)
+	if !n.collapsed || a.sel != (selection{n, "Server"}) {
+		t.Fatal("network name should open the server without expanding")
+	}
+	r.click(19, 56, pointer.ButtonPrimary)
+	if n.collapsed || a.sel != (selection{n, "Server"}) {
+		t.Fatal("expanding should preserve the server selection")
+	}
+}
+
+func TestSidebarNestedNetworkFolding(t *testing.T) {
+	a := demoApp(t)
+	a.mgr.Lock()
+	defer a.mgr.Unlock()
+	parent := a.netOf(a.mgr.Network("demo-soju"))
+	parent.collapsed = true
+	for _, flat := range []bool{false, true} {
+		a.flatNetworks = flat
+		visible := false
+		for _, row := range a.sidebarRows() {
+			if row.net != nil && row.net.Parent == parent.Network && row.header {
+				visible = true
+			}
+		}
+		if visible != flat {
+			t.Fatalf("flat=%v, child network visible=%v", flat, visible)
 		}
 	}
 }
