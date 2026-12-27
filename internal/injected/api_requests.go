@@ -111,8 +111,14 @@ func (a *apiClient) waitBackground(ctx context.Context) error {
 				return ctx.Err()
 			}
 		}
+		// Do not wake 20 times a second during a known cooldown. Poll
+		// short-lived foreground work more frequently than the rate window.
+		delay := max(50*time.Millisecond, a.nextBackground.Sub(now), a.cooldown.Sub(now))
+		if spent {
+			delay = max(delay, min(time.Second, a.windowEnds.Sub(now)))
+		}
 		a.mu.Unlock()
-		if err := waitAPI(ctx, 50*time.Millisecond); err != nil {
+		if err := waitAPI(ctx, delay); err != nil {
 			return err
 		}
 	}
@@ -123,6 +129,9 @@ func (a *apiClient) waitBackground(ctx context.Context) error {
 func (a *apiClient) wait(ctx context.Context, send bool) error {
 	announced := false
 	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		a.mu.Lock()
 		deadline := a.cooldown
 		// While the window has plenty left, reads go out back to back. The

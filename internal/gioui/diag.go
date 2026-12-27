@@ -32,6 +32,7 @@ func (a *App) snapshot(n *network) core.NetworkSnapshot {
 		snap.Transport = desc
 		snap.ApplyWeeChat(owner.Relay, n.State.Buffers, owner.WeeChatHistoryPending(), owner.Profile.WeeChat.LocalReads)
 	}
+	injected.ApplyDiagnostics(&snap, owner.Relay)
 	if len(n.demoPing) > 0 && n.IRC == nil {
 		// Demo mode and tests have no live client to measure.
 		snap.Samples = n.demoPing

@@ -241,3 +241,24 @@ func TestSourceOfCopiesStreams(t *testing.T) {
 	}
 	cleanup()
 }
+
+func TestStage5DesktopArt(t *testing.T) {
+	a := demoNew(t)
+	a.mgr.Lock()
+	defer a.mgr.Unlock()
+	n, _ := a.currentBuffer()
+	n.Profile.Backend = "injected-api"
+	a.reviewPaste("one\n\nthree")
+	d := a.dlg
+	action(t, d, "Send 2")
+	d.rows[0].check.Value = true
+	d.refresh()
+	action(t, d, "Send 3")
+	a.reviewPaste("ok\n" + strings.Repeat("x", 401))
+	d = a.dlg
+	d.rows[0].check.Value = true
+	d.refresh()
+	if !action(t, d, "Send").disabled || !strings.Contains(d.paras[1], "row 2") {
+		t.Fatal(d.paras)
+	}
+}

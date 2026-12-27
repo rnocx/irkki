@@ -415,6 +415,12 @@ func (a *app) relayEvent(n *network, r relay.Response) {
 		return
 	}
 	switch r.Type {
+	case "injected-expiry":
+		var msg string
+		if core.IsInjectedBackend(n.profile.Backend) && json.Unmarshal(r.Body, &msg) == nil {
+			n.state.Buffer("Server").Append(msg)
+			a.message(n.displayName() + " · " + msg)
+		}
 	case "injected-delay":
 		var msg string
 		if core.IsInjectedBackend(n.profile.Backend) && json.Unmarshal(r.Body, &msg) == nil {

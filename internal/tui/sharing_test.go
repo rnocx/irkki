@@ -1,10 +1,10 @@
 package tui
 
 import (
-	"github.com/rnocx/irkki/internal/command"
-	"github.com/rnocx/irkki/internal/core"
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
+	"github.com/rnocx/irkki/internal/command"
+	"github.com/rnocx/irkki/internal/core"
 	"strings"
 	"testing"
 )
@@ -248,5 +248,26 @@ func TestSharingSettingsRejectPlainHTTP(t *testing.T) {
 	pressButton(f, "Save")
 	if core.CurrentSharing().Jirafeau == "http://plain.example" {
 		t.Fatal("plain HTTP host was saved")
+	}
+}
+
+func TestStage5TerminalArt(t *testing.T) {
+	a, n := workflowFixture(t)
+	n.profile.Backend = "injected-api"
+	a.reviewPaste("one\n\nthree")
+	f := a.frontForm()
+	box := f.GetFormItemByLabel("IRC art · keep spacing and blank rows ").(*tview.Checkbox)
+	summary := f.GetFormItemByLabel("Review ").(*tview.TextView)
+	if !strings.Contains(summary.GetText(false), "2 messages") {
+		t.Fatal(summary.GetText(false))
+	}
+	box.SetChecked(true)
+	if !strings.Contains(summary.GetText(false), "3 messages") {
+		t.Fatal(summary.GetText(false))
+	}
+	f.GetFormItem(0).(*tview.TextArea).SetText("ok\n"+strings.Repeat("x", 401), false)
+	pressButton(f, "Send")
+	if !strings.Contains(summary.GetText(false), "row 2") || a.job != nil {
+		t.Fatal(summary.GetText(false))
 	}
 }

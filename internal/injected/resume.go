@@ -51,15 +51,26 @@ func (c *Client) watchWake(ctx context.Context, wake chan<- struct{}) {
 	if now == nil {
 		now = time.Now
 	}
+	expiry := millis(c.api.account.Token.ExpiresAt)
+	warned := 0
+	checkExpiry := func(at time.Time) {
+		if level, msg := expiryWarning(expiry, at); level > warned {
+			warned = level
+			c.queue(wireResponse("injected-expiry", 0, msg, ""))
+		}
+	}
+	last := now()
+	checkExpiry(last)
 	ticker := time.NewTicker(every)
 	defer ticker.Stop()
-	for last := now(); ; {
+	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
 		}
 		at := now()
+		checkExpiry(at)
 		if slept(last, at, every) {
 			select {
 			case wake <- struct{}{}:
@@ -78,6 +89,7 @@ func (c *Client) setStream(up bool) {
 	c.streamDown = !up
 	c.streamLive.Store(up)
 	if !up {
+		c.syncPhase.Store(SyncReconnecting)
 		c.queue(wireResponse("sync-state", 0, SyncState{State: SyncReconnecting}, ""))
 	}
 }
@@ -102,6 +114,7 @@ func (c *Client) reportProgress(state string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if !c.streamDown {
+		c.syncPhase.Store(state)
 		if state == SyncConnected {
 			c.lastSync.Store(time.Now().UnixMilli())
 		}

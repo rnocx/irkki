@@ -549,6 +549,14 @@ func (n *Network) relayResponse(r relay.Response) {
 		if n.m.OnCommandError != nil {
 			n.m.OnCommandError(g, problem.Message)
 		}
+	case "injected-expiry":
+		var msg string
+		if core.IsInjectedBackend(n.Profile.Backend) && json.Unmarshal(r.Body, &msg) == nil {
+			n.Notice("Server", msg)
+			if n.m.OnCommandError != nil {
+				n.m.OnCommandError(n, msg)
+			}
+		}
 	case "injected-delay":
 		var msg string
 		if core.IsInjectedBackend(n.Profile.Backend) && json.Unmarshal(r.Body, &msg) == nil && n.m.OnCommandError != nil {

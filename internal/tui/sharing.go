@@ -3,9 +3,10 @@ package tui
 import (
 	"context"
 	"fmt"
-	"github.com/rnocx/irkki/internal/core"
-	"github.com/rnocx/irkki/internal/share"
 	"github.com/rivo/tview"
+	"github.com/rnocx/irkki/internal/core"
+	"github.com/rnocx/irkki/internal/injected"
+	"github.com/rnocx/irkki/internal/share"
 	"os"
 	"slices"
 	"strings"
@@ -146,14 +147,22 @@ func (a *app) reviewPaste(text string) {
 	form.AddFormItem(preview)
 	summary := tview.NewTextView().SetWrap(true)
 	form.AddTextView("Destination ", pasteDestination(destination), 50, 2, false, false)
-	form.AddTextView("Review ", "", 50, 3, false, false)
+	form.AddTextView("Review ", "", 50, 4, false, false)
 	summary = form.GetFormItem(form.GetFormItemCount() - 1).(*tview.TextView)
+	isInjected := destination.n != nil && core.IsInjectedBackend(destination.n.profile.Backend)
+	art := false
+	prepare := func() ([]string, error) {
+		if art {
+			return injected.ArtMessages(preview.GetText())
+		}
+		return share.PasteMessages(preview.GetText(), pasteTarget(destination))
+	}
 	updateSummary := func() {
 		if strings.TrimSpace(preview.GetText()) == "" {
 			summary.SetText("Type or paste text above, then choose what to do with it")
 			return
 		}
-		messages, err := share.PasteMessages(preview.GetText(), pasteTarget(destination))
+		messages, err := prepare()
 		if err != nil {
 			summary.SetText(err.Error())
 			return
@@ -162,10 +171,19 @@ func (a *app) reviewPaste(text string) {
 		if share.TooLongToInline(preview.GetText()) {
 			note = share.LongPasteAdvice(preview.GetText()) + " Choose PrivateBin. " + note
 		}
+		if isInjected && len(messages) > 1 {
+			note = injected.PasteEstimate(len(messages), core.PasteSpacing) + " Slash-prefixed lines are literal text."
+			if share.TooLongToInline(preview.GetText()) {
+				note += " Consider PrivateBin."
+			}
+		}
 		if a.job != nil {
 			note += " Sending replaces the active transfer."
 		}
 		summary.SetText(note)
+	}
+	if isInjected {
+		form.AddCheckbox("IRC art · keep spacing and blank rows ", false, func(checked bool) { art = checked; updateSummary() })
 	}
 	preview.SetChangedFunc(updateSummary)
 	updateSummary()
@@ -174,13 +192,17 @@ func (a *app) reviewPaste(text string) {
 			summary.SetText("There is no text to send")
 			return
 		}
-		messages, err := share.PasteMessages(preview.GetText(), pasteTarget(destination))
+		messages, err := prepare()
 		if err != nil {
 			summary.SetText(err.Error())
 			return
 		}
 		if destination.n == nil || destination.n.generation != generation {
 			summary.SetText("Connection changed; review the paste again")
+			return
+		}
+		if gate, ok := destination.n.relay.(interface{ APIScopeAllowed(string) bool }); isInjected && ok && !gate.APIScopeAllowed("send") {
+			summary.SetText("Read-only token · send access required")
 			return
 		}
 		send, err := a.literalSender(destination)

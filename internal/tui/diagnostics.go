@@ -6,6 +6,7 @@ import (
 
 	"github.com/rivo/tview"
 	"github.com/rnocx/irkki/internal/core"
+	"github.com/rnocx/irkki/internal/injected"
 	"github.com/rnocx/irkki/internal/relay"
 )
 
@@ -22,6 +23,7 @@ func (n *network) diagnosticSnapshot() core.NetworkSnapshot {
 		snap.Transport = desc
 		snap.ApplyWeeChat(n.relay, n.state.Buffers, n.windows.Pending(), n.profile.WeeChat.LocalReads)
 	}
+	injected.ApplyDiagnostics(&snap, n.relay)
 	return snap
 }
 
@@ -90,7 +92,11 @@ func (a *app) diagnosticPage(selected *network, page int) {
 	case 3:
 		detail = snap.Report()
 	}
-	f.AddTextView("", detail, 0, 13, false, true)
+	height := 13
+	if len(snap.InjectedFields) > 0 && page == 0 {
+		height = 18
+	}
+	f.AddTextView("", detail, 0, height, false, true)
 	if page == 3 {
 		f.AddButton("Copy report", func() { a.copyTerminalText(detail, "Report copied") })
 	}

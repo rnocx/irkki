@@ -86,6 +86,7 @@ func (d *Diagnostics) Restored(count int) {
 }
 
 type NetworkSnapshot struct {
+	InjectedFields                                                         [][2]string // aggregate operational data only
 	RelaySync, RelayRead                                                   string
 	Server, Transport, Nick, Status, Duration, LastReply, History, Latency string
 	Channels, Reconnects                                                   int
@@ -202,7 +203,7 @@ func (s NetworkSnapshot) Fields() [][2]string {
 	if s.RelaySync != "" {
 		rows = append(rows, [2]string{"Relay sync", s.RelaySync}, [2]string{"Read marker", s.RelayRead})
 	}
-	return rows
+	return append(rows, s.InjectedFields...)
 }
 
 func (s NetworkSnapshot) Overview() string {
@@ -214,6 +215,9 @@ func (s NetworkSnapshot) Overview() string {
 }
 
 func (s NetworkSnapshot) PingSummary() string {
+	if len(s.InjectedFields) > 0 {
+		return "API latency measures time to response headers, excluding queue delays."
+	}
 	if len(s.Samples) == 0 {
 		return "No keepalive samples"
 	}
@@ -334,6 +338,9 @@ func (s NetworkSnapshot) Report() string {
 	report := fmt.Sprintf("Irkki network diagnostics\nServer: %s\nStatus: %s\nTransport: %s\nChannels: %d\nReconnects: %d\nLast reply: %s\nHistory: %s\nLatency: %s\n%s\nIRCv3: %s", server, s.Status, s.Transport, s.Channels, s.Reconnects, s.LastReply, s.History, s.Latency, s.PingSummary(), strings.Join(caps, " "))
 	if s.RelaySync != "" {
 		report += "\nRelay sync: " + s.RelaySync + "\nRead marker: " + s.RelayRead + "\nRelay features: " + strings.Join(s.RelayFeatures, ", ")
+	}
+	for _, f := range s.InjectedFields {
+		report += "\n" + f[0] + ": " + f[1]
 	}
 	return report
 }

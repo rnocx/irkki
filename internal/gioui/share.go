@@ -18,6 +18,7 @@ import (
 	"gioui.org/x/explorer"
 
 	"github.com/rnocx/irkki/internal/core"
+	"github.com/rnocx/irkki/internal/injected"
 	"github.com/rnocx/irkki/internal/share"
 )
 
@@ -44,7 +45,7 @@ func (a *App) here() (shareTarget, bool) {
 func (t shareTarget) label() string { return t.name + " on " + t.n.Label() }
 
 func (a *App) canPost(t shareTarget) bool {
-	return t.n != nil && t.n.Gen == t.gen && t.n.Ready && t.n.Client != nil && t.name != "Server" &&
+	return t.n != nil && t.n.Gen == t.gen && t.n.Ready && !t.n.InjectedReadOnly() && t.n.Client != nil && t.name != "Server" &&
 		(!isChannel(t.name) || t.n.State.Roster.Has(t.name))
 }
 
@@ -151,7 +152,7 @@ func (a *App) reviewPaste(raw string) {
 		a.showNotice("Empty paste", "There is no text to paste.")
 		return
 	}
-	lines := strings.Count(strings.TrimRight(text, "\n"), "\n") + 1
+	lines := strings.Count(strings.TrimSuffix(text, "\n"), "\n") + 1
 	messages, sendErr := share.PasteMessages(text, t.name)
 	d := &dialogState{title: "Review paste", width: 720,
 		preview: pastePreview(text),
@@ -192,6 +193,39 @@ func (a *App) reviewPaste(raw string) {
 	file := &dlgAction{label: "Upload as file…", run: func() { a.reviewUpload(share.Text("paste.txt", text), t) }}
 	cancel := &dlgAction{label: "Cancel", run: a.closeDialog}
 	d.actions = []*dlgAction{cancel, join, file, bin, send}
+	if t.n.InjectedGroup() || core.IsInjectedBackend(t.n.Profile.Backend) {
+		art := new(widget.Bool)
+		d.rows = []*dlgRow{{check: art, text: "IRC art · keep spaces and blank rows, never split a row"}}
+		normal, normalErr := messages, sendErr
+		previous := false
+		d.refresh = func() {
+			if art.Value != previous {
+				previous = art.Value
+				messages, sendErr = normal, normalErr
+				if art.Value {
+					messages, sendErr = injected.ArtMessages(text)
+				}
+			}
+			send.disabled = sendErr != nil || !a.canPost(t)
+			send.label = fmt.Sprintf("Send %d", len(messages))
+			d.paras[1] = advice
+			if art.Value {
+				d.paras[1] = "One message per row, 2 seconds apart."
+			}
+			if sendErr != nil {
+				d.paras[1] = sendErr.Error()
+				send.label = "Send"
+			} else if len(messages) > 1 {
+				d.paras[1] += " " + injected.PasteEstimate(len(messages), core.PasteSpacing)
+			} else {
+				send.label = "Send"
+			}
+			if t.n.InjectedReadOnly() {
+				d.paras[1] = "Read-only token · send access required."
+			}
+		}
+		d.refresh()
+	}
 	if share.TooLongToInline(text) {
 		// Lead with the recommended action.
 		send.primary, bin.primary = false, true

@@ -23,6 +23,7 @@ type Client struct {
 	stringTimes atomic.Bool
 	lastSync    atomic.Int64
 	streamLive  atomic.Bool
+	syncPhase   atomic.Value // string, last reported foreground state
 	accountName string
 	discovering map[string]bool
 	// generation counts changes to servers, so an older list is not applied

@@ -557,8 +557,8 @@ func (c *Client) apiSend(path string, body map[string]any) error {
 		}
 	}
 	if strings.HasSuffix(path, "/messages") {
-		if text, _ := body["text"].(string); text == "" || len(text) > 400 {
-			return errors.New("Injected messages may contain at most 400 UTF-8 bytes")
+		if text, _ := body["text"].(string); text == "" || len(text) > messageBytes {
+			return fmt.Errorf("Injected messages may contain at most %d UTF-8 bytes", messageBytes)
 		}
 	}
 	return c.api.request(c.ctx, http.MethodPost, path, body, nil)

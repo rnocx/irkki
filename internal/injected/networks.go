@@ -375,8 +375,11 @@ type apiClient struct {
 	windowEnds time.Time
 	haveWindow bool
 	// Requests under way, and when the next background one may start.
-	busy           int
-	nextBackground time.Time
+	busy, outstandingSends, sending int
+	lastLatency                     time.Duration
+	lastReply                       time.Time
+	lastStatus                      int
+	nextBackground                  time.Time
 	// Zero means the defaults for the event stream; tests shorten them.
 	retryBase, idle, listEvery time.Duration
 	// wakeEvery is how often the wall clock is checked for a suspend, and now
@@ -410,20 +413,37 @@ func (a *apiClient) request(ctx context.Context, method, path string, body any, 
 	if err := a.requireScope(method, path); err != nil {
 		return err
 	}
+	send := isIRCSend(method, path)
 	a.mu.Lock()
 	a.busy++
+	if send {
+		a.outstandingSends++
+	}
 	a.mu.Unlock()
 	defer func() {
 		a.mu.Lock()
 		a.busy--
+		if send {
+			a.outstandingSends--
+		}
 		a.mu.Unlock()
 	}()
 	// A 429 rejects the operation before it is queued, so retrying it is safe.
 	for attempt := 0; ; attempt++ {
-		if err := a.wait(ctx, isIRCSend(method, path)); err != nil {
+		if err := a.wait(ctx, send); err != nil {
 			return err
 		}
+		if send {
+			a.mu.Lock()
+			a.sending++
+			a.mu.Unlock()
+		}
 		err := a.requestOnce(ctx, method, path, body, result)
+		if send {
+			a.mu.Lock()
+			a.sending--
+			a.mu.Unlock()
+		}
 		var limited *apiError
 		if attempt > 0 || !errors.As(err, &limited) || limited.status != http.StatusTooManyRequests {
 			return err
@@ -455,11 +475,20 @@ func (a *apiClient) requestOnce(ctx context.Context, method, path string, body a
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	started := time.Now()
 	response, err := a.httpClient.Do(req)
 	if err != nil {
 		return fmt.Errorf("cannot reach Injected API; check endpoint, TLS and SSH settings: %w", withoutURL(err))
 	}
 	defer response.Body.Close()
+	received := time.Now()
+	a.mu.Lock()
+	if !received.Before(a.lastReply) {
+		a.lastReply = received
+		a.lastLatency = received.Sub(started)
+		a.lastStatus = response.StatusCode
+	}
+	a.mu.Unlock()
 	a.observeLimits(response)
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		return responseError(response)

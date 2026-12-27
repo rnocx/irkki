@@ -29,9 +29,10 @@ type lazyHistory struct {
 }
 
 type backgroundQueue struct {
-	mu      sync.Mutex
-	items   []lazyHistory
-	running bool
+	mu              sync.Mutex
+	items           []lazyHistory
+	running, active bool
+	retrying        int
 }
 
 func (c *Client) enqueueHistory(items ...lazyHistory) {
@@ -57,6 +58,15 @@ func (c *Client) enqueueHistory(items ...lazyHistory) {
 func (c *Client) runBackground() {
 	q := &c.background
 	for {
+		// Only this worker removes items. Stop before reserving another rate
+		// limit interval when the last conversation has finished.
+		q.mu.Lock()
+		if len(q.items) == 0 {
+			q.running = false
+			q.mu.Unlock()
+			return
+		}
+		q.mu.Unlock()
 		// Events are held while the initial state or a gap is loading; wait
 		// for that, which the user is looking at.
 		c.mu.Lock()
@@ -72,15 +82,14 @@ func (c *Client) runBackground() {
 			return
 		}
 		q.mu.Lock()
-		if len(q.items) == 0 {
-			q.running = false
-			q.mu.Unlock()
-			return
-		}
 		item := q.items[0]
 		q.items = q.items[1:]
+		q.active = true
 		q.mu.Unlock()
 		c.loadLazy(item)
+		q.mu.Lock()
+		q.active = false
+		q.mu.Unlock()
 	}
 }
 
@@ -166,7 +175,14 @@ func (c *Client) retryLazy(item lazyHistory) {
 		base = fillRetryBase
 	}
 	item.wait = max(base, min(2*item.wait, fillRetryMax))
+	q := &c.background
+	q.mu.Lock()
+	q.retrying++
+	q.mu.Unlock()
 	time.AfterFunc(item.wait, func() {
+		q.mu.Lock()
+		q.retrying--
+		q.mu.Unlock()
 		if c.ctx.Err() == nil {
 			c.enqueueHistory(item)
 		}

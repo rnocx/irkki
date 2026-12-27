@@ -167,6 +167,19 @@ Open **Networks** on desktop or press **i** in the terminal's `/networks` list t
 
 By default, Irkki treats initial history as read when Injected has no read marker for that conversation. Enable **Count loaded history as unread** on the Login tab or **Unread history without a marker** in the terminal connection form to count those messages instead. Reconnect for the change to take effect. An existing shared marker takes precedence.
 
+Irkki also warns you in the account's Server buffer when your token has a week left, when it has 24 hours left and when it expires. Each warning appears once per session. If you connect close to expiry, only the most urgent warning appears.
+
+### Injected diagnostics and pastes
+
+Open `/netstatus` on desktop or in the terminal. The desktop updates while the panel is open. In the terminal, choose **Refresh**. These measurements cover the whole Injected account. Opening the panel makes no API requests.
+
+- **Stream**, **Sync** and **Last sync** distinguish a live connection from completed foreground synchronization. **History** counts queued, active and retrying background history jobs.
+- **Last reply** and **Latency** show the latest HTTP response status and time to receive response headers. This excludes time waiting to send and does not measure IRC server ping.
+- **API slots** and **Send slots** count unused slots in Irkki's rolling minute. **API window** shows the remaining request estimate and reset countdown when Injected supplies both headers. **Retry in** appears during a cooldown.
+- **Send queue** counts IRC-producing requests waiting for capacity and requests in flight. Paste progress tracks the rows still to submit separately.
+
+For a banner, choose **IRC art** in paste review. Irkki keeps spacing and colours, sends an empty row as a single space and treats a final newline as a line ending. It checks all rows before sending. If a row exceeds 400 UTF-8 bytes or the paste exceeds 200 messages, shorten it or use a file. The receiving IRC network can impose smaller limits. Review shows the minimum duration at two seconds between messages. **Cancel remaining** on desktop or `/cancel` in the terminal stops subsequent rows. A request already handed to the connection can still complete.
+
 ### Injected networks
 
 On a connected Injected account the desktop client manages the account's networks in the **Networks** tab of Connections. `/networks` opens it and reads the list again. The right-click menu of the account in the sidebar has **Add network…**, **Networks…** and **Refresh networks**; the menu of each network under it has **Edit network…**, **Remove network…** and the actions that fit its state: **Disconnect network** and **Reconnect network** when it is connected, **Disconnect network** while it is connecting, and **Connect network** otherwise. The TUI has the same operations under `/networks`.
