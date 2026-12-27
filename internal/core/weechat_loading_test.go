@@ -36,12 +36,19 @@ func TestWeeChatMergedCache(t *testing.T) {
 	b.Add(Entry{Text: "peer"})
 	parts := []TranscriptPart{{"b", b}, {"a", a}}
 	view := c.Merge(a, parts)
+	if len(view.Entries) != 2 || view.Entries[0].Text != "before" || view.Entries[1].Text != "peer  [b]" {
+		t.Fatal(view.Entries)
+	}
 	if c.Merge(a, parts) != view {
 		t.Fatal("uncached view")
 	}
 	a.Entries[0].Text = "edited"
 	if c.Merge(a, parts) == view {
 		t.Fatal("edit missed")
+	}
+	switched := c.Merge(b, parts)
+	if switched.Entries[0].Text != "edited  [a]" || switched.Entries[1].Text != "peer" {
+		t.Fatal(switched.Entries)
 	}
 	if c.Merge(a, parts[:1]) != a {
 		t.Fatal("unmerge")

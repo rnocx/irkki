@@ -110,7 +110,7 @@ Open `/settings weechat` on a WeeChat connection in either client. Desktop users
 | --- | --- | --- |
 | Completion | Ask WeeChat for contextual suggestions | Keep completion entirely local |
 | Read state | Reconcile line IDs and hotlist totals. Clear WeeChat’s hotlist entry only after a full read | Keep read state local |
-| Merged buffers | Combine transcripts by WeeChat buffer number within one connection and label their sources | Show each transcript separately |
+| Merged buffers | Combine transcripts by WeeChat buffer number within one connection and label only messages from other buffers | Show each transcript separately |
 | Sidebar | Keep local order and visibility | Follow WeeChat order and hidden state independently |
 | Highlights | Add local keywords to WeeChat highlights and nickname matches | Skip extra keywords |
 | Alerts | Respect WeeChat buffer limits and muted lines | Use local alert rules alone |

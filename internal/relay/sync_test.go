@@ -135,6 +135,14 @@ func TestWeeChatInitialSync(t *testing.T) {
 						}
 					}
 					if v == "0.7.0" {
+						for _, event := range []string{"buffer_closed", "buffer_opened"} {
+							websocket.JSON.Send(ws, Response{Event: event, BufferID: 8, Type: "buffer", Body: json.RawMessage(`{"id":8}`)})
+							var layout request
+							if err := websocket.JSON.Receive(ws, &layout); err != nil || layout.ID != "layout" || layout.Request != "GET /api/buffers?lines=0&nicks=false&colors=ansi" {
+								t.Errorf("%s layout refresh: %v %v", event, layout, err)
+								return
+							}
+						}
 						websocket.JSON.Send(ws, Response{Event: "buffer_lines_filtered", BufferID: 7, Type: "buffer", Body: json.RawMessage(`{"id":7}`)})
 						var refresh request
 						if err := websocket.JSON.Receive(ws, &refresh); err != nil || refresh.ID != "filters:7" || refresh.Request != "GET /api/buffers/7?lines=-1000&colors=ansi" {

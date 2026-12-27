@@ -114,8 +114,8 @@ func MergeTranscript(base *Buffer, parts []TranscriptPart) *Buffer {
 	for _, part := range parts {
 		view.Dropped += part.Buffer.Dropped
 		for _, e := range part.Buffer.Entries {
-			e.Text += "  [" + part.Label + "]"
 			if part.Buffer != base {
+				e.Text += "  [" + part.Label + "]"
 				e.ID = "merged:" + part.Label + ":" + e.ID
 			}
 			view.Entries = append(view.Entries, e)

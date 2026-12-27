@@ -696,9 +696,10 @@ func (c *Client) Run(events chan<- Event) {
 				}
 			}
 		}
-		// Reordering a single buffer can renumber all its neighbours.
+		// Opening, closing or moving a buffer can renumber its neighbours.
+		// Stale numbers make unrelated chats appear merged.
 		switch response.Event {
-		case "buffer_moved", "buffer_merged", "buffer_unmerged":
+		case "buffer_opened", "buffer_closed", "buffer_moved", "buffer_merged", "buffer_unmerged":
 			if err := c.send(request{Request: "GET /api/buffers?lines=0&nicks=false&colors=ansi", ID: "layout"}); err != nil {
 				emit(Event{Err: err})
 				return
