@@ -107,6 +107,7 @@ func (a *App) applyJump(v *bufView, b *core.Buffer, idx []int) {
 		v.list.Position.BeforeEnd = true
 		v.list.ScrollToEnd = false
 		s := v.rowSelection()
+		s.clear()
 		s.anchor, s.head, s.active = key, key, true
 		return
 	}

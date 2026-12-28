@@ -6,6 +6,7 @@ import (
 	"image"
 	"io"
 	"strings"
+	"unicode/utf8"
 
 	"gioui.org/f32"
 	"gioui.org/io/clipboard"
@@ -20,24 +21,9 @@ import (
 	"github.com/rnocx/irkki/internal/core"
 )
 
-// Whole-line selection across rows.
-//
-// Every transcript row is its own widget.Selectable, which selects characters
-// inside one row and grabs the pointer as soon as a drag starts. Gio offers no
-// way to continue that drag into the next row, so characters stay a per-row
-// affair and lines get a second mechanism of their own:
-//
-//   - press anywhere on a row, time, nick or message, and drag,
-//   - or click one row and Shift+click another (anywhere in the row),
-//
-// select whole lines. A drag that starts on the message would otherwise be
-// taken over by that row's text widget, which only reaches its own characters
-// and so could never pick up the time and nick when dragged leftwards, so the
-// row handler claims the pointer once it has moved past rowDragSlop. A smaller
-// wobble is still a click, so links and preview chips keep it. Ctrl/Cmd+C then
-// copies them as "HH:MM:SS <nick> text" lines, and Escape or a plain click in a row clears them. The per-row link
-// chips and character selection keep working because the handler below only
-// observes the pointer (pointer.PassOp) and never takes it.
+// A drag spans the visible columns like a terminal, regardless of which
+// column it starts in. Shift-click retains explicit whole-line selection.
+// The row handler owns the gesture because each Gio label only sees its own text.
 
 // rowDragSlop is how far a press has to travel to count as a drag. It equals
 // Gio's own touch slop, and since this handler reads the events first, it
@@ -48,35 +34,38 @@ const rowDragSlop = unit.Dp(3)
 // survives new lines and history loading above the view.
 type rowSel struct {
 	anchor, head string
+	body         *bodySelection
 	active       bool
 	dragging     bool
-	bodyPress    bool        // the primary button went down on a message, not yet dragged
-	pressAt      f32.Point   // where it went down, in the pressed row
-	heights      map[int]int // visible index -> height, as drawn last frame
-	drawn        map[int]int // being filled in this frame
+	pressed      bool            // primary button down, not yet dragged
+	pressAt      f32.Point       // where it went down, in the pressed row
+	heights      map[int]rowSize // visible index -> height, as drawn last frame
+	drawn        map[int]rowSize // being filled in this frame
 }
 
 func (s *rowSel) clear() {
-	s.anchor, s.head, s.active, s.dragging, s.bodyPress = "", "", false, false, false
+	s.body = nil
+	s.anchor, s.head, s.active, s.dragging, s.pressed = "", "", false, false, false
 }
 
 // rowHook ties one drawn row to the selection of its buffer.
 type rowHook struct {
-	sel      *rowSel
-	index    int // position among the visible rows
-	key      string
-	selected bool
-	gutter   int // width in pixels of the time and nick columns
-	press    func(i int, shift bool, inGutter bool)
-	claim    func(i int) // a drag began on the message: turn it into a line selection
-	drag     func(i int, y float32)
-	release  func()
+	sel         *rowSel
+	index       int // position among the visible rows
+	key         string
+	selected    bool
+	first, last bool
+	gutter      int // width in pixels of the time and nick columns
+	press       func(i int, shift bool)
+	claim       func(i int) // claim a drag after it passes the click threshold
+	drag        func(i int, p f32.Point)
+	release     func()
 }
 
 // rowSelection returns the buffer's selection state.
 func (v *bufView) rowSelection() *rowSel {
 	if v.rows == nil {
-		v.rows = &rowSel{heights: map[int]int{}, drawn: map[int]int{}}
+		v.rows = &rowSel{heights: map[int]rowSize{}, drawn: map[int]rowSize{}}
 	}
 	return v.rows
 }
@@ -108,37 +97,45 @@ func (s *rowSel) bounds(keyAt func(int) string, stampOf func(int) int64, n int) 
 	return min(a, h), max(a, h), true
 }
 
+type rowSize struct {
+	before int // new-message marker or expanded event heading
+	height int // message alone
+}
+
 // rowAt maps a vertical offset from the top of row i to the row there, using
 // the heights drawn last frame. over reports how far the pointer is past the
 // known rows (negative above, positive below), so the caller can scroll.
-func (s *rowSel) rowAt(i int, y float32, n int) (row int, over float32) {
+func (s *rowSel) rowAt(i int, y float32, n int) (row int, local, over float32) {
 	row = i
-	h := func(r int) float32 { return float32(max(s.heights[r], 1)) }
-	if y < 0 {
-		for y < 0 {
-			if row == 0 {
-				return 0, y
+	for {
+		size := s.heights[row]
+		height := float32(max(size.height, 1))
+		switch {
+		case y < 0:
+			y += float32(size.before)
+			if y >= 0 {
+				return row, 0, 0
 			}
-			if _, known := s.heights[row-1]; !known {
-				return row, y
+			prev, known := s.heights[row-1]
+			if row == 0 || !known {
+				return row, 0, y
 			}
 			row--
-			y += h(row)
+			y += float32(prev.height)
+		case y >= height:
+			next, known := s.heights[row+1]
+			if row+1 >= n || !known {
+				return row, height, y - height
+			}
+			y -= height + float32(next.before)
+			if y < 0 {
+				return row, height, 0
+			}
+			row++
+		default:
+			return row, y, 0
 		}
-		return row, 0
 	}
-	y -= h(row)
-	for y >= 0 {
-		if row+1 >= n {
-			return row, y
-		}
-		if _, known := s.heights[row+1]; !known {
-			return row, y
-		}
-		row++
-		y -= h(row)
-	}
-	return row, 0
 }
 
 // rowHooks builds the hook factory for the rows of the buffer on screen.
@@ -153,33 +150,40 @@ func (a *App) rowHooks(v *bufView, b *core.Buffer, idx []int) func(i int) *rowHo
 	if s.active && !on {
 		s.clear() // the lines are gone (cleared buffer)
 	}
-	press := func(i int, shift, inGutter bool) {
+	press := func(i int, shift bool) {
 		k := keyAt(i)
-		switch {
-		case shift && s.anchor != "":
+		if shift && s.anchor != "" {
+			s.body = nil
+			s.pressed, s.dragging = false, false
 			s.head, s.active = k, true
-		case inGutter:
-			s.anchor, s.head, s.active, s.dragging = k, k, true, true
-		default:
-			s.clear()
-			s.bodyPress = true
-			s.anchor = k             // a later Shift+click extends from here
-			a.clearRowTextsExcept(k) // the pressed row's own selection is its business
+			a.clearRowTexts()
 			return
 		}
-		a.clearRowTexts()
+		s.clear()
+		s.pressed = true
+		s.anchor = k
+		a.clearRowTextsExcept(k)
 	}
 	claim := func(i int) {
 		k := keyAt(i)
-		s.anchor, s.head, s.active, s.dragging, s.bodyPress = k, k, true, true, false
+		s.anchor, s.head, s.active, s.dragging, s.pressed = k, k, true, true, false
+		s.body = &bodySelection{start: bodyPoint{point: s.pressAt, pending: true}}
 		a.clearRowTexts()
 	}
-	drag := func(i int, y float32) {
+	drag := func(i int, p f32.Point) {
 		if !s.dragging || i < 0 || i >= len(idx) {
 			return
 		}
-		row, over := s.rowAt(i, y, len(idx))
-		s.head = keyAt(row)
+		row, local, over := s.rowAt(i, p.Y, len(idx))
+		head := keyAt(row)
+		if s.body != nil {
+			s.body.reverse = row < i
+			point := f32.Pt(p.X, local)
+			if head != s.head || point != s.body.end.point {
+				s.body.end = bodyPoint{point: point, pending: true}
+			}
+		}
+		s.head = head
 		if over != 0 {
 			step := float32(0.4)
 			if over < 0 {
@@ -189,9 +193,10 @@ func (a *App) rowHooks(v *bufView, b *core.Buffer, idx []int) func(i int) *rowHo
 		}
 	}
 	return func(i int) *rowHook {
-		return &rowHook{sel: s, index: i, key: keyAt(i), selected: on && i >= lo && i <= hi,
+		return &rowHook{sel: s, index: i, key: keyAt(i),
+			selected: on && i >= lo && i <= hi, first: i == lo, last: i == hi,
 			press: press, claim: claim, drag: drag, release: func() {
-				s.dragging, s.bodyPress = false, false
+				s.dragging, s.pressed = false, false
 				// The row's text took the focus when it was pressed. Give it
 				// back to the message box so typing works; the selection
 				// stays (see selectable) and Ctrl/Cmd+C still copies it.
@@ -235,18 +240,22 @@ func (a *App) layoutRow(gtx layout.Context, hook *rowHook, w layout.Widget) layo
 		case pointer.Press:
 			if pe.Buttons.Contain(pointer.ButtonPrimary) {
 				hook.sel.pressAt = pe.Position
-				hook.press(hook.index, pe.Modifiers.Contain(key.ModShift), int(pe.Position.X) < hook.gutter)
+				hook.press(hook.index, pe.Modifiers.Contain(key.ModShift))
 			}
 		case pointer.Drag:
 			moved := pe.Position.Sub(hook.sel.pressAt)
 			slop := float32(gtx.Dp(rowDragSlop))
-			if hook.sel.bodyPress && pe.Source == pointer.Mouse && moved.X*moved.X+moved.Y*moved.Y > slop*slop {
+			if hook.sel.pressed && pe.Source == pointer.Mouse && moved.X*moved.X+moved.Y*moved.Y > slop*slop {
 				hook.claim(hook.index)
 				gtx.Execute(pointer.GrabCmd{Tag: tag, ID: pe.PointerID})
 			}
-			hook.drag(hook.index, pe.Position.Y)
+			hook.drag(hook.index, pe.Position)
 			gtx.Execute(op.InvalidateCmd{})
 		case pointer.Release, pointer.Cancel:
+			if pe.Kind == pointer.Release && hook.sel.dragging {
+				hook.drag(hook.index, pe.Position)
+				gtx.Execute(op.InvalidateCmd{})
+			}
 			hook.release()
 		}
 	}
@@ -254,9 +263,9 @@ func (a *App) layoutRow(gtx layout.Context, hook *rowHook, w layout.Widget) layo
 	macro := op.Record(gtx.Ops)
 	dims := w(gtx)
 	call := macro.Stop()
-	hook.sel.drawn[hook.index] = dims.Size.Y
+	hook.sel.drawn[hook.index] = rowSize{height: dims.Size.Y}
 
-	if hook.selected {
+	if hook.selected && hook.sel.active && hook.sel.body == nil {
 		fill(gtx, a.col.Selection, dims.Size)
 	}
 	call.Add(gtx.Ops)
@@ -284,12 +293,20 @@ func (a *App) selectedLines() string {
 	}
 	out := make([]string, 0, hi-lo+1)
 	for i := lo; i <= hi; i++ {
-		out = append(out, formatPlain(b.Entries[idx[i]], ""))
+		e := b.Entries[idx[i]]
+		if s.body == nil {
+			out = append(out, formatPlain(e, ""))
+			continue
+		}
+		prefix := a.selectionPrefix(a.transcriptLine(e, ""), s.body.nickCols).text()
+		runes := []rune(prefix + a.selectionBody(e))
+		first, last := s.body.span(i == lo, i == hi, utf8.RuneCountInString(prefix), len(runes))
+		out = append(out, strings.TrimRight(string(runes[first:last]), " "))
 	}
 	return strings.Join(out, "\n")
 }
 
-// hasRowSelection reports whether whole lines are selected in the buffer.
+// hasRowSelection reports whether a drag or line selection is active in the buffer.
 func (a *App) hasRowSelection() bool {
 	n, _ := a.currentBuffer()
 	return n != nil && n.view(a.sel.name).rowSelection().active
@@ -298,6 +315,7 @@ func (a *App) hasRowSelection() bool {
 func (a *App) clearRowSelection() {
 	if n, _ := a.currentBuffer(); n != nil {
 		n.view(a.sel.name).rowSelection().clear()
+		a.clearRowTexts()
 	}
 }
 

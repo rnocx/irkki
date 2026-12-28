@@ -95,6 +95,10 @@ func graphicRune(r rune) bool { return r >= '\u2500' && r <= '\u259f' }
 // layoutArt measures the active font once for the row. Round absolute
 // column boundaries so changing colour never shifts the following cells.
 func (a *App) layoutArt(gtx layout.Context, pieces []styledPiece) layout.Dimensions {
+	return a.layoutArtBody(gtx, pieces, nil)
+}
+
+func (a *App) layoutArtBody(gtx layout.Context, pieces []styledPiece, b *bodyLayout) layout.Dimensions {
 	maxW := gtx.Constraints.Max.X
 	label := a.mono(chatSize, a.col.Fg, "M")
 	label.Shaper.LayoutString(text.Parameters{
@@ -112,6 +116,9 @@ func (a *App) layoutArt(gtx layout.Context, pieces []styledPiece) layout.Dimensi
 	for _, p := range pieces {
 		for _, r := range p.text {
 			if r == '\u200b' || r == '\ufeff' {
+				if b != nil {
+					b.runes++
+				}
 				continue
 			}
 			if col > 0 && edge(col+1) > maxW {
@@ -119,6 +126,9 @@ func (a *App) layoutArt(gtx layout.Context, pieces []styledPiece) layout.Dimensi
 				y += height
 			}
 			x, end := edge(col), edge(col+1)
+			if b != nil {
+				b.add(image.Rect(x, y, end, y+height), 1, false)
+			}
 			off := op.Offset(image.Pt(x, y)).Push(gtx.Ops)
 			size := image.Pt(min(end, maxW)-x, height)
 			if p.hasBG {

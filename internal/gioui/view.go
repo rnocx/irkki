@@ -661,7 +661,7 @@ func (a *App) layoutTranscript(gtx layout.Context) layout.Dimensions {
 		return material.List(a.th, &v.list).Layout(gtx, len(idx), func(gtx layout.Context, i int) layout.Dimensions {
 			e := b.Entries[idx[i]]
 			marker := v.hasDivider && !e.At.Before(v.divider) && (i == 0 || b.Entries[idx[i-1]].At.Before(v.divider))
-			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+			dims := layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					if !marker || i == 0 {
 						return layout.Dimensions{}
@@ -682,6 +682,15 @@ func (a *App) layoutTranscript(gtx layout.Context) layout.Dimensions {
 					)
 				}),
 			)
+			// Include headings outside layoutLine when mapping a drag between entries.
+			rows := v.rowSelection()
+			size := rows.drawn[i]
+			if size.height == 0 {
+				size.height = dims.Size.Y
+			}
+			size.before = dims.Size.Y - size.height
+			rows.drawn[i] = size
+			return dims
 		})
 	})(gtx)
 }
@@ -716,12 +725,17 @@ func (a *App) layoutMarker(gtx layout.Context) layout.Dimensions {
 
 const timeCols = 9
 
-// layoutLine draws one transcript row as timestamp | nick | text columns.
-func (a *App) layoutLine(gtx layout.Context, e core.Entry, source string, nickCols int, hook *rowHook) layout.Dimensions {
+func (a *App) transcriptLine(e core.Entry, source string) line {
 	l := splitEntry(e)
 	if source == "" && a.sel.net != nil && a.sel.net.WeeChatClock() == "15:04" {
 		l.Time = e.At.Local().Format("15:04")
 	}
+	return l
+}
+
+// layoutLine draws one transcript row as timestamp | nick | text columns.
+func (a *App) layoutLine(gtx layout.Context, e core.Entry, source string, nickCols int, hook *rowHook) layout.Dimensions {
+	l := a.transcriptLine(e, source)
 	nickCol := a.col.Fg
 	bodyCol := a.col.Fg
 	switch l.Kind {
@@ -815,16 +829,29 @@ func (a *App) layoutLine(gtx layout.Context, e core.Entry, source string, nickCo
 					// Each row is its own selectable text: click and drag to
 					// select, Ctrl/Cmd+C to copy.
 					text := func(gtx layout.Context) layout.Dimensions {
+						var positions *bodyLayout
+						if hook != nil && hook.sel.body != nil &&
+							(hook.selected || hook.key == hook.sel.anchor || hook.key == hook.sel.head) {
+							positions = new(bodyLayout)
+							hook.sel.body.nickCols = nickCols
+							prefix := a.selectionPrefix(l, nickCols)
+							a.layoutSelectionPrefix(gtx, positions, prefix, hook.gutter)
+							defer a.paintBodySelection(gtx, hook, positions, gtx.Dp(padding.Top))
+						}
 						if art != nil {
-							return a.layoutArt(gtx, art)
+							return a.layoutArtBody(gtx, art, positions)
 						}
 						if rich {
-							return a.formattedText(raw, bodyCol)(gtx)
+							return a.formattedBody(raw, bodyCol, positions)(gtx)
 						}
 						lbl := a.mono(chatSize, bodyCol, body)
 						lbl.Alignment = text.Start
 						lbl.State = a.selectable(key)
 						lbl.SelectionColor = a.col.Selection
+						if positions != nil {
+							positions.label(gtx, lbl, image.Point{})
+							lbl.SelectionColor.A = 0
+						}
 						return lbl.Layout(gtx)
 					}
 					if len(links) == 0 {
@@ -845,7 +872,7 @@ func (a *App) layoutLine(gtx layout.Context, e core.Entry, source string, nickCo
 	}
 	if l.Highlight {
 		bg := a.col.Highlight
-		if hook != nil && hook.selected {
+		if hook != nil && hook.selected && hook.sel.active && hook.sel.body == nil {
 			bg = a.col.Selection
 		}
 		return a.layoutRow(gtx, hook, func(gtx layout.Context) layout.Dimensions { return markedRow(gtx, bg, a.col.Mention, 4, row) })

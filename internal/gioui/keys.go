@@ -49,8 +49,7 @@ func (a *App) handleKeys(gtx layout.Context) {
 		filters = append(filters, key.Filter{Name: s.name, Required: s.mods})
 	}
 	filters = append(filters, key.Filter{Name: key.NameEscape})
-	copyText := !overlay && !a.hasRowSelection() && a.input.SelectionLen() == 0 && a.selectedRowText() != ""
-	if !overlay && (a.hasRowSelection() || copyText) {
+	if !overlay && a.input.SelectionLen() == 0 && (a.hasRowSelection() || a.selectedRowText() != "") {
 		filters = append(filters, key.Filter{Name: "C", Required: key.ModShortcut})
 	}
 	if a.connect.open && a.dlg == nil {
@@ -98,7 +97,7 @@ func (a *App) handleKeys(gtx layout.Context) {
 }
 
 func (a *App) dispatchKey(gtx layout.Context, ke key.Event, sc []shortcut, overlay bool) {
-	if ke.Name == "C" && ke.Modifiers == key.ModShortcut && !overlay && a.hasRowSelection() {
+	if ke.Name == "C" && ke.Modifiers == key.ModShortcut && !overlay && a.input.SelectionLen() == 0 && a.hasRowSelection() {
 		a.copyRowSelection(gtx)
 		return
 	}

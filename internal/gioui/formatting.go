@@ -25,9 +25,7 @@ import (
 // Gio's selectable label has a single style, so a line that carries codes is
 // laid out word by word instead. The bundled monospace fonts ship Regular
 // only, so bold is drawn by striking each word twice a pixel apart and italic
-// by shearing it; both keep the font the user chose. Such a line cannot be
-// selected by character, but whole-line selection and copy still work (and
-// copy the text without codes).
+// by shearing it; both keep the font the user chose. Selection uses the same word positions.
 
 const formatChunk = 24 // runes per laid-out piece, so a long URL still wraps
 
@@ -133,6 +131,10 @@ func splitWords(s string) []string {
 
 // formattedText lays text with IRC codes out as wrapped, styled words.
 func (a *App) formattedText(text string, base color.NRGBA) layout.Widget {
+	return a.formattedBody(text, base, nil)
+}
+
+func (a *App) formattedBody(text string, base color.NRGBA, b *bodyLayout) layout.Widget {
 	pieces := a.formatPieces(text, base)
 	return func(gtx layout.Context) layout.Dimensions {
 		items := make([]layout.Widget, len(pieces))
@@ -140,7 +142,15 @@ func (a *App) formattedText(text string, base color.NRGBA) layout.Widget {
 			p := p
 			items[i] = func(gtx layout.Context) layout.Dimensions { return a.styledWord(gtx, p) }
 		}
-		return flow(gtx, items)
+		if b == nil {
+			return flow(gtx, items)
+		}
+		gtx.Constraints.Min = image.Point{}
+		return flowPositions(gtx, items, func(i int, at image.Point) {
+			l := a.mono(chatSize, base, pieces[i].text)
+			l.MaxLines = 1
+			b.label(gtx, l, at)
+		})
 	}
 }
 
