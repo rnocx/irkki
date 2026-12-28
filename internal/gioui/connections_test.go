@@ -22,6 +22,7 @@ func clockApp(t *testing.T, profiles ...core.Profile) (*App, *time.Time) {
 	t.Helper()
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("AppData", t.TempDir())
 	a := testApp(t)
 	a.mgr.Persist = true
 	if len(profiles) > 0 {
