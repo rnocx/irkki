@@ -72,6 +72,10 @@ func (a *App) submit(text string) {
 			a.localNotice(err.Error())
 			return
 		}
+		if route.Options {
+			a.optionTable(a.weeChatRoot(n), route.Text)
+			return
+		}
 		if route.Remote {
 			a.forwardCommand(n, route.Text)
 			return

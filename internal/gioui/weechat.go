@@ -52,7 +52,7 @@ func (a *App) weeChatSettings(n *network) {
 	a.openDialog(d)
 }
 func (a *App) weeChatOptions(root *network) {
-	var items []menuItem
+	items := []menuItem{{label: "Browse all options", run: func() { a.optionTable(root, "") }}}
 	for _, group := range relay.OptionGroups {
 		items = append(items, menuItem{label: group.Title, run: func() { a.weeChatOptionGroup(root, group.Title, group.Names) }})
 	}

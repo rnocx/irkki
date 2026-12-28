@@ -116,11 +116,11 @@ def live(binary, home):
             '/set relay.network.bind_address "127.0.0.1"',
             '/set relay.network.websocket_allowed_origins "^irkki://app$"',
             '/set relay.network.password "testpass"',
-            f'/relay add api {port}',
+            f'/relay add ipv4.api {port}',
             f'/server add fixture {HOST}/{irc.server_address[1]} -notls -autojoin=#scratch',
             '/connect fixture',
         ]
-        proc = subprocess.Popen([binary, "-a", "-s", "-d", str(home), "-P", "irc,relay,lua",
+        proc = subprocess.Popen([binary, "-a", "-s", "-d", str(home), "-P", "irc,relay,lua,fset",
                                  "-r", ";".join(commands)], cwd=home)
         try:
             if not irc.joined.wait(15):
@@ -128,7 +128,8 @@ def live(binary, home):
             time.sleep(0.25)
             env = dict(os.environ, IRKKI_RELAY_LIVE=f"{HOST}:{port}")
             subprocess.run(["go", "test", "./internal/relay", "-count=1", "-v",
-                            "-run", "^TestLiveRelay$"], env=env, cwd=ROOT, check=True, timeout=180)
+                            "-run", "^TestLiveRelay$"], env=dict(env, IRKKI_OPTION_FIXTURE=env["IRKKI_RELAY_LIVE"]),
+                           cwd=ROOT, check=True, timeout=180)
             subprocess.run(["go", "test", "./internal/session", "-count=1", "-v",
                             "-run", "^TestLiveChannelBrowser$"],
                            env=dict(env, IRKKI_LIST_FIXTURE=env["IRKKI_RELAY_LIVE"]),

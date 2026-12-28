@@ -33,3 +33,20 @@ func TestWeeChatNamespaces(t *testing.T) {
 		}
 	}
 }
+
+func TestWeeChatOptionRouting(t *testing.T) {
+	for _, terminal := range []bool{false, true} {
+		for in, query := range map[string]string{"/set": "", "/FSET": "", "/set *highlight*": "*highlight*", "/fset irc.look": "irc.look"} {
+			got, err := RouteWeeChat(in, terminal)
+			if err != nil || !got.Options || got.Remote || got.Text != query {
+				t.Errorf("%q: %+v %v", in, got, err)
+			}
+		}
+		for _, in := range []string{"/set diff", "/set env", "/set irc.look.smart_filter on", "/fset -toggle", "/wc fset", "/wc set"} {
+			got, err := RouteWeeChat(in, terminal)
+			if err != nil || got.Options || !got.Remote {
+				t.Errorf("%q: %+v %v", in, got, err)
+			}
+		}
+	}
+}

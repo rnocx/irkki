@@ -26,7 +26,7 @@ func TestLiveRelay(t *testing.T) {
 				t.Fatal("connect:", err)
 			}
 			defer c.Close()
-			events := make(chan Event, 256)
+			events := make(chan Event, 4096) // One event per row when comparing native FSet.
 			go c.Run(events)
 			var version string
 			var scratch *Buffer
@@ -112,6 +112,15 @@ func TestLiveRelay(t *testing.T) {
 				if _, err := LoadedScripts(c); err != nil {
 					t.Error("scripts:", err)
 				}
+			}
+			rows, note := LoadOptionTable(c, scratch.ID)
+			t.Logf("loaded %d remote options %s", len(rows), note)
+			if len(rows) == 0 {
+				t.Error("empty option table")
+			}
+			if os.Getenv("IRKKI_OPTION_FIXTURE") == addr {
+				checkOptionEdit(t, c, scratch.ID, rows)
+				checkFSetNames(t, c, scratch.ID, rows)
 			}
 			if c.OptionsAvailable() {
 				if _, err := FetchOption(c, clockOption); err != nil {
@@ -361,4 +370,68 @@ func checkReconnect(t *testing.T, ctx context.Context, addr string, peer *Client
 		}
 	}
 	t.Fatal("session ended during reconnect")
+}
+
+// Only exercise writes on the disposable local server started by scripts/test-weechat.py.
+func checkOptionEdit(t *testing.T, c *Client, id ID, rows OptionTable) {
+	t.Helper()
+	for _, r := range rows {
+		if r.Name != "weechat.look.mouse" {
+			continue
+		}
+		original := r.Text()
+		r.Draft = "on"
+		if original == "on" {
+			r.Draft = "off"
+		}
+		changed, err := (OptionTable{r}).Apply(c, id)
+		if err != nil || changed.Pending() != 0 {
+			t.Fatalf("toggle mouse setting: %v", err)
+		}
+		changed[0].Draft = original
+		restored, err := changed.Apply(c, id)
+		if err != nil || restored.Pending() != 0 {
+			t.Fatalf("restore mouse setting: %v", err)
+		}
+		return
+	}
+	t.Fatal("missing mouse setting")
+}
+
+func checkFSetNames(t *testing.T, c *Client, id ID, rows OptionTable) {
+	t.Helper()
+	if err := c.Input(id, "/fset *"); err != nil {
+		t.Fatal(err)
+	}
+	var lines []Line
+	for range 20 {
+		r, err := c.Request("GET /api/buffers/fset.fset/lines?colors=strip", nil)
+		if err == nil && json.Unmarshal(r.Body, &lines) == nil && len(lines) > 0 {
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	names := map[string]bool{}
+	for _, row := range rows {
+		names[row.Name] = true
+	}
+	var count int
+	for _, l := range lines {
+		fields := strings.Fields(l.Message)
+		if len(fields) < 3 {
+			continue
+		}
+		name := fields[0]
+		if name == "--" || name == "*" {
+			name = fields[1]
+		}
+		if !names[name] {
+			t.Fatalf("native FSet option missing: %q", name)
+		}
+		count++
+	}
+	t.Logf("matched %d native FSet names", count)
+	if count < 100 {
+		t.Fatal("missing native FSet list")
+	}
 }

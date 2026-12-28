@@ -98,7 +98,7 @@ func ServerCommand(action, name string) (string, error) {
 	return "/" + action + " " + name, nil
 }
 
-// Only explicitly reviewed non-secret options can be read or changed.
+// The grouped settings menu and background change notices use this limited set.
 var OptionGroups = []struct {
 	Title string
 	Names []string
@@ -121,6 +121,10 @@ var ManagedOptions = func() []string {
 
 type Option struct {
 	Name        string
+	Type        string
+	Default     any      `json:"default_value"`
+	Nullable    bool     `json:"-"`
+	Choices     []string `json:"string_values"`
 	Value       any
 	Description string
 	Min, Max    *int
@@ -134,6 +138,9 @@ func (o Option) Text() string {
 		return "off"
 	}
 	if o.Value == nil {
+		if o.Nullable {
+			return "null"
+		}
 		return ""
 	}
 	return fmt.Sprint(o.Value)
@@ -161,51 +168,61 @@ func SetOption(s Session, id ID, o Option, value string) error {
 	if !OptionsAvailable(s) || !slices.Contains(ManagedOptions, o.Name) {
 		return errors.New("unsupported WeeChat option")
 	}
+	_, err := writeOption(s, id, o, value)
+	return err
+}
+
+func writeOption(s Session, id ID, o Option, value string) (Option, error) {
 	arg := value
 	_, boolean := o.Value.(bool)
 	switch {
-	case boolean:
+	case o.Nullable && value == "null":
+	case boolean || o.Type == "boolean":
 		if value != "on" && value != "off" {
-			return errors.New("enter on or off")
+			return Option{}, errors.New("enter on or off")
 		}
-	case o.Name == "irc.look.smart_filter_delay" || o.Name == "weechat.look.prefix_align_max":
+	case o.Type == "integer" || o.Name == "irc.look.smart_filter_delay" || o.Name == "weechat.look.prefix_align_max":
 		v, err := strconv.Atoi(value)
-		if err != nil || v < 0 || o.Min != nil && v < *o.Min || o.Max != nil && v > *o.Max {
-			return errors.New("number outside WeeChat limits")
+		negativeDelay := o.Min == nil && v < 0 && (o.Name == "irc.look.smart_filter_delay" || o.Name == "weechat.look.prefix_align_max")
+		if err != nil || negativeDelay || o.Min != nil && v < *o.Min || o.Max != nil && v > *o.Max {
+			return Option{}, errors.New("number outside WeeChat limits")
 		}
 		arg = strconv.Itoa(v)
 		value = arg
 	default:
+		if len(o.Choices) > 0 && !slices.Contains(o.Choices, value) {
+			return Option{}, errors.New("choose one of the listed values")
+		}
 		if strings.ContainsAny(value, "\r\n\x00\"\\$;") || strings.ContainsFunc(value, func(r rune) bool { return r < 32 }) {
-			return errors.New("enter literal text without commands, expressions or quotes")
+			return Option{}, errors.New("enter literal text without commands, expressions or quotes")
 		}
 		arg = "\"" + value + "\""
 	}
-	current, err := FetchOption(s, o.Name)
+	current, err := readTableOption(s, id, o.Name)
 	if err != nil {
-		return err
+		return Option{}, err
 	}
 	if current.Text() != o.Text() {
-		return errors.New("option changed in WeeChat, reopen it before saving")
+		return Option{}, errors.New("option changed in WeeChat, reopen it before saving")
 	}
 	if err = s.Input(id, "/set "+o.Name+" "+arg); err != nil {
-		return err
+		return Option{}, err
 	}
 	// API input is queued. Retry only the verification read, never the mutation.
 	for _, delay := range []time.Duration{0, 15, 50, 150} {
 		time.Sleep(delay * time.Millisecond)
-		current, err = FetchOption(s, o.Name)
+		current, err = readTableOption(s, id, o.Name)
 		if err != nil || current.Text() == value || current.Text() != o.Text() {
 			break
 		}
 	}
 	if err != nil {
-		return fmt.Errorf("sent but could not verify: %w", err)
+		return Option{}, fmt.Errorf("sent but could not verify: %w", err)
 	}
 	if current.Text() != value {
-		return errors.New("WeeChat did not confirm the requested value")
+		return Option{}, errors.New("WeeChat did not confirm the requested value")
 	}
-	return nil
+	return current, nil
 }
 
 // OptionNotice only exposes the same non-secret options as the editor.

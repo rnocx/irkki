@@ -339,7 +339,13 @@ func (c *Client) Request(path string, body any) (Response, error) {
 
 // requestFrame waits for every reply, including errors from the first command
 // of a batched read. Each request has its own ID even for identical paths.
-func (c *Client) requestFrame(reqs []request) (_ Response, err error) {
+func (c *Client) requestFrame(reqs []request) (Response, error) {
+	return c.collectFrame(reqs, nil)
+}
+
+// collectFrame optionally retains individual replies for independent reads.
+// A missing option in a table must not discard the rest of the batch.
+func (c *Client) collectFrame(reqs []request, results []Response) (_ Response, err error) {
 	defer func() {
 		if err != nil {
 			c.failed.Add(1)
@@ -390,6 +396,10 @@ func (c *Client) requestFrame(reqs []request) (_ Response, err error) {
 		case response = <-ch:
 			if response.Code == 401 || response.Code == 403 {
 				return response, &AuthError{Reason: "Relay authentication or permissions rejected"}
+			}
+			if results != nil {
+				results[i] = response
+				continue
 			}
 			if response.Code >= 400 {
 				return response, fmt.Errorf("relay returned %d for %s", response.Code, reqs[i].Request)

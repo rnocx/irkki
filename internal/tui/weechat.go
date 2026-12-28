@@ -45,6 +45,7 @@ func (a *app) weeChatSettings(n *network) {
 
 func (a *app) weeChatOptions(n *network) {
 	list := tview.NewList().ShowSecondaryText(false)
+	list.AddItem("Browse all options", "", 0, func() { a.dismiss(); a.optionTable(n, "") })
 	for _, group := range relay.OptionGroups {
 		list.AddItem(group.Title, "", 0, func() { a.dismiss(); a.weeChatOptionGroup(n, group.Title, group.Names) })
 	}

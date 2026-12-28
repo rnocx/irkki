@@ -10,11 +10,19 @@ import (
 type WeeChatRoute struct {
 	Text          string
 	Local, Remote bool
+	Options       bool
 }
 
 func RouteWeeChat(text string, terminal bool) (WeeChatRoute, error) {
 	inv := Parse(text)
 	switch inv.Name {
+	case "/set", "/fset":
+		// Leave assignments, flags and native filter expressions to WeeChat.
+		if len(inv.Fields) <= 1 && !strings.HasPrefix(inv.Rest, "-") &&
+			!strings.ContainsAny(text, "=\r\n\x00") && inv.Rest != "diff" && inv.Rest != "env" {
+			return WeeChatRoute{Options: true, Text: inv.Rest}, nil
+		}
+		return WeeChatRoute{Remote: true, Text: text}, nil
 	case "/ignore":
 		// Explicit WeeChat syntax is remote. Bare masks retain Irkki's local behavior.
 		fields := strings.Fields(inv.Rest)

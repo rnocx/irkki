@@ -893,6 +893,10 @@ func (a *app) dispatch(text string) {
 			a.message(err.Error())
 			return
 		}
+		if route.Options {
+			a.optionTable(n, route.Text)
+			return
+		}
 		if route.Remote {
 			if n.relay == nil {
 				a.message("Not connected")
