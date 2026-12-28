@@ -103,3 +103,38 @@ func TestMacOSLauncherDefaultsToGUIAndHonorsExplicitFlags(t *testing.T) {
 		})
 	}
 }
+
+func TestMacOSBundleCLILink(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("macOS launch detection")
+	}
+	if os.Getenv("IRKKI_TEST_CLI_LINK") == "1" {
+		if launchedFromDesktop() {
+			t.Fatal("CLI link treated as a desktop launch")
+		}
+		return
+	}
+
+	root := t.TempDir()
+	dir := filepath.Join(root, "Irkki.app", "Contents", "MacOS")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	bundled := filepath.Join(dir, "irkki-bin")
+	if output, err := exec.CommandContext(t.Context(), "cp", exe, bundled).CombinedOutput(); err != nil {
+		t.Fatalf("stage test executable: %v\n%s", err, output)
+	}
+	link := filepath.Join(root, "irkki")
+	if err := os.Symlink(bundled, link); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(t.Context(), link, "-test.run=^TestMacOSBundleCLILink$")
+	cmd.Env = append(os.Environ(), "IRKKI_TEST_CLI_LINK=1")
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("run CLI link: %v\n%s", err, output)
+	}
+}

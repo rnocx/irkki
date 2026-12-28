@@ -39,10 +39,12 @@
     </section>
     <div id="docs"><h2>Documentation</h2><a href="commands/">Command reference →</a></div>
     <nav class="guides" aria-label="Guides"><section><h3>Using Irkki</h3><a href="getting-started/">Install and connect</a><a href="daily/">Catch up and search history</a><a href="usage/">Keys, layouts and sharing</a><a href="configuration/">Configuration</a></section><section><h3>Networks</h3><a href="connections/">IRC, bouncers and relays</a><a href="recovery/">Troubleshoot a connection</a><a href="ircv3/">IRCv3 support</a><a href="otr/">OTR and Signal</a></section><section><h3>Lua scripting</h3><a href="writing-scripts/">Write your first script</a><a href="recipes/">Lua examples and debugging</a><a href="scripting/">API reference</a><a href="scripting/#permissions">Script permissions</a></section></nav>    <h2 id="install">Install</h2>
-    <p>With Go 1.26 or newer, install the terminal client (including on a headless server).</p>
-    <pre><code>go install github.com/<wbr>rnocx/irkki/<wbr>cmd/irkki@latest</code></pre>
+    <p>On Linux and macOS, use Go 1.26 or newer to install the terminal client for your account. Make sure <code>~/.local/bin</code> is on your <code>PATH</code>.</p>
+    <pre><code>GOBIN="$HOME/.local/bin" go install github.com/<wbr>rnocx/irkki/<wbr>cmd/irkki@latest</code></pre>
     <p>For desktop and terminal support, enable CGO, install the <a href="development/#build-and-test">Gio build dependencies</a> and use the GUI build tag.</p>
-    <pre><code>go install -tags gui github.com/<wbr>rnocx/irkki/<wbr>cmd/irkki@latest</code></pre>
+    <pre><code>GOBIN="$HOME/.local/bin" go install -tags gui github.com/<wbr>rnocx/irkki/<wbr>cmd/irkki@latest</code></pre>
+    <p>For a <a href="getting-started/#desktop-installer">desktop launcher and CLI</a>, run <code>scripts/install.sh</code> from a checkout for your account or <code>scripts/install.sh --system</code> for all users. Run either as your regular user.</p>
+    <p>Avoid <code>sudo go install</code>. For a <a href="getting-started/#system-wide-install">system-wide install</a>, build as your regular user and copy the executable to <code>/usr/local/bin</code> with <code>sudo install</code>.</p>
     <p>You can also download a prebuilt binary from the <a href="https://github.com/rnocx/irkki/releases">releases page</a>, for <a href="getting-started/#choose-a-macos-download">macOS 26+ (universal)</a>, Linux (amd64 and arm64) or Windows (amd64). The <a href="https://github.com/rnocx/irkki#install">install notes</a> say which file to pick.</p>
     <p>Run <code>irkki</code> in a terminal or <code>irkki --gui</code> with a desktop build. Keep <code>-tags gui</code> when updating a desktop install with Go.</p>
 

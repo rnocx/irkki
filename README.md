@@ -32,6 +32,12 @@ Irkki is an IRC client for the terminal and desktop. Keep channels, private mess
 
 Testers must install Irkki fresh and manually remove the previous app and its saved data. Irkki does not import previous settings, credentials, scripts, or chat history.
 
+On Linux and macOS, the commands below install Irkki for your account in `~/.local/bin`. If that directory is missing from your `PATH`, add this line to your shell profile and open a new terminal.
+
+```sh
+export PATH="$HOME/.local/bin:$PATH"
+```
+
 **Prebuilt binaries.** Choose a download from the [releases page](https://github.com/rnocx/irkki/releases). Starting with v0.2.1, all three macOS downloads require macOS 26 Tahoe or later on Apple silicon or Intel. For Linux, choose amd64 or arm64. Windows builds are amd64.
 
 | Client | macOS | Linux and Windows |
@@ -40,7 +46,7 @@ Testers must install Irkki fresh and manually remove the previous app and its sa
 | Desktop | `irkki-desktop_<version>_macos-universal.dmg` | `irkki-desktop_<version>_<os>_<arch>` |
 | Desktop with OTRv3 and Signal | `irkki-desktop-otr_<version>_macos-universal.dmg` | `irkki-desktop-otr_<version>_linux_<arch>` (Linux only) |
 
-Check your download against `SHA256SUMS-<version>` from the same release. On macOS, open the disk image and drag `Irkki.app` to Applications. For the terminal client, unpack the archive and put `irkki` on your `PATH`.
+Check your download against `SHA256SUMS-<version>` from the same release. On macOS, open the disk image and drag `Irkki.app` to Applications. For the terminal client, unpack the archive and put `irkki` in `~/.local/bin`.
 
 On Linux the desktop builds need OpenGL and X11 libraries, so pick the terminal archive for a server. On Linux amd64, set `version` to the release you downloaded.
 
@@ -68,20 +74,40 @@ On Linux, install or select Go 1.26+ if this reports an older release. A Go rele
 For a terminal or headless VPS, install the default client. Starting with v0.2.1 this works without graphics libraries, even when CGO is enabled.
 
 ```sh
-go install github.com/rnocx/irkki/cmd/irkki@latest
+GOBIN="$HOME/.local/bin" go install github.com/rnocx/irkki/cmd/irkki@latest
 irkki
 ```
 
 For both desktop and terminal support, install the [Gio build dependencies](docs/development.md#build-and-test) and enable CGO. Then run
 
 ```sh
-go install -tags gui github.com/rnocx/irkki/cmd/irkki@latest
+GOBIN="$HOME/.local/bin" go install -tags gui github.com/rnocx/irkki/cmd/irkki@latest
 irkki --gui
 ```
 
 Both commands install the same executable name. Running the default command again replaces the desktop build with the terminal client.
 
-`irkki` opens the terminal client when run in a terminal. Desktop-enabled builds open the GUI when launched without a terminal; `irkki --gui` and `irkki --tui` explicitly select an interface. On macOS, double-click `Irkki.app` for a reliable GUI launch: Finder can open a bare executable through Terminal. From a checkout, `scripts/install.sh` builds a desktop-enabled binary and installs it with its icon: a desktop entry on Linux, `Irkki.app` in `~/Applications` on macOS. On Windows, run `scripts\install.ps1` in PowerShell for a Start Menu shortcut. Add `--uninstall` (`-Uninstall` on Windows) to remove it again.
+**System-wide install.** Avoid `sudo go install`. It runs the build as root and can leave the executable in root’s Go bin directory. For a system-wide install on Linux or macOS, build from the repository root as your regular user. Use `sudo` only to install the finished binary.
+
+```sh
+go build -o irkki ./cmd/irkki
+sudo mkdir -p /usr/local/bin
+sudo install -m 755 ./irkki /usr/local/bin/irkki
+/usr/local/bin/irkki --version
+```
+
+For desktop support, use `go build -tags gui -o irkki ./cmd/irkki` for the first step. If you already unpacked a release, skip the build and run the remaining commands from the directory containing `irkki`.
+
+**Desktop installer.** From a checkout with the [Gio dependencies](docs/development.md#build-and-test) installed, run `scripts/install.sh` for your account or `scripts/install.sh --system` for all users. Run either command as your regular user. The installer builds first and uses `sudo` only for system-wide installation.
+
+| Scope | CLI | Linux desktop entry and icons | macOS app |
+| --- | --- | --- | --- |
+| Your account | `~/.local/bin/irkki` | `~/.local/share` | `~/Applications/Irkki.app` |
+| All users | `/usr/local/bin/irkki` | `/usr/local/share` | `/Applications/Irkki.app` |
+
+On macOS, the CLI is a symlink to the executable inside the app. Move any existing standalone `irkki` at that path before installing. To uninstall, repeat the same command with `--uninstall`. See the [installer guide](docs/getting-started.md#desktop-installer) for examples. On Windows, run `scripts\install.ps1` in PowerShell for a Start Menu shortcut or add `-Uninstall` to remove it.
+
+**Launch Irkki.** Run `irkki` in a terminal for the terminal client. Desktop builds open the GUI when launched without a terminal. Use `irkki --gui` or `irkki --tui` to choose an interface explicitly. On macOS, double-click `Irkki.app` to open the GUI.
 
 ## First five minutes
 

@@ -184,6 +184,12 @@ The icon is `packaging/irkki.svg`. After editing it, `go run packaging/mkicons.g
 
 `scripts/install.sh` (Linux, macOS) and `scripts/install.ps1` (Windows) build `irkki` with `-tags gui` and CGO enabled from a checkout, or take a finished binary with `--binary` / `-Binary`, and put it in place with the icon. `scripts/release.sh` builds with `CGO_ENABLED=0` so it can cross-compile, which leaves the Gio client out. Terminal-only release binaries print an error for `--gui`. Desktop-enabled builds choose the GUI when launched without a terminal, while app bundles explicitly launch with `--gui`.
 
+On Linux and macOS, run [the desktop installer](getting-started.md#desktop-installer) as your regular user. `--system` selects `/usr/local` and, on macOS, `/Applications`. Only deployment and removal use elevated privileges. Build and sign as your regular user.
+
+For custom installs, `--prefix DIR` places the CLI in `DIR/bin` and Linux desktop files under `DIR/share`. On macOS, `--apps DIR` alone stages just the bundle for release packaging. Supply both `--apps DIR` and `--prefix PREFIX` to link `PREFIX/bin/irkki` to `DIR/Irkki.app/Contents/MacOS/irkki-bin`. Repeat the same options with `--uninstall` to remove it. Custom directories cannot be combined with `--system`.
+
+Run `scripts/test-install.sh` to check the installer with temporary files and a simulated `sudo`.
+
 ## Documentation site
 
 The guides in `docs/` are also published at [rnocx.github.io/irkki](https://rnocx.github.io/irkki/), with the hand-written `docs/index.html` as its home page. It shares `docs/site.css` with the guides. `.github/workflows/pages.yml` rebuilds the site when a push to `main` changes the docs. To build it yourself, with Python 3.11 or newer:

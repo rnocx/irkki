@@ -11,6 +11,7 @@ func launchedFromDesktop() bool {
 	if runtime.GOOS != "darwin" {
 		return false
 	}
-	executable, err := os.Executable()
-	return err == nil && appBundleExecutable(executable)
+	// os.Executable can resolve the CLI symlink into Irkki.app. Only the
+	// bundle launcher invokes the binary by its path inside the app.
+	return appBundleExecutable(os.Args[0])
 }

@@ -1,18 +1,18 @@
 #!/bin/sh
 # Install Irkki with a desktop launcher on Linux or macOS.
 #
-#   scripts/install.sh [--binary PATH] [--prefix DIR] [--apps DIR] [--uninstall]
+#   scripts/install.sh [--system] [--binary PATH] [--prefix DIR] [--apps DIR] [--uninstall]
 #
 # Without --binary it builds ./cmd/irkki from this checkout, which needs Go
 # and the Gio build dependencies (a C compiler, and on Linux the OpenGL and X11
 # or Wayland development packages).
 #
-# Linux:  <prefix>/bin/irkki, a desktop entry and the icon under
-#         <prefix>/share. The prefix defaults to ~/.local.
-# macOS:  Irkki.app in --apps (default ~/Applications).
-#
-# Both launchers start the binary with --gui. On Linux, running irkki in a
-# terminal still opens the terminal client unless you pass --gui.
+# Run as your regular user. The CLI goes in ~/.local/bin. Linux launchers
+# go under ~/.local/share and macOS installs ~/Applications/Irkki.app.
+# --system uses /usr/local and /Applications, with sudo for installation.
+# --prefix changes the CLI and Linux launcher prefix. On macOS, --apps
+# alone packages just the app. Add --prefix to also create the CLI link.
+# --system cannot be combined with either custom directory.
 #
 # On macOS, set SIGN_IDENTITY to a Developer ID Application identity to sign the
 # app with the hardened runtime. Otherwise it is signed ad hoc.
@@ -21,16 +21,18 @@
 set -eu
 
 binary=
-prefix=${HOME}/.local
-apps=${HOME}/Applications
+prefix=
+apps=
+system=0
 uninstall=0
 while [ $# -gt 0 ]; do
 	case $1 in
+	--system) system=1; shift ;;
 	--binary) binary=${2:?--binary needs a path}; shift 2 ;;
 	--prefix) prefix=${2:?--prefix needs a directory}; shift 2 ;;
 	--apps) apps=${2:?--apps needs a directory}; shift 2 ;;
 	--uninstall) uninstall=1; shift ;;
-	-h | --help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+	-h | --help) sed -n '2,/^set -eu$/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
 	*) echo "unknown option: $1" >&2; exit 2 ;;
 	esac
 done
@@ -39,21 +41,46 @@ cd "$(dirname "$0")/.."
 os=${IRKKI_INSTALL_OS:-$(uname -s)}
 id=local.irkki.irc
 
+uid=$(id -u)
+link_cli=1
+if [ "$system" = 1 ]; then
+	if [ -n "$prefix" ] || [ -n "$apps" ]; then
+		echo "--system cannot be combined with --prefix or --apps" >&2
+		exit 2
+	fi
+	prefix=/usr/local
+	apps=/Applications
+elif [ -n "$apps" ] && [ -z "$prefix" ]; then
+	# Release builds stage a standalone bundle with --apps.
+	link_cli=0
+fi
+prefix=${prefix:-"$HOME/.local"}
+apps=${apps:-"$HOME/Applications"}
+case $apps in /*) ;; *) apps=$PWD/$apps ;; esac
+bin=$prefix/bin/irkki
+
+deploy() {
+	if [ "$system" = 1 ] && [ "$uid" != 0 ]; then
+		sudo "$@"
+	else
+		"$@"
+	fi
+}
+
 install_linux() {
-	bin=$prefix/bin/irkki
 	share=$prefix/share
 	desktop=$share/applications/$id.desktop
 	if [ "$uninstall" = 1 ]; then
-		rm -f "$bin" "$desktop" "$share"/icons/hicolor/*/apps/irkki.png
+		deploy rm -f "$bin" "$desktop" "$share"/icons/hicolor/*/apps/irkki.png
 	else
-		mkdir -p "$prefix/bin" "$share/applications"
-		install -m 755 "$1" "$bin"
+		deploy mkdir -p "$prefix/bin" "$share/applications"
+		deploy install -m 755 "$1" "$bin"
 		for size in 16 32 48 64 128 256 512; do
 			dir=$share/icons/hicolor/${size}x${size}/apps
-			mkdir -p "$dir"
-			install -m 644 "packaging/icons/irkki-$size.png" "$dir/irkki.png"
+			deploy mkdir -p "$dir"
+			deploy install -m 644 "packaging/icons/irkki-$size.png" "$dir/irkki.png"
 		done
-		cat >"$desktop" <<DESKTOP
+		cat >"$work/irkki.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
 Name=Irkki
@@ -64,26 +91,31 @@ Terminal=false
 Categories=Network;Chat;IRCClient;
 StartupWMClass=$id
 DESKTOP
+		deploy install -m 644 "$work/irkki.desktop" "$desktop"
 	fi
-	command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -q -t "$share/icons/hicolor" 2>/dev/null || true
-	command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database -q "$share/applications" 2>/dev/null || true
-	if [ "$uninstall" = 1 ]; then
-		echo "removed Irkki from $prefix"
-	else
-		echo "installed $bin"
-		case ":$PATH:" in *":$prefix/bin:"*) ;; *) echo "note: $prefix/bin is not on your PATH" ;; esac
-	fi
+	command -v gtk-update-icon-cache >/dev/null 2>&1 && deploy gtk-update-icon-cache -q -t "$share/icons/hicolor" 2>/dev/null || true
+	command -v update-desktop-database >/dev/null 2>&1 && deploy update-desktop-database -q "$share/applications" 2>/dev/null || true
 }
 
 install_macos() {
-	app=$apps/Irkki.app
+	dest=$apps/Irkki.app
+	target_bin=$dest/Contents/MacOS/irkki-bin
 	if [ "$uninstall" = 1 ]; then
-		rm -rf "$app"
-		echo "removed $app"
+		if [ "$link_cli" = 1 ] && [ -L "$bin" ] && [ "$(readlink "$bin")" = "$target_bin" ]; then
+			deploy rm -f "$bin"
+		fi
+		deploy rm -rf "$dest"
+		echo "removed $dest"
 		return
 	fi
+	if [ "$link_cli" = 1 ] && { [ -e "$bin" ] || [ -L "$bin" ]; }; then
+		if [ ! -L "$bin" ] || [ "$(readlink "$bin")" != "$target_bin" ]; then
+			echo "move the existing $bin before installing the Irkki CLI link" >&2
+			exit 1
+		fi
+	fi
+	app=$work/Irkki.app
 	version=$(git describe --tags --always 2>/dev/null | sed 's/^v//' || true)
-	rm -rf "$app"
 	mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 	install -m 755 "$1" "$app/Contents/MacOS/irkki-bin"
 	cat >"$app/Contents/MacOS/Irkki" <<'LAUNCHER'
@@ -123,7 +155,14 @@ PLIST
 	else
 		command -v codesign >/dev/null 2>&1 && codesign --force --deep --sign - "$app" >/dev/null 2>&1 || true
 	fi
-	echo "installed $app"
+	deploy mkdir -p "$apps"
+	deploy rm -rf "$dest"
+	deploy cp -R "$app" "$dest"
+	echo "installed $dest"
+	if [ "$link_cli" = 1 ] && [ ! -L "$bin" ]; then
+		deploy mkdir -p "$prefix/bin"
+		deploy ln -s "$target_bin" "$bin"
+	fi
 }
 
 case $os in
@@ -134,14 +173,18 @@ esac
 
 if [ "$uninstall" = 1 ]; then
 	"install_$target" ""
+	if [ "$target" = linux ]; then echo "removed Irkki from $prefix"; fi
 	exit 0
 fi
 
-work=
+if [ -z "$binary" ] && [ "$uid" = 0 ]; then
+	echo "Refusing to build as root. Run scripts/install.sh --system as a regular user or pass --binary PATH." >&2
+	exit 1
+fi
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
 if [ -z "$binary" ]; then
 	command -v go >/dev/null 2>&1 || { echo "Go is not installed. Install it, or pass --binary PATH." >&2; exit 1; }
-	work=$(mktemp -d)
-	trap 'rm -rf "$work"' EXIT
 	version=$(git describe --tags --always 2>/dev/null | sed 's/^v//' || true)
 	built=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 	pkg=github.com/rnocx/irkki
@@ -152,3 +195,7 @@ fi
 [ -f "$binary" ] || { echo "no such file: $binary" >&2; exit 1; }
 
 "install_$target" "$binary"
+if [ "$target" = linux ] || [ "$link_cli" = 1 ]; then
+	echo "installed $bin"
+	case ":$PATH:" in *":$prefix/bin:"*) ;; *) echo "note: $prefix/bin is not on your PATH" ;; esac
+fi
