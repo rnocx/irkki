@@ -335,7 +335,14 @@ func TestCorrelatedPermissionFailureStopsSession(t *testing.T) {
 			return
 		}
 		for _, req := range initial {
-			websocket.JSON.Send(ws, Response{Code: 204, RequestID: req.ID})
+			reply := Response{Code: 204, RequestID: req.ID}
+			switch req.ID {
+			case "snapshot":
+				reply.Code, reply.Type, reply.Body = 200, "buffers", json.RawMessage(`[]`)
+			case "hotlist":
+				reply.Code, reply.Type, reply.Body = 200, "hotlist", json.RawMessage(`[]`)
+			}
+			websocket.JSON.Send(ws, reply)
 		}
 		var requests []request
 		if websocket.JSON.Receive(ws, &requests) != nil || len(requests) != 2 {
