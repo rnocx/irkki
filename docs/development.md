@@ -42,6 +42,21 @@ The official scripts have their own GitHub Actions workflow in `rnocx/irkki-scri
 The table in [commands.md](commands.md) is generated from the command registry. After you change the registry, run `UPDATE_README=1 go test ./internal/command` and commit the result.
 
 
+## Testing soju and ZNC
+
+Put `soju`, `sojudb` and `znc` on your `PATH`. The live tests have been run with soju 0.11.1 (SQLite enabled) and ZNC 1.10.3. Run them as an ordinary user. Each test starts its own daemon with a temporary account, random password and loopback IRC peers. No saved bouncer account or external IRC network is needed.
+
+```sh
+go test -race -count=1 -tags gui,integration -run '^TestLiveBouncer$' -v \
+  ./internal/session ./internal/tui ./internal/gioui
+```
+
+For a headless run, use `-tags integration` and omit `./internal/gioui`. To test one daemon, use `-run '^TestLiveBouncer$/^soju$'` or `-run '^TestLiveBouncer$/^znc$'`. Only the selected daemon needs to be installed. Keep `-count=1` to bypass Go's test cache after updating a daemon.
+
+The session checks cover login, network discovery, roster updates, channel and private message isolation across two networks, outgoing messages, disconnect, replay after reconnect and stopping retries on a rejected password. They also add, rename and delete a soju network and refresh the list after deleting a network in ZNC. The terminal and desktop checks join a channel, receive a message and open `/networks` from the child. The desktop check adds the soju network through its editor.
+
+The fixtures use plain TCP on loopback and ZNC's built-in channel buffer. The optional `znc.in/playback` module has separate simulated tests. Run `go test -race -run 'Playback|Replay' ./internal/core ./internal/session ./internal/tui` to check replay timestamps, persistence and duplicate suppression.
+
 ## Desktop client layers
 
 `internal/gioui` draws the window and nothing else. Connections live in `internal/session`, which does not import Gio: a `Manager` owns the networks (direct IRC, soju and ZNC children, WeeChat Relay and Injected servers grouped per IRC server), folds events into `core.State`, and handles IRCv3 history and read markers, typing, ignore rules, the SQLite log, per-buffer flags and the saved layout. The window takes the manager lock while it draws, and goroutines reach shared state only through `Manager.Update`. The terminal client still drives `core.State` and `irc.Client` itself; it could adopt `internal/session` later. `internal/crashlog` and `internal/openurl` are small, toolkit-free helpers.
