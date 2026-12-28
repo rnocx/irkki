@@ -159,7 +159,7 @@ func TestWeeChatGetsTheCommandsIrkkiDoesNotHandle(t *testing.T) {
 }
 
 // A WeeChat relay's network group has no connection of its own: /reconnect,
-// /disconnect and the menu act on the relay.
+// /disconnect act on the relay. Only the parent menu has connection controls.
 func TestWeeChatGroupReconnectAndDisconnectActOnTheRelay(t *testing.T) {
 	stub := &weechatStub{}
 	var sockets atomic.Int32
@@ -195,12 +195,18 @@ func TestWeeChatGroupReconnectAndDisconnectActOnTheRelay(t *testing.T) {
 	menu := func() {
 		a.openNetworkContext(n)
 		for _, item := range a.menu.items {
+			if item.label == "Reconnect" || item.label == "Disconnect" {
+				t.Errorf("unexpected group connection control %q", item.label)
+			}
+		}
+		a.openNetworkContext(root)
+		for _, item := range a.menu.items {
 			if item.label == "Reconnect" {
 				item.run()
 				return
 			}
 		}
-		t.Error("no Reconnect in the group's menu")
+		t.Error("no Reconnect in the relay's menu")
 	}
 	for i, reconnect := range []func(){func() { a.submit("/reconnect") }, menu} {
 		a.mgr.Lock()
