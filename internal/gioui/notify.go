@@ -3,10 +3,16 @@
 package gioui
 
 import (
+	"image"
 	"os"
 	"strings"
 	"time"
 
+	"gioui.org/io/semantic"
+	"gioui.org/layout"
+	"gioui.org/unit"
+	"gioui.org/widget"
+	"golang.org/x/exp/shiny/materialdesign/icons"
 	"golang.org/x/term"
 
 	"github.com/rnocx/irkki/internal/core"
@@ -112,4 +118,38 @@ func (a *App) notifyCommand(fields []string) {
 	default:
 		a.localNotice("Usage: /notify [off|desktop|terminal|bell|test]")
 	}
+}
+
+// WeeChat's all-activity level and older relays without notify need no marker.
+var (
+	mutedIcon, _     = widget.NewIcon(icons.SocialNotificationsOff)
+	messagesIcon, _  = widget.NewIcon(icons.CommunicationChatBubbleOutline)
+	notifyIndicators = map[string]struct {
+		icon *widget.Icon
+		tip  string
+	}{
+		"none":      {mutedIcon, "WeeChat · Muted"},
+		"highlight": {nil, "WeeChat · Highlights and private messages"},
+		"message":   {messagesIcon, "WeeChat · Messages and highlights"},
+	}
+)
+
+const notifyIndicatorWidth unit.Dp = 22
+
+func (a *App) notifyIndicator(gtx layout.Context, r sbRow) layout.Dimensions {
+	indicator, ok := notifyIndicators[r.notify]
+	if !ok {
+		return layout.Dimensions{}
+	}
+	return layout.Inset{Left: 4, Right: 2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		size := gtx.Dp(notifyIndicatorWidth - 6)
+		gtx.Constraints = layout.Exact(image.Pt(size, size))
+		semantic.DescriptionOp(indicator.tip).Add(gtx.Ops)
+		if indicator.icon != nil {
+			indicator.icon.Layout(gtx, a.col.Secondary)
+		} else {
+			layout.Center.Layout(gtx, a.bold(13, a.col.Secondary, "@").Layout)
+		}
+		return a.tipPicture(gtx, tipKey("notify:"+r.key), indicator.tip, layout.Dimensions{Size: gtx.Constraints.Min})
+	})
 }

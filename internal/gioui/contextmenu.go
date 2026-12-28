@@ -156,10 +156,17 @@ func (a *App) openBufferContext(n *network, name string) {
 	items := []menuItem{
 		{label: "Mark as read", run: func() { n.MarkRead(name) }},
 	}
-	if n.Muted(name) {
-		items = append(items, menuItem{label: "Unmute", run: func() { n.SetFlag(name, core.FlagMute, false) }})
-	} else {
-		items = append(items, menuItem{label: "Mute", run: func() { n.SetFlag(name, core.FlagMute, true) }})
+	muted := n.Muted(name)
+	muteLabel := "Mute"
+	if muted {
+		muteLabel = "Unmute"
+	}
+	if core.IsWeeChatBackend(n.Profile.Backend) && name != "Server" {
+		muteLabel += " in Irkki"
+	}
+	items = append(items, menuItem{label: muteLabel, run: func() { n.SetFlag(name, core.FlagMute, !muted) }})
+	if name != "Server" && n.WeeChatBufferID(name) > 0 {
+		items = append(items, a.weeChatNotifyMenu(n, name))
 	}
 	if isChannel(name) {
 		label := "Hide join/part lines"

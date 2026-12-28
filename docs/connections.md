@@ -120,7 +120,13 @@ Irkki checks WeeChat’s hotlist every five seconds while active. After a minute
 
 Merged views keep a separate sidebar target, draft and local read position for each source. **Check the selected target before sending.** WeeChat’s `weechat.look.hotlist_remove` setting can clear the hotlist for other merged buffers too. Timestamps follow `%H:%M`, `%H:%M:%S`, `%R` or `%T`. More complex expressions fall back to local formatting.
 
-**Manage** opens forms for the current WeeChat buffer and shared server settings. Channel controls include modes, keys, limits and topics. Other menus cover buffer layout, server addresses, away messages, ignores, filters, highlights, aliases and installed scripts. Check the target before sending. A sent command may still be rejected by WeeChat or the IRC server. Check the server buffer for errors. Irkki checks the new display name, visibility, position and notification level when the relay exposes them. API 0.6 omits the notification level. Use `/wc buffer notify` to check it there.
+**Manage** opens forms for the current WeeChat buffer and shared server settings. Channel controls include modes, keys, limits and topics. Other menus cover buffer layout, server addresses, away messages, ignores, filters, highlights, aliases and installed scripts. Check the target before sending. A sent command may still be rejected by WeeChat or the IRC server. Check the server buffer for errors. Irkki checks the new display name, visibility, position and notification level when the relay exposes them.
+
+Right-click a channel or private chat in the desktop sidebar and choose **WeeChat notifications…** to change its level for all clients sharing the WeeChat session. A checkmark shows the current level when available. **Reset to default** removes the buffer override. **Mute in Irkki** affects only Irkki.
+
+In the desktop sidebar, a crossed-out bell means WeeChat has muted the buffer, `@` means highlights and private messages, and a speech bubble means messages and highlights. Hover over the symbol for details. The terminal shows `WC muted`, `WC @` or `WC messages`. These indicators show the WeeChat setting independently of Irkki’s local mute and alert preferences. All activity and unknown levels have no indicator.
+
+API 0.6 omits the notification level. Use `/wc buffer notify` to check it there.
 
 Use `/search from:alice in:#channel words` to search the latest 1,000 lines available from a WeeChat buffer. Without `in:`, Irkki searches the selected buffer. Results exclude filtered lines. This search does not save relay chat in the local database. Use `/irkki search words` for saved direct IRC history.
 

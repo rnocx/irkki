@@ -46,3 +46,25 @@ func TestLateHotlistCannotRestoreLocallyReadBadge(t *testing.T) {
 		t.Fatal("new message not counted", b.Unread)
 	}
 }
+
+func TestWeeChatNotificationLabels(t *testing.T) {
+	for _, tc := range []struct{ name, backend, level, suffix string }{
+		{"muted", "weechat", "none", " · WC muted"},
+		{"highlights", "weechat", "highlight", " · WC @"},
+		{"messages", "weechat", "message", " · WC messages"},
+		{"all", "weechat", "all", ""},
+		{"unknown", "weechat", "", ""},
+		{"other backend", "injected", "none", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, n := workflowFixture(t)
+			n.profile.Backend = tc.backend
+			b := n.state.Buffer("#channel")
+			b.Unread, b.Highlights = 3, 1
+			n.rememberMetadata(relay.Buffer{Name: b.Name, Notify: tc.level, Local: map[string]string{"type": "channel"}})
+			if got, want := a.bufferNode(n, b).GetText(), b.Name+tc.suffix+" (3) !"; got != want {
+				t.Fatalf("got %q, want %q", got, want)
+			}
+		})
+	}
+}

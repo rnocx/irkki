@@ -293,3 +293,62 @@ func (a *App) weeChatManage(n *network, group string) {
 	}
 	a.openMenu("WeeChat · "+group+relay.BufferSummary(meta), items)
 }
+
+// Capture the clicked buffer when the context menu opens. It need not be
+// selected, and a reconnect can reuse the same numeric buffer ID.
+func (a *App) weeChatNotifyMenu(n *network, name string) menuItem {
+	root := a.weeChatRoot(n)
+	s, gen, id := root.Relay, root.Gen, n.WeeChatBufferID(name)
+	valid := func() bool {
+		return s != nil && root.Gen == gen && root.Relay == s && n.WeeChatBufferID(name) == id
+	}
+	changed := func() {
+		a.showNotice("WeeChat notifications", "The connection or buffer changed. Reopen the channel menu.")
+	}
+	set := func(level, label string) {
+		if !valid() {
+			changed()
+			return
+		}
+		if n.WeeChatMetadata(name).Notify == level {
+			return
+		}
+		go func() {
+			verified, err := relay.ExecuteAction(s, id, "/buffer notify "+level)
+			a.update(func() {
+				if !valid() {
+					return
+				}
+				if err != nil {
+					a.showNotice("WeeChat notifications · "+name, err.Error())
+				} else if !verified {
+					n.Notice(name, "Sent to WeeChat · Notifications · "+label)
+				}
+			})
+		}()
+	}
+	return menuItem{label: "WeeChat notifications…", run: func() {
+		if !valid() {
+			changed()
+			return
+		}
+		current := n.WeeChatMetadata(name).Notify
+		var items []menuItem
+		for _, choice := range []struct{ level, label string }{
+			{"all", "All activity"},
+			{"message", "Messages and highlights"},
+			{"highlight", "Highlights and PMs"},
+			{"none", "Mute"},
+			{"reset", "Reset to default"},
+		} {
+			label := choice.label
+			if current == choice.level {
+				label = "✓ " + label
+			}
+			items = append(items, menuItem{label: label, rule: choice.level == "reset", run: func() {
+				set(choice.level, choice.label)
+			}})
+		}
+		a.openPopup("WeeChat notifications · "+name, items)
+	}}
+}

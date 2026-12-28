@@ -114,6 +114,16 @@ func (a *app) bufferNode(n *network, b *core.Buffer) *tview.TreeNode {
 	if n.profile.BufferFlag(n.state.Roster, b.Name, core.FlagMute) {
 		label += " · muted"
 	}
+	if core.IsWeeChatBackend(n.profile.Backend) {
+		switch n.metadata[b.Name].Notify {
+		case "none":
+			label += " · WC muted"
+		case "highlight":
+			label += " · WC @"
+		case "message":
+			label += " · WC messages"
+		}
+	}
 	if a.classic() {
 		label = "  " + label
 	}

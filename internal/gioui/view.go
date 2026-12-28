@@ -125,6 +125,7 @@ func (a *App) layoutRoot(gtx layout.Context) layout.Dimensions {
 type sbRow struct {
 	net              *network
 	name, key        string
+	notify           string
 	header, mentions bool   // mentions: the global Mentions entry
 	catchup          bool   // the Catch up entry
 	saved            bool   // the Saved entry
@@ -176,7 +177,7 @@ func (a *App) sidebarRows() []sbRow {
 			if n.Muted(name) {
 				unread = 0 // a muted buffer shows mentions only
 			}
-			rows = append(rows, sbRow{net: n, name: name, key: "buf:" + n.ID + "\x00" + n.State.Roster.Fold(name), unread: unread, hl: hl, pos: i - 1, count: len(names) - 1})
+			rows = append(rows, sbRow{net: n, name: name, notify: n.WeeChatMetadata(name).Notify, key: "buf:" + n.ID + "\x00" + n.State.Roster.Fold(name), unread: unread, hl: hl, pos: i - 1, count: len(names) - 1})
 		}
 	}
 	return rows
@@ -422,6 +423,9 @@ func (a *App) layoutSidebarRowBody(gtx layout.Context, r sbRow, btn *widget.Clic
 						return layout.Dimensions{}
 					}
 					return a.listPadlock(gtx, r.net, r.name)
+				}),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return a.notifyIndicator(gtx, r)
 				}),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					switch {

@@ -86,6 +86,10 @@ func (a *App) pruneHovered() {
 // tipPadlock is a padlock that says what it means when pointed at. Presses go
 // through it to what is below.
 func (a *App) tipPadlock(gtx layout.Context, tag tipKey, l otr.Lock, size unit.Dp) layout.Dimensions {
+	return a.tipPicture(gtx, tag, padlockTip(l), a.padlock(gtx, l, size))
+}
+
+func (a *App) tipPicture(gtx layout.Context, tag tipKey, text string, d layout.Dimensions) layout.Dimensions {
 	h := a.hovered[tag]
 	if h == nil {
 		h = &hoverState{}
@@ -101,13 +105,12 @@ func (a *App) tipPadlock(gtx layout.Context, tag tipKey, l otr.Lock, size unit.D
 			h.over = pe.Kind == pointer.Enter
 		}
 	}
-	d := a.padlock(gtx, l, size)
 	area := clip.Rect{Max: d.Size}.Push(gtx.Ops)
 	pass := pointer.PassOp{}.Push(gtx.Ops)
 	event.Op(gtx.Ops, tag)
 	pass.Pop()
 	area.Pop()
-	a.tooltip(gtx, tag, h.over, padlockTip(l))
+	a.tooltip(gtx, tag, h.over, text)
 	return d
 }
 

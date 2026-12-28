@@ -83,6 +83,9 @@ func (a *App) sidebarNeed(gtx layout.Context) float32 {
 			if r.net.Parent != nil && !a.flatNetworks {
 				indent = 34
 			}
+			if _, ok := notifyIndicators[r.notify]; ok {
+				extra += notifyIndicatorWidth
+			}
 			if a.bufferLock(r.net, r.name) != "" {
 				extra += 6 + 13 + 4
 			}

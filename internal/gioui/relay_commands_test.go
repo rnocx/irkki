@@ -32,6 +32,10 @@ func (s *weechatStub) got() []string {
 
 func (s *weechatStub) serve(ws *websocket.Conn) {
 	defer ws.Close()
+	level := "all"
+	buffer := func() string {
+		return `{"id":7,"name":"irc.libera.#go","short_name":"#go","notify":"` + level + `","local_variables":{"server":"libera","plugin":"irc","type":"channel","nick":"me"},"lines":[],"last_read_line_id":-1}`
+	}
 	for {
 		type command struct {
 			Request string          `json:"request"`
@@ -63,9 +67,12 @@ func (s *weechatStub) serve(ws *websocket.Conn) {
 			case "version":
 				answer("version", `{"relay_api_version":"0.6.0"}`)
 			case "snapshot":
-				answer("buffers", `[{"id":7,"name":"irc.libera.#go","short_name":"#go","local_variables":{"server":"libera","plugin":"irc","type":"channel","nick":"me"},"lines":[],"last_read_line_id":-1}]`)
+				answer("buffers", "["+buffer()+"]")
 			case "hotlist":
 				answer("hotlist", `[]`)
+			}
+			if req.Request == "GET /api/buffers/7?lines=0&nicks=false" {
+				answer("buffer", buffer())
 			}
 			if req.Request == "POST /api/input" {
 				var input struct {
@@ -73,6 +80,13 @@ func (s *weechatStub) serve(ws *websocket.Conn) {
 					Command string `json:"command"`
 				}
 				_ = json.Unmarshal(req.Body, &input)
+				if value, ok := strings.CutPrefix(input.Command, "/buffer notify "); ok && input.ID == 7 {
+					level = value
+					if level == "reset" {
+						level = "all"
+					}
+					_ = websocket.JSON.Send(ws, map[string]any{"code": 200, "event_name": "buffer_notify_changed", "buffer_id": 7, "body_type": "buffer", "body": json.RawMessage(buffer())})
+				}
 				s.mu.Lock()
 				s.inputs = append(s.inputs, input.Command)
 				s.mu.Unlock()
@@ -82,7 +96,8 @@ func (s *weechatStub) serve(ws *websocket.Conn) {
 	}
 }
 
-func TestWeeChatGetsTheCommandsIrkkiDoesNotHandle(t *testing.T) {
+func connectedWeeChatStub(t *testing.T) (*App, *network, *weechatStub) {
+	t.Helper()
 	stub := &weechatStub{}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/version", func(w http.ResponseWriter, r *http.Request) {
@@ -106,6 +121,11 @@ func TestWeeChatGetsTheCommandsIrkkiDoesNotHandle(t *testing.T) {
 		return n != nil && n.Ready
 	})
 
+	return a, n, stub
+}
+
+func TestWeeChatGetsTheCommandsIrkkiDoesNotHandle(t *testing.T) {
+	a, n, stub := connectedWeeChatStub(t)
 	a.mgr.Lock()
 	a.selectBuffer(n, "#go")
 	a.submit("/Window 2 scroll")
@@ -199,5 +219,53 @@ func TestWeeChatGroupReconnectAndDisconnectActOnTheRelay(t *testing.T) {
 	a.submit("/disconnect")
 	if root.Ready || root.Listed() || n.Listed() {
 		t.Errorf("after /disconnect: relay ready=%v listed=%v group listed=%v", root.Ready, root.Listed(), n.Listed())
+	}
+}
+
+func TestWeeChatNotificationContextMenu(t *testing.T) {
+	a, n, stub := connectedWeeChatStub(t)
+	choose := func(label string) {
+		t.Helper()
+		for _, item := range a.menu.items {
+			if item.label == label {
+				a.closeMenu()
+				item.run()
+				return
+			}
+		}
+		t.Fatalf("missing %q in %s", label, menuLabels(a))
+	}
+	func() {
+		a.mgr.Lock()
+		defer a.mgr.Unlock()
+		a.selectBuffer(n, "Server")
+		a.openBufferContext(n, "#go")
+		if !strings.Contains(menuLabels(a), "Mute in Irkki") {
+			t.Fatal(menuLabels(a))
+		}
+		choose("WeeChat notifications…")
+		choose("✓ All activity")
+		a.openBufferContext(n, "#go")
+		choose("WeeChat notifications…")
+		choose("Mute")
+	}()
+	waitFor(t, a, "remote mute", func() bool { return n.WeeChatMetadata("#go").Notify == "none" && len(stub.got()) > 0 })
+	a.mgr.Lock()
+	defer a.mgr.Unlock()
+	if a.sel.name != "Server" || n.Muted("#go") {
+		t.Fatal("remote mute changed selection or local mute")
+	}
+	if got := stub.got(); !slices.Equal(got, []string{"/buffer notify none"}) {
+		t.Fatal(got)
+	}
+	a.openBufferContext(n, "#go")
+	choose("WeeChat notifications…")
+	if got := menuLabels(a); got != "All activity|Messages and highlights|Highlights and PMs|✓ Mute|Reset to default" {
+		t.Fatal(got)
+	}
+	a.disconnect(a.weeChatRoot(n))
+	choose("All activity")
+	if a.notice == nil || !strings.Contains(a.notice.text, "changed") {
+		t.Fatal("stale menu was not rejected")
 	}
 }

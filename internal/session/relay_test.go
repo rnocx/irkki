@@ -655,3 +655,22 @@ func TestIRCartRelayEntry(t *testing.T) {
 		}
 	}
 }
+
+func TestWeeChatNotifyChange(t *testing.T) {
+	m, n, _ := relayNetwork(t)
+	m.Lock()
+	defer m.Unlock()
+	b := relay.Buffer{ID: 7, Name: "irc.test.#go", Notify: "none", Local: map[string]string{"server": "test", "type": "channel", "plugin": "irc", "channel": "#go"}}
+	n.relayResponse(relay.Response{Type: "buffers", Body: body(t, []relay.Buffer{b})})
+	child := n.relayGroup(b)
+	if got := child.WeeChatMetadata("#go").Notify; got != "none" {
+		t.Fatalf("initial level %q", got)
+	}
+	for _, level := range []string{"highlight", "message", "all"} {
+		b.Notify = level
+		n.relayResponse(relay.Response{Type: "buffer", Event: "buffer_notify_changed", BufferID: b.ID, Body: body(t, b)})
+		if got := child.WeeChatMetadata("#go").Notify; got != level {
+			t.Fatalf("updated level %q, want %q", got, level)
+		}
+	}
+}

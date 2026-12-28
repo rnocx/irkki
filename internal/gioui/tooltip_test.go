@@ -110,3 +110,38 @@ func TestPictureControlsHaveTooltips(t *testing.T) {
 		}
 	}
 }
+
+func TestWeeChatNotifyIndicator(t *testing.T) {
+	a := testApp(t)
+	for _, tc := range []struct{ name, level, tip string }{
+		{"muted", "none", "WeeChat · Muted"},
+		{"highlights", "highlight", "WeeChat · Highlights and private messages"},
+		{"messages", "message", "WeeChat · Messages and highlights"},
+		{"all", "all", ""},
+		{"older relay", "", ""},
+		{"unknown", "other", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			router := new(input.Router)
+			a.tip = tipState{}
+			frame := func() image.Point {
+				gtx := layout.Context{Ops: new(op.Ops), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Constraints: layout.Constraints{Max: image.Pt(100, 30)}, Source: router.Source(), Now: time.Now()}
+				d := a.notifyIndicator(gtx, sbRow{key: tc.name, notify: tc.level})
+				router.Frame(gtx.Ops)
+				return d.Size
+			}
+			size := frame()
+			if tc.tip == "" {
+				if size != (image.Point{}) {
+					t.Fatalf("unexpected indicator size %v", size)
+				}
+				return
+			}
+			router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: f32.Pt(10, 8)})
+			frame()
+			if a.tip.text != tc.tip {
+				t.Fatalf("got %q, want %q", a.tip.text, tc.tip)
+			}
+		})
+	}
+}
