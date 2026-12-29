@@ -1,3 +1,5 @@
+//go:build !noweb
+
 package tui
 
 import (
@@ -12,6 +14,10 @@ import (
 	"github.com/rnocx/irkki/internal/relay"
 	"github.com/rnocx/irkki/internal/webbridge"
 )
+
+func (v *webView) hasLookups() bool {
+	return v != nil && len(v.lookups) > 0
+}
 
 // Collect only replies to this browser request. Never publish the server
 // buffer or its WHOIS traffic to other sessions.

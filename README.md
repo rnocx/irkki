@@ -97,6 +97,8 @@ sudo install -m 755 ./irkki /usr/local/bin/irkki
 /usr/local/bin/irkki --version
 ```
 
+For a smaller terminal binary without the browser client or its HTTP server, use `go build -tags noweb -o irkki ./cmd/irkki`.
+
 For desktop support, use `go build -tags gui -o irkki ./cmd/irkki` for the first step. If you already unpacked a release, skip the build and run the remaining commands from the directory containing `irkki`.
 
 **Desktop installer.** From a checkout with the [Gio dependencies](docs/development.md#build-and-test) installed, run `scripts/install.sh` for your account or `scripts/install.sh --system` for all users. Run either command as your regular user. The installer builds first and uses `sudo` only for system-wide installation.

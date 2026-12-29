@@ -26,6 +26,16 @@ jobs:
             exit 1
           fi
           go build ./cmd/irkki
+      - name: Check the build without browser access
+        shell: bash
+        run: |
+          go list -tags noweb -deps ./cmd/irkki > "$RUNNER_TEMP/noweb-deps"
+          if grep -E '/internal/web(bridge)?$' "$RUNNER_TEMP/noweb-deps"; then
+            echo "The noweb build must exclude the web server and bridge" >&2
+            exit 1
+          fi
+          go build -tags noweb ./cmd/irkki
+          go test -tags ci,noweb -run '^TestNoWeb$' ./internal/tui
       - name: Install Gio build dependencies
         if: runner.os == 'Linux'
         run: |

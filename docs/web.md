@@ -2,7 +2,7 @@
 
 Open your running Irkki terminal session in a browser. You can leave Irkki connected on a server, catch up from a laptop, then sign out without disconnecting from IRC.
 
-**Unreleased preview.** You need a terminal build that includes `/web`. If yours doesn't recognize the command, see [Build the web client](development.md#build-the-web-client). The terminal serves the page itself. There is no separate web app to install.
+**Unreleased preview.** You need a terminal build that includes `/web`. If you built with `-tags noweb`, rebuild without that tag. If your version doesn't recognize the command, see [Build the web client](development.md#build-the-web-client). The terminal serves the page itself. There is no separate web app to install.
 
 ## Start and sign in
 

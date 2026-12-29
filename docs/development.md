@@ -16,6 +16,14 @@ Build the terminal client from a checkout. The default build excludes Gio even w
 go build -o irkki ./cmd/irkki
 ```
 
+To leave out the browser client, its embedded assets and its HTTP server, use the `noweb` build tag.
+
+```sh
+go build -tags noweb -o irkki ./cmd/irkki
+```
+
+This keeps terminal features such as file sharing and paste review. Irkki omits `/web` from help and completion and handles it locally if typed. Rebuild without `noweb` to restore browser access. You can combine tags, for example `-tags gui,noweb` for desktop and terminal support without browser access.
+
 To include both interfaces, enable CGO and use `-tags gui`. [Gio](https://gioui.org/doc/install) needs a C compiler and platform libraries.
 
 - macOS uses the Xcode command line tools.

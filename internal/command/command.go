@@ -30,8 +30,11 @@ type Arity struct{ Min, Max int }
 
 func args(min, max int) *Arity { return &Arity{min, max} }
 
-// Registry lists every command. Order is the order shown in /help.
-var Registry = []Spec{
+// Registry lists the commands available in this build in /help order.
+var Registry = allCommands
+
+// Keep the generated command reference independent of local build tags.
+var allCommands = []Spec{
 	{Name: "/join", Usage: "#channel [key]", Summary: "join a channel, with its key if it has one", Where: Both, Args: args(1, 2)},
 	{Name: "/part", Usage: "[#channel] [reason]", Summary: "leave a channel", Where: Both, Args: args(0, -1)},
 	{Name: "/query", Usage: "nick", Summary: "open a private conversation", Where: Both, Args: args(1, 1)},
@@ -241,7 +244,7 @@ func where(w uint8) string {
 func Markdown() string {
 	var b strings.Builder
 	b.WriteString("| Command | Action | Available in |\n| --- | --- | --- |\n")
-	for _, s := range Registry {
+	for _, s := range allCommands {
 		cmd := s.Name
 		if s.Usage != "" {
 			cmd += " " + s.Usage
