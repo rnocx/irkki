@@ -58,44 +58,16 @@ func (a *App) formatPieces(text string, base color.NRGBA) []styledPiece {
 func (a *App) spanPieces(spans []appearance.Span, base color.NRGBA, art bool) []styledPiece {
 	pal := a.palette()
 	if art {
-		pal.ANSI = artANSI
-	}
-	pick := func(spec string, fallback color.NRGBA) (color.NRGBA, bool) {
-		if spec == "" {
-			return fallback, false
-		}
-		c := appearance.Color(spec, fallback, pal)
-		n, ok := c.(color.NRGBA)
-		if !ok {
-			return fallback, false
-		}
-		return n, true
+		pal.ANSI = appearance.ArtANSI
 	}
 	var out []styledPiece
 	for _, span := range spans {
 		st := span.Style
-		fg, _ := pick(st.FG, base)
-		bg, hasBG := pick(st.BG, a.col.Bg)
-		if st.Reverse {
-			// Swap what the text looks like with what is behind it; either
-			// may be the theme default.
-			fg, bg, hasBG = bg, fg, true
-		}
+		fg, bg, hasBG := pal.SpanColors(st, base, a.col.Fg, art)
 		if art {
 			// Equal foreground and background colours are intentional in IRC art.
 			out = append(out, styledPiece{text: strings.ReplaceAll(span.Text, "\t", "    "), fg: fg, bg: bg, hasBG: hasBG, style: st})
 			continue
-		}
-		if hasBG {
-			// Keep text legible on whatever background the sender chose.
-			if appearance.Contrast(fg, bg) < 3 {
-				fg = a.col.Bg
-				if appearance.Contrast(fg, bg) < appearance.Contrast(a.col.Fg, bg) {
-					fg = a.col.Fg
-				}
-			}
-		} else {
-			fg = appearance.Readable(fg, pal)
 		}
 		for _, w := range splitWords(span.Text) {
 			rs := []rune(w)

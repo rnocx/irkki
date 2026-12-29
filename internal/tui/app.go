@@ -91,6 +91,8 @@ type selection struct {
 	name string
 }
 type app struct {
+	browser                        webControl
+	web                            *webView
 	remoteSearch                   uint64
 	nickCtx                        selection // the buffer being drawn, so nicks can show their status symbol
 	posting                        bool
@@ -181,6 +183,7 @@ type app struct {
 func Run() error {
 	a := newApp()
 	defer a.cancel()
+	defer a.stopWeb()
 	profiles, err := core.LoadProfiles()
 	if err != nil && !core.MissingProfiles(err) {
 		return err
@@ -238,7 +241,9 @@ func newApp() *app {
 			if a.holdOfflineDraft(text) {
 				return
 			}
-			a.recordInput(text)
+			if _, ok := webArgs(text); !ok {
+				a.recordInput(text)
+			}
 			a.typingSender.Sent()
 			a.input.SetText("")
 			a.send(text)
@@ -509,6 +514,7 @@ func (a *app) relayout() {
 	}
 }
 func (a *app) shutdown() {
+	a.stopWeb()
 	if a.redrawTimer != nil {
 		a.redrawTimer.Stop()
 	}
@@ -588,6 +594,9 @@ func clean(s string) string { return scripthost.Clean(s) }
 func (a *app) render() {
 	if a.posting {
 		return
+	}
+	if a.web != nil {
+		defer a.publishWebView()
 	}
 	if s := a.splitSelection; a.classic() && s.n != nil && !isVirtual(s) && (!a.selectionExists(s) || s.n.closed.Has(s.n.state.Roster, s.name)) {
 		a.splitSelection = selection{}
@@ -866,6 +875,10 @@ func (a *app) settingsHub() { _ = a.settingsScreen("") }
 // send takes a line the user entered. Plain chat goes through the scripts'
 // input handlers first; everything else is dispatched at once.
 func (a *app) send(text string) {
+	if args, ok := webArgs(text); ok {
+		a.webCommand(args)
+		return
+	}
 	if a.scriptInput(text) {
 		return
 	}
@@ -874,6 +887,10 @@ func (a *app) send(text string) {
 
 // dispatch runs a line as typed: command, literal or chat message.
 func (a *app) dispatch(text string) {
+	if _, ok := webArgs(text); ok {
+		a.message("Enter /web commands directly in the terminal")
+		return
+	}
 	if path, ok := pastedImagePath(text); ok {
 		a.uploadDialog(path)
 		return

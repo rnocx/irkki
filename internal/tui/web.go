@@ -1,0 +1,261 @@
+package tui
+
+import (
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/rnocx/irkki/internal/appearance"
+	"github.com/rnocx/irkki/internal/core"
+	"github.com/rnocx/irkki/internal/history"
+	"github.com/rnocx/irkki/internal/otr"
+	"github.com/rnocx/irkki/internal/webbridge"
+)
+
+// Only the UI loop touches these maps. Object identity survives renames,
+// while a replacement buffer with the same name gets a fresh ID.
+type webView struct {
+	*webbridge.Feed
+	typing   bool
+	palette  appearance.Palette
+	store    func() *history.Store
+	app      *app
+	lookups  map[*webLookup]bool
+	targets  map[*core.Buffer]webTarget
+	routes   map[*network]webRoute
+	reads    map[*core.Buffer]webRead
+	queries  map[*core.Buffer]webQuery
+	previous []webbridge.Network
+	next     uint64
+	groups   map[bufferGroup]uint64
+	networks map[*network]uint64
+	buffers  map[*core.Buffer]uint64
+}
+
+// startWebView runs on the UI loop. No view is allocated at normal startup.
+func (a *app) startWebView() webbridge.Session {
+	if a.web == nil {
+		a.web = &webView{Feed: webbridge.NewFeed(), app: a, store: core.History, queries: make(map[*core.Buffer]webQuery)}
+		a.publishWebView()
+	}
+	return a.web
+}
+
+func (a *app) stopWebView() {
+	if a.web != nil {
+		a.web.Close()
+		a.web = nil
+	}
+}
+
+func (v *webView) id(previous uint64) uint64 {
+	if previous != 0 {
+		return previous
+	}
+	v.next++
+	return v.next
+}
+
+func (a *app) publishWebView() {
+	v := a.web
+	v.typing = false
+	now := time.Now()
+	previousLines := make(map[uint64][]webbridge.Line, len(v.buffers))
+	for _, n := range v.previous {
+		for _, b := range n.Buffers {
+			previousLines[b.ID] = b.Lines
+		}
+	}
+	groups := make(map[bufferGroup]uint64)
+	routes := make(map[*network]webRoute)
+	reads := make(map[*core.Buffer]webRead)
+	queries := make(map[*core.Buffer]webQuery)
+	targets := make(map[*core.Buffer]webTarget)
+	networks := make(map[*network]uint64)
+	buffers := make(map[*core.Buffer]uint64)
+	result := make([]webbridge.Network, 0, len(a.networks))
+	for _, n := range a.networks {
+		if n.state == nil || n == a.mentions || n == a.scriptsNet || n == a.windowsNet {
+			continue
+		}
+		row := webbridge.Network{ID: v.id(v.networks[n]), Name: n.displayName(), Connected: n.status == "connected"}
+		networks[n] = row.ID
+		if webDirect(n) {
+			route := v.routes[n]
+			if route.id == 0 || route.generation != n.generation {
+				route = webRoute{v.id(0), n.generation}
+			}
+			routes[n] = route
+			row.JoinTarget = route.id
+			row.CanQuery = n.profile.Bouncer == ""
+		}
+		for _, b := range n.offlineBuffers {
+			if id := v.buffers[b]; id != 0 {
+				buffers[b] = id
+			}
+		}
+		for _, b := range n.sidebarBuffers() {
+			if n.closed.Has(n.state.Roster, b.Name) {
+				continue
+			}
+			// Retain identity while relay metadata is being rebuilt on reconnect.
+			if id := v.buffers[b]; id != 0 {
+				buffers[b] = id
+			}
+			private := v.private(n, b)
+			if private {
+				queries[b] = v.queries[b]
+			}
+			if !private && !webChannel(n, b) {
+				continue
+			}
+			item := webbridge.Buffer{
+				ID: v.id(v.buffers[b]), Name: n.bufferPath(b.Name), Topic: b.Topic,
+				Unread: b.Unread, Highlights: b.Highlights, ReadAt: b.ReadAt,
+			}
+			buffers[b] = item.ID
+			item.Private = private
+			item.Label = n.bufferLabel(b.Name)
+			item.Muted = n.profile.BufferFlag(n.state.Roster, b.Name, core.FlagMute)
+			if meta := n.metadata[b.Name]; n.grouped() && serverOf(meta) != "" {
+				key := bufferGroup{n, serverOf(meta)}
+				if groups[key] == 0 {
+					groups[key] = v.id(v.groups[key])
+				}
+				item.Group = groups[key]
+				item.Server = meta.Local["server"]
+				if item.Server == "" {
+					item.Server = n.displayName()
+				}
+			}
+			if cursor, ok := webTail(n, b); ok {
+				previous := v.reads[b]
+				if previous.cursor == cursor {
+					item.ReadTarget = previous.id
+				} else {
+					item.ReadTarget = v.id(0)
+				}
+				reads[b] = webRead{item.ReadTarget, cursor}
+			}
+			if n.typing != nil && a.visual.ShowTyping && row.Connected {
+				item.Typing = core.TypingText(n.typing.Who(b.Name, now))
+				if item.Typing != "" {
+					v.typing = true
+					a.typingWatch.Store(true)
+				}
+			}
+			item.Members = webMembers(n, b)
+			if binding, ok := a.webBinding(n, b, item.Members); ok {
+				previous := v.targets[b]
+				if previous.binding == binding {
+					item.Target = previous.id
+				} else {
+					item.Target = v.id(0)
+				}
+				item.OwnNick = binding.nick
+				if !private && webDirect(n) && !n.grouped() && n.profile.ID != "" && n.profile.Bouncer == "" {
+					item.HistoryProfile, item.HistoryKey = n.profile.ID, n.state.Roster.Fold(b.Name)
+					item.HasSaved = true
+				}
+				targets[b] = webTarget{binding: binding, id: item.Target}
+			}
+			item.Lines = webLines(b.Entries, previousLines[item.ID])
+			row.Buffers = append(row.Buffers, item)
+		}
+		result = append(result, row)
+	}
+	v.routes, v.reads, v.queries = routes, reads, queries
+	v.networks, v.buffers, v.targets = networks, buffers, targets
+	if v.palette != a.palette || v.previous == nil || !slices.EqualFunc(v.previous, result, sameWebNetwork) {
+		v.previous = result
+		v.palette = a.palette
+		v.PublishTheme(result, a.palette)
+	}
+}
+
+// Recognize the direct/Injected "nick sets mode" and WeeChat
+// "Mode #channel [+v nick] by operator" forms. Drop the whole event when
+// it sets a key, even when combined with other modes in a single change.
+var webModeFlags = regexp.MustCompile(`(?i)^(?:\S+\s+sets\s+mode\s+|mode\s+\S+\s+)?\[?([+-][a-z+-]+)(?:[\s\]]|$)`)
+
+var webKeyMode = regexp.MustCompile(`(?i)(?:^|[\s\[])[+-][a-z+-]*k`)
+
+func webVisibleLine(e core.Entry) bool {
+	if e.MOTD {
+		return false
+	}
+	if e.Kind != core.EventMode {
+		return true
+	}
+	body := core.EventBody(strings.TrimSpace(appearance.Plain(e.Text)))
+	return webModeFlags.MatchString(body) && !webKeyMode.MatchString(body)
+}
+
+// Reuse unchanged transcripts across renders. Published slices belong to
+// readers too, so allocate a new backing array at the first changed line.
+func webLines(entries []core.Entry, previous []webbridge.Line) []webbridge.Line {
+	entries = entries[max(0, len(entries)-webbridge.MaxLines):]
+	var lines []webbridge.Line
+	matched := 0
+	for _, e := range entries {
+		if !webVisibleLine(e) {
+			continue
+		}
+		line := webbridge.Line{Membership: e.Kind.Hideable(), At: e.At, Text: e.Text, Highlight: e.Highlight, Unread: e.Unread}
+		if e.Kind == core.EventMode {
+			line.Mode = true
+			line.Text = core.EventBody(strings.TrimSpace(appearance.Plain(e.Text)))
+		}
+		if lines == nil {
+			if matched < len(previous) && previous[matched] == line {
+				matched++
+				continue
+			}
+			lines = make([]webbridge.Line, matched, len(entries))
+			copy(lines, previous[:matched])
+		}
+		lines = append(lines, line)
+	}
+	if lines == nil {
+		if matched == 0 {
+			return nil
+		}
+		return previous[:matched:matched]
+	}
+	return lines
+}
+
+func sameWebNetwork(a, b webbridge.Network) bool {
+	if a.JoinTarget != b.JoinTarget || a.CanQuery != b.CanQuery || a.ID != b.ID || a.Name != b.Name || a.Connected != b.Connected {
+		return false
+	}
+	return slices.EqualFunc(a.Buffers, b.Buffers, func(x, y webbridge.Buffer) bool {
+		return x.Typing == y.Typing && x.Group == y.Group && x.HistoryProfile == y.HistoryProfile && x.HistoryKey == y.HistoryKey &&
+			x.OwnNick == y.OwnNick && x.Label == y.Label && x.Server == y.Server && x.Muted == y.Muted &&
+			x.Private == y.Private && x.ReadTarget == y.ReadTarget && x.ID == y.ID && x.Target == y.Target && x.Name == y.Name && x.Topic == y.Topic &&
+			x.Unread == y.Unread && x.Highlights == y.Highlights && x.ReadAt == y.ReadAt &&
+			slices.Equal(x.Lines, y.Lines) && slices.Equal(x.Members, y.Members)
+	})
+}
+
+// Only explicitly identified channels may pass through the relay adapter.
+func webChannel(n *network, b *core.Buffer) bool {
+	if n.grouped() {
+		meta, ok := n.metadata[b.Name]
+		if !ok || meta.Hidden || meta.Local["type"] != "channel" || meta.Local["left"] == "1" {
+			return false
+		}
+		if core.IsWeeChatBackend(n.profile.Backend) && meta.Local["plugin"] != "irc" {
+			return false
+		}
+	} else if !(selection{n, b.Name}).isChannel() {
+		return false
+	}
+	for _, e := range b.Entries {
+		if e.Lock != otr.LockNone {
+			return false
+		}
+	}
+	return true
+}

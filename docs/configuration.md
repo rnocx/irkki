@@ -1,10 +1,26 @@
 # Configuration
 
-Everything lives behind `F2` or `/settings`. The terminal client opens one screen with the sections down the left (Appearance, Chat, Layout, Notifications, Keyboard shortcuts, Connections, File sharing, History) and the chosen section's settings on the right. Move through the sections with the arrow keys, press Right or Enter to change a setting, and Esc steps back out. Toggles take effect as you change them, and Irkki writes the config file once when you close the screen.
+Open the main settings with `F2` or `/settings`. Configure [web access](#web-access) separately. The terminal client opens one screen with the sections down the left (Appearance, Chat, Layout, Notifications, Keyboard shortcuts, Connections, File sharing, History) and the chosen section's settings on the right. Move through the sections with the arrow keys, press Right or Enter to change a setting, and Esc steps back out. Toggles take effect as you change them, and Irkki writes the config file once when you close the screen.
 
 Jump to a section with `/settings chat`, `/settings layout` and so on. The older menu with a separate dialog per section is still there as `/settings classic`.
 
 The desktop client opens **Settings** as an overlay with the tabs **Appearance**, **Layout**, **Sidebar**, **Notifications**, **Sharing** and **History**. Every change applies at once and is saved to `config.toml`. `/settings` (or `/settings layout` and the like, which pick the tab) `F2`, `Ctrl+,` (`Cmd+,` on macOS) and the cogwheel at the bottom of the sidebar open it. The cogwheel's menu also has **Catch up channels…** and **Open config file**, which opens `config.toml` in the system's text editor; the button beside it disconnects the current network. Keyboard shortcuts, highlight words and ignores, and Catch up channels have their own dialogs (`/keybinds`, **Highlight words and ignores…** in Layout, `/catchup filter`). The desktop-only choices are listed under [Desktop settings](#desktop-settings).
+
+## Web access
+
+The terminal client reads the optional `[web]` table in `config.toml` when you run `/web start` or `/web restart`. Adding the table does not start a listener. The defaults work for [local access and SSH forwarding](web.md#start-and-sign-in).
+
+```toml
+[web]
+listen = "127.0.0.1"
+port = 8080
+```
+
+- `listen` accepts a numeric loopback address such as `127.0.0.1` or `::1`. Hostnames and public addresses are rejected.
+- `port` accepts 1 through 65535. If you change it, restart the listener and use the exact address shown by `/web status`.
+- `https_origin` is optional and intended for a TLS reverse proxy. Set it to the browser's exact HTTPS origin, for example `"https://irc.example.org"`, without a path or trailing slash. The proxy must terminate TLS, preserve the public Host and Origin, and forward WebSocket upgrades for `/api/v1/live`. The built-in listener still serves HTTP on loopback. See [Connect with Tailscale Serve](web.md#connect-with-tailscale-serve) for a private HTTPS example. Live proxy deployment has not been verified for this preview.
+
+Set the password in the terminal with `/web password`. Irkki stores a salted Argon2id verifier in the configured credential store. [Display preferences](web.md#web-settings) live in the browser. Restarting web access signs out all browser sessions.
 
 ## Chat history
 

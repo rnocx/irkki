@@ -31,6 +31,16 @@ highlight_keywords = []
 # Ignored nicks or nick!user@host masks, the list /ignore edits.
 # ignore_rules = []
 
+# Terminal only. Set a password with /web password and run /web start.
+# Only loopback addresses are accepted. There is no automatic start.
+[web]
+listen = "127.0.0.1"
+port = 8080
+# For a TLS proxy that preserves Host, set the exact browser origin.
+# With Tailscale Serve, use the HTTPS URL it prints without a trailing slash.
+# Keep listen on 127.0.0.1. See docs/web.md for setup and teardown.
+# https_origin = "https://irc.example.org"
+
 [theme]
 name = "Irkki"
 theme_background = true

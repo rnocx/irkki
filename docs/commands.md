@@ -1,7 +1,8 @@
 # Command reference
 
-Every slash command, and which frontend has it. In Irkki's terminal client,
-`/help` shows the same list grouped by topic, and `/help command` describes one. On a WeeChat Relay connection `/help` goes to WeeChat instead, so `/help otr` or `/help irc.look.color_nicks_in_names` reads WeeChat's own documentation. Use `/help irkki` there for this list, and `/help irkki join` to describe one of Irkki's commands.
+In this table, **Both** means the terminal and desktop clients. Use `/web` in the terminal to [manage browser access and sessions](web.md#manage-access-from-the-terminal). The browser has its own [command list](web.md#browser-commands).
+
+In Irkki's terminal client, `/help` shows the same list grouped by topic, and `/help command` describes one. On a WeeChat Relay connection `/help` goes to WeeChat instead, so `/help otr` or `/help irc.look.color_nicks_in_names` reads WeeChat's own documentation. Use `/help irkki` there for this list, and `/help irkki join` to describe one of Irkki's commands.
 
 On [WeeChat connections](connections.md#choosing-where-a-command-runs), `/wc command` and `/weechat command` run a remote command. `/irkki command` selects a built-in client command. Use `/script weechat` to manage loaded remote scripts. The terminal also supports local `/clear` on these connections.
 
@@ -12,6 +13,7 @@ On [WeeChat connections](connections.md#choosing-where-a-command-runs), `/wc com
 | `/query nick` | open a private conversation | Both |
 | `/msg nick message` | send a private message | Both |
 | `/me action` | send an action to this conversation | Both |
+| `/web [start\|stop\|restart\|status\|password\|sessions\|revoke <id\|all>\|help]` | manage local browser access | Terminal |
 | `/vault [lock\|unlock\|passwd]` | lock or unlock the encrypted password file, or change its master password (passwd is terminal only) | Both |
 | `/version [-o]` | show the Irkki release, commit and build time (-o: send it to this conversation) | Both |
 | `/nick nickname` | change your nickname | Both |

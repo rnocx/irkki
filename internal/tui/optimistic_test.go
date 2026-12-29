@@ -9,7 +9,8 @@ import (
 )
 
 func TestReconcilePendingEchoesFIFOAndAuthoritativeID(t *testing.T) {
-	a := &app{}
+	a := newApp()
+	t.Cleanup(a.cancel)
 	n := &network{state: core.NewState("me")}
 	n.state.Buffer("#go")
 	first := a.queuePending(n, "#go", "same", false)
@@ -38,7 +39,8 @@ func TestReconcilePendingEchoesFIFOAndAuthoritativeID(t *testing.T) {
 }
 
 func TestReconcilePendingActionAndFailureTimeout(t *testing.T) {
-	a := &app{}
+	a := newApp()
+	t.Cleanup(a.cancel)
 	n := &network{state: core.NewState("me")}
 	b := n.state.Buffer("#go")
 	line := a.queuePending(n, "#go", "waves", true)

@@ -89,7 +89,10 @@ func (a *app) refreshTyping() {
 		a.status.SetText(a.statusLine())
 		a.typingShown = false
 	}
-	a.typingWatch.Store(line != "" || a.typingPending())
+	if a.web != nil && !a.posting {
+		a.publishWebView()
+	}
+	a.typingWatch.Store(line != "" || a.typingPending() || a.web != nil && a.web.typing)
 }
 
 func (a *app) typingPending() bool { return a.typingSender.Pending() }

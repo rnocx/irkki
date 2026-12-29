@@ -12,6 +12,7 @@ import (
 // Config is Irkki's shared, human-editable configuration. Secrets are kept in
 // the OS keyring, or in an encrypted file, and are deliberately not represented here.
 type Config struct {
+	Web               *WebSettings      `toml:"web,omitempty"`
 	Version           int               `toml:"version,omitempty"`
 	BindHost          string            `toml:"bind_host,omitempty"`
 	CredentialStore   string            `toml:"credential_store,omitempty"` // auto, keychain or file
@@ -25,6 +26,17 @@ type Config struct {
 	Desktop           *DesktopSettings  `toml:"desktop,omitempty"`
 	Sharing           *SharingSettings  `toml:"sharing,omitempty"`
 	History           *HistorySettings  `toml:"history,omitempty"`
+}
+
+// WebSettings does not enable autostart. HTTPSOrigin is only for a TLS proxy.
+type WebSettings struct {
+	Listen      string `toml:"listen"`
+	Port        int    `toml:"port"`
+	HTTPSOrigin string `toml:"https_origin,omitempty"`
+}
+
+func DefaultWebSettings() WebSettings {
+	return WebSettings{Listen: "127.0.0.1", Port: 8080}
 }
 
 // BufferLayout stores destinations and geometry only. Drafts remain in memory.
@@ -264,7 +276,16 @@ func loadConfigAt(path string) (Config, error) {
 	if err != nil {
 		return cfg, err
 	}
-	_, err = toml.Decode(string(data), &cfg)
+	meta, err := toml.Decode(string(data), &cfg)
+	if cfg.Web != nil {
+		defaults := DefaultWebSettings()
+		if !meta.IsDefined("web", "port") {
+			cfg.Web.Port = defaults.Port
+		}
+		if !meta.IsDefined("web", "listen") {
+			cfg.Web.Listen = defaults.Listen
+		}
+	}
 	mergeState(&cfg, path)
 	return cfg, err
 }

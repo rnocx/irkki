@@ -103,6 +103,9 @@ func (a *app) scheduleRetry(n *network, delay time.Duration) {
 	a.render()
 }
 func (a *app) ircMessage(n *network, m irc.Message) {
+	if a.web != nil && len(a.web.lookups) > 0 {
+		a.web.whoisIRC(n, m)
+	}
 	a.emitMembership(n, m)
 	switch m.Command {
 	case "AWAY":

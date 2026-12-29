@@ -1,6 +1,10 @@
-# Embedded web frontend for Irkki
+# Embedded web client design and release plan
 
-**Status** — Proposal for `future/web`. No server or authentication changes are included.
+For current behavior, see the [web client guide](web.md), [listener configuration](configuration.md#web-access) and [build instructions](development.md#build-the-web-client).
+
+This document keeps the original implementation stages and release checks for contributors. The terminal-hosted preview is implemented. The stages below describe the plan and acceptance criteria, not a record of completed deployment or release testing.
+
+## Target workflow
 
 A user starts Irkki in tmux on a VPS, runs `/web start`, and signs in from a browser. The browser shares the running client's networks and buffers. Disconnecting a browser leaves IRC connected. Quitting Irkki closes web access. The first release serves one Irkki user with multiple browser sessions.
 
@@ -8,8 +12,8 @@ A user starts Irkki in tmux on a VPS, runs `/web start`, and signs in from a bro
 
 - Ship a TUI-hosted server first. Keep the listener off by default and bind only to loopback. Support SSH forwarding and HTTPS through a reverse proxy. Defer direct public binding, autostart, desktop hosting and a headless daemon.
 - Use Go HTTP handlers and embedded assets. Build a Svelte and TypeScript client with Vite at development time. Release binaries must work without Node, external assets or a separate web root. Preserve the existing Go-only build path with checked-in generated assets and a CI rebuild check.
-- Keep network connections, credentials, scripts and history on the host. Share message content and explicit read markers. Keep selection, focus, scroll position and drafts per client. Treat every authenticated browser as having access to the owner's ordinary conversations. Exclude encrypted conversations and sensitive local buffers until separately reviewed.
-- Start with read-only access. Enable chat only after the authorization and synchronization tests pass. Defer file transfers, moderation, remote configuration, arbitrary commands and multi-user permissions.
+- Keep network connections, credentials, scripts and history on the host. Share message content and read markers. Keep selection, focus, scroll position and drafts per client. Treat every authenticated browser as having access to the owner's ordinary conversations. Exclude encrypted conversations and sensitive local buffers until separately reviewed.
+- Start with read-only access. Enable chat only after the authorization and synchronization tests pass. Defer file transfers, remote configuration, arbitrary commands and multi-user permissions.
 
 ## Delivery sequence
 
@@ -107,7 +111,7 @@ Use deterministic fixtures at stage 1, rerun the read paths at stage 4, add writ
 | Direct IRC | Live traffic, reconnect, SQLite history enabled and disabled, identical channel names | Local echo with and without server echo, multibyte messages, ACTION and markers |
 | soju | Child network discovery, removal, replay and reattachment | Correct child target, no extra upstream connection, synchronized markers where supported |
 | ZNC | Network selection, playback boundaries and duplicate suppression | Route replies to the selected network and reconcile echoes |
-| WeeChat API relay | Live versus stored MOTD, whitespace, IRC art, buffer rename and closure | Literal chat stays chat, remote commands remain blocked, read state follows explicit actions |
+| WeeChat API relay | Live versus stored MOTD, whitespace, IRC art, buffer rename and closure | Literal chat stays chat, remote commands remain blocked, read state follows buffer clicks |
 | Injected API | Closed private buffers stay closed, replay preserves art, source labels stay out of chat text | Group and query routing, single echo, reconnect during send |
 
 ## Repeatable checks
@@ -115,7 +119,7 @@ Use deterministic fixtures at stage 1, rerun the read paths at stage 4, add writ
 After each Go change, run the focused package tests for the changed code. From stage 1 onward include the bridge, adding the server package once it exists. Run the full suite before merging each stage that changes shared behavior.
 
 ```sh
-go test -race -tags ci ./internal/command ./internal/core ./internal/tui ./internal/session
+go test -race -tags ci ./internal/command ./internal/core ./internal/tui ./internal/session ./internal/webbridge ./internal/web
 go test -race -tags ci ./...
 go vet -tags ci ./...
 go build -o "${TMPDIR:-/tmp}/irkki-web-check" ./cmd/irkki

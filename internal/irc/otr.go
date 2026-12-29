@@ -250,3 +250,13 @@ func (c *Client) OTRLock(peer string) otr.Lock {
 	}
 	return otr.LockNone
 }
+
+// RequiresEncryption reports whether plaintext is disallowed for this peer.
+// Treat an unreadable policy as protected.
+func (c *Client) RequiresEncryption(peer string) bool {
+	if c.otr == nil {
+		return false
+	}
+	required, err := c.otr.Required(peer)
+	return err != nil || required
+}

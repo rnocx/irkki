@@ -13,6 +13,8 @@ site_dir: site
 # Notes for contributors stay on GitHub. Pages link to them by full URL.
 exclude_docs: |
   benchmark.md
+  web-proposal.md
+  web-mockup.html
   gio-parity.md
   review-follow-up.md
   upstream/
@@ -59,6 +61,7 @@ nav:
       - Getting started: getting-started.md
       - Catch up and search: daily.md
       - Interface guide: usage.md
+      - Web client: web.md
       - Commands: commands.md
       - Configuration: configuration.md
   - Networks:

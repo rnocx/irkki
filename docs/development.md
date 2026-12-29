@@ -42,6 +42,28 @@ The official scripts have their own GitHub Actions workflow in `rnocx/irkki-scri
 The table in [commands.md](commands.md) is generated from the command registry. After you change the registry, run `UPDATE_README=1 go test ./internal/command` and commit the result.
 
 
+## Build the web client
+
+The terminal build embeds `internal/web/assets/chat.js` and `chat.css`. If those files are current, the normal Go build above includes the [web client](web.md) without a Node.js runtime. Start the resulting binary in terminal mode and follow [Start and sign in](web.md#start-and-sign-in).
+
+After changing the Svelte or TypeScript sources in `webui/`, run these commands from the repository root with Node.js 22.13+ and npm. Include the rebuilt assets with the source changes.
+
+```sh
+(cd webui && npm ci && npm test && npm run check && npm run build)
+go test -race -tags ci ./internal/web ./internal/webbridge ./internal/tui
+go build -o dist/irkki-web ./cmd/irkki
+./dist/irkki-web
+```
+
+Restart the terminal process to pick up a new binary. `/web restart` only recreates the listener inside the current process.
+
+- `internal/tui/web*.go` owns the listener lifecycle, determines which buffers are visible and checks that actions still target the selected connection.
+- `internal/webbridge` publishes snapshots with session-local identifiers and formats messages using the terminal palette.
+- `internal/web` handles authentication, embedded assets and browser requests. The WebSocket at `/api/v1/live` announces revisions. The browser fetches the index and selected transcript at `/api/v1/state`. The highlights view requests a separate limited set of messages.
+- `webui/src` owns browser interaction and rendering. The client sends typed requests to `/api/v1/action` and `/api/v1/send`. Keep browser input out of the general terminal command dispatcher.
+
+When testing changes, open channels with identical names on two networks. Check that selecting one loads only its messages, a stale target cannot send after a reconnect, and signing out leaves the terminal connected. Use a disposable network for send and moderation tests.
+
 ## Testing soju and ZNC
 
 Put `soju`, `sojudb` and `znc` on your `PATH`. The live tests have been run with soju 0.11.1 (SQLite enabled) and ZNC 1.10.3. Run them as an ordinary user. Each test starts its own daemon with a temporary account, random password and loopback IRC peers. No saved bouncer account or external IRC network is needed.

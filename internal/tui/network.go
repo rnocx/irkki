@@ -448,6 +448,9 @@ func (a *app) relayEvent(n *network, r relay.Response) {
 				n.whois[server] = irc.NewRoster()
 			}
 			n.whois[server].RememberWhois(who.Nick, who.Info)
+			if a.web != nil && len(a.web.lookups) > 0 {
+				a.web.whoisInjected(n, server, who.Nick, who.Info)
+			}
 			return
 		}
 		var problem injected.CommandError
@@ -596,6 +599,9 @@ func (a *app) relayEvent(n *network, r relay.Response) {
 		var line relay.Line
 		if json.Unmarshal(r.Body, &line) == nil {
 			if target, ok := n.ids[r.BufferID]; ok {
+				if a.web != nil && len(a.web.lookups) > 0 && core.IsWeeChatBackend(n.profile.Backend) && (r.Event == "" || r.Event == "buffer_line_added") {
+					a.web.whoisRelay(n, serverOf(n.metadata[target]), line)
+				}
 				if n.masks != nil && n.maskServer != "" && serverOf(n.metadata[target]) == n.maskServer && (r.Event == "" || r.Event == "buffer_line_added") {
 					n.masks.Relay(n.state.Roster, line, core.IsInjectedBackend(n.profile.Backend))
 				}

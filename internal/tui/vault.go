@@ -43,6 +43,7 @@ func (a *app) chooseCredentialStore() {
 		a.post(func() {
 			a.credentialStorePending = false
 			if err != nil {
+				a.browser.storeFailed = true
 				a.message("Cannot open saved-password storage: " + err.Error())
 				return
 			}
@@ -169,6 +170,7 @@ func (a *app) vaultCommand(text string) bool {
 		}
 		a.message("Saved passwords: " + storeFile + " " + clean(v.Path()) + " (" + state + ") · /vault lock|unlock|passwd")
 	case "lock":
+		a.stopWeb()
 		v.Lock()
 		a.message("Saved passwords locked")
 	case "unlock":

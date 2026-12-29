@@ -49,3 +49,41 @@ func FieldColors(p Palette, bg color.NRGBA) (value, hint color.NRGBA) {
 	value = read(p.Foreground)
 	return value, read(mix(value, bg, .25))
 }
+
+// SpanColors resolves reverse video and keeps prose legible. Art preserves
+// the original foreground and background, including identical colours.
+func (pal Palette) SpanColors(st Style, base, ink color.NRGBA, art bool) (fg, bg color.NRGBA, hasBG bool) {
+	pick := func(spec string, fallback color.NRGBA) (color.NRGBA, bool) {
+		if spec == "" {
+			return fallback, false
+		}
+		c := Color(spec, fallback, pal)
+		n, ok := c.(color.NRGBA)
+		if !ok {
+			return fallback, false
+		}
+		return n, true
+	}
+	fg, _ = pick(st.FG, base)
+	bg, hasBG = pick(st.BG, pal.Background)
+	if st.Reverse {
+		// Swap what the text looks like with what is behind it; either
+		// may be the theme default.
+		fg, bg, hasBG = bg, fg, true
+	}
+	if art {
+		return
+	}
+	if hasBG {
+		// Keep text legible on whatever background the sender chose.
+		if Contrast(fg, bg) < 3 {
+			fg = pal.Background
+			if Contrast(fg, bg) < Contrast(ink, bg) {
+				fg = ink
+			}
+		}
+	} else {
+		fg = Readable(fg, pal)
+	}
+	return
+}

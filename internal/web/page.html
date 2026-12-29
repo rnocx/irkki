@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{if .ID}}Session{{else}}Sign in{{end}} · Irkki</title>
+  {{if .ID}}
+  <link rel="stylesheet" href="/chat.css">
+  <script type="module" src="/chat.js"></script>
+  {{else}}
+  <link rel="stylesheet" href="/web.css">
+  {{end}}
+</head>
+<body>
+  {{if .ID}}
+  <div id="chat" data-session="{{.ID}}">
+    <p>Signed in. Loading channels…</p>
+    <form method="post" action="/logout"><button>Sign out</button></form>
+  </div>
+  {{else}}
+  <main>
+    <header>
+      <svg viewBox="0 0 24 24" aria-hidden="true" width="32" height="32">
+        <path d="M5 3h14q3 0 3 3v10q0 3-3 3h-9l-6 3v-3q-2 0-2-3V6q0-3 3-3Z M6 8l3 3-3 3m6 0h5"/>
+      </svg>
+      irkki
+    </header>
+    <h1>Sign in</h1>
+    <form method="post" action="/login">
+      <label for="password">Web password</label>
+      <input id="password" type="password" name="password" autocomplete="current-password" required>
+      {{if .Error}}<p role="alert">{{.Error}}</p>{{end}}
+      <button>Sign in</button>
+    </form>
+    <p>Set or reset this password with <code>/web password</code> in your Irkki terminal.</p>
+  </main>
+  {{end}}
+</body>
+</html>

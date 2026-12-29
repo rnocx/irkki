@@ -112,8 +112,8 @@ func TestIRCartWeeChatANSI(t *testing.T) {
 	l := splitEntry(core.Entry{ID: "relay:1:2", Text: "<artist> " + raw})
 	ps := a.artPieces(stripFormatting(l.Body), l.Body, a.col.Fg, hasFormatting(l.Body))
 	if len(ps) != 2 || ps[0].text != "▀▄" || ps[1].text != "  " ||
-		!ps[0].hasBG || !ps[1].hasBG || ps[0].fg != artANSI[9] ||
-		ps[0].bg != artANSI[0] || ps[1].bg != (color.NRGBA{8, 9, 10, 255}) {
+		!ps[0].hasBG || !ps[1].hasBG || ps[0].fg != appearance.ArtANSI[9] ||
+		ps[0].bg != appearance.ArtANSI[0] || ps[1].bg != (color.NRGBA{8, 9, 10, 255}) {
 		t.Fatalf("relay art lost colours or whitespace: %+v", ps)
 	}
 }

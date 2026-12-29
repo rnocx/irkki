@@ -7,6 +7,7 @@
 package history
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -209,6 +210,10 @@ func (s *Store) Close() error {
 // Before returns up to limit lines of one buffer older than before, newest
 // last. A zero before means "from the end".
 func (s *Store) Before(profile, key string, before time.Time, limit int) ([]Record, error) {
+	return s.BeforeContext(context.Background(), profile, key, before, limit)
+}
+
+func (s *Store) BeforeContext(ctx context.Context, profile, key string, before time.Time, limit int) ([]Record, error) {
 	if s == nil {
 		return nil, nil
 	}
@@ -216,7 +221,7 @@ func (s *Store) Before(profile, key string, before time.Time, limit int) ([]Reco
 	if !before.IsZero() {
 		upper = before.UnixNano()
 	}
-	rows, err := s.db.Query(`SELECT profile,buffer,key,msgid,at,author,text,kind,highlight,action FROM lines
+	rows, err := s.db.QueryContext(ctx, `SELECT profile,buffer,key,msgid,at,author,text,kind,highlight,action FROM lines
 		WHERE profile=? AND key=? AND at<? ORDER BY at DESC, id DESC LIMIT ?`, profile, key, upper, limit)
 	if err != nil {
 		return nil, err

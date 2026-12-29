@@ -4,10 +4,10 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/rivo/tview"
 	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/irc"
 	"github.com/rnocx/irkki/internal/share"
-	"github.com/rivo/tview"
 )
 
 func (a *app) sendIRCChat(n *network, target, body string, action, approved bool) {
@@ -37,6 +37,13 @@ func (a *app) sendIRCChat(n *network, target, body string, action, approved bool
 		a.modal("Long message", form)
 		return
 	}
+	a.deliverIRC(n, target, parts, action, nil)
+}
+
+// deliverIRC shares pending echoes with the terminal. A browser send must
+// leave the terminal scroll position and selection untouched.
+func (a *app) deliverIRC(n *network, target string, parts []string, action bool, result chan<- error) {
+	client, gen := n.irc, n.generation
 	for _, part := range parts {
 		id := a.queuePending(n, target, part, action)
 		line := "<" + n.ownNick(target) + "> " + part
@@ -45,7 +52,11 @@ func (a *app) sendIRCChat(n *network, target, body string, action, approved bool
 		}
 		n.state.Buffer(target).Add(core.Entry{ID: id, Text: line, At: time.Now(), Live: true, Lock: outgoingLock(client, target)})
 	}
-	a.sentTo(selection{n, target}, gen)
+	if result == nil {
+		a.sentTo(selection{n, target}, gen)
+	} else {
+		a.render()
+	}
 	go func() {
 		for i, part := range parts {
 			echo, err := client.SendChat(target, part, action)
@@ -64,10 +75,20 @@ func (a *app) sendIRCChat(n *network, target, body string, action, approved bool
 					for _, unsent := range parts[i:] {
 						a.failPending(n, target, unsent, action)
 					}
-					a.message(err.Error())
+					if result == nil {
+						a.message(err.Error())
+					} else {
+						a.render()
+					}
 				})
+				if result != nil {
+					result <- err
+				}
 				return
 			}
+		}
+		if result != nil {
+			result <- nil
 		}
 	}()
 }

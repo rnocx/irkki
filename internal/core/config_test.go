@@ -179,3 +179,31 @@ func TestConnectOnStartRoundTrips(t *testing.T) {
 		t.Fatalf("connect_on_start = %v, %v", got.Profiles[0].ConnectOnStart, got.Profiles[1].ConnectOnStart)
 	}
 }
+
+func TestWebConfiguration(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	for _, tc := range []struct {
+		raw  string
+		want WebSettings
+	}{
+		{"version = 1", DefaultWebSettings()},
+		{"[web]\nport = 9000", WebSettings{Listen: "127.0.0.1", Port: 9000}},
+		{"[web]\nlisten = \"::1\"", WebSettings{Listen: "::1", Port: 8080}},
+		{"[web]\nport = 0", WebSettings{Listen: "127.0.0.1", Port: 0}},
+	} {
+		if err := os.WriteFile(path, []byte(tc.raw), 0600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := loadConfigAt(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := DefaultWebSettings()
+		if cfg.Web != nil {
+			got = *cfg.Web
+		}
+		if got != tc.want {
+			t.Fatalf("%q: got %+v", tc.raw, got)
+		}
+	}
+}
