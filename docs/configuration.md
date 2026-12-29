@@ -19,6 +19,7 @@ port = 8080
 - `listen` accepts a numeric loopback address such as `127.0.0.1` or `::1`. Hostnames and public addresses are rejected.
 - `port` accepts 1 through 65535. If you change it, restart the listener and use the exact address shown by `/web status`.
 - `https_origin` is optional and intended for a TLS reverse proxy. Set it to the browser's exact HTTPS origin, for example `"https://irc.example.org"`, without a path or trailing slash. The proxy must terminate TLS, preserve the public Host and Origin, and forward WebSocket upgrades for `/api/v1/live`. The built-in listener still serves HTTP on loopback. See [Connect with Tailscale Serve](web.md#connect-with-tailscale-serve) for a private HTTPS example. Live proxy deployment has not been verified for this preview.
+- `trust_proxy_ip` defaults to `false` and requires `https_origin`. Enable it only when the local proxy replaces `X-Forwarded-For` with a single client IP and you trust local processes that can connect directly. Irkki uses this address for login notices, access history and per-address delays. Missing, malformed or multiple values fall back to the connection address. The address never grants access.
 
 Set the password in the terminal with `/web password`. Irkki stores a salted Argon2id verifier in the configured credential store. [Display preferences](web.md#web-settings) live in the browser. Restarting web access signs out all browser sessions.
 

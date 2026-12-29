@@ -32,7 +32,7 @@ func TestSendAuthorization(t *testing.T) {
 	msg := webbridge.Send{Network: 1, Buffer: 2, Target: 3, Text: "hey"}
 	post := func(origin, session string, cookie *http.Cookie, body string, want int) {
 		t.Helper()
-		r := httptest.NewRequest("POST", a.origin+"/api/v1/send", strings.NewReader(body))
+		r := httptest.NewRequest("POST", a.origin+a.base+"/api/v1/send", strings.NewReader(body))
 		if cookie != nil {
 			r.AddCookie(cookie)
 		}
@@ -99,7 +99,7 @@ func TestWebControlBoundary(t *testing.T) {
 	post := func(origin string, m webbridge.Action, want int) {
 		t.Helper()
 		data, _ := json.Marshal(m)
-		r := httptest.NewRequest("POST", a.origin+"/api/v1/action", strings.NewReader(string(data)))
+		r := httptest.NewRequest("POST", a.origin+a.base+"/api/v1/action", strings.NewReader(string(data)))
 		r.Header.Set("Origin", origin)
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("X-Irkki-Session", id)

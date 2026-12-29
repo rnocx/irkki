@@ -40,6 +40,9 @@ port = 8080
 # With Tailscale Serve, use the HTTPS URL it prints without a trailing slash.
 # Keep listen on 127.0.0.1. See docs/web.md for setup and teardown.
 # https_origin = "https://irc.example.org"
+# Optional with https_origin. Enable only if a trusted local proxy replaces
+# X-Forwarded-For with one client IP and other local processes are trusted.
+# trust_proxy_ip = false
 
 [theme]
 name = "Irkki"

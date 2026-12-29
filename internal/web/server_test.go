@@ -108,7 +108,7 @@ func request(a *auth, path, origin, secret string, cookie *http.Cookie) *httptes
 	if path == "/" {
 		method = "GET"
 	}
-	r := httptest.NewRequest(method, a.origin+path, strings.NewReader(url.Values{"password": {secret}}.Encode()))
+	r := httptest.NewRequest(method, a.origin+a.base+path, strings.NewReader(url.Values{"password": {secret}}.Encode()))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	if origin != "" {
 		r.Header.Set("Origin", origin)

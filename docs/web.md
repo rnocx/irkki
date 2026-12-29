@@ -44,7 +44,7 @@ In a **shell on the Irkki host**, check existing routes first.
 tailscale serve status
 ```
 
-If HTTPS port 443 is already in use by Serve or Funnel, choose an unused port such as 8443 for Irkki. Use that port in both `--https` commands below and include it in `https_origin`, for example `https://chat.example-tailnet.ts.net:8443`. Irkki needs the root of its own origin because it loads assets and API endpoints from absolute paths.
+If HTTPS port 443 is already in use by Serve or Funnel, choose an unused port such as 8443 for Irkki. Use that port in both `--https` commands below and include it in `https_origin`, for example `https://chat.example-tailnet.ts.net:8443`. Serve Irkki at the root of a dedicated HTTPS hostname. Cookies can be sent to other services on the same host even if they use different ports.
 
 For an available port 443, run the proxy in the background.
 
@@ -62,6 +62,8 @@ port = 8080
 https_origin = "https://chat.example-tailnet.ts.net"
 ```
 
+By default, the terminal sees the proxy's loopback address. To distinguish devices in login records and apply delays per client IP, see [`trust_proxy_ip`](configuration.md#web-access). Enable it only if the proxy overwrites the forwarded address and you trust other processes on the host.
+
 Back in **Irkki**, run `/web restart` and then `/web status`. Restarting signs out existing sessions. Open the reported HTTPS URL on the other device, sign in with the Irkki web password and check that the sidebar shows **Live**.
 
 Irkki accepts one browser origin at a time. While `https_origin` is set, use the full HTTPS address even on the host. A short machine name, Tailscale IP or direct loopback URL will fail the host check. If the proxy reports a gateway error, check that Irkki is running and that the proxy target matches the local listener.
@@ -75,7 +77,7 @@ tailscale serve --https=443 http://127.0.0.1:8080 off
 tailscale serve status
 ```
 
-To return to local or SSH access, remove `https_origin` from `config.toml` and run `/web start`. See the [Serve command reference](https://tailscale.com/docs/reference/tailscale-cli/serve) for other options.
+To return to local or SSH access, remove `https_origin` and any `trust_proxy_ip` setting from `config.toml` and run `/web start`. See the [Serve command reference](https://tailscale.com/docs/reference/tailscale-cli/serve) for other options.
 
 ## Find a conversation
 
@@ -162,7 +164,8 @@ Use **Sign out** at the bottom of the buffer list to end the current browser ses
 | `/web` or `/web status` | Show the listener address and active session count, or check that access has stopped. |
 | `/web password` | Set or replace the password. Saving stops web access, even if storing the new password fails. |
 | `/web start` | Start the listener manually. It stays off at startup. |
-| `/web sessions` | List active IDs. Match them to **Session** in the browser sidebar. |
+| `/web sessions` | Show active IDs, browser and OS, address, login time and last activity. Match the ID to **Session** in the browser sidebar. |
+| `/web logins` | Review recent sign-ins, incorrect passwords and throttled attempts. |
 | `/web revoke <id>` | Sign out one session. Replace `<id>` with its displayed ID. |
 | `/web revoke all` | Sign out every browser and leave the listener running. |
 | `/web restart` | Reload the listener configuration and end existing sessions. |
@@ -171,6 +174,16 @@ Use **Sign out** at the bottom of the buffer list to end the current browser ses
 
 Sessions expire after 30 minutes idle or 24 hours total. Locking the vault or quitting Irkki stops web access. If you lose a device, revoke its session. If the password may be known to someone else, stop access, set a new password and start the listener again.
 
+### Review sign-ins
+
+A successful sign-in displays a notice in the terminal with the time, browser, operating system, address and session ID. Browser and OS labels come from the browser and can be inaccurate. SSH tunnels and reverse proxies often appear as loopback. Several people behind the same address share the same login delay.
+
+Use **Older**, **Newer** and **Refresh** in `/web sessions` or `/web logins`. Irkki keeps up to 100 login events in memory. It groups consecutive throttled or malformed requests from the same address. It records no passwords, raw browser headers or session tokens. Stopping or restarting the listener clears the history. Check it before restarting if you want to review unexpected activity.
+
+After three incorrect passwords from one address, Irkki waits two seconds before accepting another attempt from that address. The delay doubles after each further failure, up to 60 seconds. A successful login from that address or 15 minutes without another failed check resets the delay. A separate limit of 10 password checks per minute applies across the listener.
+
+On local HTTP and SSH connections, the root URL redirects to a path such as `/irkki/8080/`. Irkki limits the cookie to that path and gives each port a distinct cookie name. This avoids common collisions but does not isolate untrusted services on the same host. For HTTPS use a dedicated hostname, since [cookies are shared across ports](https://www.rfc-editor.org/rfc/rfc6265#section-8.5).
+
 ## Troubleshooting
 
 | Symptom | What to check |
@@ -178,7 +191,7 @@ Sessions expire after 30 minutes idle or 24 hours total. Locking the vault or qu
 | Web access requires available password storage | Finish configuring the OS keychain or encrypted password file. Unlock the vault before setting the web password. |
 | Connection refused | Check `/web status`, the SSH tunnel and the configured port. The terminal must still be running. |
 | Forbidden | Copy the exact address from `/web status`. Substituting `localhost` for `127.0.0.1` or changing the port fails the host check. |
-| Too many attempts or sign-in unavailable | Wait one minute. The listener allows 10 attempts per minute across all clients and up to 32 sessions. Check `/web sessions` for old sessions to revoke. |
+| Too many attempts or sign-in unavailable | Wait for the delay shown on the login page. The listener permits up to 32 sessions. Check `/web sessions` for old sessions to revoke. |
 | Read only or no input field | Check that the network is connected, you are in the channel and the relay permits sending. The Highlights view is read-only. |
 | WHOIS times out | Check the network's status buffer in the terminal. Some relays omit the tags needed to match a reply. |
 | Old interface after upgrading | Start the updated terminal binary and run `/web start`. Restarting the listener alone reuses the running binary's embedded files. |

@@ -2,6 +2,7 @@ package tui
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -116,10 +117,11 @@ func TestWebTerminalLifecycle(t *testing.T) {
 		t.Fatal("duplicate start replaced server")
 	}
 	client := http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	base := fmt.Sprintf("/irkki/%d", settings.Port)
 	login := func(secret string, want int) *http.Cookie {
 		t.Helper()
 		body := url.Values{"password": {secret}}.Encode()
-		r, err := http.NewRequest("POST", s.Origin+"/login", strings.NewReader(body))
+		r, err := http.NewRequest("POST", s.Origin+base+"/login", strings.NewReader(body))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -143,6 +145,17 @@ func TestWebTerminalLifecycle(t *testing.T) {
 		return c
 	}
 	cookie := login(old, 303)
+	waitSim(t, a, func() bool {
+		return strings.Contains(a.statusBase, "Web login") && strings.Contains(a.statusBase, "127.0.0.1")
+	})
+	send("/web logins")
+	a.ui.QueueUpdateDraw(func() {
+		if a.frontForm() == nil {
+			t.Error("missing login history")
+			return
+		}
+		pressButton(a.frontForm(), "Close")
+	})
 	// Exercise the real HTTP handler against a TUI update with a different
 	// terminal selection. Browser reads must not acknowledge or focus the buffer.
 	n := &network{profile: core.Profile{Name: "Libera", Password: "private-value"}, state: core.NewState("me"), status: "connected"}
@@ -154,7 +167,7 @@ func TestWebTerminalLifecycle(t *testing.T) {
 		a.ircMessage(n, live("ann", "#go", "hello"))
 		a.render()
 	})
-	req, err := http.NewRequest("GET", s.Origin+"/api/v1/state?network=1&buffer=2", nil)
+	req, err := http.NewRequest("GET", s.Origin+base+"/api/v1/state?network=1&buffer=2", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +211,7 @@ func TestWebTerminalLifecycle(t *testing.T) {
 	s = start("/web start")
 	login(old, 401)
 	login("second test password", 303)
-	r, err := http.NewRequest("GET", s.Origin+"/", nil)
+	r, err := http.NewRequest("GET", s.Origin+base+"/", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -7,6 +7,7 @@ import (
 	"html/template"
 	"io"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -22,22 +23,26 @@ const (
 )
 
 type session struct {
-	requests      []string
-	sending       bool
-	ctx           context.Context
-	cancel        context.CancelFunc
-	id            string
-	created, last time.Time
+	client, source string
+	requests       []string
+	sending        bool
+	ctx            context.Context
+	cancel         context.CancelFunc
+	id             string
+	created, last  time.Time
 }
 
 type auth struct {
-	source               webbridge.Session
-	streams              chan struct{}
-	origin, host, cookie string
-	secure               bool
-	verifier             Verifier
-	now                  func() time.Time
-	checks               chan struct{}
+	proxyIP                    bool
+	failures                   map[string]attemptsByIP
+	events                     []Access
+	source                     webbridge.Session
+	streams                    chan struct{}
+	origin, host, cookie, base string
+	secure                     bool
+	verifier                   Verifier
+	now                        func() time.Time
+	checks                     chan struct{}
 
 	mu       sync.Mutex
 	closed   bool
@@ -48,10 +53,23 @@ type auth struct {
 
 func newAuth(origin string, v Verifier) *auth {
 	scheme, host, _ := strings.Cut(origin, "://")
-	a := &auth{streams: make(chan struct{}, 64), origin: origin, host: host, secure: scheme == "https", cookie: "irkki_web",
+	a := &auth{failures: make(map[string]attemptsByIP), streams: make(chan struct{}, 64), origin: origin, host: host, secure: scheme == "https",
 		verifier: v, now: time.Now, checks: make(chan struct{}, 2), sessions: make(map[string]*session)}
+	// Cookies are host-scoped across ports. Avoid collisions between
+	// listeners and keep plain loopback cookies off unrelated root URLs.
+	u, _ := url.Parse(origin)
+	port := u.Port()
 	if a.secure {
-		a.cookie = "__Host-irkki_web"
+		if port == "" {
+			port = "443"
+		}
+		a.cookie = "__Host-irkki_web_" + port
+	} else {
+		if port == "" {
+			port = "80"
+		}
+		a.cookie = "irkki_web_" + port
+		a.base = "/irkki/" + port
 	}
 	return a
 }
@@ -68,7 +86,13 @@ func (a *auth) expireLocked(now time.Time) {
 func (a *auth) expire() {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.expireLocked(a.now())
+	now := a.now()
+	a.expireLocked(now)
+	for ip, b := range a.failures {
+		if now.Sub(b.last) >= failureWindow {
+			delete(a.failures, ip)
+		}
+	}
 }
 
 func (a *auth) ids() []string {
@@ -105,29 +129,30 @@ func (a *auth) close() {
 		s.cancel()
 	}
 	clear(a.sessions)
-}
-
-func (a *auth) allow() bool {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	now := a.now()
-	if !now.Before(a.reset) {
-		a.reset = now.Add(time.Minute)
-		a.attempts = 0
-	}
-	if a.closed || a.attempts >= 10 {
-		return false
-	}
-	a.attempts++
-	return true
+	clear(a.failures)
+	a.events = nil
 }
 
 func (a *auth) setCookie(w http.ResponseWriter, value string, age int) {
-	http.SetCookie(w, &http.Cookie{Name: a.cookie, Value: value, Path: "/", MaxAge: age,
+	http.SetCookie(w, &http.Cookie{Name: a.cookie, Value: value, Path: a.base + "/", MaxAge: age,
 		HttpOnly: true, Secure: a.secure, SameSite: http.SameSiteStrictMode})
 }
 
 func (a *auth) login(w http.ResponseWriter, r *http.Request) {
+	event := Access{Client: clientName(r.UserAgent()), Source: a.sourceIP(r), Result: "Malformed"}
+	defer func() {
+		a.mu.Lock()
+		if !a.closed {
+			if event.At.IsZero() {
+				event.At = a.now()
+			}
+			a.record(event)
+		}
+		a.mu.Unlock()
+		if observer, ok := a.source.(LoginObserver); ok && event.Result == "Signed in" {
+			observer.WebLogin(event)
+		}
+	}()
 	r.Body = http.MaxBytesReader(w, r.Body, 4096)
 	if r.ParseForm() != nil || len(r.PostForm["password"]) != 1 || len(r.PostForm.Get("password")) > 1024 {
 		showPage(w, 400, "", "Enter your web password again.")
@@ -137,15 +162,22 @@ func (a *auth) login(w http.ResponseWriter, r *http.Request) {
 	case a.checks <- struct{}{}:
 		defer func() { <-a.checks }()
 	default:
-		showPage(w, 429, "", "Too many attempts. Try again in a minute.")
+		event.Result = "Throttled"
+		showPage(w, 429, "", "Sign-in busy. "+retryMessage(w, 2*time.Second))
 		return
 	}
-	if !a.allow() {
-		showPage(w, 429, "", "Too many attempts. Try again in a minute.")
+	if wait := a.delay(event.Source, a.now()); wait > 0 {
+		event.Result = "Throttled"
+		showPage(w, 429, "", "Too many attempts. "+retryMessage(w, wait))
 		return
 	}
 	if !a.verifier.matches(r.PostForm.Get("password")) {
-		showPage(w, 401, "", "Incorrect password. Try again.")
+		event.Result = "Incorrect password"
+		msg := "Incorrect password."
+		if wait := a.failed(event.Source, a.now()); wait > 0 {
+			msg += " " + retryMessage(w, wait)
+		}
+		showPage(w, 401, "", msg)
 		return
 	}
 	token := rand.Text()
@@ -154,14 +186,17 @@ func (a *auth) login(w http.ResponseWriter, r *http.Request) {
 	a.expireLocked(now)
 	if a.closed || r.Context().Err() != nil || len(a.sessions) >= maxSessions {
 		a.mu.Unlock()
+		event.Result = "Unavailable"
 		showPage(w, 503, "", "Sign-in unavailable. Check /web sessions in the terminal.")
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	a.sessions[token] = &session{ctx: ctx, cancel: cancel, id: rand.Text()[:12], created: now, last: now}
+	delete(a.failures, event.Source)
+	event.ID, event.At, event.Result = rand.Text()[:12], now, "Signed in"
+	a.sessions[token] = &session{ctx: ctx, cancel: cancel, id: event.ID, client: event.Client, source: event.Source, created: now, last: now}
 	a.mu.Unlock()
 	a.setCookie(w, token, 0)
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	http.Redirect(w, r, a.base+"/", http.StatusSeeOther)
 }
 
 func (a *auth) findSession(r *http.Request, logout, touch bool) *session {
@@ -220,6 +255,18 @@ func (a *auth) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Forbidden", 403)
 		return
 	}
+	if a.base != "" {
+		if r.Method == "GET" && (r.URL.Path == "/" || r.URL.Path == a.base) {
+			http.Redirect(w, r, a.base+"/", http.StatusTemporaryRedirect)
+			return
+		}
+		if !strings.HasPrefix(r.URL.Path, a.base+"/") {
+			http.NotFound(w, r)
+			return
+		}
+		r = r.Clone(r.Context())
+		r.URL.Path = strings.TrimPrefix(r.URL.Path, a.base)
+	}
 	switch {
 	case r.Method == "GET" && r.URL.Path == "/chat.js":
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
@@ -237,7 +284,7 @@ func (a *auth) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		a.setCookie(w, "", -1)
-		http.Redirect(w, r, "/", http.StatusSeeOther)
+		http.Redirect(w, r, a.base+"/", http.StatusSeeOther)
 	case r.Method == "GET" && r.URL.Path == "/web.css":
 		w.Header().Set("Content-Type", "text/css; charset=utf-8")
 		io.WriteString(w, stylesheet)

@@ -21,6 +21,9 @@ func endpoint(c core.WebSettings) (address, origin string, err error) {
 		return "", "", errors.New("web requires a loopback IP and port 1–65535")
 	}
 	address = net.JoinHostPort(ip.Unmap().String(), strconv.Itoa(c.Port))
+	if c.TrustProxyIP && c.HTTPSOrigin == "" {
+		return "", "", errors.New("trust_proxy_ip requires https_origin")
+	}
 	if c.HTTPSOrigin == "" {
 		return address, "http://" + strings.TrimSuffix(address, ":80"), nil
 	}
@@ -54,6 +57,7 @@ func Start(c core.WebSettings, v Verifier, source webbridge.Session) (*Server, e
 	ctx, cancel := context.WithCancel(context.Background())
 	a := newAuth(origin, v)
 	a.source = source
+	a.proxyIP = c.TrustProxyIP
 	s := &Server{Origin: origin, auth: a, cancel: cancel, done: make(chan struct{})}
 	s.http = &http.Server{
 		Handler: a, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second,

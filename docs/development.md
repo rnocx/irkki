@@ -59,8 +59,8 @@ Restart the terminal process to pick up a new binary. `/web restart` only recrea
 
 - `internal/tui/web*.go` owns the listener lifecycle, determines which buffers are visible and checks that actions still target the selected connection.
 - `internal/webbridge` publishes snapshots with session-local identifiers and formats messages using the terminal palette.
-- `internal/web` handles authentication, embedded assets and browser requests. The WebSocket at `/api/v1/live` announces revisions. The browser fetches the index and selected transcript at `/api/v1/state`. The highlights view requests a separate limited set of messages.
-- `webui/src` owns browser interaction and rendering. The client sends typed requests to `/api/v1/action` and `/api/v1/send`. Keep browser input out of the general terminal command dispatcher.
+- `internal/web` handles authentication, embedded assets and browser requests. Routes are relative to the application root, `/irkki/<port>/` on loopback HTTP and `/` on HTTPS. The WebSocket at `api/v1/live` announces revisions. The browser fetches the index and selected transcript at `api/v1/state`. The highlights view requests a separate limited set of messages.
+- `webui/src` owns browser interaction and rendering. The client sends typed requests to `api/v1/action` and `api/v1/send`. Keep browser input out of the general terminal command dispatcher.
 
 When testing changes, open channels with identical names on two networks. Check that selecting one loads only its messages, a stale target cannot send after a reconnect, and signing out leaves the terminal connected. Use a disposable network for send and moderation tests.
 

@@ -37,7 +37,7 @@ var Registry = []Spec{
 	{Name: "/query", Usage: "nick", Summary: "open a private conversation", Where: Both, Args: args(1, 1)},
 	{Name: "/msg", Usage: "nick message", Summary: "send a private message", Where: Both, Args: args(2, -1)},
 	{Name: "/me", Usage: "action", Summary: "send an action to this conversation", Where: Both, Args: args(1, -1)},
-	{Name: "/web", Usage: "[start|stop|restart|status|password|sessions|revoke <id|all>|help]", Summary: "manage local browser access", Where: TUI},
+	{Name: "/web", Usage: "[start|stop|restart|status|password|sessions|logins|revoke <id|all>|help]", Summary: "manage local browser access", Where: TUI},
 	{Name: "/vault", Usage: "[lock|unlock|passwd]", Summary: "lock or unlock the encrypted password file, or change its master password (passwd is terminal only)", Where: Both, Args: args(0, 1)},
 	{Name: "/version", Usage: "[-o]", Summary: "show the Irkki release, commit and build time (-o: send it to this conversation)", Where: Both, Args: args(0, 1)},
 	{Name: "/nick", Usage: "nickname", Summary: "change your nickname", Where: Both, Args: args(1, 1)},

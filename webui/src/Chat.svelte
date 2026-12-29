@@ -281,7 +281,7 @@
   }
 
   function post(path: string, data: object) {
-    return fetch('/api/v1/' + path, {
+    return fetch('api/v1/' + path, {
       method: 'POST', signal: AbortSignal.timeout(12000),
       headers: { 'Content-Type': 'application/json', 'X-Irkki-Session': session,
         'Idempotency-Key': crypto.randomUUID() },
@@ -461,7 +461,7 @@
   function activity() {
     if (stopped || Date.now() - lastActivity < 60000) return
     lastActivity = Date.now()
-    fetch('/api/v1/activity', { method: 'POST' }).then(r => {
+    fetch('api/v1/activity', { method: 'POST' }).then(r => {
       if (r.status === 401) expired()
     }).catch(() => { lastActivity = 0 })
   }
@@ -590,7 +590,7 @@
         const cached = archive && archive.target === savedTarget && archive.count === savedSize ? archive : undefined
         const params = highlights ? '?highlights=1' : b ? '?network=' + n + '&buffer=' + b + '&limit=' + size +
           (savedSize && !cached ? '&saved=' + savedSize + '&target=' + savedTarget : '') : ''
-        const response = await fetch('/api/v1/state' + params, {cache:'no-store', signal: AbortSignal.timeout(10000)})
+        const response = await fetch('api/v1/state' + params, {cache:'no-store', signal: AbortSignal.timeout(10000)})
         if (response.status === 401) return expired()
         if (!response.ok) throw Error()
         if (response.headers.get('X-Irkki-Session') !== session) return expired()
@@ -680,7 +680,7 @@
   }
   function connect() {
     if (stopped) return
-    const url = new URL('/api/v1/live', location.href)
+    const url = new URL('api/v1/live', location.href)
     url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
     socket = new WebSocket(url)
     socket.onmessage = event => {
@@ -810,7 +810,7 @@ onresize={() => { people = window.innerWidth > 920; menu = false }} />
         <svg viewBox="0 0 24 24"><path d="M5 10a7 7 0 0 1 14 0v4l2 3H3l2-3zM10 21h4"/></svg>
       </button>
     {/if}
-    <form class={{push:!supportsAlerts}} method="post" action="/logout" onsubmit={end}>
+    <form class={{push:!supportsAlerts}} method="post" action="logout" onsubmit={end}>
       <button title="Sign out" aria-label="Sign out">
         <svg viewBox="0 0 24 24"><path d="M10 4H4v16h6M9 12h12m-5-5 5 5-5 5"/></svg>
       </button>

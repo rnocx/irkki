@@ -69,7 +69,7 @@ func (a *app) webCommand(args []string) {
 	case "stop":
 		a.stopWeb()
 		a.message("Web access stopped")
-	case "sessions", "revoke":
+	case "sessions", "logins", "revoke":
 		if !s.Running() {
 			a.message("Web access stopped")
 			return
@@ -78,14 +78,7 @@ func (a *app) webCommand(args []string) {
 			a.message(fmt.Sprintf("Revoked %d web sessions", s.Revoke(args[1])))
 			return
 		}
-		ids := s.Sessions()
-		if len(ids) == 0 {
-			a.message("No active web sessions")
-			return
-		}
-		form := tview.NewForm().AddTextView("", strings.Join(ids, "  "), 54, (len(ids)+2)/3, false, true)
-		form.AddButton("Close", a.dismiss).SetCancelFunc(a.dismiss)
-		a.modal("Web sessions · /web revoke <id|all>", form)
+		a.webAccessPage(sub == "logins", 0)
 	case "start", "restart", "password":
 		if a.browser.saving || a.browser.starting {
 			a.message("Web operation in progress")
@@ -195,4 +188,65 @@ func (a *app) webPasswordDialog() {
 		}(password)
 	}).AddButton("Cancel", a.dismiss).SetCancelFunc(a.dismiss)
 	a.modal("Web password · saving stops web access", form)
+}
+
+// Never feed login events to IRC, scripts or browser-visible buffers.
+func (v *webView) WebLogin(event web.Access) {
+	a := v.app
+	a.post(func() {
+		if a.web == v {
+			a.message(fmt.Sprintf("Web login %s · %s · %s · %s", event.At.Local().Format("15:04:05"), event.Client, event.Source, event.ID))
+		}
+	})
+}
+
+func (a *app) webAccessPage(history bool, start int) {
+	s := a.browser.server
+	if !s.Running() {
+		a.message("Web access stopped")
+		return
+	}
+	title := "Web sessions"
+	var rows []web.Access
+	if history {
+		title = "Web logins"
+		rows = s.Logins()
+	} else {
+		rows = s.SessionDetails()
+	}
+	if len(rows) == 0 {
+		if history {
+			a.message("No web login attempts")
+		} else {
+			a.message("No active web sessions")
+		}
+		return
+	}
+	const size = 3
+	start = min(start, (len(rows)-1)/size*size)
+	end := min(len(rows), start+size)
+	var lines []string
+	for _, row := range rows[start:end] {
+		at := row.At.Local().Format("Jan 02 15:04:05")
+		if history {
+			lines = append(lines, at+"  "+row.Result+"  "+row.ID, row.Client+"  "+row.Source)
+		} else {
+			lines = append(lines, row.ID+"  "+row.Client, "From "+row.Source, "Login "+at+"   Active "+row.Last.Local().Format("Jan 02 15:04:05"))
+		}
+		lines = append(lines, "")
+	}
+	if !history {
+		lines = append(lines, "Use /web revoke <id> or /web revoke all")
+	}
+	form := tview.NewForm().AddTextView("", strings.Join(lines, "\n"), 58, len(lines), false, true)
+	form.AddButton("Close", a.dismiss).SetCancelFunc(a.dismiss)
+	move := func(offset int) func() { return func() { a.dismiss(); a.webAccessPage(history, offset) } }
+	if start > 0 {
+		form.AddButton("Newer", move(start-size))
+	}
+	if end < len(rows) {
+		form.AddButton("Older", move(start+size))
+	}
+	form.AddButton("Refresh", move(0))
+	a.modal(fmt.Sprintf("%s · %d–%d of %d", title, start+1, end, len(rows)), form)
 }

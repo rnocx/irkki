@@ -41,7 +41,7 @@ func TestLiveViews(t *testing.T) {
 	one, two := login(), login()
 	get := func(c *http.Cookie, path string, code int) string {
 		t.Helper()
-		r := httptest.NewRequest("GET", origin+path, nil)
+		r := httptest.NewRequest("GET", origin+a.base+path, nil)
 		if c != nil {
 			r.AddCookie(c)
 		}
@@ -75,7 +75,7 @@ func TestLiveViews(t *testing.T) {
 		}
 	}
 	dial := func(c *http.Cookie, from string) (*websocket.Conn, error) {
-		cfg, err := websocket.NewConfig("ws"+strings.TrimPrefix(origin, "http")+"/api/v1/live", from)
+		cfg, err := websocket.NewConfig("ws"+strings.TrimPrefix(origin, "http")+a.base+"/api/v1/live", from)
 		if err != nil {
 			t.Fatal(err)
 		}

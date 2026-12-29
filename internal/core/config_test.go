@@ -187,6 +187,9 @@ func TestWebConfiguration(t *testing.T) {
 		want WebSettings
 	}{
 		{"version = 1", DefaultWebSettings()},
+		{`[web]
+https_origin = "https://chat.example"
+trust_proxy_ip = true`, WebSettings{Listen: "127.0.0.1", Port: 8080, HTTPSOrigin: "https://chat.example", TrustProxyIP: true}},
 		{"[web]\nport = 9000", WebSettings{Listen: "127.0.0.1", Port: 9000}},
 		{"[web]\nlisten = \"::1\"", WebSettings{Listen: "::1", Port: 8080}},
 		{"[web]\nport = 0", WebSettings{Listen: "127.0.0.1", Port: 0}},

@@ -30,9 +30,10 @@ type Config struct {
 
 // WebSettings does not enable autostart. HTTPSOrigin is only for a TLS proxy.
 type WebSettings struct {
-	Listen      string `toml:"listen"`
-	Port        int    `toml:"port"`
-	HTTPSOrigin string `toml:"https_origin,omitempty"`
+	TrustProxyIP bool   `toml:"trust_proxy_ip,omitempty"`
+	Listen       string `toml:"listen"`
+	Port         int    `toml:"port"`
+	HTTPSOrigin  string `toml:"https_origin,omitempty"`
 }
 
 func DefaultWebSettings() WebSettings {

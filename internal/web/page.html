@@ -5,17 +5,17 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{if .ID}}Session{{else}}Sign in{{end}} · Irkki</title>
   {{if .ID}}
-  <link rel="stylesheet" href="/chat.css">
-  <script type="module" src="/chat.js"></script>
+  <link rel="stylesheet" href="chat.css">
+  <script type="module" src="chat.js"></script>
   {{else}}
-  <link rel="stylesheet" href="/web.css">
+  <link rel="stylesheet" href="web.css">
   {{end}}
 </head>
 <body>
   {{if .ID}}
   <div id="chat" data-session="{{.ID}}">
     <p>Signed in. Loading channels…</p>
-    <form method="post" action="/logout"><button>Sign out</button></form>
+    <form method="post" action="logout"><button>Sign out</button></form>
   </div>
   {{else}}
   <main>
@@ -26,7 +26,7 @@
       irkki
     </header>
     <h1>Sign in</h1>
-    <form method="post" action="/login">
+    <form method="post" action="login">
       <label for="password">Web password</label>
       <input id="password" type="password" name="password" autocomplete="current-password" required>
       {{if .Error}}<p role="alert">{{.Error}}</p>{{end}}
