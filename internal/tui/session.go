@@ -494,7 +494,7 @@ func (a *app) historyBatch(n *network, batch *irc.HistoryBatch) {
 		n.state.OnAlert = nil
 		for _, m := range messages {
 			if !n.play.Duplicate(n.state, target, m) {
-				n.state.Message(m, !missed)
+				n.state.PlaybackMessage(m, missed)
 			}
 		}
 		n.state.OnAlert = alert

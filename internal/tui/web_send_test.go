@@ -2,6 +2,7 @@ package tui
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -350,5 +351,141 @@ func TestBrowserDirectSend(t *testing.T) {
 	}
 	if len(wire) != 0 {
 		t.Fatal("unexpected send")
+	}
+}
+
+func TestBrowserRelayQuery(t *testing.T) {
+	for _, backend := range []string{"injected-api", "weechat"} {
+		t.Run(backend, func(t *testing.T) {
+			a, n := workflowFixture(t)
+			r := &webRelay{allowed: true, sent: make(chan string, 10)}
+			n.profile.Backend = backend
+			n.relay = r
+			n.status = "connected"
+			n.remote = map[string]relay.ID{}
+			n.ids = map[relay.ID]string{}
+			meta := func(id relay.ID, server, kind, target string) relay.Buffer {
+				return relay.Buffer{ID: id, Name: "irc." + server + "." + target, Local: map[string]string{"type": kind, "plugin": "irc", "server": server, "nick": "me", "channel": target}}
+			}
+			channel := meta(8, "net", "channel", "#go")
+			a.relayBuffer(n, channel)
+			n.state.Roster.ReplaceMembers(channel.Name, []irc.Member{{Nick: "me"}, {Nick: "ann"}})
+			a.relayBuffer(n, meta(9, "other", "private", "ann"))
+			a.startWebView()
+			v := a.web
+			row := webSnapshot(t, v).Networks[0]
+			if !row.CanQuery || len(row.Buffers) != 1 {
+				t.Fatal(row)
+			}
+			b := row.Buffers[0]
+			runSim(t, a)
+			op := webbridge.Action{Network: row.ID, Buffer: b.ID, Target: b.Target, Kind: "query", Name: "ann"}
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			expect := func(want string) {
+				t.Helper()
+				select {
+				case got := <-r.sent:
+					if got != want {
+						t.Fatalf("got %q want %q", got, want)
+					}
+				case <-ctx.Done():
+					t.Fatal("missing", want)
+				}
+			}
+			done := make(chan error, 1)
+			go func() { done <- v.Act(ctx, op) }()
+			expect("8:/query ann")
+			peer := meta(10, "net", "private", "ann")
+			peer.Lines = []relay.Line{{ID: 1, Displayed: true, Message: "old transcript"}}
+			a.ui.QueueUpdateDraw(func() { a.relayBuffer(n, peer); a.render() })
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+			row = webSnapshot(t, v).Networks[0]
+			if len(row.Buffers) != 2 {
+				t.Fatal(row.Buffers)
+			}
+			dm := row.Buffers[1]
+			if !dm.Private || dm.Label != "ann" || dm.Group != b.Group || dm.Target == 0 || len(dm.Lines) != 0 {
+				t.Fatal(dm)
+			}
+			msg := webbridge.Send{Network: row.ID, Buffer: dm.ID, Target: dm.Target, Text: "hey"}
+			if err := v.Send(ctx, msg); err != nil {
+				t.Fatal(err)
+			}
+			expect("10:hey")
+			a.ui.QueueUpdateDraw(func() {
+				buf := n.state.Buffer(peer.Name)
+				buf.Add(core.Entry{ID: "relay:2", Text: "late replay"})
+				buf.Add(core.Entry{ID: "relay:3", Text: "live reply", Live: true})
+				a.render()
+			})
+			dm, _ = webSnapshot(t, v).Lookup(row.ID, dm.ID)
+			if len(dm.Lines) != 1 || dm.Lines[0].Text != "live reply" {
+				t.Fatal(dm.Lines)
+			}
+			first := webbridge.Send{Network: row.ID, Buffer: b.ID, Target: b.Target, Peer: "ann", Text: "again"}
+			if err := v.Send(ctx, first); err != nil {
+				t.Fatal(err)
+			}
+			expect("10:again")
+			a.ui.QueueUpdateDraw(func() {
+				n.state.Buffer(peer.Name).Add(core.Entry{Text: "protected", Lock: otr.LockVerified})
+				a.render()
+			})
+			if _, ok := webSnapshot(t, v).Lookup(row.ID, dm.ID); ok {
+				t.Fatal("protected buffer exposed")
+			}
+			if !errors.Is(v.Send(ctx, msg), webbridge.ErrTarget) {
+				t.Fatal("sent after protection")
+			}
+		})
+	}
+}
+
+func TestBrowserBouncerQuery(t *testing.T) {
+	for _, kind := range []string{"soju", "znc"} {
+		t.Run(kind, func(t *testing.T) {
+			a, n := workflowFixture(t)
+			n.status = "connected"
+			n.irc = &irc.Client{}
+			n.profile.Bouncer = kind
+			n.profile.NetworkID = "network"
+			n.state.Buffer("#go")
+			n.state.Roster.ReplaceMembers("#go", []irc.Member{{Nick: "me"}, {Nick: "ann"}})
+			a.startWebView()
+			v := a.web
+			row := webSnapshot(t, v).Networks[0]
+			if !row.CanQuery {
+				t.Fatal("query unavailable on bound network")
+			}
+			b := row.Buffers[0]
+			runSim(t, a)
+			t.Cleanup(func() { a.ui.QueueUpdate(func() { n.irc = nil }) })
+			op := webbridge.Action{Network: row.ID, Buffer: b.ID, Target: b.Target, Kind: "query", Name: "ann"}
+			if err := v.Act(t.Context(), op); err != nil {
+				t.Fatal(err)
+			}
+			a.ui.QueueUpdateDraw(func() {
+				msg := irc.Message{Command: "PRIVMSG", Prefix: "ann!user@host", Params: []string{"me", "old message"}}
+				n.state.PlaybackMessage(msg, true)
+				msg.Params[1] = "new message"
+				n.state.Message(msg, false)
+				a.render()
+			})
+			row = webSnapshot(t, v).Networks[0]
+			if len(row.Buffers) != 2 {
+				t.Fatal(row)
+			}
+			dm := row.Buffers[1]
+			if !dm.Private || dm.Target == 0 || len(dm.Lines) != 1 || dm.Unread != 1 || !strings.Contains(dm.Lines[0].Text, "new message") {
+				t.Fatal(dm)
+			}
+			a.ui.QueueUpdateDraw(func() { n.generation++; a.render() })
+			if _, ok := webSnapshot(t, v).Lookup(row.ID, dm.ID); ok {
+				t.Fatal("query survived reconnect")
+			}
+		})
 	}
 }

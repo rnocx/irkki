@@ -7,7 +7,6 @@ import (
 
 	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/irc"
-	"github.com/rnocx/irkki/internal/otr"
 	"github.com/rnocx/irkki/internal/relay"
 	"github.com/rnocx/irkki/internal/webbridge"
 )
@@ -17,9 +16,12 @@ type webRoute struct {
 	generation int
 }
 type webQuery struct {
-	network    *network
-	generation int
-	name       string
+	network      *network
+	generation   int
+	name         string
+	remote       relay.ID
+	server, peer string
+	prior        map[string]bool
 }
 type webCursor struct {
 	generation, length, dropped, unread, highlights int
@@ -38,19 +40,24 @@ func webDirect(n *network) bool {
 		(n.profile.Bouncer == "" || n.profile.NetworkID != "")
 }
 
-// A web query starts empty. Never inherit a terminal transcript, a relay
-// query or the previous connection's approval after a reconnect.
+// Approval belongs to one connection generation and private buffer.
 func (v *webView) private(n *network, b *core.Buffer) bool {
 	q, ok := v.queries[b]
 	if !ok || q.network != n || q.generation != n.generation || q.name != b.Name ||
-		!webDirect(n) || n.profile.Bouncer != "" || n.closed.Has(n.state.Roster, b.Name) {
+		n.status != "connected" || n.recovery.Active || n.closed.Has(n.state.Roster, b.Name) {
 		return false
 	}
-	if _, known := n.irc.OTRSession(b.Name); known {
+	if q.remote != 0 {
+		if !q.relayAvailable(n) {
+			return false
+		}
+	} else if !webDirect(n) {
+		return false
+	} else if _, known := n.irc.OTRSession(b.Name); known {
 		return false
 	}
 	for _, e := range b.Entries {
-		if e.Lock != otr.LockNone || strings.HasPrefix(e.Text, "[OTR]") {
+		if protectedLine(e) {
 			return false
 		}
 	}
@@ -171,6 +178,10 @@ func (v *webView) act(ctx context.Context, m webbridge.Action, lookup *webLookup
 					}
 					return
 				case "query":
+					if dest.remote > 0 {
+						v.relayQuery(ctx, n, b, dest, m.Name, "", result)
+						return
+					}
 					result <- v.openQuery(n, m.Name, members)
 					return
 				case "part":
@@ -212,9 +223,7 @@ func (v *webView) act(ctx context.Context, m webbridge.Action, lookup *webLookup
 
 func (v *webView) openQuery(n *network, nick string, members []webbridge.Member) error {
 	roster := n.state.Roster
-	if !webDirect(n) || n.profile.Bouncer != "" || !otr.Peer(nick) || roster.Same(nick, n.state.Nick) ||
-		strings.HasSuffix(strings.ToLower(nick), "serv") || n.closed.Has(roster, nick) ||
-		!slices.ContainsFunc(members, func(member webbridge.Member) bool { return member.Nick == nick }) {
+	if !webDirect(n) || !queryMember(n, n.state.Nick, nick, members) || n.closed.Has(roster, nick) {
 		return webbridge.ErrTarget
 	}
 	for _, b := range n.state.Buffers {
@@ -229,7 +238,7 @@ func (v *webView) openQuery(n *network, nick string, members []webbridge.Member)
 		return webbridge.ErrTarget
 	}
 	b := n.state.Buffer(nick)
-	v.queries[b] = webQuery{n, n.generation, nick}
+	v.queries[b] = webQuery{network: n, generation: n.generation, name: nick}
 	v.app.render()
 	return nil
 }

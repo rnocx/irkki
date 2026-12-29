@@ -30,10 +30,11 @@ func (a *app) webBinding(n *network, b *core.Buffer, members []webbridge.Member)
 		return zero, false
 	}
 	nick := n.ownNick(b.Name)
-	if a.web != nil && a.web.private(n, b) {
+	private := a.web != nil && a.web.private(n, b)
+	if private && !n.grouped() {
 		return webBinding{generation: n.generation, name: b.Name, channel: b.Name, nick: nick}, true
 	}
-	if nick == "" || !slices.ContainsFunc(members, func(m webbridge.Member) bool { return n.state.Roster.Same(nick, m.Nick) }) {
+	if nick == "" || !private && !slices.ContainsFunc(members, func(m webbridge.Member) bool { return n.state.Roster.Same(nick, m.Nick) }) {
 		return zero, false
 	}
 	dest := webBinding{generation: n.generation, name: b.Name, channel: b.Name, nick: nick}
@@ -54,6 +55,9 @@ func (a *app) webBinding(n *network, b *core.Buffer, members []webbridge.Member)
 		}
 	} else if n.irc == nil || n.profile.Backend != "" && n.profile.Backend != "irc" {
 		return zero, false
+	}
+	if private {
+		return dest, true
 	}
 	ch := dest.channel
 	if len(ch) < 2 || !strings.ContainsAny(ch[:1], "#&!+") || strings.ContainsAny(ch, " ,:") || strings.ContainsFunc(ch, unicode.IsControl) {
@@ -90,8 +94,16 @@ func (v *webView) Send(ctx context.Context, m webbridge.Send) error {
 					break
 				}
 				if m.Peer != "" {
-					if dest.remote != 0 || !webChannel(n, b) {
+					if !webChannel(n, b) {
 						break
+					}
+					if dest.remote != 0 {
+						if len(m.Text) > 400 {
+							result <- webbridge.ErrText
+							return
+						}
+						v.relayQuery(ctx, n, b, dest, m.Peer, m.Text, result)
+						return
 					}
 					dest.channel = m.Peer
 				}

@@ -57,6 +57,7 @@ func Start(c core.WebSettings, v Verifier, source webbridge.Session) (*Server, e
 	ctx, cancel := context.WithCancel(context.Background())
 	a := newAuth(origin, v)
 	a.source = source
+	a.sharing = newSharing(core.CurrentSharing())
 	a.proxyIP = c.TrustProxyIP
 	s := &Server{Origin: origin, auth: a, cancel: cancel, done: make(chan struct{})}
 	s.http = &http.Server{

@@ -426,3 +426,23 @@ func TestHostmaskIsLearnedFromAUserhostReply(t *testing.T) {
 		t.Fatalf("someone else's hostmask was taken as ours: %q", c.ownPrefix["n1"])
 	}
 }
+
+func TestOpenPlainQuery(t *testing.T) {
+	c, sent := otrClient(t)
+	c.mu.Lock()
+	ch := c.open("net", "#go")
+	c.mu.Unlock()
+	if err := c.OpenPlainQuery(ch.wire.ID, "bob"); err != nil {
+		t.Fatal(err)
+	}
+	c.mu.Lock()
+	id := c.keys["net\x00bob"]
+	c.mu.Unlock()
+	if id == 0 || len(sent.all()) != 0 {
+		t.Fatal("expected a local buffer without a history request or message")
+	}
+	c.OTRRequire(id)
+	if err := c.OpenPlainQuery(ch.wire.ID, "bob"); err == nil {
+		t.Fatal("protected query opened")
+	}
+}

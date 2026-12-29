@@ -17,20 +17,21 @@ import (
 // while a replacement buffer with the same name gets a fresh ID.
 type webView struct {
 	*webbridge.Feed
-	typing   bool
-	palette  appearance.Palette
-	store    func() *history.Store
-	app      *app
-	lookups  map[*webLookup]bool
-	targets  map[*core.Buffer]webTarget
-	routes   map[*network]webRoute
-	reads    map[*core.Buffer]webRead
-	queries  map[*core.Buffer]webQuery
-	previous []webbridge.Network
-	next     uint64
-	groups   map[bufferGroup]uint64
-	networks map[*network]uint64
-	buffers  map[*core.Buffer]uint64
+	typing       bool
+	palette      appearance.Palette
+	store        func() *history.Store
+	app          *app
+	lookups      map[*webLookup]bool
+	targets      map[*core.Buffer]webTarget
+	routes       map[*network]webRoute
+	reads        map[*core.Buffer]webRead
+	queries      map[*core.Buffer]webQuery
+	queryWaiters map[chan struct{}]webQuery
+	previous     []webbridge.Network
+	next         uint64
+	groups       map[bufferGroup]uint64
+	networks     map[*network]uint64
+	buffers      map[*core.Buffer]uint64
 }
 
 // startWebView runs on the UI loop. No view is allocated at normal startup.
@@ -88,7 +89,10 @@ func (a *app) publishWebView() {
 			}
 			routes[n] = route
 			row.JoinTarget = route.id
-			row.CanQuery = n.profile.Bouncer == ""
+			row.CanQuery = true
+		}
+		if n.grouped() && n.relay != nil && row.Connected {
+			row.CanQuery = true
 		}
 		for _, b := range n.offlineBuffers {
 			if id := v.buffers[b]; id != 0 {
@@ -160,11 +164,30 @@ func (a *app) publishWebView() {
 				}
 				targets[b] = webTarget{binding: binding, id: item.Target}
 			}
-			item.Lines = webLines(b.Entries, previousLines[item.ID])
+			entries := b.Entries
+			if private {
+				entries = queries[b].visible(entries)
+				item.Topic = ""
+				item.Unread, item.Highlights = 0, 0
+				for _, e := range entries {
+					if e.Unread {
+						item.Unread++
+						if e.Highlight {
+							item.Highlights++
+						}
+					}
+				}
+				if item.Unread == 0 {
+					item.ReadTarget = 0
+					delete(reads, b)
+				}
+			}
+			item.Lines = webLines(entries, previousLines[item.ID])
 			row.Buffers = append(row.Buffers, item)
 		}
 		result = append(result, row)
 	}
+	v.groups = groups
 	v.routes, v.reads, v.queries = routes, reads, queries
 	v.networks, v.buffers, v.targets = networks, buffers, targets
 	if v.palette != a.palette || v.previous == nil || !slices.EqualFunc(v.previous, result, sameWebNetwork) {

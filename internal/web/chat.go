@@ -35,6 +35,10 @@ func (a *auth) chat(w http.ResponseWriter, r *http.Request) {
 		a.send(w, r)
 		return
 	}
+	if r.Method == "POST" && r.URL.Path == "/api/v1/upload" {
+		a.upload(w, r)
+		return
+	}
 	if r.Method != "GET" {
 		http.Error(w, "Read only", 405)
 		return
@@ -54,6 +58,8 @@ func (a *auth) chat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch r.URL.Path {
+	case "/api/v1/sharing":
+		a.sharing.describe(w)
 	case "/api/v1/live":
 		if _, ok := w.(http.Hijacker); !ok {
 			http.Error(w, "Upgrade required", 426)

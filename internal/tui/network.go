@@ -724,6 +724,9 @@ func (a *app) relayBuffer(n *network, b relay.Buffer) {
 	}
 	n.remote[name] = b.ID
 	n.rememberMetadata(b)
+	if a.web != nil && b.Local["type"] == "private" {
+		a.web.queryArrived(n, b)
+	}
 	if core.IsInjectedBackend(n.profile.Backend) && b.Local["type"] == "private" && !a.selectionExists(selection{n, name}) {
 		// /buffers enumerates every historical correspondent, including chats
 		// closed in other clients. Keep the binding for /query and live traffic.

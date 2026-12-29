@@ -103,9 +103,29 @@ Type a single line and press **Enter**. Each buffer keeps its draft while you sw
 
 Use **Up** and **Down** or the clock beside the input to recall up to 50 sent lines for the current conversation. **Esc** restores an unfinished draft. Reloading, signing out or closing the tab clears drafts and input history.
 
+### Review pasted text
+
+Paste into the message field. Short, ordinary text goes straight into your draft. Irkki opens **Review paste** for multiple lines, long text, control characters or a possible slash command. You can edit up to 1 MiB and preview the outgoing messages before you send.
+
+- **Insert as one line** collapses whitespace and returns to the composer. Press **Enter** when ready.
+- **Send messages** skips blank lines, wraps long lines and sends up to 200 messages two seconds apart. Irkki adds `> ` before slash commands so they appear as text. **Stop** cancels the remaining queue. A message already in flight may still arrive.
+- **Share as link** offers an encrypted PrivateBin paste or a plain `paste.txt` file. For PrivateBin, the browser sends the text to the terminal host, where Irkki encrypts it before upload. The link includes the key. **Burn after reading** requests deletion after the first read.
+
+Cancelling review leaves the original draft intact. If the conversation changes, reopen the review in the intended buffer.
+
+### Share a file
+
+Select the paperclip beside **Send**, or drop or paste one file into the message field. Choose a nonempty file up to 32 MiB. Check the filename, service host and expiry, then choose **Upload**.
+
+Jirafeau and Litterbox receive the file contents. A Jirafeau upload password authorizes the upload and provides no download protection. Anyone with the link can read the file.
+
+After upload, choose **Copy link**, **Insert link** or **Post link**. Only **Post link** sends it immediately. Stopping an upload or closing the dialog cannot remove a file the service has already received.
+
+The browser uses the terminal's `[sharing]` settings when the web listener starts. Restart the listener after changing servers. The browser can share files selected on your device and cannot choose a path on the terminal host.
+
 ### Browser commands
 
-The browser accepts the following commands. Use the [terminal command reference](commands.md) for other commands, including scripts, uploads and network configuration.
+The browser accepts the following commands. Use the [terminal command reference](commands.md) for other commands, including scripts and network configuration.
 
 | Command | Effect |
 | --- | --- |
@@ -127,7 +147,9 @@ Click or right-click a nickname in chat or the member list to open a menu beside
 
 Channel operators can grant or remove operator status or voice, or kick a member. Confirm the nickname and channel before proceeding. The server decides whether to accept the change. Recognized mode changes such as `+v` and `-v` appear in chat. Changes containing channel keys stay hidden.
 
-**New browser private chats are unencrypted.** You can start one with another member of the selected direct IRC channel after confirmation. The conversation is visible in the terminal and to all signed-in browsers. Existing terminal-only queries, protected conversations, relay and bouncer private chats, and server buffers stay out of the browser. Reconnecting to IRC or restarting web access ends browser access to those new chats.
+**Treat browser private chats as unencrypted.** Select a member of the current channel and choose **Message**, or type `/query ann`. Confirm **Open chat**. The conversation opens on the channel's server, even if another server has the same nickname. You can also use `/msg ann Hello` to send a first message.
+
+Queries work on direct IRC, Injected API, WeeChat and individual soju or ZNC networks. Injected needs a token with send access. New messages are visible in the terminal and to all signed-in browsers. Opening a relay query can reuse an existing buffer, but earlier lines and replayed history stay out of the browser. Existing direct IRC queries and known OTR conversations stay in the terminal. Reconnecting or restarting web access ends browser access to the query.
 
 ## Read older messages
 

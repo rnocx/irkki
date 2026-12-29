@@ -64,23 +64,11 @@ func (a *auth) send(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	a.mu.Lock()
-	if s.sending || slices.Contains(s.requests, key) {
-		a.mu.Unlock()
+	if !a.beginRequest(s, key) {
 		http.Error(w, "Another send is pending or this request was already handled", 409)
 		return
 	}
-	s.sending = true
-	if len(s.requests) >= 128 {
-		s.requests = s.requests[1:]
-	}
-	s.requests = append(s.requests, key)
-	a.mu.Unlock()
-	defer func() {
-		a.mu.Lock()
-		s.sending = false
-		a.mu.Unlock()
-	}()
+	defer a.finishRequest(s)
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 	stop := context.AfterFunc(s.ctx, cancel)
@@ -105,4 +93,23 @@ func (a *auth) send(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.Error(w, "Delivery uncertain. Check the channel before sending again.", 502)
 	}
+}
+
+func (a *auth) beginRequest(s *session, key string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if s.sending || slices.Contains(s.requests, key) {
+		return false
+	}
+	s.sending = true
+	if len(s.requests) >= 128 {
+		s.requests = s.requests[1:]
+	}
+	s.requests = append(s.requests, key)
+	return true
+}
+func (a *auth) finishRequest(s *session) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	s.sending = false
 }

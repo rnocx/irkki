@@ -117,6 +117,7 @@ type Entry struct {
 	// timestamp may trail a read marker set from a skewed clock or a local echo,
 	// which must not turn a brand-new message into an already-read one.
 	Live          bool
+	Playback      bool // Restored history, even when a bouncer marks it unread.
 	SuppressAlert bool // replayed or explicitly muted by the relay
 }
 
@@ -422,6 +423,15 @@ func (b *Buffer) Adopt(i int, id string, at time.Time) {
 }
 
 func (s *State) Message(m irc.Message, history bool) {
+	s.addMessage(m, history, history)
+}
+
+// PlaybackMessage keeps unread bouncer playback distinct from live chat.
+func (s *State) PlaybackMessage(m irc.Message, unread bool) {
+	s.addMessage(m, !unread, true)
+}
+
+func (s *State) addMessage(m irc.Message, history, playback bool) {
 	if len(m.Params) < 2 {
 		return
 	}
@@ -457,7 +467,7 @@ func (s *State) Message(m irc.Message, history bool) {
 	if s.OnLine != nil && target != "Server" {
 		s.OnLine(target, m.Tags["msgid"], at, m.Nick(), body, highlight, action)
 	}
-	s.Buffer(target).Add(Entry{ID: id, Text: text, At: at, Unread: !history && !own, Highlight: highlight, Lock: otr.ParseLock(m.Tags[otr.LockTag])})
+	s.Buffer(target).Add(Entry{ID: id, Text: text, At: at, Playback: playback, Unread: !history && !own, Highlight: highlight, Lock: otr.ParseLock(m.Tags[otr.LockTag])})
 }
 func HighestPrefix(prefix string) string {
 	for _, mode := range "~&@%+" {

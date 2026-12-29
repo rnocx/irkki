@@ -7,6 +7,8 @@
   import { preferences, adjacent } from './preferences'
   import Switcher from './Switcher.svelte'
   import { parseCommand, type Destination } from './commands'
+  import Sharing from './Sharing.svelte'
+  import { bytes, literal, needsReview, type Target } from './sharing'
   import MessageInput from './MessageInput.svelte'
   import { remember, type History } from './composer'
   import Preview from './Preview.svelte'
@@ -209,7 +211,7 @@
   let moderator = $derived(member && selected !== channel?.OwnNick &&
     members.some(m => m.Nick === channel?.OwnNick && /[~&@]/.test(m.Prefix)))
   function privateChat(name: string) {
-    return current?.Buffers?.find(b => b.Private && b.Name.toLowerCase() === name.toLowerCase())
+    return current?.Buffers?.find(b => b.Private && b.Group === channel?.Group && (b.Label || b.Name).toLowerCase() === name.toLowerCase())
   }
   let nickAnchor: HTMLElement | undefined
   function positionUserMenu() {
@@ -280,6 +282,84 @@
     dialog.querySelector('input')?.focus()
   }
 
+  let picker = $state<HTMLInputElement>()
+  type Selection = { dest:Target; name:string; label:string; file?:File; initial:string; before:string; after:string }
+  let selection = $state.raw<Selection>()
+  let validShare = $derived(writable && selection?.dest.Network === network &&
+    selection?.dest.Buffer === buffer && selection?.dest.Target === channel?.Target)
+
+  function reviewShare(initial:string, file?:File, input?:HTMLInputElement) {
+    if (!channel || !draft || !writable || sending || controlling || selection) return
+    if (file && (!file.size || file.size > 32 << 20)) {
+      draft.error = 'Choose a nonempty file up to 32 MiB.'
+      return
+    }
+    if (bytes(initial) > 1 << 20) {
+      draft.error = 'Paste exceeds 1 MiB. Share a file instead.'
+      return
+    }
+    selection = {
+      dest:{ Network:network, Buffer:buffer, Target:channel.Target },
+      name:channel.Name, label:(channel.Label || channel.Name) + ' · ' + current?.Name,
+      initial, file, before:draft.text.slice(0,input?.selectionStart ?? draft.text.length),
+      after:draft.text.slice(input?.selectionEnd ?? draft.text.length)
+    }
+  }
+
+  function transfer(data:DataTransfer,input:HTMLInputElement,drop:boolean) {
+    if (!draft || !channel || sending || controlling) return true
+    if (data.files.length) {
+      if (data.files.length !== 1) draft.error = 'Share one file at a time.'
+      else reviewShare('',data.files[0])
+      return true
+    }
+    const text = data.getData('text/plain')
+    if (!text) return true
+    const combined = input.value.slice(0,input.selectionStart!) + text + input.value.slice(input.selectionEnd!)
+    if (!drop && !needsReview(text,combined,channel.Name)) return false
+    reviewShare(text,undefined,input)
+    return true
+  }
+
+  function insertShare(value:string) {
+    if (!selection || !validShare || !draft) return false
+    const {before,after} = selection
+    const space = value.startsWith('https://') && before && !/\s$/.test(before) ? ' ' : ''
+    const combined = literal(before + space + value + after)
+    if (bytes(combined)>4096) return false
+    draft.text = combined
+    draft.error = ''
+    draft.confirm = 0
+    draft.uncertain = false
+    return true
+  }
+
+  async function shareRequest(metadata:object, body?:Blob, signal?:AbortSignal) {
+    if (!selection || !validShare || sending || controlling) throw Error('Conversation unavailable.')
+    const {dest} = selection
+    sending = true
+    try {
+      await reading
+      if (stopped || !validShare || signal?.aborted) throw Error('Conversation unavailable.')
+      if (!body) return await post('send',{...dest,...metadata})
+      return await fetch('api/v1/upload',{
+        method:'POST', signal, headers:{'X-Irkki-Session':session,'Idempotency-Key':crypto.randomUUID(),
+          'Content-Type':'application/octet-stream'},
+        body:new Blob([JSON.stringify({...dest,...metadata})+'\n',body])
+      })
+    } finally {
+      sending = false
+      if (readSelection) refresh()
+    }
+  }
+
+  async function sendShared(line:string) {
+    const res = await shareRequest({Text:line}).catch(() => { throw Error(deliveryWarning) })
+    if (res.status === 401) return expired()
+    if (res.status !== 204) throw Error(res.status >= 500 ? deliveryWarning : await res.text())
+    refresh()
+  }
+
   function post(path: string, data: object) {
     return fetch('api/v1/' + path, {
       method: 'POST', signal: AbortSignal.timeout(12000),
@@ -302,7 +382,7 @@
       if (response.status === 401) return expired()
       if (!response.ok) {
         problem = response.status === 409 && op.Kind === 'query'
-          ? 'This conversation is unavailable. Existing or protected chats stay in the terminal.'
+          ? 'Could not open this query. Check membership and connection status. Protected chats stay in the terminal.'
           : await response.text()
         refresh()
         return
@@ -389,11 +469,11 @@
         } else {
           const match = members.find(m => m.Nick.toLowerCase() === cmd.name.toLowerCase())
           if (!match || !current.CanQuery || match.Nick === channel.OwnNick) {
-            saved.error = 'Choose another member of this direct IRC channel or an open private chat.'
+            saved.error = 'Choose another member of this channel or an open private chat on the same server.'
             return
           }
           peer = match.Nick
-          if (saved.confirm !== channel.Target && !window.confirm('Open an unencrypted chat with ' + peer + ' on ' + current.Name +
+          if (saved.confirm !== channel.Target && !window.confirm('Open an unencrypted chat with ' + peer + ' on ' + (channel.Server || current.Name) +
             (cmd.kind === 'msg' ? ' and send this message' : '') + '? It will be visible in the terminal and all signed-in browsers.')) return
           if (cmd.kind === 'query') return act({...op, Kind:'query', Name:peer},saved)
         }
@@ -571,6 +651,7 @@
     clearTimeout(heartbeat)
     socket?.close()
     archive = undefined
+    selection = undefined
     drafts = {}
     networks = []
   }
@@ -741,6 +822,11 @@ onresize={() => { people = window.innerWidth > 920; menu = false }} />
 
 {#if menu || (people && !highlights && !channel?.Private)}
   <button class="veil" aria-label="Close panel" onclick={closeDrawers}></button>
+{/if}
+{#if selection}
+  <Sharing file={selection.file} initial={selection.initial} target={selection.name} label={selection.label}
+    valid={validShare} upload={shareRequest} send={sendShared} insert={insertShare} {expired}
+    close={() => { selection = undefined; tick().then(() => document.getElementById('message')?.focus()) }} />
 {/if}
 <aside style:--buffers={prefs.buffers + 'px'} id="left" class={{open:menu}}>
   <Divider left bind:width={prefs.buffers} />
@@ -921,8 +1007,16 @@ onresize={() => { people = window.innerWidth > 920; menu = false }} />
     {#if draft.error}<p class="feedback" role="alert">{draft.error}</p>{/if}
     <form class="composer" onsubmit={send}>
       {#key buffer}
-        <MessageInput bind:draft={drafts[buffer]} {members} sending={sending || controlling} nick={channel.OwnNick} name={channel.Label || channel.Name} />
+        <MessageInput {transfer} bind:draft={drafts[buffer]} {members} sending={sending || controlling} nick={channel.OwnNick} name={channel.Label || channel.Name} />
       {/key}
+      <input hidden type="file" bind:this={picker} onchange={() => {
+        const file = picker!.files?.[0]
+        picker!.value = ''
+        if (file) reviewShare('',file)
+      }}>
+      <button type="button" aria-label="Share file" title="Share file" disabled={sending || controlling} onclick={() => picker?.click()}>
+        <svg viewBox="0 0 24 24"><path d="M21 11.5l-8.8 8.8a6 6 0 0 1-8.5-8.5l9-9a4 4 0 0 1 5.7 5.7l-9 9a2 2 0 0 1-2.8-2.8L15 6.3"/></svg>
+      </button>
       <button class="send" disabled={sending || controlling || !draft.text.trim()} aria-label={draft.confirm ? 'Confirm send' : 'Send'}>
         {#if sending}Sending…
         {:else if draft.confirm}Confirm
@@ -961,7 +1055,7 @@ onresize={() => { people = window.innerWidth > 920; menu = false }} />
       {:else if operation.Kind === 'part'}
         <p>This also leaves the channel in your terminal.</p>
       {:else if operation.Kind === 'query'}
-        <p>This starts a new unencrypted conversation visible in your terminal and all signed-in browsers.</p>
+        <p>New messages will be visible in your terminal and all signed-in browsers. Treat this chat as unencrypted.</p>
       {/if}
       {#if problem}<p role="alert">{problem}</p>{/if}
       <div class="choices">

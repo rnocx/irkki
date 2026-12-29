@@ -670,3 +670,29 @@ func (c *Client) otrRaw(server string, v map[string]json.RawMessage) bool {
 	}
 	return true
 }
+
+// OpenPlainQuery opens a private buffer without requesting a transcript.
+// A browser must never inherit an existing OTR conversation or its policy.
+// Call off the UI loop because checking the policy can touch disk.
+func (c *Client) OpenPlainQuery(source relay.ID, peer string) error {
+	if !c.APIScopeAllowed("send") || !otr.Peer(peer) {
+		return errors.New("private chat unavailable")
+	}
+	c.mu.Lock()
+	b := c.buffers[source]
+	if b == nil || b.wire.Local["type"] != "channel" {
+		c.mu.Unlock()
+		return errors.New("channel unavailable")
+	}
+	server, nick := b.server, c.nicks[b.server]
+	c.mu.Unlock()
+	if err := c.refuseIfRequired(server, nick, peer); err != nil {
+		return err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.buffers[source] != b || c.nicks[server] != nick || c.open(server, peer) == nil {
+		return errors.New("private chat unavailable")
+	}
+	return nil
+}

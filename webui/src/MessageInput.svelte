@@ -2,12 +2,13 @@
   import { tick } from 'svelte'
   import { complete, recall, suggestions, type Completion, type Entry, type History } from './composer'
 
-  let { draft = $bindable(), members, sending, nick, name }: {
+  let { draft = $bindable(), members, sending, nick, name, transfer }: {
     draft: Entry & { history: History; uncertain: boolean; confirm: number; error: string }
     members: { Nick: string }[]
     sending: boolean
     nick: string
     name: string
+    transfer:(data:DataTransfer, input:HTMLInputElement, drop:boolean)=>boolean
   } = $props()
 
   let input: HTMLInputElement
@@ -100,10 +101,12 @@
   title="Tab completes a nickname. Up and Down browse sent messages. Escape restores your draft."
   onkeydown={keydown} oninput={changed} onclick={clear} onblur={clear}
   onpaste={e => {
-    if (/[\r\n]/.test(e.clipboardData?.getData('text') ?? '')) {
-      e.preventDefault()
-      draft.error = 'Paste one line at a time.'
-    }
+    if (!e.clipboardData || transfer(e.clipboardData,input,false)) e.preventDefault()
+  }}
+  ondragover={e => e.preventDefault()}
+  ondrop={e => {
+    e.preventDefault()
+    if (e.dataTransfer) transfer(e.dataTransfer,input,true)
   }}>
 {#if match && !sending}
   <div class="suggestions" role="group" aria-label="Nickname suggestions">

@@ -6,6 +6,8 @@
 
 - Added an opt-in [web client](docs/web.md) for a running terminal session. Use `/web password` and `/web start` to sign in locally or over an SSH tunnel. The listener binds to loopback and stays off at startup.
 - Browser sessions share channel activity and read markers. The web client includes a highlights view, saved direct IRC channel history, nickname actions, compact chat, IRC art and optional desktop alerts. New browser private chats are unencrypted and visible to all signed-in browsers.
+- Open private chats from the web nicklist or with `/query` on direct IRC, Injected, WeeChat and individual soju or ZNC networks.
+- The web composer reviews risky pastes and supports paced sending, encrypted PrivateBin links and file uploads through Jirafeau or Litterbox. Posting a link takes a separate click.
 - The terminal announces web sign-ins. Inspect recent login attempts with `/web logins` and active browsers with `/web sessions`. Repeated failed sign-ins trigger increasing delays.
 
 ## [0.2.1](https://github.com/rnocx/irkki/releases/tag/v0.2.1) · 2026-12-25

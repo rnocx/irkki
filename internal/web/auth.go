@@ -33,6 +33,7 @@ type session struct {
 }
 
 type auth struct {
+	sharing                    sharingServer
 	proxyIP                    bool
 	failures                   map[string]attemptsByIP
 	events                     []Access
