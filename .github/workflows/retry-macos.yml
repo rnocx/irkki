@@ -1,0 +1,48 @@
+name: Retry unassigned macOS release runner
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+
+# No checkout or artifact downloads. Only inspect GitHub's job metadata.
+permissions:
+  actions: write
+  checks: read
+
+jobs:
+  retry:
+    if: >-
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.path == '.github/workflows/release.yml' &&
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.run_attempt < 3
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Retry only a macOS job that never acquired a runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY"
+          run="$api/actions/runs/$RUN_ID"
+          # Do not retry if any other job also failed or was cancelled.
+          job=$(gh api "$run/attempts/$ATTEMPT/jobs?per_page=100" | jq -r '
+            [.jobs[] | select(.conclusion != "success" and .conclusion != "skipped")]
+            | select(length == 1) | .[0]
+            | select(.name == "macos-intel" or .name == "macos-universal")
+            | select(.conclusion == "cancelled" and (.runner_name | length) == 0 and (.steps | length) == 0)
+            | .id')
+          if [[ -z "$job" ]]; then exit 0; fi
+          annotations=$(gh api "$api/check-runs/$job/annotations")
+          if ! jq -e 'any(.[]; .message | contains("The job was not acquired by Runner of type hosted"))' <<< "$annotations" >/dev/null; then
+            exit 0
+          fi
+          # A maintainer may already have rerun the job.
+          current=$(gh api "$run")
+          if jq -e --argjson attempt "$ATTEMPT" '.run_attempt == $attempt and .status == "completed" and .conclusion == "failure"' <<< "$current" >/dev/null; then
+            echo "Retrying unassigned release job $job after attempt $ATTEMPT"
+            gh api --method POST "$api/actions/jobs/$job/rerun"
+          fi

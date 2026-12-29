@@ -191,7 +191,7 @@ On GitHub, pushing the tag in step 1 starts the release workflow, which builds a
 
 `scripts/release.sh` can't build the desktop client, because Gio needs cgo and cgo doesn't cross-compile. On GitHub, `.github/workflows/release.yml` covers that. Pushing a tag like `v0.3.0` runs it, and it attaches these files to a new release:
 
-- `irkki_<version>_macos-universal.tar.gz` for the terminal on Apple silicon and Intel. The standard disk image job combines the two Darwin executables from `scripts/release.sh` with `lipo` and compares each architecture with the original binary
+- `irkki_<version>_macos-universal.tar.gz` for the terminal on Apple silicon and Intel. The macOS packaging job combines the two Darwin executables from `scripts/release.sh` with `lipo` and compares each architecture with the original binary
 - terminal and desktop archives for Linux (amd64 and arm64) and Windows (amd64). The desktop archives also support `irkki --gui`
 - `irkki-desktop_<version>_macos-universal.dmg` and `irkki-desktop-otr_<version>_macos-universal.dmg`: one disk image per variant with a universal `Irkki.app` that runs on Apple silicon and Intel. `scripts/make-universal-dmg.sh` joins the arm64 and amd64 apps with `lipo`, including every bundled library, signs the result ad hoc and wraps it with `hdiutil`. The apps are not notarized, so macOS asks for confirmation the first time. Both disk images and the universal terminal archive require macOS 26.0 or later as of v0.2.1
 - `irkki-desktop-otr_<version>_linux_<arch>` archives next to the plain Linux ones: the same OTR build with the libraries in `lib/`, found through `$ORIGIN`. They need the glibc of Ubuntu 24.04 or newer. Each also ships as `irkki-desktop-otr_<version>_linux_<arch>.AppImage` with OTRv3 and Signal in one file. `chmod +x` it and run it. Started from a launcher it opens the window, and from a shell it takes the usual arguments, so `./Irkki.AppImage --gui` opens the window and no arguments gives the terminal client. It needs FUSE 2 (`libfuse2` on Ubuntu 24.04) or `--appimage-extract-and-run`. `scripts/build-appimage.sh` makes it from a built binary, after the same libsignal build the tarball uses. Windows has no OTR build yet
@@ -200,7 +200,9 @@ On GitHub, pushing the tag in step 1 starts the release workflow, which builds a
 
 `scripts/otr-licenses.sh`, run by `bundle-otr.sh`, puts each bundled library's license texts from `packaging/licenses` into the download as `LICENSE-*` files, with a note of the version and source. It fails the build if a bundled library has no license there, or if its version can't be traced to a Homebrew or Debian package. When a new library turns up in the bundle, add its upstream license under `packaging/licenses`.
 
-The architecture-specific Darwin archives stay in GitHub Actions as build inputs. Only the universal archive and two disk images appear on the release page for macOS.
+Each macOS runner builds both desktop variants. The Intel runner uploads its two archives, then one Apple silicon runner builds both native apps, creates both universal disk images and packages the universal terminal archive. Only the universal archive and two disk images appear on the release page for macOS.
+
+If GitHub reports that a hosted macOS runner never picked up the only unsuccessful job in a tag release, the retry workflow requests another attempt for that job and its dependents. It stops after three total attempts. Build and packaging errors or manual cancellations require inspection. A manual branch run builds both disk images without publishing.
 
 The terminal-only archives stay because a desktop build on Linux links against libGL and X11, so it won't start on a server that lacks them, even for the terminal interface.
 
