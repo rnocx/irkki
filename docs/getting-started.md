@@ -2,6 +2,28 @@
 
 ## Install
 
+### Homebrew
+
+Install the terminal client on macOS or Linux with [Homebrew](https://brew.sh/). The first command adds the [Irkki tap](https://github.com/rnocx/homebrew-irkki) and builds the client from a tagged source archive. Homebrew handles the Go build dependency.
+
+```sh
+brew install rnocx/irkki/irkki
+irkki
+```
+
+The [web client](web.md) stays off until you start it. To omit it entirely, choose `brew install rnocx/irkki/irkki-noweb` instead. Both formulae install the same `irkki` command, so uninstall one before installing the other. If you also installed with Go, run `type -a irkki` to check which executable your shell uses.
+
+On macOS 26 Tahoe or later, choose one desktop cask. Both install `Irkki.app` and work on Apple silicon and Intel. You can keep a terminal formula installed alongside either app.
+
+| Desktop app | Install command |
+| --- | --- |
+| Standard | `brew install --cask rnocx/irkki/irkki-desktop` |
+| With OTR and Signal | `brew install --cask rnocx/irkki/irkki-desktop-otr` |
+
+To update, run `brew update` followed by `brew upgrade rnocx/irkki/irkki` for the standard terminal client. For another variant, use its package name, for example `brew upgrade --cask rnocx/irkki/irkki-desktop`.
+
+### Go and prebuilt downloads
+
 Check `go version` for Go 1.26 or newer. You can also [download a prebuilt client](https://github.com/rnocx/irkki/releases) and follow the [installation notes](https://github.com/rnocx/irkki/blob/main/README.md#install).
 
 On Linux and macOS, the commands below install Irkki for your account in `~/.local/bin`. If that directory is missing from your `PATH`, add this line to your shell profile and open a new terminal.

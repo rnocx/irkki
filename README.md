@@ -31,6 +31,24 @@ Irkki is an IRC client for the terminal and desktop. Keep channels, private mess
 
 ## Install
 
+**Homebrew on macOS and Linux.** Install the terminal client with the optional web interface.
+
+```sh
+brew install rnocx/irkki/irkki
+irkki
+```
+
+For a smaller build without browser access, use `brew install rnocx/irkki/irkki-noweb` instead. See [Homebrew installation and upgrades](docs/getting-started.md#homebrew) for details.
+
+The [Irkki tap](https://github.com/rnocx/homebrew-irkki) also offers two desktop apps for macOS 26 Tahoe and later. Choose one.
+
+| Desktop app | Install command |
+| --- | --- |
+| Standard | `brew install --cask rnocx/irkki/irkki-desktop` |
+| With OTR and Signal | `brew install --cask rnocx/irkki/irkki-desktop-otr` |
+
+**Other installation methods**
+
 Testers must install Irkki fresh and manually remove the previous app and its saved data. Irkki does not import previous settings, credentials, scripts, or chat history.
 
 On Linux and macOS, the commands below install Irkki for your account in `~/.local/bin`. If that directory is missing from your `PATH`, add this line to your shell profile and open a new terminal.
