@@ -116,3 +116,38 @@ func TestObservedChannelFlags(t *testing.T) {
 		t.Fatalf("channel flags = %q", got)
 	}
 }
+
+func TestRosterCaseMappingChanges(t *testing.T) {
+	r := NewRoster()
+	for _, tc := range []struct{ name, mapping, want string }{
+		{"default", "", "a{b}|~"},
+		{"ascii", "ascii", "a[b]\\^"},
+		{"strict", "strict-rfc1459", "a{b}|^"},
+		{"full", "rfc1459", "a{b}|~"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.mapping != "" {
+				r.Apply(Message{Command: "005", Params: []string{"me", "CASEMAPPING=" + tc.mapping}}, "me")
+			}
+			if got := r.Fold("A[B]\\^"); got != tc.want {
+				t.Fatalf("folded %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestRosterSnapshotIdentityAndOrder(t *testing.T) {
+	r := NewRoster()
+	r.ReplaceMembers("#other", []Member{{Nick: "alice", UserInfo: UserInfo{Host: "other"}}})
+	r.ReplaceMembers("#room", []Member{
+		{Nick: "zed"}, {Nick: "ABC"}, {Nick: "Alice"}, {Nick: "Nick[", Prefix: "@", UserInfo: UserInfo{Host: "first"}},
+		{Nick: "nick{", Prefix: "+", UserInfo: UserInfo{Host: "last"}}, {Nick: ""},
+	})
+	want := []Member{{Nick: "Nick[", Prefix: "@+", UserInfo: UserInfo{Host: "last"}}, {Nick: "ABC"}, {Nick: "Alice"}, {Nick: "zed"}}
+	if got := r.Members("#room"); !reflect.DeepEqual(got, want) {
+		t.Fatalf("unexpected roster %+v", got)
+	}
+	if got := r.Members("#other"); len(got) != 1 || got[0].Host != "other" {
+		t.Fatal(got)
+	}
+}

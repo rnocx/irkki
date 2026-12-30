@@ -50,3 +50,56 @@ func (s *Server) history(ctx context.Context, w http.ResponseWriter, r *http.Req
 	w.Header().Set("Content-Type", "application/json")
 	w.Write(data)
 }
+
+// Bridge disjoint windows using only the currently authorized in-memory
+// history. A newer publication may already exist, so anchor both ends.
+func (s *Server) replay(ctx context.Context, prev, next State) map[uint64][]Line {
+	missing := discontinuities(prev, next)
+	if len(missing) == 0 {
+		return nil
+	}
+	result := make(map[uint64][]Line)
+	budget := maxReplayLines
+	views := 0
+	for _, b := range next.Buffers {
+		p, ok := missing[b.ID]
+		if !ok {
+			continue
+		}
+		// Bound the cost of a stalled socket across many active channels.
+		if views >= 16 || budget == 0 || ctx.Err() != nil {
+			break
+		}
+		views++
+		snap, err := s.source.View(ctx, b.Network, b.ID, webbridge.MaxLines)
+		retained, found := s.lookup(snap, b.Network, b.ID)
+		if err != nil || !found || retained.Private || retained.Target != b.Target || retained.Group != b.Group {
+			continue
+		}
+		lines := retained.Lines
+		end := slices.IndexFunc(lines, func(l webbridge.Line) bool { return l.Cursor == b.Lines[0].Cursor })
+		if end < 0 {
+			continue
+		}
+		start := 0
+		if len(p.Lines) > 0 {
+			tail := p.Lines[len(p.Lines)-1].Cursor
+			start = 1 + slices.IndexFunc(lines[:end], func(l webbridge.Line) bool { return l.Cursor == tail })
+			if start == 0 {
+				continue
+			}
+		} else if retained.HasOlder || len(lines) >= webbridge.MaxLines {
+			continue
+		}
+		if end-start > budget {
+			continue
+		}
+		page := make([]Line, end-start)
+		for i, l := range lines[start:end] {
+			page[i] = projectLine(l)
+		}
+		result[b.ID] = page
+		budget -= len(page)
+	}
+	return result
+}

@@ -295,7 +295,7 @@ func (a *app) remoteCommand(args []string) {
 // Replace the bounded window on each revision. Never infer identity from
 // channel names or timestamps, which may coincide on different networks.
 func (a *app) irkkiState(n *network, data []byte) {
-	var state relayapi.State
+	var state relayapi.Delivery
 	if json.Unmarshal(data, &state) != nil {
 		return
 	}
@@ -339,9 +339,19 @@ func (a *app) irkkiState(n *network, data []byte) {
 		if b.Private {
 			meta.Local["type"] = "private"
 		}
-		meta.Root.ID = 1
-		for _, m := range b.Members {
-			meta.Root.Nicks = append(meta.Root.Nicks, relay.Nick{Name: clean(m.Nick), Prefix: clean(m.Prefix), Visible: true})
+		// Line-only revisions carry the full member list. Leave Root empty
+		// to preserve the installed roster, but explicitly install empty
+		// membership when the last person leaves or a binding changes.
+		group := n.groups[name]
+		if n.ids[meta.ID] != name || group.ID == 0 || !n.state.Roster.Has(name) ||
+			!slices.EqualFunc(group.Nicks, b.Members, func(old relay.Nick, next relayapi.Member) bool {
+				return old.Name == next.Nick && old.Prefix == next.Prefix
+			}) {
+			meta.Root.ID = 1
+			meta.Root.Nicks = make([]relay.Nick, len(b.Members))
+			for i, m := range b.Members {
+				meta.Root.Nicks[i] = relay.Nick{Name: clean(m.Nick), Prefix: clean(m.Prefix), Visible: true}
+			}
 		}
 		a.relayBuffer(n, meta)
 		buf := n.state.Buffer(name)
@@ -349,7 +359,19 @@ func (a *app) irkkiState(n *network, data []byte) {
 		old := n.remoteWindows[b.Binding()]
 		window := remoteWindow{more: b.HasOlder}
 		var prefix []core.Entry
-		if b.HasOlder && len(b.Lines) > 0 && (old.expanded || n.historyPending[n.state.Roster.Fold(name)]) {
+		if replay, disjoint := state.Replay[b.ID]; disjoint {
+			if replay == nil {
+				msg := "Relay gap in " + clean(b.Server) + " / " + clean(b.Name) + " · some live messages could not be recovered"
+				n.state.Buffer("Server").Append(msg)
+				a.message(msg)
+				b.ReadTarget = 0
+			} else {
+				prefix = buf.Entries
+				b.Lines = slices.Concat(replay, b.Lines)
+				window.expanded = true
+				window.more = old.more
+			}
+		} else if b.HasOlder && len(b.Lines) > 0 && (old.expanded || n.historyPending[n.state.Roster.Fold(name)]) {
 			// Keep the older prefix only across an exact overlap in this binding.
 			cursor := b.Lines[0].Cursor
 			i := slices.IndexFunc(buf.Entries, func(e core.Entry) bool { return e.RelayCursor == cursor })

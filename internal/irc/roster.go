@@ -1,7 +1,8 @@
 package irc
 
 import (
-	"sort"
+	"cmp"
+	"slices"
 	"strings"
 )
 
@@ -44,15 +45,24 @@ type Roster struct {
 func NewRoster() *Roster {
 	return &Roster{people: map[string]UserInfo{}, channels: map[string]*channelMembers{}, prefixModes: "ov", prefixSymbols: "@+", caseMapping: "rfc1459", channelModes: []string{"beI", "k", "l", "imnpst"}}
 }
+
+// The mappings are immutable. Select one per lookup so a new 005 reply
+// takes effect without caching a previous server's case mapping.
+var (
+	strictRFC1459 = strings.NewReplacer("[", "{", "]", "}", "\\", "|")
+	fullRFC1459   = strings.NewReplacer("[", "{", "]", "}", "\\", "|", "^", "~")
+)
+
 func (r *Roster) key(s string) string {
 	s = strings.ToLower(s)
-	if r.caseMapping != "ascii" {
-		s = strings.NewReplacer("[", "{", "]", "}", "\\", "|").Replace(s)
-		if r.caseMapping != "strict-rfc1459" {
-			s = strings.ReplaceAll(s, "^", "~")
-		}
+	switch r.caseMapping {
+	case "ascii":
+		return s
+	case "strict-rfc1459":
+		return strictRFC1459.Replace(s)
+	default:
+		return fullRFC1459.Replace(s)
 	}
-	return s
 }
 
 // Fold applies the server-advertised nickname/channel case mapping.
@@ -103,6 +113,10 @@ func (r *Roster) Prefix(channel, nick string) string {
 	if u == nil {
 		return ""
 	}
+	return r.symbols(u)
+}
+
+func (r *Roster) symbols(u *membership) string {
 	p := ""
 	for i := 0; i < len(r.prefixModes); i++ {
 		if u.modes[r.prefixModes[i]] {
@@ -120,29 +134,32 @@ func (r *Roster) Members(channel string) []Member {
 	if c.ordered != nil {
 		return append([]Member(nil), c.ordered...)
 	}
-	result := make([]Member, 0, len(c.users))
+	// Fold once per member and sort small records instead of moving full
+	// UserInfo values and folding both names on every comparison.
+	type row struct {
+		user        *membership
+		key, prefix string
+		rank        int
+	}
+	rows := make([]row, 0, len(c.users))
 	for _, u := range c.users {
-		p := ""
-		for i := 0; i < len(r.prefixModes); i++ {
-			if u.modes[r.prefixModes[i]] {
-				p += string(r.prefixSymbols[i])
-			}
+		p := r.symbols(u)
+		rank := len(r.prefixSymbols)
+		if p != "" {
+			rank = strings.IndexByte(r.prefixSymbols, p[0])
 		}
-		result = append(result, Member{Nick: u.nick, Prefix: p, UserInfo: u.info})
+		rows = append(rows, row{u, r.key(u.nick), p, rank})
 	}
-	rank := func(p string) int {
-		if p == "" {
-			return len(r.prefixSymbols)
+	slices.SortFunc(rows, func(a, b row) int {
+		if a.rank != b.rank {
+			return cmp.Compare(a.rank, b.rank)
 		}
-		return strings.IndexByte(r.prefixSymbols, p[0])
-	}
-	sort.Slice(result, func(i, j int) bool {
-		a, b := rank(result[i].Prefix), rank(result[j].Prefix)
-		if a != b {
-			return a < b
-		}
-		return r.key(result[i].Nick) < r.key(result[j].Nick)
+		return strings.Compare(a.key, b.key)
 	})
+	result := make([]Member, len(rows))
+	for i, v := range rows {
+		result[i] = Member{Nick: v.user.nick, Prefix: v.prefix, UserInfo: v.user.info}
+	}
 	return result
 }
 
@@ -412,18 +429,25 @@ func (r *Roster) applyIdentity(m Message) {
 
 // ReplaceMembers supplies an authoritative snapshot from a non-IRC backend.
 func (r *Roster) ReplaceMembers(channel string, members []Member) {
-	c := &channelMembers{users: map[string]*membership{}, removed: map[string]bool{}, renamed: map[string]string{}}
+	c := &channelMembers{users: make(map[string]*membership, len(members)), removed: map[string]bool{}, renamed: map[string]string{}}
 	r.channels[r.key(channel)] = c
+	// The snapshot supplies identity directly. Only incremental IRC joins
+	// need add's search for the same user in other channels.
 	for _, member := range members {
-		modes := map[byte]bool{}
+		if member.Nick == "" {
+			continue
+		}
+		key := r.key(member.Nick)
+		u := c.users[key]
+		if u == nil {
+			u = &membership{nick: member.Nick, modes: map[byte]bool{}}
+			c.users[key] = u
+		}
+		u.info = member.UserInfo
 		for _, p := range []byte(member.Prefix) {
 			if i := strings.IndexByte(r.prefixSymbols, p); i >= 0 {
-				modes[r.prefixModes[i]] = true
+				u.modes[r.prefixModes[i]] = true
 			}
-		}
-		r.add(c, member.Nick, modes)
-		if u := c.users[r.key(member.Nick)]; u != nil {
-			u.info = member.UserInfo
 		}
 	}
 }

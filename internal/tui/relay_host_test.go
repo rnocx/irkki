@@ -3,6 +3,7 @@
 package tui
 
 import (
+	"encoding/json"
 	"fmt"
 	"net"
 	"slices"
@@ -249,7 +250,15 @@ func testRelayTerminals(t *testing.T, shared bool) {
 		n.state.Buffer(channel).Add(core.Entry{At: at, Kind: core.EventMode, Text: "* ann sets mode +k hidden-secret"})
 		host.render()
 	})
-	waitSim(t, guest, func() bool { return len(remote.state.Buffer(name).Entries) == 100 })
+	waitSim(t, guest, func() bool { return len(remote.state.Buffer(name).Entries) == 212 })
+	// A fresh socket starts with a bounded 100-line window. Older lines
+	// are still available through explicit paging after a reconnect.
+	send(guest, "/remote disconnect home")
+	send(guest, "/remote reconnect home")
+	waitSim(t, guest, func() bool {
+		return remote.status == "connected" && remote.remote[name] != 0 && len(remote.state.Buffer(name).Entries) == 100
+	})
+	guest.ui.QueueUpdateDraw(func() { guest.selectBuffer(selection{remote, name}) })
 	send(guest, "/history")
 	waitSim(t, guest, func() bool { return len(remote.state.Buffer(name).Entries) == 200 })
 	host.ui.QueueUpdateDraw(func() { n.state.Buffer(channel).Append("<ann> latest"); host.render() })
@@ -273,6 +282,17 @@ func testRelayTerminals(t *testing.T, shared bool) {
 			}
 			seen[e.RelayCursor] = true
 		}
+	})
+	// Simulate a stalled reader whose last cursor has expired.
+	host.ui.QueueUpdateDraw(func() {
+		for range 1100 {
+			n.state.Buffer(channel).Append("<ann> beyond retention")
+		}
+		host.render()
+	})
+	waitSim(t, guest, func() bool {
+		lines := remote.state.Buffer("Server").Lines
+		return slices.ContainsFunc(lines, func(line string) bool { return strings.Contains(line, "Relay gap in network / #go") })
 	})
 	send(guest, "/remote autoconnect home off")
 	cfg, err := core.LoadConfig()
@@ -361,4 +381,40 @@ func TestRemoteHistoryRejectsReboundChannel(t *testing.T) {
 			t.Error("stale history applied")
 		}
 	})
+}
+
+func TestRemoteRosterRevisions(t *testing.T) {
+	a, n := workflowFixture(t)
+	n.profile.Backend = "irkki"
+	n.ids = map[relay.ID]string{}
+	n.remote = map[string]relay.ID{}
+	n.groups = map[string]relay.Group{}
+	b := relayapi.Buffer{ID: 1, Network: 2, Target: 3, Name: "#go", Nick: "me"}
+	update := func(text string) {
+		t.Helper()
+		b.Lines = []relayapi.Line{{Text: text}}
+		body, err := json.Marshal(relayapi.State{Epoch: "session", Buffers: []relayapi.Buffer{b}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.irkkiState(n, body)
+		name := n.ids[b.Binding()]
+		if name == "" || n.state.Buffer(name).Entries[0].Text != text {
+			t.Fatal("missing line", text)
+		}
+		if got := n.state.Roster.Members(name); len(got) != len(b.Members) || len(got) > 0 && (got[0].Nick != b.Members[0].Nick || got[0].Prefix != b.Members[0].Prefix) {
+			t.Fatalf("%s: got %+v, want %+v", text, got, b.Members)
+		}
+	}
+	b.Members = []relayapi.Member{{Nick: "ann"}}
+	update("initial")
+	update("line only")
+	b.Members[0].Prefix = "+"
+	update("voice")
+	b.Members[0].Nick = "bob"
+	update("rename")
+	b.Target = 4
+	update("rebind")
+	b.Members = nil
+	update("last member left")
 }

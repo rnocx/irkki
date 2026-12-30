@@ -129,6 +129,7 @@ func Connect(parent context.Context, cfg relay.Config) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
+	wc.Header.Set(pagesHeader, pagesVersion)
 	wc.Header.Set(updatesHeader, updatesVersion)
 	wc.Header.Set("Authorization", "Bearer "+c.token)
 	wait, stop := context.WithTimeout(ctx, 10*time.Second)
@@ -166,6 +167,10 @@ func (c *Client) do(req *http.Request, status int, limit int64) ([]byte, error) 
 	}
 	if res.StatusCode != status {
 		switch res.StatusCode {
+		case 413:
+			if req.URL.Path == prefix+"state" {
+				return nil, ErrSnapshotTooLarge
+			}
 		case 403:
 			return nil, errors.New("relay permission denied · check /remote status")
 		case 404:
@@ -196,6 +201,7 @@ func (c *Client) Run(events chan<- relay.Event) {
 		}
 	}
 }
+func errDisconnected() error { return &relay.AuthError{Reason: "disconnected by Irkki relay host"} }
 func (c *Client) run(events chan<- relay.Event) error {
 	var last uint64
 	var previous State
@@ -209,13 +215,28 @@ func (c *Client) run(events chan<- relay.Event) error {
 			return errors.New("Irkki relay stream closed")
 		}
 		if event.Disconnected {
-			return &relay.AuthError{Reason: "disconnected by Irkki relay host"}
+			return errDisconnected()
+		}
+		if event.TooLarge {
+			return ErrSnapshotTooLarge
 		}
 		if event.Revision <= last {
+			if event.Page != nil {
+				return errDelta
+			}
 			continue
 		}
 		var state State
 		switch {
+		case event.Page != nil:
+			next, err := c.livePages(event)
+			if err != nil {
+				return err
+			}
+			if next.Revision != event.Revision {
+				return errDelta
+			}
+			state = next
 		case event.Initial != nil:
 			if last != 0 || event.Delta != nil {
 				return errDelta
@@ -229,21 +250,21 @@ func (c *Client) run(events chan<- relay.Event) error {
 			state = next
 		default:
 			// Older v1 hosts only send revision notices.
-			req, _ := http.NewRequestWithContext(c.ctx, "GET", c.base+"state", nil)
-			body, err := c.do(req, 200, maxState)
+			next, err := c.fetchState()
 			if err != nil {
 				return err
 			}
-			if json.Unmarshal(body, &state) != nil {
-				return errDelta
-			}
+			state = next
 		}
 		if state.Revision < event.Revision || len(state.Epoch) < 26 || len(state.Epoch) > 64 ||
 			strings.Trim(state.Epoch, "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567") != "" || (last != 0 && state.Epoch != previous.Epoch) {
 			return errDelta
 		}
-		data, err := json.Marshal(state)
-		if err != nil || len(data) > maxState {
+		data, err := marshalDelivery(previous, state, event.Replay)
+		if len(data) > maxSnapshot {
+			return ErrSnapshotTooLarge
+		}
+		if err != nil {
 			return errDelta
 		}
 		previous = state

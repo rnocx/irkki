@@ -50,7 +50,7 @@ func (c Config) ValidateAccess() error {
 }
 
 func (s *Server) capabilities() []string {
-	caps := []string{"history"}
+	caps := []string{"history", pagesVersion}
 	if s.access.ReadOnly {
 		return append(caps, "read-only")
 	}

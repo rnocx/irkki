@@ -27,6 +27,7 @@ func TestRelayLoad(t *testing.T) {
 		name                    string
 		channels, members, rate int
 	}{
+		{"paged", 500, 100, 5000},
 		{"distributed", 300, 100, 5000},
 		{"peak", 300, 100, 20000},
 		{"single", 1, 1000, 250},
@@ -174,6 +175,7 @@ func relayLoad(t *testing.T, channels, members, rate, seconds int) {
 		arrived := time.Now()
 		apply = append(apply, arrived.Sub(at))
 		for i, b := range installed {
+			prior := 0
 			for _, e := range b.Entries {
 				if strings.HasPrefix(e.Text, "history ") {
 					continue
@@ -185,6 +187,10 @@ func relayLoad(t *testing.T, channels, members, rate, seconds int) {
 				if err != nil || seq < 1 || seq > total || (seq-1)%channels != i {
 					t.Fatal("wrong message or destination", seq, i)
 				}
+				if prior != 0 && seq != prior+channels {
+					t.Fatal("gap or duplicate within delivered window", prior, seq)
+				}
+				prior = seq
 				if seen[seq] {
 					continue
 				}
@@ -203,10 +209,10 @@ func relayLoad(t *testing.T, channels, members, rate, seconds int) {
 	runtime.ReadMemStats(&after)
 	for i, b := range installed {
 		want := total - (total-1-i)%channels
-		if latest[i] != want || len(b.Entries) != 100 {
+		if latest[i] != want || len(b.Entries) < 100 {
 			t.Fatal("stale final window", i, latest[i], want)
 		}
-		for j, e := range b.Entries {
+		for j, e := range b.Entries[len(b.Entries)-100:] {
 			ref := buffers[i].Entries[len(buffers[i].Entries)-100+j]
 			if e.Text != ref.Text || e.RelayCursor != ref.RelayCursor {
 				t.Fatal("bad final window", i, j)
@@ -217,39 +223,8 @@ func relayLoad(t *testing.T, channels, members, rate, seconds int) {
 	slices.Sort(apply)
 	slices.Sort(pub)
 	t.Logf("offered=%d/s observed=%d/%d unique elapsed=%v delivered=%.0f/s lag p50=%v p95=%v max=%v host=%d updates p95=%v guest=%d updates p95=%v allocated=%.0f MiB GC=%d", rate, len(latencies), total, elapsed, float64(len(latencies))/elapsed.Seconds(), latencies[len(latencies)/2], latencies[len(latencies)*95/100], latencies[len(latencies)-1], len(pub), pub[len(pub)*95/100], len(apply), apply[len(apply)*95/100], float64(after.TotalAlloc-before.TotalAlloc)/(1<<20), after.NumGC-before.NumGC)
-	if channels == 1 {
-		// Live snapshots may skip lines when more than 100 arrive in an
-		// interval. Check what is still recoverable by explicit history.
-		cursor := installed[0].Entries[0].RelayCursor
-		remaining := total - 100
-		recovered := 0
-		for remaining > 0 {
-			page, err := c.Older(state.Buffers[0].Binding(), cursor, 100)
-			if err != nil || len(page.Lines) == 0 {
-				t.Fatal("history", err)
-			}
-			for j, line := range page.Lines {
-				seq := remaining - len(page.Lines) + 1 + j
-				if line.Text != buffers[0].Entries[99+seq].Text {
-					t.Fatal("unexpected history page", seq)
-				}
-				if !seen[seq] {
-					recovered++
-				}
-			}
-			cursor = page.Lines[0].Cursor
-			remaining -= len(page.Lines)
-			if !page.HasOlder {
-				break
-			}
-		}
-		t.Logf("explicit history recovered %d, still missing %d", recovered, total-len(latencies)-recovered)
-		if remaining != max(0, total-1000) {
-			t.Fatal("bad history boundary", remaining)
-		}
-	}
-	if channels > 1 && len(latencies) != total {
-		t.Errorf("missing %d distributed messages", total-len(latencies))
+	if len(latencies) != total {
+		t.Errorf("missing %d live messages", total-len(latencies))
 	}
 }
 
@@ -258,9 +233,13 @@ func relayLoad(t *testing.T, channels, members, rate, seconds int) {
 func TestRelaySnapshotCapacity(t *testing.T) {
 	for _, count := range []int{400, 500} {
 		t.Run(strconv.Itoa(count), func(t *testing.T) {
-			host, _ := loadHost(t, count, 100)
+			host, buffers := loadHost(t, count+1, 100)
+			allowed := make([]string, count)
+			for i := range allowed {
+				allowed[i] = fmt.Sprintf("#room%04d", i)
+			}
 			const secret = "synthetic test only"
-			server, err := relayapi.Start(relayapi.Config{Address: "127.0.0.1:0", Verify: func(p string) bool { return p == secret }}, host.nativeView)
+			server, err := relayapi.Start(relayapi.Config{Access: relayapi.Access{Channels: allowed, ReadOnly: true}, Address: "127.0.0.1:0", Verify: func(p string) bool { return p == secret }}, host.nativeView)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -273,17 +252,110 @@ func TestRelaySnapshotCapacity(t *testing.T) {
 			if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &auth) != nil || auth.Token == "" {
 				t.Fatal("login failed")
 			}
-			req := httptest.NewRequest("GET", "/api/v1/state", nil)
-			req.Header.Set("Authorization", "Bearer "+auth.Token)
-			w = httptest.NewRecorder()
-			server.ServeHTTP(w, req)
-			t.Logf("%d channels, %d memberships, HTTP %d, %d bytes", count, count*100, w.Code, w.Body.Len())
-			if count == 500 && w.Code == 503 && w.Body.Len() == 0 {
-				return
+			get := func(next string, paging bool) *httptest.ResponseRecorder {
+				req := httptest.NewRequest("GET", "/api/v1/state", nil)
+				req.Header.Set("Authorization", "Bearer "+auth.Token)
+				if paging {
+					req.Header.Set("X-Irkki-Pages", "pages-v1")
+				}
+				if next != "" {
+					req.Header.Set("X-Irkki-Next", next)
+				}
+				w := httptest.NewRecorder()
+				server.ServeHTTP(w, req)
+				return w
+			}
+			if count == 500 && get("", false).Code != 503 {
+				t.Fatal("legacy size limit")
 			}
 			var state relayapi.State
-			if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &state) != nil || len(state.Buffers) != count {
-				t.Fatal("incomplete or unavailable state", w.Code)
+			var next string
+			for i := 0; ; i++ {
+				w = get(next, true)
+				var page struct {
+					relayapi.State
+					Offset int
+					Next   string
+				}
+				if i >= 16 || w.Code != 200 || w.Body.Len() > 8<<20 || json.Unmarshal(w.Body.Bytes(), &page) != nil || page.Offset != len(state.Buffers) {
+					t.Fatal("invalid page", i, w.Code)
+				}
+				t.Logf("%d channels, page %d, %d bytes", count, i+1, w.Body.Len())
+				if i == 0 {
+					state.Epoch, state.Revision = page.Epoch, page.Revision
+					if (page.Next != "") != (count == 500) {
+						t.Fatal("unexpected paging")
+					}
+					if page.Next != "" {
+						for _, b := range buffers {
+							b.Append("concurrent update")
+						}
+						host.nativeView.publish()
+						if get("wrong", true).Code != 409 {
+							t.Fatal("wrong continuation accepted")
+						}
+					}
+				} else if page.Epoch != state.Epoch || page.Revision != state.Revision || get(next, true).Code != 409 {
+					t.Fatal("unstable or reusable continuation")
+				}
+				state.Buffers = append(state.Buffers, page.Buffers...)
+				next = page.Next
+				if next == "" {
+					break
+				}
+			}
+			check := func(s relayapi.State, updated bool) {
+				t.Helper()
+				seen := map[string]bool{}
+				for _, b := range s.Buffers {
+					i, err := strconv.Atoi(strings.TrimPrefix(b.Name, "#room"))
+					if err != nil || i < 0 || i >= count || seen[b.Name] || b.Target != 0 || len(b.Lines) != 100 || len(b.Members) != 100 {
+						t.Fatal("bad buffer", b.Name)
+					}
+					seen[b.Name] = true
+					members := map[string]bool{}
+					for _, m := range b.Members {
+						members[m.Nick] = true
+					}
+					start := 0
+					if updated {
+						start = 1
+					}
+					for j, l := range b.Lines {
+						ref := buffers[i].Entries[start+j]
+						if l.Text != ref.Text || l.Cursor == 0 || l.Cursor != ref.RelayCursor {
+							t.Fatal("history mismatch", b.Name, j)
+						}
+						nick := fmt.Sprintf("user%06d", i*100+j)
+						if j == 0 {
+							nick = "me"
+						}
+						if !members[nick] {
+							t.Fatal("missing member", nick)
+						}
+					}
+				}
+				if len(seen) != count {
+					t.Fatal("incomplete snapshot", len(seen))
+				}
+			}
+			check(state, false)
+			c, err := relayapi.Connect(t.Context(), relay.Config{URL: server.URL, Password: secret})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer c.Close()
+			events := make(chan relay.Event, 1)
+			go c.Run(events)
+			select {
+			case ev := <-events:
+				var live relayapi.State
+				if ev.Err != nil || json.Unmarshal(ev.Response.Body, &live) != nil {
+					t.Fatal("live startup", ev.Err)
+				}
+				check(live, count == 500)
+			case <-time.After(15 * time.Second):
+				t.Fatal("live startup timeout")
 			}
 		})
 	}

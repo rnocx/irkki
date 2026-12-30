@@ -1,6 +1,6 @@
 # Irkki Relay API
 
-**Unreleased preview.** Busy channels can skip messages, and large networks can exceed the initial snapshot limit. See the [release checklist and load test results](irkki-relay-release.md) before relying on the relay.
+**Unreleased preview.** Live replay is bounded. Large networks use [paged snapshots](#paged-snapshots) up to 32 MiB. See the [release checklist and load test results](irkki-relay-release.md) before relying on the relay.
 
 Connect a second Irkki terminal to a running terminal. Only the host needs an upstream IRC, bouncer, Injected API or WeeChat connection. The guest can follow channels and send plain text as the host. By default, reading messages on the guest leaves the host’s unread counts alone. Each terminal keeps its own selection.
 
@@ -79,6 +79,12 @@ With `-queries`, select a writable channel on the guest and enter `/query ann`, 
 Existing direct IRC conversations, service nicknames and known encrypted conversations are excluded. For WeeChat and Injected, the host can reuse an existing buffer but shares only live messages after approval. Private buffers have no history paging. Messages already delivered to guests cannot be recalled.
 
 With `-sync-reads`, reaching the bottom of a channel on the guest marks the channel read on the host. This can also update the upstream read marker according to the host’s settings. The host rejects a read if a newer message has arrived. Private reads stay local.
+
+## Recover busy channels
+
+If more messages arrive between live updates than fit in the 100-line window, the relay tries to recover intervening channel messages automatically. This requires a continuous incremental connection and a host that supports replay. Private conversations are excluded.
+
+If the host no longer has the previous cursor or the update exceeds the replay budget, the guest reports a gap in its status line and Server buffer. Use `/history` for any messages still available. A reconnect starts with a fresh window.
 
 ## Read older channel messages
 
@@ -159,7 +165,7 @@ The API uses JSON at the root of the configured origin. Pass the session token i
 | Request | Purpose |
 | --- | --- |
 | `POST /api/v1/login` | HTTP Basic authentication with username `irkki` and the relay password. Returns a JSON `token` and a list of `capabilities`. Ten failed attempts in a minute temporarily block login across the listener. |
-| `GET /api/v1/state` | Returns `epoch`, `revision` and `buffers`. Each buffer includes network and group IDs, ID, send target, server, name, topic, own nick, members and up to 100 lines. The response is limited to 8 MiB. |
+| `GET /api/v1/state` | Returns `epoch`, `revision` and `buffers`. Each buffer includes network and group IDs, ID, send target, server, name, topic, own nick, members and up to 100 lines. Each response is limited to 8 MiB. |
 | `GET /api/v1/live` | Upgrade to WebSocket with the bearer header and `Origin: https://relay.irkki.invalid`. The server sends JSON revision notices, including an initial notice and idle heartbeats. Fetch state on a newer revision. |
 | `POST /api/v1/history` | Retrieve up to 100 retained lines immediately before a displayed line. See [History pages](#history-pages). |
 | `POST /api/v1/query` | With `-queries`, send the channel’s `network`, `buffer`, `target` and member `name`. On success, look for a buffer with `private` set in the same network and group. |
@@ -171,16 +177,30 @@ The API uses JSON at the root of the configured origin. Pass the session token i
 
 Never send a private message as channel text to a host that lacks the `msg` capability. An older host could ignore the peer field. Permission failures return 403. A stale or inaccessible binding returns 409. A successful write returns 204.
 
+A listener accepts up to 16 live sockets and separately handles up to 16 concurrent authenticated HTTP requests. HTTP 429 means the relevant limit or a login limit was reached. Wait before retrying. Each socket writes its own updates and skips intermediate revisions as needed. A stalled write closes that stream after five seconds for a normal frame or 30 seconds for a paged snapshot.
+
 ### Incremental WebSocket updates
 
 Current Irkki guests request `X-Irkki-Updates: delta-v1` during the WebSocket upgrade. Forward this header through a proxy to enable incremental updates. A client without the header gets revision notices. A new guest connected to an older host falls back to fetching state on each newer notice.
 
-The first incremental frame contains `revision` and an `initial` snapshot. Subsequent frames contain `revision` and a `delta` relative to the last delivered revision. The host can combine several updates. A normal new message transfers just the changed line and window position. No additional HTTP request is needed.
+For snapshots that fit in one frame, the first incremental frame contains `revision` and an `initial` snapshot. Subsequent frames contain `revision` and a `delta` relative to the last delivered revision. The host can combine several updates. A normal new message transfers just the changed line and window position. No additional HTTP request is needed.
 
+- An optional top-level `replay` object maps buffer IDs to intervening lines in chronological order. Apply these lines once before displaying the new live window. Keep only the normal delta result as the base for the next update. An empty array confirms adjacent windows. When the previous channel tail disappears from a window with older history and no replay is supplied for that binding, report a possible gap.
+- The host checks up to 16 disjoint channels per update and sends at most 1,000 extra lines in total, subject to the 8 MiB frame limit. Replay never crosses a listener epoch or target change.
 - Check that `base` equals the previous revision. Reconnect for a fresh snapshot after a mismatch.
 - Install new and changed buffers from `replace`. Each entry in `lines` identifies a buffer by `id`. Discard `drop` lines from the front and append the supplied `append` array. If the edit includes `read_target`, replace the previous marker even when the new value is zero.
 - When present, `order` is the complete new list of buffer IDs. Discard missing buffers. An `empty` value of `true` clears the list.
 - A repeated revision is a heartbeat. A `disconnected` value of `true` means the host ended the session. Stop automatic retries.
+
+### Paged snapshots
+
+Hosts advertise `pages-v1` at login. Current guests send `X-Irkki-Pages: pages-v1` on state requests and the WebSocket upgrade. Forward this header and `X-Irkki-Next` through your proxy. Small snapshots keep their original format. Older guests remain limited to a single 8 MiB response or frame.
+
+- **HTTP** — When a state response includes `next`, repeat the GET with the same bearer token and that value in `X-Irkki-Next`. Each continuation works once. The host retains one paged transfer per session for 30 seconds, with four transfers per listener. HTTP 409 means the continuation is invalid. Discard the partial state and start again without a continuation.
+- **WebSocket** — A large initial state or oversized delta can arrive as consecutive frames with a `revision` and a `page` object. A nonempty `page.next` means another frame follows automatically. The complete snapshot replaces the previous delta base. Later changes follow on the same socket.
+- **Assembly** — Each page contains whole buffers from one filtered snapshot. Require a consistent epoch and revision. The buffer `offset` defaults to zero and must equal the number of buffers already received. Install the result only when `next` is absent. Reconnect after an interrupted stream.
+
+Each page must fit in an 8 MiB response or frame. The assembled transfer is limited to 16 pages and 32 MiB of page data. HTTP 413 or a live `too_large` notice stops automatic retries. Ask the host to narrow the listener with `-network` or `-channel` before reconnecting.
 
 ### History pages
 

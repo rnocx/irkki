@@ -6,9 +6,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gdamore/tcell/v2"
 	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/irc"
-	"github.com/gdamore/tcell/v2"
+	"github.com/rnocx/irkki/internal/relayapi"
 )
 
 func TestDisconnectRemovesConversationsAndLiveState(t *testing.T) {
@@ -102,5 +103,17 @@ func TestJoinKeysAreRememberedPerChannelForRejoin(t *testing.T) {
 	a.rememberJoinKeys(n, "#Secret,#open,#two", "k1,,k3")
 	if n.joinKey("#secret") != "k1" || n.joinKey("#OPEN") != "" || n.joinKey("#two") != "k3" || n.joinKey("#none") != "" {
 		t.Errorf("keys = %v", n.joinKeys)
+	}
+}
+
+func TestRelaySnapshotStopsRetry(t *testing.T) {
+	a, n := workflowFixture(t)
+	n.ctx, n.cancel = context.WithCancel(a.ctx)
+	defer n.cancel()
+	n.profile.Backend = "irkki"
+	n.profile.Reconnect = true
+	a.lost(n, n.generation, relayapi.ErrSnapshotTooLarge)
+	if n.retry.Attempts != 0 || n.status != "reconnect stopped" || !strings.Contains(n.connectionError, "-channel") {
+		t.Fatal(n.status, n.connectionError)
 	}
 }

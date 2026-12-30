@@ -42,8 +42,9 @@ type Server struct {
 	mu                 sync.Mutex
 	attempts           []time.Time
 	tokens             map[string]*session
+	transfers          int
 	nextID             uint64
-	slots              chan struct{}
+	requests, streams  chan struct{}
 	loginSlot          chan struct{}
 }
 
@@ -78,7 +79,7 @@ func Start(c Config, source webbridge.Session) (*Server, error) {
 	s := &Server{
 		epoch: rand.Text(), URL: scheme + "://" + l.Addr().String(), ctx: ctx, cancel: cancel,
 		access: c.Access, queries: c.Queries, syncReads: c.SyncReads, source: source, verify: c.Verify, tokens: make(map[string]*session),
-		slots: make(chan struct{}, 16), loginSlot: make(chan struct{}, 1),
+		requests: make(chan struct{}, 16), streams: make(chan struct{}, 16), loginSlot: make(chan struct{}, 1),
 	}
 	s.http = &http.Server{
 		Handler: s, BaseContext: func(net.Listener) context.Context { return ctx },
@@ -117,10 +118,29 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(401)
 		return
 	}
+	// Long-lived sockets must not consume the request budget needed for
+	// sends, history and HTTP snapshots.
+	slots := s.requests
+	live := r.Method == "GET" && path == prefix+"live"
+	incremental := live && r.Header.Get(updatesHeader) == updatesVersion
+	if live {
+		if r.Header.Get("Origin") != origin || !strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
+			w.WriteHeader(426)
+			return
+		}
+		slots = s.streams
+	}
 	select {
-	case s.slots <- struct{}{}:
-		defer func() { <-s.slots }()
+	case slots <- struct{}{}:
+		defer func() { <-slots }()
 	default:
+		// A native guest logs in afresh on retry. Do not retain its unused
+		// token for 12 hours when the stream limit is reached.
+		if incremental {
+			s.mu.Lock()
+			s.releaseIdle(token, session)
+			s.mu.Unlock()
+		}
 		w.WriteHeader(429)
 		return
 	}
@@ -130,26 +150,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	switch r.Method + " " + path {
 	case "GET " + prefix + "state":
-		snap, err := s.source.Snapshot(ctx, 0)
-		if err != nil {
-			w.WriteHeader(503)
-			return
-		}
-		state := s.project(snap)
-		state.Epoch = s.epoch
-		data, err := json.Marshal(state)
-		if err != nil || len(data) > maxState {
-			w.WriteHeader(503)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		w.Write(data)
+		s.serveState(ctx, session, w, r)
 	case "GET " + prefix + "live":
-		if r.Header.Get("Origin") != origin || !strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
-			w.WriteHeader(426)
-			return
-		}
-		incremental := r.Header.Get(updatesHeader) == updatesVersion
 		websocket.Handler(func(ws *websocket.Conn) {
 			s.mu.Lock()
 			session.streams++
@@ -157,15 +159,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			defer func() {
 				s.mu.Lock()
 				session.streams--
-				// Native guests log in afresh for each connection. Release
-				// their session slot immediately, even after network loss.
-				if incremental && session.streams == 0 {
-					delete(s.tokens, token)
-					session.cancel()
+				if incremental {
+					s.releaseIdle(token, session)
 				}
 				s.mu.Unlock()
 			}()
-			s.stream(ctx, ws, session, incremental)
+			s.stream(ctx, ws, session, incremental, r.Header.Get(pagesHeader) == pagesVersion)
 		}).ServeHTTP(w, r)
 	case "POST " + prefix + "history":
 		s.history(ctx, w, r)
@@ -236,6 +235,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	for k, active := range s.tokens {
 		if active.ctx.Err() != nil {
+			s.clearTransfer(active)
 			delete(s.tokens, k)
 		}
 	}
@@ -258,6 +258,16 @@ type session struct {
 	cancel   context.CancelFunc
 	id, host string
 	streams  int
+	pages    *transfer
+}
+
+// Caller holds s.mu.
+func (s *Server) releaseIdle(token string, c *session) {
+	if c.streams == 0 && s.tokens[token] == c {
+		delete(s.tokens, token)
+		s.clearTransfer(c)
+		c.cancel()
+	}
 }
 
 func (s *Server) Clients() []string {
@@ -285,6 +295,7 @@ func (s *Server) Disconnect(id string) bool {
 	for token, c := range s.tokens {
 		if c.id == id && c.streams > 0 && c.ctx.Err() == nil {
 			delete(s.tokens, token)
+			s.clearTransfer(c)
 			c.cancel()
 			return true
 		}
@@ -292,7 +303,7 @@ func (s *Server) Disconnect(id string) bool {
 	return false
 }
 
-func (s *Server) stream(ctx context.Context, ws *websocket.Conn, client *session, incremental bool) {
+func (s *Server) stream(ctx context.Context, ws *websocket.Conn, client *session, incremental, paging bool) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	stop := context.AfterFunc(ctx, func() { ws.SetReadDeadline(time.Now()) })
@@ -336,15 +347,25 @@ func (s *Server) stream(ctx context.Context, ws *websocket.Conn, client *session
 			} else {
 				diff := changes(previous, next)
 				event.Delta = &diff
+				event.Replay = s.replay(ctx, previous, next)
 			}
 			previous = next
 		}
 		data, err := json.Marshal(event)
-		if err != nil || len(data) > maxState || ctx.Err() != nil {
+		if len(data) > maxState && len(event.Replay) > 0 {
+			event.Replay = nil
+			data, err = json.Marshal(event)
+		}
+		if err != nil || ctx.Err() != nil {
 			return
 		}
 		ws.SetWriteDeadline(time.Now().Add(5 * time.Second))
-		if websocket.Message.Send(ws, string(data)) != nil {
+		if len(data) > maxState {
+			ws.SetWriteDeadline(time.Now().Add(30 * time.Second))
+			if !paging || !sendPages(ctx, ws, previous) {
+				return
+			}
+		} else if websocket.Message.Send(ws, string(data)) != nil {
 			return
 		}
 		last = event.Revision

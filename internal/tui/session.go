@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"errors"
 	"fmt"
 	"github.com/rivo/tview"
 	"github.com/rnocx/irkki/internal/appearance"
@@ -8,6 +9,7 @@ import (
 	"github.com/rnocx/irkki/internal/irc"
 	"github.com/rnocx/irkki/internal/otr"
 	"github.com/rnocx/irkki/internal/relay"
+	"github.com/rnocx/irkki/internal/relayapi"
 	"slices"
 	"strings"
 	"time"
@@ -64,7 +66,11 @@ func (a *app) lost(n *network, generation int, err error) {
 	n.state.Buffer("Server").Append("Connection lost: " + err.Error())
 	n.status = "disconnected"
 	a.emit("disconnect", map[string]any{"network": n.profile.Name})
-	decision, delay := n.retry.Next(err, n.profile.Reconnect)
+	oversized := n.profile.Backend == "irkki" && errors.Is(err, relayapi.ErrSnapshotTooLarge)
+	decision, delay := n.retry.Next(err, n.profile.Reconnect && !oversized)
+	if oversized {
+		n.status = "reconnect stopped"
+	}
 	if decision == core.ReconnectDenied {
 		n.status = "authentication failed · reconnect stopped"
 		if n.profile.Backend == "irkki" {

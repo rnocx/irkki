@@ -1,6 +1,9 @@
 package relayapi
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
 const (
 	prefix   = "/api/v1/"
@@ -18,10 +21,13 @@ type login struct {
 	Token        string   `json:"token"`
 }
 type notice struct {
-	Initial      *State `json:"initial,omitempty"`
-	Delta        *delta `json:"delta,omitempty"`
-	Disconnected bool   `json:"disconnected,omitempty"`
-	Revision     uint64 `json:"revision"`
+	Page         json.RawMessage   `json:"page,omitempty"`
+	TooLarge     bool              `json:"too_large,omitempty"`
+	Replay       map[uint64][]Line `json:"replay,omitempty"`
+	Initial      *State            `json:"initial,omitempty"`
+	Delta        *delta            `json:"delta,omitempty"`
+	Disconnected bool              `json:"disconnected,omitempty"`
+	Revision     uint64            `json:"revision"`
 }
 type State struct {
 	Epoch    string   `json:"epoch"`
