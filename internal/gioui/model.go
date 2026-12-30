@@ -79,6 +79,7 @@ type bufView struct {
 	visible     []int
 	fits        bool
 	nearEnd     bool // the last frame showed the bottom, give or take a line
+	pageHeight  int  // height of the transcript in the last frame, in pixels
 	received    int  // lines ever held by the buffer when it was last drawn
 	visFor      visKey
 	dropped     int    // core.Buffer.Dropped when visible was last built

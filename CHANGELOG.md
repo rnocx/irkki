@@ -6,6 +6,10 @@
 
 - Scrolling back down to the bottom of a chat follows new messages again. The terminal used to stay paused until you chose **Back to live**, and the desktop client did if you stopped a few pixels short.
 
+### Desktop
+
+- Page Up and Page Down move most of a page. They used to move less than one message.
+
 ### Terminal
 
 - Tab and Shift+Tab step through Local, Browse, Editor, Events and Settings in the Classic script window, so you no longer need the mouse on systems that keep Ctrl+Left and Ctrl+Right for themselves.

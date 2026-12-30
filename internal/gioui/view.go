@@ -648,6 +648,7 @@ func (a *App) layoutTranscript(gtx layout.Context) layout.Dimensions {
 			n.RequestHistory(a.sel.name, true)
 		}
 		viewport := gtx.Constraints.Max.Y
+		v.pageHeight = viewport
 		defer func() {
 			p := v.list.Position
 			fits := p.First == 0 && p.Count == len(idx) && p.Length <= viewport

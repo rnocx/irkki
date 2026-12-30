@@ -187,11 +187,14 @@ func (a *App) dispatchKey(gtx layout.Context, ke key.Event, sc []shortcut, overl
 	case key.NamePageUp, key.NamePageDown:
 		if n, _ := a.currentBuffer(); n != nil {
 			v := n.view(a.sel.name)
+			// A fifth of the page stays on screen to keep your place. The list
+			// clamps an offset past either end on the next frame.
+			step := v.pageHeight * 4 / 5
 			if ke.Name == key.NamePageUp {
-				v.list.ScrollBy(-0.8)
-			} else {
-				v.list.ScrollBy(0.8)
+				step = -step
 			}
+			v.list.Position.Offset += step
+			v.list.Position.BeforeEnd = true
 		}
 	}
 }
