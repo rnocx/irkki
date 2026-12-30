@@ -459,5 +459,6 @@ func (a *app) connectionDialog() {
 			a.connectionActions(form, utilities[:len(utilities)-1])
 		}
 	})
+	form.SetCancelFunc(a.dismiss)
 	a.modal("Connection (existing SSH settings are retained)", form)
 }

@@ -12,6 +12,8 @@
 
 ### Terminal
 
+- Escape keeps working in Settings and other dialogs after you click an empty spot or another section. Clicks beside a dialog no longer reach the chat behind it.
+- Escape cancels the keyboard shortcut editor and the connection list.
 - Tab and Shift+Tab step through Local, Browse, Editor, Events and Settings in the Classic script window, so you no longer need the mouse on systems that keep Ctrl+Left and Ctrl+Right for themselves.
 - The Classic status bar now looks like irssi and WeeChat. Each item has its own brackets and activity follows the buffer name, as in `[09:10] [3:libera/#go] [Act: 5!alice,4,7]`. The **Layouts** button is gone, so use `/layout`.
 - Turn off **Click status bar to switch buffers** in `/settings layout`, or set `disable_status_switcher = true` in `[theme]`, to stop status bar clicks from opening the buffer switcher.

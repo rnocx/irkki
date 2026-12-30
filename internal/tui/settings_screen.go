@@ -105,6 +105,7 @@ func (a *app) settingsScreen(section string) *settingsScreen {
 // show fills the right-hand pane with one section.
 func (s *settingsScreen) show(i int) {
 	s.current = i
+	inForm := s.form != nil && s.form.HasFocus()
 	s.form = tview.NewForm().SetItemPadding(0)
 	s.form.SetBorderPadding(0, 0, 1, 1)
 	s.hints, s.buttons, s.commits = nil, nil, nil
@@ -124,6 +125,12 @@ func (s *settingsScreen) show(i int) {
 	}
 	s.pane.AddItem(tview.NewBox(), 0, 1, false).AddItem(s.footer, 3, 0, false)
 	s.a.themePrimitive(s.root)
+	// Clicking a section enters the form before this replaces it, which would
+	// leave the keyboard with the old one.
+	if inForm {
+		s.a.ui.SetFocus(s.list)
+		s.enter()
+	}
 }
 
 func (s *settingsScreen) enter() {

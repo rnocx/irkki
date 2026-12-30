@@ -116,6 +116,6 @@ func (a *app) keybindingDialog() {
 		for name, keys := range keybind.Defaults(true) {
 			fields[name].SetText(strings.Join(keys, ", "))
 		}
-	}).AddButton("Cancel", a.dismiss)
+	}).AddButton("Cancel", a.dismiss).SetCancelFunc(a.dismiss)
 	a.modal("Keyboard shortcuts", form)
 }

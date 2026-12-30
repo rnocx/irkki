@@ -278,7 +278,7 @@ func newApp() *app {
 	a.root = tview.NewFlex().SetDirection(tview.FlexRow)
 	a.buildRoot()
 	a.pages = tview.NewPages().AddPage("main", a.root, true, true)
-	a.ui.SetRoot(a.pages, true).EnableMouse(true).EnablePaste(true)
+	a.ui.SetRoot(screenRoot{a.pages}, true).EnableMouse(true).EnablePaste(true)
 	a.tree.SetDrawFunc(a.treeInner)
 	a.ui.SetAfterDrawFunc(func(screen tcell.Screen) {
 		a.rewrapIfResized()
