@@ -972,6 +972,13 @@ func (a *app) dispatch(text string) {
 			return
 		}
 	}
+	// A guest's /otr belongs to the host, even with otr.lua loaded here.
+	if n := a.selected.n; n != nil && n.profile.Backend == "irkki" && n.relay != nil {
+		if name, _, _ := strings.Cut(text, " "); strings.EqualFold(name, "/otr") {
+			a.sendRelayInput(n, a.selected.name, text, false)
+			return
+		}
+	}
 	if !localOnly && a.scriptRunCommand(text) {
 		return
 	}
@@ -1283,9 +1290,11 @@ func (a *app) sendRelayInput(n *network, target, text string, explicit bool) {
 		a.message(err.Error())
 		return
 	}
-	if err := relay.OTRCommandError(n.relay, text); err != nil {
-		a.message(err.Error())
-		return
+	if n.profile.Backend != "irkki" {
+		if err := relay.OTRCommandError(n.relay, text); err != nil {
+			a.message(err.Error())
+			return
+		}
 	}
 	fields := strings.Fields(text)
 	id, ok := n.remote[target]
@@ -1326,7 +1335,7 @@ func (a *app) sendRelayInput(n *network, target, text string, explicit bool) {
 			}
 			if err != nil {
 				a.message(err.Error())
-			} else if n.profile.Backend == "irkki" && len(fields) == 2 && strings.EqualFold(fields[0], "/join") && n.remote[target] == id {
+			} else if n.profile.Backend == "irkki" && len(fields) >= 2 && strings.EqualFold(fields[0], "/join") && n.remote[target] == id {
 				a.reopenRelayChannels(n, target, fields[1])
 			} else if n.profile.Backend == "irkki" && len(fields) >= 2 && (strings.EqualFold(fields[0], "/query") || strings.EqualFold(fields[0], "/msg")) && a.selected == destination && n.remote[target] == id {
 				a.showRelayQuery(n, serverOf(n.metadata[target]), fields[1])

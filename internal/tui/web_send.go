@@ -4,6 +4,7 @@ package tui
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"unicode"
@@ -18,6 +19,8 @@ type webBinding struct {
 	generation                  int
 	remote                      relay.ID
 	name, channel, server, nick string
+	// otr changes with the session, which expires a guest's send target.
+	otr string
 }
 
 type webTarget struct {
@@ -34,7 +37,12 @@ func (v *webView) webBinding(n *network, b *core.Buffer, members []webbridge.Mem
 	nick := n.ownNick(b.Name)
 	private := v.private(n, b)
 	if private && !n.grouped() {
-		return webBinding{generation: n.generation, name: b.Name, channel: b.Name, nick: nick}, true
+		dest := webBinding{generation: n.generation, name: b.Name, channel: b.Name, nick: nick}
+		if v.otr && webDirect(n) {
+			session, _ := n.irc.OTRSession(b.Name)
+			dest.otr = fmt.Sprintf("%s/%d", session, n.irc.OTRPlaintextRevision())
+		}
+		return dest, true
 	}
 	if nick == "" || !private && !slices.ContainsFunc(members, func(m webbridge.Member) bool { return n.state.Roster.Same(nick, m.Nick) }) {
 		return zero, false
@@ -108,6 +116,11 @@ func (v *webView) Send(ctx context.Context, m webbridge.Send) error {
 						return
 					}
 					dest.channel = m.Peer
+					// The channel's target says nothing about this peer's session,
+					// so OTR contacts are written to from their own buffer only.
+					if _, known := n.irc.OTRSession(m.Peer); known || n.irc.RequiresEncryption(m.Peer) {
+						break
+					}
 				}
 				if dest.remote > 0 {
 					if len(m.Text) > 400 {
@@ -122,7 +135,7 @@ func (v *webView) Send(ctx context.Context, m webbridge.Send) error {
 					go func() { result <- client.Input(dest.remote, text) }()
 					return
 				}
-				if _, query := v.queries[b]; query && n.irc.RequiresEncryption(dest.channel) {
+				if _, query := v.queries[b]; query && !v.otr && n.irc.RequiresEncryption(dest.channel) {
 					delete(v.queries, b)
 					a.render()
 					break

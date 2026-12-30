@@ -66,9 +66,9 @@ func testRelayTerminals(t *testing.T, shared bool) {
 	}
 	port := l.Addr().(*net.TCPAddr).Port
 	l.Close()
-	options := ""
+	options := " -chat-only"
 	if shared {
-		options = " -sync-reads -queries -commands -moderate -network=test -server=network"
+		options = " -sync-reads -all -network=test -server=network"
 	}
 	send(host, fmt.Sprintf("/relay add api %d%s", port, options))
 	send(host, "/relay password")
@@ -165,6 +165,20 @@ func testRelayTerminals(t *testing.T, shared bool) {
 		}
 		send(guest, "/topic -")
 		expect("8:/topic -delete")
+		for input, want := range map[string]string{
+			"/join #new key":     "/join #new key",
+			"/part #go see you":  "/part #go see you",
+			"/away lunch":        "/away lunch",
+			"/invite bob":        "/invite bob #go",
+			"/mode +m":           "/mode #go +m",
+			"/notice ann hi":     "/notice ann hi",
+			"/ban *!*@bad":       "/mode #go +b *!*@bad",
+			"/ctcp ann version":  "/ctcp ann VERSION",
+			"/kick ann too loud": "/kick #go ann too loud",
+		} {
+			send(guest, input)
+			expect("8:" + want)
+		}
 		click := func(label string) {
 			guest.ui.QueueUpdateDraw(func() {
 				guest.showPanel(panelNick, "ann")
@@ -314,6 +328,30 @@ func testRelayTerminals(t *testing.T, shared bool) {
 			t.Error("relay did not release its view")
 		}
 	})
+}
+
+func TestRelayDefaultPermissions(t *testing.T) {
+	for args, want := range map[string][4]bool{ // commands, moderate, queries, otr
+		"api 9000":                  {true, true, true, false},
+		"api 9000 -channel=#go":     {true, true, true, false},
+		"api 9000 -sync-reads":      {true, true, true, false},
+		"api 9000 -otr":             {true, true, true, true},
+		"api 9000 -chat-only":       {},
+		"api 9000 -read-only":       {},
+		"api 9000 -commands":        {true, false, false, false},
+		"api 9000 -queries -otr":    {false, false, true, true},
+		"api 9000 -all -sync-reads": {true, true, true, false},
+	} {
+		c, err := relayConfig(strings.Fields(args))
+		if got := [4]bool{c.Commands, c.Moderate, c.Queries, c.OTR}; err != nil || got != want {
+			t.Error(args, got, err)
+		}
+	}
+	for _, args := range []string{"api 9000 -chat-only -otr", "api 9000 -read-only -otr", "api 9000 -channel=#go -otr"} {
+		if _, err := relayConfig(strings.Fields(args)); err == nil {
+			t.Error("accepted", args)
+		}
+	}
 }
 
 func TestRelayConfiguration(t *testing.T) {

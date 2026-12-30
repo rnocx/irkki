@@ -171,7 +171,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "POST " + prefix + "query", "POST " + prefix + "read",
 		"POST " + prefix + "join", "POST " + prefix + "part", "POST " + prefix + "nick", "POST " + prefix + "topic",
 		"POST " + prefix + "whois", "POST " + prefix + "op", "POST " + prefix + "deop",
-		"POST " + prefix + "voice", "POST " + prefix + "devoice", "POST " + prefix + "kick":
+		"POST " + prefix + "voice", "POST " + prefix + "devoice", "POST " + prefix + "kick",
+		"POST " + prefix + "away", "POST " + prefix + "invite", "POST " + prefix + "mode",
+		"POST " + prefix + "notice", "POST " + prefix + "ban", "POST " + prefix + "unban",
+		"POST " + prefix + "ctcp", "POST " + prefix + "otr":
 		s.action(ctx, w, r)
 	case "POST " + prefix + "send":
 		var m Message

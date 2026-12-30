@@ -23,6 +23,8 @@ var relayLineSequence atomic.Uint64
 // Only the UI loop touches these maps. Object identity survives renames,
 // while a replacement buffer with the same name gets a fresh ID.
 type webView struct {
+	// otr is set only on a relay view whose listener shares OTR conversations.
+	otr bool
 	*webbridge.Feed
 	typing       bool
 	palette      appearance.Palette
@@ -131,6 +133,7 @@ func (v *webView) publish() {
 			if id := v.buffers[b]; id != 0 {
 				buffers[b] = id
 			}
+			v.shareOTR(n, b)
 			private := v.private(n, b)
 			if private {
 				queries[b] = v.queries[b]
@@ -256,7 +259,7 @@ func webLines(entries []core.Entry, previous []webbridge.Line) []webbridge.Line 
 		if !webVisibleLine(e) {
 			continue
 		}
-		line := webbridge.Line{Cursor: e.RelayCursor, Membership: e.Kind.Hideable(), At: e.At, Text: e.Text, Highlight: e.Highlight, Unread: e.Unread}
+		line := webbridge.Line{Cursor: e.RelayCursor, Membership: e.Kind.Hideable(), At: e.At, Text: e.Text, Lock: string(e.Lock), Highlight: e.Highlight, Unread: e.Unread}
 		if e.Kind == core.EventMode {
 			line.Mode = true
 			line.Text = core.EventBody(strings.TrimSpace(appearance.Plain(e.Text)))

@@ -82,6 +82,7 @@ type Member struct {
 type Line struct {
 	Cursor     uint64 `json:"-"`
 	Membership bool   `json:",omitempty"`
+	Lock       string `json:",omitempty"`
 	Mode       bool   `json:",omitempty"`
 	palette    *appearance.Palette
 	At         time.Time

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rnocx/irkki/internal/otr"
 	"github.com/rnocx/irkki/internal/webbridge"
 )
 
@@ -19,7 +20,9 @@ import (
 // must match. Network selectors use stable profile IDs, never display labels.
 type Access struct {
 	ReadOnly, Commands, Moderate bool
-	Networks, Servers, Channels  []string
+	// OTR shares decrypted OTR conversations and lets guests verify them.
+	OTR                         bool
+	Networks, Servers, Channels []string
 }
 
 func matches(list []string, name string) bool {
@@ -31,7 +34,14 @@ func (p Access) Allows(profile, server, channel string, private bool) bool {
 }
 
 func (c Config) ValidateAccess() error {
-	if c.ReadOnly && (c.Queries || c.SyncReads || c.Commands || c.Moderate) {
+	if c.OTR && !c.Queries {
+		return errors.New("-otr needs private queries")
+	}
+	// Private conversations are outside a channel filter.
+	if c.OTR && len(c.Channels) > 0 {
+		return errors.New("-otr cannot be combined with -channel")
+	}
+	if c.ReadOnly && (c.OTR || c.Queries || c.SyncReads || c.Commands || c.Moderate) {
 		return errors.New("-read-only cannot be combined with write permissions")
 	}
 	for _, list := range [][]string{c.Networks, c.Servers, c.Channels} {
@@ -56,22 +66,62 @@ func (s *Server) capabilities() []string {
 	}
 	caps = append(caps, "send", "me")
 	if s.queries {
-		caps = append(caps, "query", "msg")
+		caps = append(caps, "query", "msg", "notice", "ctcp")
 	}
 	if s.syncReads {
 		caps = append(caps, "read")
 	}
+	if s.access.OTR && otr.Available() {
+		caps = append(caps, "otr")
+	}
+	// "args" covers join keys and part or kick reasons.
+	if s.access.Commands || s.access.Moderate {
+		caps = append(caps, "args")
+	}
 	if s.access.Commands {
-		caps = append(caps, "join", "part", "topic")
-		// WHOIS can include other channel names. NICK affects the entire network.
+		caps = append(caps, "join", "part", "topic", "invite")
+		// WHOIS can include other channel names. NICK and AWAY affect the
+		// entire network.
 		if len(s.access.Channels) == 0 {
-			caps = append(caps, "nick", "whois")
+			caps = append(caps, "nick", "whois", "away")
 		}
 	}
 	if s.access.Moderate {
-		caps = append(caps, "op", "deop", "voice", "devoice", "kick")
+		caps = append(caps, "op", "deop", "voice", "devoice", "kick", "ban", "unban", "mode")
 	}
 	return caps
+}
+
+// inScope applies the channel filter to targets named in a command's arguments.
+func (s *Server) inScope(m webbridge.Action, b webbridge.Buffer) bool {
+	list := s.access.Channels
+	if len(list) == 0 {
+		return true
+	}
+	switch m.Kind {
+	case "join":
+		return matches(list, m.Name)
+	case "part", "mode":
+		return m.Name == "" || matches(list, m.Name)
+	case "invite":
+		return m.Args == "" || matches(list, m.Args)
+	case "notice", "ctcp":
+		return matches(list, m.Name) || slices.ContainsFunc(b.Members, func(member webbridge.Member) bool { return member.Nick == m.Name })
+	}
+	return true
+}
+
+// outsideChannel reports whether a command can run from a private conversation.
+func outsideChannel(m webbridge.Action) bool {
+	switch m.Kind {
+	case "join", "nick", "away", "notice", "ctcp", "otr":
+		return true
+	case "invite":
+		return m.Args != ""
+	case "mode":
+		return m.Name != ""
+	}
+	return false
 }
 
 func (s *Server) visible(n webbridge.Network, b webbridge.Buffer) bool {
@@ -118,8 +168,8 @@ func (s *Server) action(ctx context.Context, w http.ResponseWriter, r *http.Requ
 		w.WriteHeader(400)
 		return
 	}
-	m := webbridge.Action{Kind: kind, Network: op.Network, Buffer: op.Buffer, Target: op.Target, Name: op.Name}
-	if op.Buffer == 0 || !(m.Valid() || m.ValidRelayTopic()) {
+	m := webbridge.Action{Kind: kind, Network: op.Network, Buffer: op.Buffer, Target: op.Target, Name: op.Name, Args: op.Args}
+	if op.Buffer == 0 || !(m.Valid() || m.ValidRelayTopic() || m.ValidRelayCommand()) {
 		w.WriteHeader(400)
 		return
 	}
@@ -135,8 +185,12 @@ func (s *Server) action(ctx context.Context, w http.ResponseWriter, r *http.Requ
 	if kind == "read" {
 		target = b.ReadTarget
 	}
-	if err != nil || !found || b.Private || target != op.Target {
+	if err != nil || !found || b.Private && !outsideChannel(m) || !b.Private && kind == "otr" || target != op.Target {
 		w.WriteHeader(409)
+		return
+	}
+	if !s.inScope(m, b) {
+		w.WriteHeader(403)
 		return
 	}
 	if kind == "whois" {

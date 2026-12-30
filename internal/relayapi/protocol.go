@@ -39,6 +39,7 @@ type operation struct {
 	Buffer  uint64 `json:"buffer"`
 	Target  uint64 `json:"target"`
 	Name    string `json:"name,omitempty"`
+	Args    string `json:"args,omitempty"`
 }
 type Buffer struct {
 	Private    bool     `json:"private,omitempty"`
@@ -59,6 +60,7 @@ type Line struct {
 	Cursor     uint64    `json:"cursor,omitempty"`
 	At         time.Time `json:"at"`
 	Text       string    `json:"text"`
+	Lock       string    `json:"lock,omitempty"`
 	Highlight  bool      `json:"highlight,omitempty"`
 	Unread     bool      `json:"unread,omitempty"`
 	Mode       bool      `json:"mode,omitempty"`

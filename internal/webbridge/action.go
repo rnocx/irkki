@@ -4,6 +4,8 @@ import (
 	"context"
 	"regexp"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Action describes a single operation. Name is a channel for join and a
@@ -12,6 +14,9 @@ type Action struct {
 	Kind                    string
 	Network, Buffer, Target uint64
 	Name                    string
+	// Args holds what follows Name: a join key, a reason or mode parameters.
+	// Only relay commands set it.
+	Args string
 }
 
 type WhoisProvider interface {
@@ -30,7 +35,7 @@ var queryName = regexp.MustCompile(`^[a-zA-Z_\[\]{}^~][a-zA-Z0-9_\[\]{}^~-]{0,63
 func ValidChannel(name string) bool { return channelName.MatchString(name) }
 
 func (m Action) Valid() bool {
-	if m.Network == 0 || m.Target == 0 {
+	if m.Network == 0 || m.Target == 0 || m.Args != "" {
 		return false
 	}
 	switch m.Kind {
@@ -48,10 +53,80 @@ func (m Action) Valid() bool {
 // topic editing. A lone dash clears the topic. Avoid backend options,
 // explicit channel arguments and command expansion in WeeChat.
 func (m Action) ValidRelayTopic() bool {
-	if m.Kind != "topic" || m.Buffer == 0 || len(m.Name) > 350 {
+	if m.Kind != "topic" || m.Args != "" || m.Buffer == 0 || len(m.Name) > 350 {
 		return false
 	}
 	text := strings.TrimSpace(m.Name)
 	return text == m.Name && (Send{Network: m.Network, Buffer: m.Buffer, Target: m.Target, Text: text}).Valid() &&
 		(text == "-" || !strings.ContainsAny(text[:1], "-#&!+")) && !strings.ContainsAny(text, ";$\\")
+}
+
+var (
+	modeChange = regexp.MustCompile(`^[+-]?[a-zA-Z][a-zA-Z+-]{0,31}$`)
+	// An OTR fingerprint or a Signal safety number, spaces allowed.
+	fingerprint = regexp.MustCompile(`^[0-9A-Fa-f][0-9A-Fa-f ]{38,80}$`)
+	banMask     = regexp.MustCompile(`^[^\s,:-][^\s,]{0,199}$`)
+)
+
+// Extended reports whether m is a command form that only relay guests may use.
+// The browser client is limited to Valid.
+func (m Action) Extended() bool {
+	switch m.Kind {
+	case "away", "invite", "mode", "notice", "ban", "unban", "ctcp", "otr":
+		return true
+	case "join", "kick":
+		return m.Args != ""
+	case "part":
+		return m.Name != "" || m.Args != ""
+	}
+	return false
+}
+
+// ValidRelayCommand checks the syntax of an Extended action.
+func (m Action) ValidRelayCommand() bool {
+	if !m.Extended() || m.Network == 0 || m.Buffer == 0 || m.Target == 0 ||
+		len(m.Args) > 350 || m.Args != strings.TrimSpace(m.Args) || !utf8.ValidString(m.Args) ||
+		strings.ContainsFunc(m.Args, unicode.IsControl) || strings.ContainsAny(m.Args, "\u2028\u2029") {
+		return false
+	}
+	channel, nick := channelName.MatchString(m.Name), queryName.MatchString(m.Name)
+	switch m.Kind {
+	case "join":
+		return channel && !strings.ContainsAny(m.Args, " ,") && !strings.HasPrefix(m.Args, ":")
+	case "part":
+		return m.Name == "" || channel
+	case "kick":
+		return nick
+	case "away":
+		return m.Name == ""
+	case "otr":
+		switch m.Name {
+		case "status":
+			return m.Args == ""
+		case "start":
+			return m.Args == "" || m.Args == "otr" || m.Args == "signal"
+		case "verify":
+			return fingerprint.MatchString(m.Args)
+		}
+		return false
+	case "invite":
+		return nick && (m.Args == "" || channelName.MatchString(m.Args))
+	case "ban", "unban":
+		return banMask.MatchString(m.Name) && m.Args == ""
+	case "ctcp":
+		return nick && (m.Args == "VERSION" || m.Args == "PING" || m.Args == "TIME")
+	case "notice":
+		return (channel || nick) && m.Args != ""
+	case "mode":
+		if m.Name != "" && !channel && !nick {
+			return false
+		}
+		for i, field := range strings.Fields(m.Args) {
+			if i == 0 && !modeChange.MatchString(field) || strings.HasPrefix(field, ":") {
+				return false
+			}
+		}
+		return true
+	}
+	return false
 }

@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/rnocx/irkki/internal/core"
+	"github.com/rnocx/irkki/internal/otr"
 	"github.com/rnocx/irkki/internal/relay"
 	"github.com/rnocx/irkki/internal/relayapi"
 )
@@ -18,6 +19,11 @@ type remoteWindow struct {
 
 func remoteEntry(line relayapi.Line, b *core.Buffer) core.Entry {
 	e := core.Entry{RelayCursor: line.Cursor, At: line.At, Text: line.Text, Unread: line.Unread && line.At.After(b.ReadAt), Highlight: line.Highlight, SuppressAlert: true}
+	// Only known states are shown. Text never earns a padlock.
+	switch lock := otr.Lock(line.Lock); lock {
+	case otr.LockVerified, otr.LockUnverified, otr.LockPlain:
+		e.Lock = lock
+	}
 	if line.Cursor != 0 {
 		e.ID = fmt.Sprintf("irkki:%d", line.Cursor)
 	}

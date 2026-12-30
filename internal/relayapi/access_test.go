@@ -125,3 +125,136 @@ func TestRelayLegacyCommandSafety(t *testing.T) {
 		})
 	}
 }
+
+func TestRelayCommandPermissions(t *testing.T) {
+	extended := []string{
+		`join "name":"#go","args":"key"`, `part "name":"#go"`, `away "args":"lunch"`, `invite "name":"bob"`,
+		`mode "args":"+m"`, `notice "name":"ann","args":"hi"`, `ban "name":"*!*@host"`, `unban "name":"*!*@host"`,
+		`ctcp "name":"ann","args":"VERSION"`, `kick "name":"ann","args":"bye"`,
+	}
+	allowed := func(access Access, queries bool, channel bool) map[string]int {
+		f := &controlFixture{Feed: webbridge.NewFeed()}
+		t.Cleanup(func() { f.Close() })
+		f.Publish([]webbridge.Network{{ID: 1, Buffers: []webbridge.Buffer{{ID: 2, Target: 4, Name: "#go", Members: []webbridge.Member{{Nick: "ann"}}}}}})
+		cfg := config()
+		cfg.Access, cfg.Queries = access, queries
+		if channel {
+			cfg.Channels = []string{"#go"}
+		}
+		s, err := Start(cfg, f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(s.Stop)
+		c, err := Connect(t.Context(), relay.Config{URL: s.URL, Password: password})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { c.Close() })
+		codes := map[string]int{}
+		request := func(label, kind, fields string) {
+			req := httptest.NewRequest("POST", prefix+kind, strings.NewReader(`{"network":1,"buffer":2,"target":4,`+fields+`}`))
+			req.Header.Set("Authorization", "Bearer "+c.token)
+			w := httptest.NewRecorder()
+			s.ServeHTTP(w, req)
+			codes[label] = w.Code
+		}
+		for _, command := range extended {
+			kind, fields, _ := strings.Cut(command, " ")
+			request(kind, kind, fields)
+		}
+		if channel {
+			request("join other", "join", `"name":"#other","args":"key"`)
+			request("part other", "part", `"name":"#other"`)
+			request("invite other", "invite", `"name":"bob","args":"#other"`)
+			request("mode other", "mode", `"name":"#other","args":"+m"`)
+			request("mode self", "mode", `"name":"me","args":"+i"`)
+			request("notice other", "notice", `"name":"#other","args":"hi"`)
+			request("ctcp stranger", "ctcp", `"name":"eve","args":"PING"`)
+		}
+		return codes
+	}
+	for label, code := range allowed(Access{}, false, false) {
+		if code != 403 {
+			t.Error("default listener", label, code)
+		}
+	}
+	for label, code := range allowed(Access{ReadOnly: true}, false, false) {
+		if code != 403 {
+			t.Error("read-only listener", label, code)
+		}
+	}
+	for label, code := range allowed(Access{Commands: true, Moderate: true}, true, false) {
+		if code != 204 {
+			t.Error("full listener", label, code)
+		}
+	}
+	codes := allowed(Access{Commands: true, Moderate: true}, true, true)
+	for label, code := range codes {
+		want := 204
+		if strings.Contains(label, " ") || label == "away" {
+			want = 403
+		}
+		if code != want {
+			t.Error("channel filter", label, code)
+		}
+	}
+}
+
+func TestRelayCommandsFromPrivateBuffer(t *testing.T) {
+	f := &controlFixture{Feed: webbridge.NewFeed()}
+	defer f.Close()
+	f.Publish([]webbridge.Network{{ID: 1, Buffers: []webbridge.Buffer{{ID: 2, Target: 4, Name: "ann", Private: true}}}})
+	cfg := config()
+	cfg.Access, cfg.Queries = Access{Commands: true, Moderate: true}, true
+	s, err := Start(cfg, f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Stop()
+	c, err := Connect(t.Context(), relay.Config{URL: s.URL, Password: password})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	for body, want := range map[string]int{
+		`join "name":"#go"`: 204, `away "args":"lunch"`: 204, `mode "name":"#go","args":"+m"`: 204,
+		`kick "name":"ann"`: 409, `part "name":"#go"`: 409, `mode "args":"+m"`: 409, `invite "name":"bob"`: 409,
+	} {
+		kind, fields, _ := strings.Cut(body, " ")
+		req := httptest.NewRequest("POST", prefix+kind, strings.NewReader(`{"network":1,"buffer":2,"target":4,`+fields+`}`))
+		req.Header.Set("Authorization", "Bearer "+c.token)
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, req)
+		if w.Code != want {
+			t.Error(body, w.Code)
+		}
+	}
+}
+
+func TestParseOperation(t *testing.T) {
+	for input, want := range map[string]operation{
+		"join #go key":      {Name: "#go", Args: "key"},
+		"part":              {},
+		"part see you":      {Args: "see you"},
+		"part #go see you":  {Name: "#go", Args: "see you"},
+		"mode +o ann":       {Args: "+o ann"},
+		"mode #go +o ann":   {Name: "#go", Args: "+o ann"},
+		"ctcp ann ping":     {Name: "ann", Args: "PING"},
+		"kick ann too loud": {Name: "ann", Args: "too loud"},
+		"away":              {},
+		"otr":               {Name: "status"},
+		"otr verify AB CD":  {Name: "verify", Args: "AB CD"},
+	} {
+		command, args, _ := strings.Cut(input, " ")
+		if got, err := parseOperation(command, args); err != nil || got != want {
+			t.Error(input, got, err)
+		}
+	}
+	for _, input := range []string{"join", "ban", "ban a b", "notice ann", "nick a b", "topic", "otr trust", "otr stop", "otr off"} {
+		command, args, _ := strings.Cut(input, " ")
+		if _, err := parseOperation(command, args); err == nil {
+			t.Error("accepted", input)
+		}
+	}
+}

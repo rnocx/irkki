@@ -48,7 +48,14 @@ func (c *Client) Input(id relay.ID, text string) error {
 		command, args, _ := strings.Cut(text[1:], " ")
 		command, args = strings.ToLower(command), strings.TrimSpace(args)
 		if !c.Supports(command) {
-			return fmt.Errorf("relay does not allow /%s · check /remote status", command)
+			// A channel filter withholds the network-wide commands.
+			if (command == "nick" || command == "away" || command == "whois") && c.Supports("join") {
+				return fmt.Errorf("relay does not allow /%s with a channel filter", command)
+			}
+			if flag := hostFlag(command); flag != "" {
+				return fmt.Errorf("relay does not allow /%s · the host needs %s", command, flag)
+			}
+			return fmt.Errorf("/%s is not available over the relay", command)
 		}
 		switch command {
 		case "me":
@@ -58,11 +65,18 @@ func (c *Client) Input(id relay.ID, text string) error {
 			if m.Peer == "" {
 				return errors.New("use /msg NICK TEXT")
 			}
-		case "part", "join", "query", "topic", "nick", "op", "deop", "voice", "devoice", "kick":
-			if (command == "part" && args != "") || (command != "part" && args == "") || (command != "topic" && strings.Contains(args, " ")) {
-				return errors.New("use /part in the selected channel or supply a single target")
+		case "part", "join", "query", "topic", "nick", "op", "deop", "voice", "devoice", "kick",
+			"away", "invite", "mode", "notice", "ban", "unban", "ctcp", "otr":
+			op, err := parseOperation(command, args)
+			if err != nil {
+				return err
 			}
-			return c.submit(command, operation{Network: m.Network, Buffer: m.Buffer, Target: m.Target, Name: args})
+			// A host without "args" would reject the unknown field.
+			if (command == "join" && op.Args != "" || command == "kick" && op.Args != "" || command == "part" && op.Args+op.Name != "") && !c.Supports("args") {
+				return fmt.Errorf("update the relay host to pass more to /%s", command)
+			}
+			op.Network, op.Buffer, op.Target = m.Network, m.Buffer, m.Target
+			return c.submit(command, op)
 		default:
 			return errors.New("unsupported relay command")
 		}
@@ -71,6 +85,68 @@ func (c *Client) Input(id relay.ID, text string) error {
 		return errors.New("send plain text of up to 4096 bytes")
 	}
 	return c.submit("send", m)
+}
+
+func hostFlag(command string) string {
+	switch command {
+	case "join", "part", "topic", "nick", "whois", "away", "invite":
+		return "-commands"
+	case "op", "deop", "voice", "devoice", "kick", "ban", "unban", "mode":
+		return "-moderate"
+	case "query", "msg", "notice", "ctcp":
+		return "-queries"
+	case "otr":
+		return "-otr, and a build with libotr"
+	}
+	return ""
+}
+
+// parseOperation splits a command's arguments. The host validates the values.
+func parseOperation(command, args string) (operation, error) {
+	var op operation
+	first, rest, _ := strings.Cut(args, " ")
+	rest = strings.TrimSpace(rest)
+	ok := true
+	switch command {
+	case "away":
+		op.Args = args
+	case "otr":
+		switch first {
+		case "":
+			op.Name = "status"
+		case "status", "start", "verify":
+			op.Name, op.Args = first, rest
+		default:
+			return op, errors.New("relay guests can use /otr status, start and verify · run trust, stop and off on the host")
+		}
+	case "topic":
+		op.Name, ok = args, args != ""
+	case "join", "kick", "invite":
+		op.Name, op.Args, ok = first, rest, first != ""
+	case "notice", "ctcp":
+		op.Name, op.Args, ok = first, rest, rest != ""
+		if command == "ctcp" {
+			op.Args = strings.ToUpper(rest)
+		}
+	case "part":
+		if first != "" && strings.ContainsAny(first[:1], "#&") {
+			op.Name, op.Args = first, rest
+		} else {
+			op.Args = args
+		}
+	case "mode":
+		if first != "" && !strings.ContainsAny(first[:1], "+-") {
+			op.Name, op.Args = first, rest
+		} else {
+			op.Args = args
+		}
+	default:
+		op.Name, ok = args, args != "" && rest == ""
+	}
+	if !ok {
+		return op, fmt.Errorf("check the arguments to /%s", command)
+	}
+	return op, nil
 }
 
 func (c *Client) Whois(id relay.ID, nick string) ([]string, error) {

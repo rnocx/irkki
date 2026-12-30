@@ -48,7 +48,7 @@ func (q webQuery) visible(entries []core.Entry) []core.Entry {
 	var out []core.Entry
 	start := 0
 	for i, e := range entries {
-		if (q.remote != 0 && (!e.Live || q.prior[e.ID])) || e.Playback {
+		if (q.remote != 0 && (!e.Live || q.prior[e.ID])) || e.Playback || q.after != 0 && e.RelayCursor != 0 && e.RelayCursor <= q.after {
 			out = append(out, entries[start:i]...)
 			start = i + 1
 		}
@@ -171,4 +171,24 @@ func (v *webView) relayQuery(ctx context.Context, n *network, source *core.Buffe
 			finish()
 		})
 	}()
+}
+
+// shareOTR approves a direct conversation for relay guests once its OTR session
+// is up, so that they can see it and verify it. Earlier lines stay hidden.
+func (v *webView) shareOTR(n *network, b *core.Buffer) {
+	if !v.otr || !webDirect(n) || (selection{n, b.Name}).isChannel() || !otr.Peer(b.Name) || strings.HasSuffix(strings.ToLower(b.Name), "serv") {
+		return
+	}
+	if q, ok := v.queries[b]; ok && q.network == n && q.generation == n.generation && q.name == b.Name {
+		return
+	}
+	if lock, _ := n.irc.OTRSession(b.Name); lock != otr.LockVerified && lock != otr.LockUnverified {
+		return
+	}
+	for i := range b.Entries {
+		if b.Entries[i].RelayCursor == 0 {
+			b.Entries[i].RelayCursor = relayLineSequence.Add(1)
+		}
+	}
+	v.queries[b] = webQuery{network: n, generation: n.generation, name: b.Name, after: relayLineSequence.Add(1)}
 }

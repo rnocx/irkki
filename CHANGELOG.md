@@ -10,6 +10,9 @@
 
 ### Terminal
 
+- Added the [Irkki Relay API](docs/irkki-relay.md), a preview that connects a second terminal to a running one. Set it up with `/relay` on the host and `/remote` on the other machine.
+- Relay guests can use channel, moderation and private message commands. All three are on unless you narrow them, with `-chat-only` for plain messages.
+- Add `-otr` to a relay listener to read, verify and reply in direct IRC OTR conversations from a guest.
 - Links are shown in a color from your theme instead of underlined. A theme with no color that stands out keeps the underline.
 - In the Classic layout, the divider continues beside every wrapped line, and the space under the timestamp and nickname is no longer part of a wrapped link. Copying a selection in Irkki leaves that divider out.
 - Clicking any part of a wrapped link in the Classic layout opens the whole address. It used to open only the part on the first line.

@@ -24,6 +24,8 @@ type webQuery struct {
 	remote       relay.ID
 	server, peer string
 	prior        map[string]bool
+	// after hides lines that were there before an OTR conversation was shared.
+	after uint64
 }
 type webCursor struct {
 	generation, length, dropped, unread, highlights int
@@ -53,7 +55,11 @@ func (v *webView) private(n *network, b *core.Buffer) bool {
 		if !q.relayAvailable(n) {
 			return false
 		}
-	} else if !webDirect(n) || n.irc.RequiresEncryption(b.Name) {
+	} else if !webDirect(n) {
+		return false
+	} else if v.otr {
+		return true
+	} else if n.irc.RequiresEncryption(b.Name) {
 		return false
 	} else if _, known := n.irc.OTRSession(b.Name); known {
 		return false
@@ -98,7 +104,7 @@ func (v *webView) Act(ctx context.Context, m webbridge.Action) error {
 }
 
 func (v *webView) act(ctx context.Context, m webbridge.Action, lookup *webLookup) error {
-	if (!m.Valid() && !m.ValidRelayTopic()) || (m.Kind == "whois") != (lookup != nil) {
+	if (!m.Valid() && !m.ValidRelayTopic() && !m.ValidRelayCommand()) || m.Extended() && v != v.app.nativeView || (m.Kind == "whois") != (lookup != nil) {
 		return webbridge.ErrText
 	}
 	result := make(chan error, 1)
@@ -112,7 +118,7 @@ func (v *webView) act(ctx context.Context, m webbridge.Action, lookup *webLookup
 			if n.state == nil || v.networks[n] != m.Network || n.status != "connected" || n.recovery.Active {
 				continue
 			}
-			if m.Kind == "join" && m.Buffer == 0 {
+			if m.Kind == "join" && m.Buffer == 0 && !m.Extended() {
 				route := v.routes[n]
 				if !webDirect(n) || route.generation != n.generation || route.id != m.Target {
 					break
@@ -136,13 +142,17 @@ func (v *webView) act(ctx context.Context, m webbridge.Action, lookup *webLookup
 					result <- nil
 					return
 				}
-				if !webChannel(n, b) && m.Kind != "whois" && m.Kind != "nick" {
+				if !webChannel(n, b) && m.Kind != "whois" && m.Kind != "nick" && (v != a.nativeView || !slices.Contains([]string{"join", "away", "invite", "mode", "notice", "ctcp", "otr"}, m.Kind)) {
 					break
 				}
 				members := webMembers(n, b)
 				dest, ok := v.webBinding(n, b, members)
 				if !ok || v.targets[b] != (webTarget{dest, m.Target}) || ctx.Err() != nil {
 					break
+				}
+				if m.Extended() {
+					v.relayExtended(n, dest, m, members, result)
+					return
 				}
 				switch m.Kind {
 				case "topic":
@@ -265,7 +275,7 @@ func (v *webView) openQuery(n *network, nick string, members []webbridge.Member)
 			return webbridge.ErrTarget
 		}
 	}
-	if _, known := n.irc.OTRSession(nick); known || n.irc.RequiresEncryption(nick) {
+	if _, known := n.irc.OTRSession(nick); !v.otr && (known || n.irc.RequiresEncryption(nick)) {
 		return webbridge.ErrTarget
 	}
 	b := n.state.Buffer(nick)

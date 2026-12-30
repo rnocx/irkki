@@ -82,3 +82,6 @@ func (d *nativeDriver) run(op, peer, text string, budget int) ([]packet, error) 
 	}
 	return packets, nil
 }
+
+// Available reports whether this build can run OTRv3.
+func Available() bool { return true }

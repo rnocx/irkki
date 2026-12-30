@@ -67,6 +67,8 @@ func relayConfig(args []string) (relayapi.Config, error) {
 	default:
 		return c, usage
 	}
+	// Guests get every command group unless the flags narrow it.
+	chosen := false
 	for len(rest) > 0 && strings.HasPrefix(rest[len(rest)-1], "-") {
 		arg := rest[len(rest)-1]
 		key, value, filter := strings.Cut(arg, "=")
@@ -87,12 +89,19 @@ func relayConfig(args []string) (relayapi.Config, error) {
 		switch arg {
 		case "-read-only":
 			c.ReadOnly = true
+		case "-all":
+			c.Commands, c.Moderate, c.Queries = true, true, true
+			chosen = true
+		case "-chat-only":
+			chosen = true
 		case "-commands":
-			c.Commands = true
+			c.Commands, chosen = true, true
 		case "-moderate":
-			c.Moderate = true
+			c.Moderate, chosen = true, true
+		case "-otr":
+			c.OTR = true
 		case "-queries":
-			c.Queries = true
+			c.Queries, chosen = true, true
 		case "-sync-reads":
 			c.SyncReads = true
 		case "-allow-plain":
@@ -104,6 +113,9 @@ func relayConfig(args []string) (relayapi.Config, error) {
 			return c, usage
 		}
 		rest = rest[:len(rest)-1]
+	}
+	if !chosen && !c.ReadOnly {
+		c.Commands, c.Moderate, c.Queries = true, true, true
 	}
 	ip := "127.0.0.1"
 	if len(rest) == 1 {
@@ -141,6 +153,9 @@ func relayOptions(c relayapi.Config) string {
 	}
 	if c.Queries {
 		options += " · private queries shared"
+	}
+	if c.OTR {
+		options += " · OTR conversations shared"
 	}
 	if c.SyncReads {
 		options += " · channel reads synced"
@@ -291,6 +306,7 @@ func (a *app) relayCommand(args []string) {
 				}
 				cfg.Verify = v.Matches
 				a.nativeView = a.newWebView()
+				a.nativeView.otr = cfg.OTR
 				a.nativeView.publish()
 				server, err := relayapi.Start(cfg, a.nativeView)
 				if err != nil {
@@ -303,7 +319,7 @@ func (a *app) relayCommand(args []string) {
 			})
 		}()
 	default:
-		a.message("/relay add api PORT [IP] [-allow-plain] | add tls.api PORT CERT KEY [IP] (options -network=ID -server=NAME -channel=#NAME -read-only -commands -moderate -queries -sync-reads) | networks | password | start | restart | stop | list | status | clients | disconnect ID")
+		a.message("/relay add api PORT [IP] [-allow-plain] | add tls.api PORT CERT KEY [IP] (options -network=ID -server=NAME -channel=#NAME -read-only -chat-only -commands -moderate -queries -sync-reads -otr) | networks | password | start | restart | stop | list | status | clients | disconnect ID")
 	}
 }
 

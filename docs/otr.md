@@ -107,6 +107,10 @@ plaintext fallback. If negotiation fails, check Server and use `/otr status`;
 messages are not queued or silently resent. A nickname change protects the new
 nickname too, but requires fresh negotiation and fingerprint verification.
 
+## Irkki Relay
+
+A terminal attached over the [Irkki Relay API](irkki-relay.md#otr-conversations) can read and verify direct IRC OTR conversations when the host's listener has `-otr`. It is off unless you add it.
+
 ## WeeChat Relay (development branch only)
 
 On a WeeChat Relay connection Irkki does no OTR of its own. WeeChat's

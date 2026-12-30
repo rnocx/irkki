@@ -31,7 +31,7 @@ Run these checks on each backend and compare the host, guest and upstream result
 
 - [ ] Check login throttling, password rotation and vault locking. Inspect logs for credentials and tokens. Verify that both ends require explicit opt-in for non-loopback HTTP.
 - [ ] Apply network, server and channel filters separately and together. Check initial pages, live updates, replay, history and writes, including stale IDs. Verify every write fails on a read-only listener.
-- [ ] Test browser and relay sessions together. Verify that private approvals stay separate, encrypted conversations stay hidden and private lines never appear in replay or history. All relay guests share the listener policy.
+- [ ] Test browser and relay sessions together. Verify that private approvals stay separate, encrypted conversations stay hidden unless the listener has `-otr`, and private lines never appear in replay or history. All relay guests share the listener policy.
 
 ### 4. Check sustained performance
 

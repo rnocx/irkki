@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -48,6 +49,9 @@ type Account struct {
 	// while notices and raw lines stay blocked. It is kept in memory only, so
 	// after a restart a required contact is blocked again until stopped anew.
 	stopped map[string]bool
+	// allowed counts the stop and off operations, each of which lets plaintext
+	// out. It is read without mu, which a handshake can hold for a long time.
+	allowed atomic.Uint64
 	// why says what last ended the engine, so a later "not established" can
 	// name the cause instead of leaving it a mystery.
 	why string
@@ -112,6 +116,10 @@ func (a *Account) noteSession(peer string) {
 	}
 	a.setSession(peer, lock)
 }
+
+// PlaintextRevision changes whenever a conversation is allowed back to
+// plaintext. It never waits for the engine.
+func (a *Account) PlaintextRevision() uint64 { return a.allowed.Load() }
 
 // Stopped reports whether the user ended the session with peer and chose to
 // carry on in plaintext. Such a line is marked unencrypted, not hidden.
@@ -538,6 +546,9 @@ func (a *Account) Control(op, peer, arg string, budget int, write func(string, s
 		return nil, errors.New("unknown OTR operation")
 	}
 	defer a.noteSession(peer)
+	if op == "stop" || op == "off" {
+		a.allowed.Add(1)
+	}
 	proto, err := a.protoOf(peer)
 	if err != nil {
 		return nil, err

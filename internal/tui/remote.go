@@ -458,7 +458,7 @@ func remoteStatus(n *network, details bool) string {
 	}
 	if details {
 		var caps []string
-		for _, cap := range []string{"send", "history", "me", "query", "msg", "read", "join", "part", "nick", "topic", "whois", "op", "deop", "voice", "devoice", "kick"} {
+		for _, cap := range []string{"send", "history", "me", "query", "msg", "read", "join", "part", "nick", "topic", "whois", "away", "invite", "notice", "ctcp", "op", "deop", "voice", "devoice", "kick", "ban", "unban", "mode", "otr"} {
 			if client.Supports(cap) {
 				caps = append(caps, cap)
 			}

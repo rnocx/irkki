@@ -235,6 +235,15 @@ func (c *Client) OTRSession(peer string) (otr.Lock, bool) {
 	return c.otr.Session(peer)
 }
 
+// OTRPlaintextRevision changes when any peer is allowed back to plaintext. It
+// never waits for the engine.
+func (c *Client) OTRPlaintextRevision() uint64 {
+	if c.otr == nil {
+		return 0
+	}
+	return c.otr.PlaintextRevision()
+}
+
 // OTRLock is what to show next to a line we are about to send to peer. While
 // encryption is required a send only goes out encrypted and verified, so
 // that's what it shows; a send that is refused is marked failed instead.

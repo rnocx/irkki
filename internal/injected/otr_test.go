@@ -143,7 +143,7 @@ func TestOTRRefusesRawAndNoticeToProtectedPeers(t *testing.T) {
 	c, sent := otrClient(t)
 	b := privateBuffer(c, "bob")
 	c.OTRRequire(b.wire.ID)
-	for _, in := range []string{"/raw PRIVMSG bob :x", "/raw PRIVMSG #chan,bob :x", "/raw @a=b PRIVMSG BOB :x", "/raw :me NOTICE bob :x", "/notice bob x"} {
+	for _, in := range []string{"/raw PRIVMSG bob :x", "/raw PRIVMSG #chan,bob :x", "/raw @a=b PRIVMSG BOB :x", "/raw :me NOTICE bob :x", "/notice bob x", "/ctcp bob VERSION"} {
 		if err := c.Input(b.wire.ID, in); err == nil {
 			t.Errorf("%q must be refused", in)
 		}
