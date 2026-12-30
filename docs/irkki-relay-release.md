@@ -18,7 +18,9 @@ Run these checks on each backend and compare the host, guest and upstream result
 | --- | --- |
 | Channels | Text and `/me` arrive once. Join, part, topic changes and nick changes reach the intended network. |
 | Nickname menu | WHOIS replies reach the requesting guest. Op, deop, voice, devoice and kick update the correct channel and roster. |
-| Private messages | With `-queries`, open a query and exchange replies. Verify that earlier private lines stay hidden. |
+| Private messages | With `-queries`, open a query and exchange replies. Have a second account message you without opening a query, and check that it arrives and alerts. Verify that earlier lines of open chats appear without alerting and that service chats stay hidden. |
+| Replies and services | `/mode`, `/ctcp` and `/msg NickServ` answers reach the guest on direct IRC. |
+| Alerts and typing | A mention alerts the guest once. Reconnecting and loading history alert nothing. Typing indicators appear and clear. |
 | History and reads | Page Up and mouse scrolling preserve the reading position. By default guest reads leave host markers alone. With `-sync-reads`, only displayed lines are marked read. |
 
 ### 2. Verify recovery after interruptions
@@ -29,9 +31,9 @@ Run these checks on each backend and compare the host, guest and upstream result
 
 ### 3. Review access and privacy
 
-- [ ] Check login throttling, password rotation and vault locking. Inspect logs for credentials and tokens. Verify that both ends require explicit opt-in for non-loopback HTTP.
+- [ ] Check login throttling, `-trust-proxy` behind the real proxy, `/relay logins`, autostart, password rotation and vault locking. Inspect logs for credentials and tokens. Verify that both ends require explicit opt-in for non-loopback HTTP.
 - [ ] Apply network, server and channel filters separately and together. Check initial pages, live updates, replay, history and writes, including stale IDs. Verify every write fails on a read-only listener.
-- [ ] Test browser and relay sessions together. Verify that private approvals stay separate, encrypted conversations stay hidden unless the listener has `-otr`, and private lines never appear in replay or history. All relay guests share the listener policy.
+- [ ] Test browser and relay sessions together. Verify that private approvals stay separate, encrypted conversations stay hidden unless the listener has `-otr`, and private lines never appear in replay or history paging. All relay guests share the listener policy.
 
 ### 4. Check sustained performance
 

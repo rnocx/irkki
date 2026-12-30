@@ -27,9 +27,17 @@ type Config struct {
 	Address, Cert, Key             string
 	AllowPlain, Queries, SyncReads bool
 	Verify                         func(string) bool
+	// TrustProxy reads the client address a local reverse proxy reports.
+	TrustProxy bool
+	// OnLogin is told about each attempt, off the listener's locks.
+	OnLogin func(Login)
 }
 
 type Server struct {
+	trustProxy         bool
+	onLogin            func(Login)
+	logins             []Login
+	failures           map[string]failures
 	access             Access
 	queries, syncReads bool
 	URL                string
@@ -79,6 +87,7 @@ func Start(c Config, source webbridge.Session) (*Server, error) {
 	s := &Server{
 		epoch: rand.Text(), URL: scheme + "://" + l.Addr().String(), ctx: ctx, cancel: cancel,
 		access: c.Access, queries: c.Queries, syncReads: c.SyncReads, source: source, verify: c.Verify, tokens: make(map[string]*session),
+		trustProxy: c.TrustProxy, onLogin: c.OnLogin, failures: make(map[string]failures),
 		requests: make(chan struct{}, 16), streams: make(chan struct{}, 16), loginSlot: make(chan struct{}, 1),
 	}
 	s.http = &http.Server{
@@ -174,7 +183,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		"POST " + prefix + "voice", "POST " + prefix + "devoice", "POST " + prefix + "kick",
 		"POST " + prefix + "away", "POST " + prefix + "invite", "POST " + prefix + "mode",
 		"POST " + prefix + "notice", "POST " + prefix + "ban", "POST " + prefix + "unban",
-		"POST " + prefix + "ctcp", "POST " + prefix + "otr":
+		"POST " + prefix + "ctcp", "POST " + prefix + "otr", "POST " + prefix + "service":
 		s.action(ctx, w, r)
 	case "POST " + prefix + "send":
 		var m Message
@@ -213,24 +222,26 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // Bound password hashing independently of client addresses and proxy headers.
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
+	event := Login{At: time.Now(), Source: s.client(r), Result: "rejected"}
+	// Deferred first, so it runs after the slot is free.
+	defer func() { s.record(event) }()
 	select {
 	case s.loginSlot <- struct{}{}:
 		defer func() { <-s.loginSlot }()
 	default:
+		event.Result = "throttled"
 		w.WriteHeader(429)
 		return
 	}
 	now := time.Now()
-	for len(s.attempts) > 0 && now.Sub(s.attempts[0]) >= time.Minute {
-		s.attempts = s.attempts[1:]
-	}
-	if len(s.attempts) >= 10 {
+	if s.throttled(event.Source, now) {
+		event.Result = "throttled"
 		w.WriteHeader(429)
 		return
 	}
 	user, password, ok := r.BasicAuth()
 	if !ok || user != "irkki" || len(password) < 12 || len(password) > 1024 || !s.verify(password) {
-		s.attempts = append(s.attempts, now)
+		s.failed(event.Source, now)
 		w.WriteHeader(401)
 		return
 	}
@@ -244,10 +255,13 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(s.tokens) >= 64 {
 		s.mu.Unlock()
+		event.Result = "full"
 		w.WriteHeader(429)
 		return
 	}
 	s.nextID++
+	delete(s.failures, event.Source)
+	event.Result = "signed in"
 	ctx, cancel := context.WithTimeout(s.ctx, 12*time.Hour)
 	host, _, _ := net.SplitHostPort(r.RemoteAddr)
 	s.tokens[token] = &session{ctx: ctx, cancel: cancel, id: strconv.FormatUint(s.nextID, 10), host: host}
@@ -391,7 +405,7 @@ func (host *Server) project(s webbridge.Snapshot) State {
 			if !host.visible(n, b) {
 				continue
 			}
-			row := Buffer{Private: b.Private, HasOlder: !b.Private && b.HasOlder, Network: n.ID, Group: b.Group, ID: b.ID, Target: b.Target, Server: n.Name, Name: b.Label, Nick: b.OwnNick, Topic: b.Topic}
+			row := Buffer{Private: b.Private, HasOlder: !b.Private && b.HasOlder, Network: n.ID, Group: b.Group, ID: b.ID, Target: b.Target, Server: n.Name, Name: b.Label, Nick: b.OwnNick, Topic: b.Topic, Typing: b.Typing}
 			if host.access.ReadOnly {
 				row.Target = 0
 			} else if host.syncReads && !b.Private {

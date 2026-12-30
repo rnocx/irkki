@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/rivo/tview"
 	"github.com/rnocx/irkki/internal/core"
@@ -331,6 +332,10 @@ func (a *app) irkkiState(n *network, data []byte) {
 	}
 	n.state.Buffers = slices.DeleteFunc(n.state.Buffers, func(b *core.Buffer) bool { return !present[b.Name] })
 	windows := make(map[relay.ID]remoteWindow, len(state.Buffers))
+	// Cursors rise across the whole listener, so anything above the newest one
+	// seen is new. The first snapshot only sets the mark.
+	seenBefore := n.remoteSeen
+	n.remoteTyping = make(map[string]string)
 	for _, b := range state.Buffers {
 		name := bufferName(b)
 		meta := relay.Buffer{ID: b.Binding(), Name: name, ShortName: clean(b.Name), LastRead: -1, Local: map[string]string{
@@ -380,12 +385,27 @@ func (a *app) irkkiState(n *network, data []byte) {
 				window = old
 			}
 		}
+		if b.Typing != "" {
+			n.remoteTyping[name] = clean(b.Typing)
+		}
+		var fresh *relayapi.Line
+		for i, line := range b.Lines {
+			n.remoteSeen = max(n.remoteSeen, line.Cursor)
+			// Lines the host first shares now can be old, such as a reopened chat.
+			if n.remoteAlerts && line.Cursor > seenBefore && line.Highlight && !line.Playback && time.Since(line.At) < 5*time.Minute {
+				fresh = &b.Lines[i]
+			}
+		}
 		entries := make([]core.Entry, len(prefix), len(prefix)+len(b.Lines))
 		copy(entries, prefix)
 		for _, line := range b.Lines {
 			entries = append(entries, remoteEntry(line, buf))
 		}
 		buf.ReplaceRemoteWindow(entries)
+		if fresh != nil {
+			alerted := remoteEntry(*fresh, buf)
+			a.alert(n, name, alerted)
+		}
 		window.writable = b.Target != 0
 		window.queued = old.queued && b.ReadTarget == old.readTarget
 		window.readTarget = b.ReadTarget
@@ -393,6 +413,8 @@ func (a *app) irkkiState(n *network, data []byte) {
 		windows[b.Binding()] = window
 	}
 	n.remoteWindows = windows
+	n.remoteAlerts = true
+	a.refreshTyping()
 	a.chatCache = nil
 }
 
@@ -458,7 +480,7 @@ func remoteStatus(n *network, details bool) string {
 	}
 	if details {
 		var caps []string
-		for _, cap := range []string{"send", "history", "me", "query", "msg", "read", "join", "part", "nick", "topic", "whois", "away", "invite", "notice", "ctcp", "op", "deop", "voice", "devoice", "kick", "ban", "unban", "mode", "otr"} {
+		for _, cap := range []string{"send", "history", "me", "query", "msg", "read", "join", "part", "nick", "topic", "whois", "away", "invite", "notice", "ctcp", "op", "deop", "voice", "devoice", "kick", "ban", "unban", "mode", "otr", "service"} {
 			if client.Supports(cap) {
 				caps = append(caps, cap)
 			}

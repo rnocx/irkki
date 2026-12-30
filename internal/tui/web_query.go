@@ -45,10 +45,13 @@ func (q webQuery) relayAvailable(n *network) bool {
 // arrived after approval, including when a parked Injected buffer is reused.
 func (q webQuery) visible(entries []core.Entry) []core.Entry {
 	entries = entries[max(0, len(entries)-webbridge.MaxLines):]
+	if q.history {
+		return entries
+	}
 	var out []core.Entry
 	start := 0
 	for i, e := range entries {
-		if (q.remote != 0 && (!e.Live || q.prior[e.ID])) || e.Playback || q.after != 0 && e.RelayCursor != 0 && e.RelayCursor <= q.after {
+		if (q.remote != 0 && (!e.Live || q.prior[e.ID])) || e.Playback {
 			out = append(out, entries[start:i]...)
 			start = i + 1
 		}
@@ -173,22 +176,37 @@ func (v *webView) relayQuery(ctx context.Context, n *network, source *core.Buffe
 	}()
 }
 
-// shareOTR approves a direct conversation for relay guests once its OTR session
-// is up, so that they can see it and verify it. Earlier lines stay hidden.
-func (v *webView) shareOTR(n *network, b *core.Buffer) {
-	if !v.otr || !webDirect(n) || (selection{n, b.Name}).isChannel() || !otr.Peer(b.Name) || strings.HasSuffix(strings.ToLower(b.Name), "serv") {
+// shareChat approves an open private chat for relay guests, history included,
+// so they don't have to open it first. Services are left out because the host's
+// own passwords are typed there.
+func (v *webView) shareChat(n *network, b *core.Buffer) {
+	if !v.chats || n.profile.Backend == "irkki" || len(b.Entries) == 0 {
 		return
 	}
-	if q, ok := v.queries[b]; ok && q.network == n && q.generation == n.generation && q.name == b.Name {
+	q := webQuery{network: n, generation: n.generation, name: b.Name, history: true}
+	peer := b.Name
+	if !webDirect(n) {
+		meta := n.metadata[b.Name]
+		if meta.Local["type"] != "private" || meta.ID <= 0 {
+			return
+		}
+		peer = meta.Local["channel"]
+		q.remote, q.server, q.peer = meta.ID, serverOf(meta), peer
+	} else if (selection{n, b.Name}).isChannel() {
 		return
 	}
-	if lock, _ := n.irc.OTRSession(b.Name); lock != otr.LockVerified && lock != otr.LockUnverified {
+	if !otr.Peer(peer) || strings.HasSuffix(strings.ToLower(peer), "serv") || q.remote != 0 && !q.relayAvailable(n) {
 		return
 	}
-	for i := range b.Entries {
-		if b.Entries[i].RelayCursor == 0 {
-			b.Entries[i].RelayCursor = relayLineSequence.Add(1)
+	v.queries[b] = q
+}
+
+// fromPeer reports whether a transcript line was written by peer.
+func fromPeer(text, peer string) bool {
+	for _, prefix := range []string{"<" + peer + "> ", "* " + peer + " "} {
+		if len(text) >= len(prefix) && strings.EqualFold(text[:len(prefix)], prefix) {
+			return true
 		}
 	}
-	v.queries[b] = webQuery{network: n, generation: n.generation, name: b.Name, after: relayLineSequence.Add(1)}
+	return false
 }

@@ -238,7 +238,8 @@ func testRelayTerminals(t *testing.T, shared bool) {
 		})
 		waitSim(t, guest, func() bool {
 			lines := remote.state.Buffer(guest.selected.name).Entries
-			return len(lines) == 1 && lines[0].Text == "live reply"
+			// The guest gets the whole chat, earlier lines included.
+			return len(lines) > 1 && lines[len(lines)-1].Text == "live reply" && slices.ContainsFunc(lines, func(e core.Entry) bool { return e.Text == "late replay" })
 		})
 		host.ui.QueueUpdateDraw(func() {
 			peer.Local["otr_encrypted"] = "true"

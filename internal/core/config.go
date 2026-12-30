@@ -15,6 +15,7 @@ type Config struct {
 	// Relay commands have their own namespace. Credentials and remote URLs
 	// stay together in the credential store, outside connection profiles.
 	RelayListener     []string          `toml:"relay_listener,omitempty"`
+	RelayAutostart    bool              `toml:"relay_autostart,omitempty"`
 	RemoteAutoconnect map[string]bool   `toml:"remote_autoconnect,omitempty"`
 	Web               *WebSettings      `toml:"web,omitempty"`
 	Version           int               `toml:"version,omitempty"`

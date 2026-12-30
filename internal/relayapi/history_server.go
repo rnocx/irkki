@@ -13,7 +13,7 @@ import (
 )
 
 func projectLine(l webbridge.Line) Line {
-	return Line{Cursor: l.Cursor, At: l.At, Text: l.Text, Lock: l.Lock, Highlight: l.Highlight, Unread: l.Unread, Mode: l.Mode, Membership: l.Membership}
+	return Line{Cursor: l.Cursor, At: l.At, Text: l.Text, Lock: l.Lock, Playback: l.Playback, Highlight: l.Highlight, Unread: l.Unread, Mode: l.Mode, Membership: l.Membership}
 }
 
 func (s *Server) history(ctx context.Context, w http.ResponseWriter, r *http.Request) {

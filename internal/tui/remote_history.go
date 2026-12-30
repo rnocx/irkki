@@ -18,7 +18,7 @@ type remoteWindow struct {
 }
 
 func remoteEntry(line relayapi.Line, b *core.Buffer) core.Entry {
-	e := core.Entry{RelayCursor: line.Cursor, At: line.At, Text: line.Text, Unread: line.Unread && line.At.After(b.ReadAt), Highlight: line.Highlight, SuppressAlert: true}
+	e := core.Entry{RelayCursor: line.Cursor, At: line.At, Text: line.Text, Unread: line.Unread && line.At.After(b.ReadAt), Highlight: line.Highlight, Playback: line.Playback, SuppressAlert: true}
 	// Only known states are shown. Text never earns a padlock.
 	switch lock := otr.Lock(line.Lock); lock {
 	case otr.LockVerified, otr.LockUnverified, otr.LockPlain:

@@ -92,6 +92,7 @@ func (a *app) connectNetwork(p core.Profile, password, totp string, focus bool) 
 	n.profile.ClosedBuffers = n.closed
 	n.historyPending = map[string]bool{}
 	n.remoteWindows = nil
+	n.remoteSeen, n.remoteAlerts, n.remoteTyping = 0, false, nil
 	if n.state == nil {
 		n.state = core.NewState(p.Nick)
 	} else {

@@ -42,7 +42,11 @@ func (a *app) alert(n *network, buffer string, e core.Entry) {
 	if r := []rune(body); len(r) > 200 {
 		body = string(r[:200]) + "..."
 	}
-	a.raiseAlert(mode, n.profile.Name+" · "+buffer, body)
+	title := buffer
+	if n.profile.Backend == "irkki" {
+		title = n.bufferLabel(buffer)
+	}
+	a.raiseAlert(mode, n.profile.Name+" · "+title, body)
 }
 
 func (a *app) raiseAlert(mode, title, body string) {

@@ -177,7 +177,7 @@ func TestRelayGuardrails(t *testing.T) {
 		req.SetBasicAuth("irkki", "wrong password")
 		w := httptest.NewRecorder()
 		s.ServeHTTP(w, req)
-		if i < 10 && w.Code != 401 || i == 10 && w.Code != 429 {
+		if i < 3 && w.Code != 401 || i >= 3 && w.Code != 429 {
 			t.Fatal(i, w.Code)
 		}
 	}

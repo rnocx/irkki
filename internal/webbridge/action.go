@@ -72,7 +72,7 @@ var (
 // The browser client is limited to Valid.
 func (m Action) Extended() bool {
 	switch m.Kind {
-	case "away", "invite", "mode", "notice", "ban", "unban", "ctcp", "otr":
+	case "away", "invite", "mode", "notice", "ban", "unban", "ctcp", "otr", "service":
 		return true
 	case "join", "kick":
 		return m.Args != ""
@@ -99,6 +99,8 @@ func (m Action) ValidRelayCommand() bool {
 		return nick
 	case "away":
 		return m.Name == ""
+	case "service":
+		return nick && strings.HasSuffix(strings.ToLower(m.Name), "serv") && m.Args != ""
 	case "otr":
 		switch m.Name {
 		case "status":
@@ -126,6 +128,20 @@ func (m Action) ValidRelayCommand() bool {
 				return false
 			}
 		}
+		return true
+	}
+	return false
+}
+
+// ReplyProvider runs an action and returns what the server said about it.
+type ReplyProvider interface {
+	ActReplies(context.Context, Action) ([]string, error)
+}
+
+// Replies reports whether a command of this kind is answered by the server.
+func Replies(kind string) bool {
+	switch kind {
+	case "op", "deop", "voice", "devoice", "kick", "ban", "unban", "mode", "invite", "ctcp", "service":
 		return true
 	}
 	return false

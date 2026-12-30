@@ -6,9 +6,12 @@ import (
 )
 
 const (
-	prefix   = "/api/v1/"
-	origin   = "https://relay.irkki.invalid"
-	maxState = 8 << 20
+	repliesHeader  = "X-Irkki-Replies"
+	repliesVersion = "v1"
+	maxReplies     = 100
+	prefix         = "/api/v1/"
+	origin         = "https://relay.irkki.invalid"
+	maxState       = 8 << 20
 )
 
 type Member struct {
@@ -55,12 +58,14 @@ type Buffer struct {
 	Topic      string   `json:"topic"`
 	Members    []Member `json:"members"`
 	Lines      []Line   `json:"lines"`
+	Typing     string   `json:"typing,omitempty"`
 }
 type Line struct {
 	Cursor     uint64    `json:"cursor,omitempty"`
 	At         time.Time `json:"at"`
 	Text       string    `json:"text"`
 	Lock       string    `json:"lock,omitempty"`
+	Playback   bool      `json:"playback,omitempty"`
 	Highlight  bool      `json:"highlight,omitempty"`
 	Unread     bool      `json:"unread,omitempty"`
 	Mode       bool      `json:"mode,omitempty"`

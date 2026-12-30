@@ -29,3 +29,5 @@ func (*app) stopRelay() {}
 func (a *app) relayCommand([]string) {
 	a.message("Relay hosting is disabled in this build. Rebuild without -tags noweb.")
 }
+
+func (*app) autostartRelay() {}

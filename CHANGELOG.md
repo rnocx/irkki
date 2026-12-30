@@ -12,6 +12,8 @@
 
 - Added the [Irkki Relay API](docs/irkki-relay.md), a preview that connects a second terminal to a running one. Set it up with `/relay` on the host and `/remote` on the other machine.
 - Relay guests can use channel, moderation and private message commands. All three are on unless you narrow them, with `-chat-only` for plain messages.
+- A relay guest gets your open private chats with their recent lines, plus desktop alerts, typing indicators and the server's replies to its commands, and can message services such as NickServ.
+- The relay host announces sign-ins and lists them with `/relay logins`. `/relay autostart on` starts the saved listener with Irkki, and `-trust-proxy` counts guests behind a reverse proxy separately.
 - Add `-otr` to a relay listener to read, verify and reply in direct IRC OTR conversations from a guest.
 - Links are shown in a color from your theme instead of underlined. A theme with no color that stands out keeps the underline.
 - In the Classic layout, the divider continues beside every wrapped line, and the space under the timestamp and nickname is no longer part of a wrapped link. Copying a selection in Irkki leaves that divider out.
@@ -28,12 +30,36 @@
 - Tab and Shift+Tab step through Local, Browse, Editor, Events and Settings in the Classic script window, so you no longer need the mouse on systems that keep Ctrl+Left and Ctrl+Right for themselves.
 - The Classic status bar now looks like irssi and WeeChat. Each item has its own brackets and activity follows the buffer name, as in `[09:10] [3:libera/#go] [Act: 5!alice,4,7]`. The **Layouts** button is gone, so use `/layout`.
 - Turn off **Click status bar to switch buffers** in `/settings layout`, or set `disable_status_switcher = true` in `[theme]`, to stop status bar clicks from opening the buffer switcher.
+
+## [0.4.0](https://github.com/rnocx/irkki/releases/tag/v0.4.0) · 2026-12-29
+
+### Web client (preview)
+
 - Added an opt-in [web client](docs/web.md) for a running terminal session. Use `/web password` and `/web start` to sign in locally or over an SSH tunnel. The listener binds to loopback and stays off at startup.
 - Build with `-tags noweb` to omit the browser client, embedded assets and HTTP server.
 - Browser sessions share channel activity and read markers. The web client includes a highlights view, saved direct IRC channel history, nickname actions, compact chat, IRC art and optional desktop alerts. New browser private chats are unencrypted and visible to all signed-in browsers.
 - Open private chats from the web nicklist or with `/query` on direct IRC, Injected, WeeChat and individual soju or ZNC networks.
 - The web composer reviews risky pastes and supports paced sending, encrypted PrivateBin links and file uploads through Jirafeau or Litterbox. Posting a link takes a separate click.
 - The terminal announces web sign-ins. Inspect recent login attempts with `/web logins` and active browsers with `/web sessions`. Repeated failed sign-ins trigger increasing delays.
+
+### Terminal and desktop
+
+- `/fset` and `/set` open a searchable settings table on WeeChat. Irkki reads each value back to confirm the change, and changes affect every client on that WeeChat session.
+- The sidebar shows each WeeChat buffer's notification level, which you can change from the desktop client. Merged buffers label only the messages that come from other buffers.
+- Injected gained `/netstatus`, warnings before an API token expires and an IRC art option in paste review.
+- On the desktop, drag to select text across timestamps, nicknames and several messages.
+- `scripts/install.sh --system` installs for all users on Linux and macOS.
+- Fixed messages being marked as read when they shared a timestamp with a mention you had just seen, and stale WeeChat buffer numbers.
+
+## [0.3.0](https://github.com/rnocx/irkki/releases/tag/v0.3.0) · 2026-12-27
+
+### Terminal and desktop
+
+- Added WeeChat relay support, with better field handling and channel browsing.
+- Expanded the Injected integration and fixed stale private buffers.
+- IRC art keeps its shape, including multiline MOTD art restored from Injected history.
+- Network rows in the desktop client open their server buffers, and mentions stand out from other active channels.
+- The macOS downloads target macOS 26 Tahoe.
 
 ## [0.2.1](https://github.com/rnocx/irkki/releases/tag/v0.2.1) · 2026-12-25
 

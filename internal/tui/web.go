@@ -25,6 +25,8 @@ var relayLineSequence atomic.Uint64
 type webView struct {
 	// otr is set only on a relay view whose listener shares OTR conversations.
 	otr bool
+	// chats shares every open private chat with relay guests.
+	chats bool
 	*webbridge.Feed
 	typing       bool
 	palette      appearance.Palette
@@ -133,7 +135,7 @@ func (v *webView) publish() {
 			if id := v.buffers[b]; id != 0 {
 				buffers[b] = id
 			}
-			v.shareOTR(n, b)
+			v.shareChat(n, b)
 			private := v.private(n, b)
 			if private {
 				queries[b] = v.queries[b]
@@ -191,6 +193,13 @@ func (v *webView) publish() {
 				}
 				targets[b] = webTarget{binding: binding, id: item.Target}
 			}
+			if a.nativeView == v {
+				for i := max(0, len(b.Entries)-webbridge.MaxLines); i < len(b.Entries); i++ {
+					if b.Entries[i].RelayCursor == 0 {
+						b.Entries[i].RelayCursor = relayLineSequence.Add(1)
+					}
+				}
+			}
 			entries := b.Entries
 			if private {
 				entries = queries[b].visible(entries)
@@ -209,14 +218,24 @@ func (v *webView) publish() {
 					delete(reads, b)
 				}
 			}
-			if !private && a.nativeView == v {
-				for i := max(0, len(entries)-webbridge.MaxLines); i < len(entries); i++ {
-					if entries[i].RelayCursor == 0 {
-						entries[i].RelayCursor = relayLineSequence.Add(1)
-					}
+			if q := queries[b]; private && q.remote != 0 && q.history {
+				// Lines that arrived before now are history, which guests don't
+				// alert for.
+				entries = slices.Clone(entries)
+				for i := range entries {
+					entries[i].Playback = entries[i].Playback || !entries[i].Live
 				}
 			}
 			item.Lines = webLines(entries, previousLines[item.ID])
+			// WeeChat and Injected don't highlight private messages, and the
+			// guest alerts on highlights.
+			if q := queries[b]; private && a.nativeView == v && q.remote != 0 {
+				for i := range item.Lines {
+					if fromPeer(item.Lines[i].Text, q.peer) {
+						item.Lines[i].Highlight = true
+					}
+				}
+			}
 			row.Buffers = append(row.Buffers, item)
 		}
 		result = append(result, row)
@@ -259,7 +278,7 @@ func webLines(entries []core.Entry, previous []webbridge.Line) []webbridge.Line 
 		if !webVisibleLine(e) {
 			continue
 		}
-		line := webbridge.Line{Cursor: e.RelayCursor, Membership: e.Kind.Hideable(), At: e.At, Text: e.Text, Lock: string(e.Lock), Highlight: e.Highlight, Unread: e.Unread}
+		line := webbridge.Line{Cursor: e.RelayCursor, Membership: e.Kind.Hideable(), At: e.At, Text: e.Text, Lock: string(e.Lock), Playback: e.Playback, Highlight: e.Highlight, Unread: e.Unread}
 		if e.Kind == core.EventMode {
 			line.Mode = true
 			line.Text = core.EventBody(strings.TrimSpace(appearance.Plain(e.Text)))

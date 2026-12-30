@@ -100,7 +100,7 @@ func TestRelayOTR(t *testing.T) {
 	host.ui.QueueUpdateDraw(func() {
 		host.nativeView = host.newWebView()
 		native = host.nativeView
-		native.otr = true
+		native.otr, native.chats = true, true
 		host.startWebView()
 		browser = host.web
 		hn.state.Buffer("ann").Append("<ann> before sharing")
@@ -117,9 +117,6 @@ func TestRelayOTR(t *testing.T) {
 			}
 		})
 		return found, id
-	}
-	if b, _ := row(native); b.ID != 0 {
-		t.Fatal("shared a plain conversation")
 	}
 	control := func(a *app, n *network, to, operation, argument string) []string {
 		var notices []string
@@ -144,12 +141,12 @@ func TestRelayOTR(t *testing.T) {
 	eventually("conversation shared", func() bool {
 		host.ui.QueueUpdateDraw(host.render)
 		shared, netID = row(native)
-		return shared.Target != 0
+		var lock otr.Lock
+		host.ui.QueueUpdate(func() { lock, _ = hn.irc.OTRSession("ann") })
+		return shared.Target != 0 && lock == otr.LockUnverified
 	})
-	for _, line := range shared.Lines {
-		if strings.Contains(line.Text, "before sharing") {
-			t.Fatal("shared earlier lines")
-		}
+	if !slices.ContainsFunc(shared.Lines, func(l webbridge.Line) bool { return strings.Contains(l.Text, "before sharing") }) {
+		t.Fatal("history missing")
 	}
 	if b, _ := row(browser); b.ID != 0 {
 		t.Fatal("browser saw an OTR conversation")
@@ -245,7 +242,7 @@ func TestRelayOTR(t *testing.T) {
 	if server.sent("over the relay") {
 		t.Fatal("plaintext on the wire")
 	}
-	// History that arrives after sharing stays on the host.
+	// History the host loads later reaches the guest too.
 	host.ui.QueueUpdateDraw(func() {
 		old := time.Now().Add(-time.Hour).UTC().Format(time.RFC3339Nano)
 		hn.state.PlaybackMessage(irc.Message{Prefix: "ann!u@h", Command: "PRIVMSG", Params: []string{"me", "older history"}, Tags: map[string]string{"time": old}}, false)
@@ -255,8 +252,9 @@ func TestRelayOTR(t *testing.T) {
 		}
 	})
 	verified, _ := row(native)
-	if slices.ContainsFunc(verified.Lines, func(l webbridge.Line) bool { return strings.Contains(l.Text, "older history") }) {
-		t.Fatal("shared loaded history")
+	// Guests get it, marked so that it doesn't alert them.
+	if !slices.ContainsFunc(verified.Lines, func(l webbridge.Line) bool { return strings.Contains(l.Text, "older history") && l.Playback }) {
+		t.Fatal("loaded history missing", verified.Lines)
 	}
 	channel := func() (found webbridge.Buffer) {
 		host.ui.QueueUpdate(func() {

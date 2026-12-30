@@ -24,8 +24,8 @@ type webQuery struct {
 	remote       relay.ID
 	server, peer string
 	prior        map[string]bool
-	// after hides lines that were there before an OTR conversation was shared.
-	after uint64
+	// history shares the lines already in the chat, not only later ones.
+	history bool
 }
 type webCursor struct {
 	generation, length, dropped, unread, highlights int
@@ -142,7 +142,7 @@ func (v *webView) act(ctx context.Context, m webbridge.Action, lookup *webLookup
 					result <- nil
 					return
 				}
-				if !webChannel(n, b) && m.Kind != "whois" && m.Kind != "nick" && (v != a.nativeView || !slices.Contains([]string{"join", "away", "invite", "mode", "notice", "ctcp", "otr"}, m.Kind)) {
+				if !webChannel(n, b) && m.Kind != "whois" && m.Kind != "nick" && (v != a.nativeView || !slices.Contains([]string{"join", "away", "invite", "mode", "notice", "ctcp", "otr", "service"}, m.Kind)) {
 					break
 				}
 				members := webMembers(n, b)

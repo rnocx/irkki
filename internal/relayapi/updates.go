@@ -22,6 +22,7 @@ type lineEdit struct {
 	ID         uint64  `json:"id"`
 	Drop       int     `json:"drop,omitempty"`
 	Append     []Line  `json:"append,omitempty"`
+	Typing     *string `json:"typing,omitempty"`
 }
 
 func sameMetadata(a, b Buffer) bool {
@@ -43,7 +44,7 @@ func changes(prev, next State) delta {
 			d.Replace = append(d.Replace, b)
 			continue
 		}
-		if before.ReadTarget == b.ReadTarget && slices.Equal(before.Lines, b.Lines) {
+		if before.ReadTarget == b.ReadTarget && before.Typing == b.Typing && slices.Equal(before.Lines, b.Lines) {
 			continue
 		}
 		// Keep the longest exact suffix still present in the new 100-line window.
@@ -55,6 +56,9 @@ func changes(prev, next State) delta {
 		edit := lineEdit{ID: b.ID, Drop: len(before.Lines) - keep, Append: b.Lines[keep:]}
 		if before.ReadTarget != b.ReadTarget {
 			edit.ReadTarget = &b.ReadTarget
+		}
+		if before.Typing != b.Typing {
+			edit.Typing = &b.Typing
 		}
 		d.Lines = append(d.Lines, edit)
 	}
@@ -97,6 +101,9 @@ func (d delta) apply(prev State, revision uint64) (State, error) {
 		changed[edit.ID] = true
 		if edit.ReadTarget != nil {
 			b.ReadTarget = *edit.ReadTarget
+		}
+		if edit.Typing != nil {
+			b.Typing = *edit.Typing
 		}
 		b.Lines = slices.Concat(b.Lines[edit.Drop:], edit.Append)
 		rows[b.ID] = b

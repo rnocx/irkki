@@ -1,0 +1,314 @@
+//go:build !noweb
+
+package tui
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"net"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/gdamore/tcell/v2"
+	"github.com/rnocx/irkki/internal/core"
+	"github.com/rnocx/irkki/internal/relay"
+	"github.com/rnocx/irkki/internal/relayapi"
+	"github.com/rnocx/irkki/internal/web"
+	"github.com/rnocx/irkki/internal/webbridge"
+)
+
+func TestRelayIncomingAndReplies(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	var mu sync.Mutex
+	var conn net.Conn
+	say := func(line string) {
+		mu.Lock()
+		defer mu.Unlock()
+		fmt.Fprint(conn, line+"\r\n")
+	}
+	go func() {
+		c, err := listener.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		mu.Lock()
+		conn = c
+		mu.Unlock()
+		scan := bufio.NewScanner(c)
+		for scan.Scan() {
+			switch line := scan.Text(); {
+			case strings.HasPrefix(line, "CAP LS"):
+				say(":s CAP * LS :")
+			case strings.HasPrefix(line, "USER "):
+				say(":s 001 me :Welcome")
+			case line == "JOIN #go":
+				say(":me JOIN #go")
+				say(":s 353 me = #go :@me ann")
+				say(":s 366 me #go :end")
+			case strings.HasPrefix(line, "PRIVMSG NickServ "):
+				say(":NickServ!s@services NOTICE me :You are now identified")
+			case strings.HasPrefix(line, "MODE #go"):
+				say(":s 482 me #go :You're not channel operator")
+			}
+		}
+	}()
+	a := newApp()
+	runSim(t, a)
+	a.ui.QueueUpdateDraw(func() {
+		a.connect(core.Profile{ID: "in", Name: "Local", Address: listener.Addr().String(), Nick: "me", DisableTLS: true, Channels: []string{"#go"}}, "", "")
+	})
+	var n *network
+	waitSim(t, a, func() bool { n = a.networks[0]; return n.status == "connected" && n.state.Roster.Has("#go") })
+	say(":old!u@h PRIVMSG me :said before the relay started")
+	say(":quiet!u@h PRIVMSG me :nothing new here")
+	waitSim(t, a, func() bool { return len(n.state.Buffer("quiet").Entries) == 1 })
+	var native, browser *webView
+	a.ui.QueueUpdateDraw(func() {
+		a.nativeView = a.newWebView()
+		native = a.nativeView
+		native.chats = true
+		a.startWebView()
+		browser = a.web
+	})
+	private := func(v *webView, name string) (lines []string) {
+		a.ui.QueueUpdateDraw(a.render)
+		a.ui.QueueUpdate(func() {
+			for _, row := range v.previous {
+				for _, b := range row.Buffers {
+					if b.Private && b.Label == name {
+						for _, l := range b.Lines {
+							lines = append(lines, l.Text)
+						}
+					}
+				}
+			}
+		})
+		return lines
+	}
+	say(":old!u@h PRIVMSG me :a new message")
+	say(":fresh!u@h PRIVMSG me :first contact")
+	say(":NickServ!s@services NOTICE me :register please")
+	waitSim(t, a, func() bool { return len(n.state.Buffer("fresh").Entries) == 1 })
+	if got := private(native, "old"); len(got) != 2 || got[0] != "<old> said before the relay started" {
+		t.Fatal("existing chat", got)
+	}
+	if got := private(native, "fresh"); len(got) != 1 {
+		t.Fatal("new chat", got)
+	}
+	if got := private(native, "quiet"); len(got) != 1 {
+		t.Fatal("earlier chat", got)
+	}
+	for _, name := range []string{"NickServ"} {
+		if got := private(native, name); got != nil {
+			t.Fatal("shared", name, got)
+		}
+	}
+	if got := private(browser, "fresh"); got != nil {
+		t.Fatal("browser saw a direct message", got)
+	}
+	var m webbridge.Action
+	waitSim(t, a, func() bool {
+		for _, row := range native.previous {
+			for _, b := range row.Buffers {
+				if b.Label == "#go" && b.Target != 0 {
+					m = webbridge.Action{Network: row.ID, Buffer: b.ID, Target: b.Target}
+					return true
+				}
+			}
+		}
+		return false
+	})
+	for _, tc := range []struct{ kind, name, args, want string }{
+		{"service", "NickServ", "IDENTIFY secret", "You are now identified"},
+		{"mode", "", "+m", "not channel operator"},
+	} {
+		q := m
+		q.Kind, q.Name, q.Args = tc.kind, tc.name, tc.args
+		lines, err := native.ActReplies(t.Context(), q)
+		if err != nil || !slices.ContainsFunc(lines, func(l string) bool { return strings.Contains(l, tc.want) }) {
+			t.Fatal(tc.kind, lines, err)
+		}
+	}
+	relayServer, err := relayapi.Start(relayapi.Config{Address: "127.0.0.1:0", Queries: true, Access: relayapi.Access{Moderate: true}, Verify: func(string) bool { return true }}, native)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer relayServer.Stop()
+	guest := newApp()
+	runSim(t, guest)
+	guest.ui.QueueUpdateDraw(func() {
+		guest.connect(core.Profile{ID: "remote:home", Backend: "irkki", Name: "home", Address: relayServer.URL}, "relay test password", "")
+	})
+	var remote *network
+	var channel string
+	waitSim(t, guest, func() bool {
+		for _, n := range guest.networks {
+			for key := range n.remote {
+				if n.profile.Backend == "irkki" && n.metadata[key].Local["type"] == "channel" {
+					remote, channel = n, key
+					return true
+				}
+			}
+		}
+		return false
+	})
+	for _, tc := range []struct{ input, want string }{
+		{"/msg NickServ IDENTIFY guestsecret", "You are now identified"},
+		{"/mode +m", "not channel operator"},
+	} {
+		guest.ui.QueueUpdateDraw(func() {
+			guest.selectBuffer(selection{remote, channel})
+			guest.input.SetText(tc.input)
+			guest.input.done(tcell.KeyEnter)
+			if guest.input.GetText() != "" {
+				t.Error("input held for the reply")
+			}
+		})
+		// Longer than waitSim allows, because the host collects replies first.
+		for deadline, got := time.Now().Add(10*time.Second), false; !got; time.Sleep(50 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatal("no reply to", tc.input)
+			}
+			guest.ui.QueueUpdate(func() {
+				got = slices.ContainsFunc(remote.state.Buffer("Server").Entries, func(e core.Entry) bool { return strings.Contains(e.Text, tc.want) })
+			})
+		}
+	}
+
+	// The password must not be echoed into a host buffer.
+	a.ui.QueueUpdate(func() {
+		for _, b := range n.state.Buffers {
+			for _, e := range b.Entries {
+				if strings.Contains(e.Text, "IDENTIFY") {
+					t.Error("password echoed in", b.Name)
+				}
+			}
+		}
+	})
+}
+
+func TestRelayGuestAlerts(t *testing.T) {
+	a := newApp()
+	n := &network{profile: core.Profile{Backend: "irkki", ID: "remote:x", Name: "x"}, state: core.NewState("me"), status: "connected",
+		remote: map[string]relay.ID{}, ids: map[relay.ID]string{}, groups: map[string]relay.Group{}}
+	a.networks = []*network{n}
+	a.selected = selection{n, "Server"}
+	a.visual.Notify = "bell"
+	deliver := func(lines ...relayapi.Line) bool {
+		n.lastAlert = time.Time{}
+		data, _ := json.Marshal(relayapi.Delivery{State: relayapi.State{Epoch: "e", Buffers: []relayapi.Buffer{{Network: 1, ID: 2, Target: 3, Name: "ann", Private: true, Lines: lines}}}})
+		a.irkkiState(n, data)
+		return !n.lastAlert.IsZero()
+	}
+	old := relayapi.Line{Cursor: 1, At: time.Now(), Text: "<ann> old", Highlight: true}
+	if deliver(old) {
+		t.Fatal("alerted for the first snapshot")
+	}
+	if deliver(old) {
+		t.Fatal("alerted twice")
+	}
+	loaded := relayapi.Line{Cursor: 2, At: time.Now(), Text: "<ann> history", Highlight: true, Playback: true}
+	if deliver(old, loaded) {
+		t.Fatal("alerted for history")
+	}
+	if !deliver(old, loaded, relayapi.Line{Cursor: 3, At: time.Now(), Text: "<ann> now", Highlight: true}) {
+		t.Fatal("no alert for a new message")
+	}
+	// A channel or chat the host shares late brings old lines with new cursors.
+	for i, private := range []bool{false, true} {
+		n.lastAlert = time.Time{}
+		late := relayapi.Line{Cursor: uint64(10 + i), At: time.Now().Add(-time.Hour), Text: "<bob> me: earlier", Highlight: true}
+		data, _ := json.Marshal(relayapi.Delivery{State: relayapi.State{Epoch: "e", Buffers: []relayapi.Buffer{{Network: 1, ID: uint64(20 + i), Target: 3, Name: fmt.Sprint("late", i), Private: private, Lines: []relayapi.Line{late}}}}})
+		a.irkkiState(n, data)
+		if !n.lastAlert.IsZero() {
+			t.Fatal("alerted for an old line", private)
+		}
+	}
+}
+
+func TestRelayAutostart(t *testing.T) {
+	dir := t.TempDir()
+	for _, key := range []string{"HOME", "XDG_CONFIG_HOME", "AppData"} {
+		t.Setenv(key, dir)
+	}
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := l.Addr().(*net.TCPAddr).Port
+	l.Close()
+	if err := core.SaveConfig(core.Config{RelayListener: []string{"api", fmt.Sprint(port)}, RelayAutostart: true}); err != nil {
+		t.Fatal(err)
+	}
+	a, vault := vaultApp(t)
+	verifier, err := web.NewPassword("temporary password")
+	if err != nil || vault.Create("vault fixture") != nil || vault.Set(relayPasswordKey, verifier) != nil {
+		t.Fatal("fixture", err)
+	}
+	a.persist = true
+	runSim(t, a)
+	a.ui.QueueUpdateDraw(a.autostartRelay)
+	waitSim(t, a, func() bool { return a.native.server.Running() })
+	a.ui.QueueUpdateDraw(func() {
+		a.relayCommand([]string{"stop"})
+		a.autostartRelay() // as after a later vault unlock
+		if a.native.starting || a.native.server.Running() {
+			t.Error("autostart undid a manual stop")
+		}
+	})
+}
+
+func TestRelayIncomingGrouped(t *testing.T) {
+	for _, backend := range []string{"injected-api", "weechat"} {
+		t.Run(backend, func(t *testing.T) {
+			a, n := workflowFixture(t)
+			n.profile.Backend = backend
+			n.relay = &webRelay{allowed: true, sent: make(chan string, 1)}
+			n.status = "connected"
+			n.remote = map[string]relay.ID{}
+			n.ids = map[relay.ID]string{}
+			dm := func(id relay.ID, peer string) string {
+				a.relayBuffer(n, relay.Buffer{ID: id, Name: "irc.net." + peer, Local: map[string]string{"type": "private", "plugin": "irc", "server": "net", "nick": "me", "channel": peer}})
+				return "irc.net." + peer
+			}
+			add := func(name, id, text string, live bool) {
+				n.state.Buffer(name).Add(core.Entry{ID: id, Text: text, Live: live})
+			}
+			ann, serv := dm(9, "ann"), dm(10, "NickServ")
+			add(ann, "relay:1", "<ann> before", false)
+			add(serv, "relay:4", "<NickServ> identify", true)
+			v := a.newWebView()
+			a.nativeView, v.chats = v, true
+			private := func() (lines []webbridge.Line) {
+				v.publish()
+				for _, row := range v.previous {
+					for _, b := range row.Buffers {
+						if b.Private {
+							lines = append(lines, b.Lines...)
+						}
+					}
+				}
+				return lines
+			}
+			old := private()
+			if len(old) != 1 || old[0].Text != "<ann> before" || !old[0].Playback || old[0].Cursor == 0 {
+				t.Fatal("history", old)
+			}
+			add(ann, "relay:5", "<ann> hello", true)
+			add(ann, "relay:6", "<me> mine", true)
+			got := private()
+			if len(got) != 3 || got[0].Cursor != old[0].Cursor || got[1].Playback || !got[1].Highlight || got[2].Highlight {
+				t.Fatal(got)
+			}
+		})
+	}
+}

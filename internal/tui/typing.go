@@ -66,6 +66,9 @@ func (a *app) typingMessage(n *network, m irc.Message) bool {
 // typingLine is what to show for the selected buffer.
 func (a *app) typingLine(now time.Time) string {
 	n := a.selected.n
+	if n != nil && n.profile.Backend == "irkki" && a.visual.ShowTyping {
+		return n.remoteTyping[a.selected.name]
+	}
 	if n == nil || n.typing == nil || !a.visual.ShowTyping {
 		return ""
 	}
@@ -89,10 +92,10 @@ func (a *app) refreshTyping() {
 		a.status.SetText(a.statusLine())
 		a.typingShown = false
 	}
-	if a.web != nil && !a.posting {
+	if (a.web != nil || a.nativeView != nil) && !a.posting {
 		a.publishWebView()
 	}
-	a.typingWatch.Store(line != "" || a.typingPending() || a.web != nil && a.web.typing)
+	a.typingWatch.Store(line != "" || a.typingPending() || a.web != nil && a.web.typing || a.nativeView != nil && a.nativeView.typing)
 }
 
 func (a *app) typingPending() bool { return a.typingSender.Pending() }

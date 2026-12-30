@@ -18,6 +18,7 @@ import (
 	"github.com/rnocx/irkki/internal/irc"
 	"github.com/rnocx/irkki/internal/keybind"
 	"github.com/rnocx/irkki/internal/relay"
+	"github.com/rnocx/irkki/internal/relayapi"
 	"github.com/rnocx/irkki/internal/script"
 	"github.com/rnocx/irkki/internal/scripthost"
 	"github.com/rnocx/irkki/internal/termquery"
@@ -55,30 +56,35 @@ type network struct {
 	joinKeys          map[string]string // channel keys used this session; kept in memory only, to rejoin after a reconnect
 	historyPending    map[string]bool
 	remoteWindows     map[relay.ID]remoteWindow
-	ctx               context.Context
-	profile           core.Profile
-	state             *core.State
-	cancel            context.CancelFunc
-	irc               *irc.Client
-	relay             relay.Session
-	ids               map[relay.ID]string
-	scriptIDs         *sync.Map // buffer names by relay id, readable off the UI goroutine
-	remote            map[string]relay.ID
-	parkedQueries     map[relay.ID]relay.Buffer // Injected history without an active conversation
-	awaited           *awaitedQuery             // a script's /query on a relay
-	groups            map[string]relay.Group
-	sojuNetworks      map[string]core.DiscoveredNetwork
-	zncNetworks       map[string]core.DiscoveredNetwork
-	znc               zncDiscovery
-	play              core.Replay
-	playDirty         bool
-	generation        int
-	typing            *core.Typing // who is typing, per buffer
-	pending           map[string][]pendingEcho
-	pendingSeq        uint64
-	lastAlert         time.Time
-	topicAsked        map[string]time.Time // channels where a bare /topic is waiting for the server's answer
-	fset              *fsetSession
+	// Guest only: the newest line seen on this connection, for alerts, and who
+	// is typing in each buffer.
+	remoteSeen    uint64
+	remoteAlerts  bool
+	remoteTyping  map[string]string
+	ctx           context.Context
+	profile       core.Profile
+	state         *core.State
+	cancel        context.CancelFunc
+	irc           *irc.Client
+	relay         relay.Session
+	ids           map[relay.ID]string
+	scriptIDs     *sync.Map // buffer names by relay id, readable off the UI goroutine
+	remote        map[string]relay.ID
+	parkedQueries map[relay.ID]relay.Buffer // Injected history without an active conversation
+	awaited       *awaitedQuery             // a script's /query on a relay
+	groups        map[string]relay.Group
+	sojuNetworks  map[string]core.DiscoveredNetwork
+	zncNetworks   map[string]core.DiscoveredNetwork
+	znc           zncDiscovery
+	play          core.Replay
+	playDirty     bool
+	generation    int
+	typing        *core.Typing // who is typing, per buffer
+	pending       map[string][]pendingEcho
+	pendingSeq    uint64
+	lastAlert     time.Time
+	topicAsked    map[string]time.Time // channels where a bare /topic is waiting for the server's answer
+	fset          *fsetSession
 }
 
 type pendingEcho struct {
@@ -95,6 +101,7 @@ type app struct {
 	native                         relayControl
 	remoteSaving                   map[string]bool
 	remoteStartupDone              bool
+	relayAutoDone                  bool
 	remoteGeneration               map[string]uint64
 	browser                        webControl
 	web, nativeView                *webView
@@ -1328,8 +1335,22 @@ func (a *app) sendRelayInput(n *network, target, text string, explicit bool) {
 		text = "/topic -delete"
 	}
 	go func() {
-		err := client.Input(id, text)
+		var replies []string
+		var err error
+		if remote, ok := client.(*relayapi.Client); ok {
+			replies, err = remote.InputReplies(id, text)
+		} else {
+			err = client.Input(id, text)
+		}
 		a.post(func() {
+			if len(replies) > 0 && gen == n.generation {
+				for i, line := range replies {
+					replies[i] = clean(line)
+					n.state.Buffer("Server").Append("[reply] " + replies[i])
+				}
+				a.message(strings.Join(replies, " · "))
+				a.render()
+			}
 			if gen != n.generation {
 				return
 			}
@@ -1337,7 +1358,7 @@ func (a *app) sendRelayInput(n *network, target, text string, explicit bool) {
 				a.message(err.Error())
 			} else if n.profile.Backend == "irkki" && len(fields) >= 2 && strings.EqualFold(fields[0], "/join") && n.remote[target] == id {
 				a.reopenRelayChannels(n, target, fields[1])
-			} else if n.profile.Backend == "irkki" && len(fields) >= 2 && (strings.EqualFold(fields[0], "/query") || strings.EqualFold(fields[0], "/msg")) && a.selected == destination && n.remote[target] == id {
+			} else if n.profile.Backend == "irkki" && len(fields) >= 2 && (strings.EqualFold(fields[0], "/query") || strings.EqualFold(fields[0], "/msg") && !strings.HasSuffix(strings.ToLower(fields[1]), "serv")) && a.selected == destination && n.remote[target] == id {
 				a.showRelayQuery(n, serverOf(n.metadata[target]), fields[1])
 			} else if chat {
 				a.sentTo(destination, gen)

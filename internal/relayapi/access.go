@@ -68,6 +68,10 @@ func (s *Server) capabilities() []string {
 	if s.queries {
 		caps = append(caps, "query", "msg", "notice", "ctcp")
 	}
+	// Services accounts are network-wide.
+	if s.queries && len(s.access.Channels) == 0 {
+		caps = append(caps, "service")
+	}
 	if s.syncReads {
 		caps = append(caps, "read")
 	}
@@ -114,7 +118,7 @@ func (s *Server) inScope(m webbridge.Action, b webbridge.Buffer) bool {
 // outsideChannel reports whether a command can run from a private conversation.
 func outsideChannel(m webbridge.Action) bool {
 	switch m.Kind {
-	case "join", "nick", "away", "notice", "ctcp", "otr":
+	case "join", "nick", "away", "notice", "ctcp", "otr", "service":
 		return true
 	case "invite":
 		return m.Args != ""
@@ -200,6 +204,17 @@ func (s *Server) action(ctx context.Context, w http.ResponseWriter, r *http.Requ
 			return
 		}
 		lines, err := provider.Whois(ctx, m)
+		if err != nil {
+			w.WriteHeader(409)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(lines)
+		return
+	}
+	// Older guests expect 204, so replies are sent only when asked for.
+	if provider, ok := s.source.(webbridge.ReplyProvider); ok && r.Header.Get(repliesHeader) == repliesVersion && webbridge.Replies(kind) {
+		lines, err := provider.ActReplies(ctx, m)
 		if err != nil {
 			w.WriteHeader(409)
 			return

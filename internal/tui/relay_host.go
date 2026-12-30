@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/rivo/tview"
 	"github.com/rnocx/irkki/internal/core"
@@ -100,6 +101,8 @@ func relayConfig(args []string) (relayapi.Config, error) {
 			c.Moderate, chosen = true, true
 		case "-otr":
 			c.OTR = true
+		case "-trust-proxy":
+			c.TrustProxy = true
 		case "-queries":
 			c.Queries, chosen = true, true
 		case "-sync-reads":
@@ -152,10 +155,13 @@ func relayOptions(c relayapi.Config) string {
 		options += " · channels " + strings.Join(c.Channels, ",")
 	}
 	if c.Queries {
-		options += " · private queries shared"
+		options += " · private chats and their recent lines shared"
 	}
 	if c.OTR {
 		options += " · OTR conversations shared"
+	}
+	if c.TrustProxy {
+		options += " · trusts proxy addresses"
 	}
 	if c.SyncReads {
 		options += " · channel reads synced"
@@ -203,6 +209,15 @@ func (a *app) relayCommand(args []string) {
 		}
 		return
 	}
+	if sub == "autostart" && len(args) == 2 && (args[1] == "on" || args[1] == "off") {
+		on := args[1] == "on"
+		if err := core.UpdateConfig(func(c *core.Config) error { c.RelayAutostart = on; return nil }); err != nil {
+			a.message("Cannot save relay autostart")
+			return
+		}
+		a.message("Relay autostart " + args[1])
+		return
+	}
 	if len(args) != 1 {
 		sub = "help"
 	}
@@ -234,6 +249,16 @@ func (a *app) relayCommand(args []string) {
 			return
 		}
 		a.message(strings.Join(names, " · "))
+	case "logins":
+		var rows []string
+		for _, l := range r.server.Logins() {
+			rows = append(rows, l.At.Format("15:04:05")+" "+clean(l.Source)+" "+l.Result)
+		}
+		if len(rows) == 0 {
+			a.message("No relay sign-ins since the listener started")
+			return
+		}
+		a.systemLines(rows)
 	case "clients":
 		clients := r.server.Clients()
 		if len(clients) == 0 {
@@ -256,6 +281,7 @@ func (a *app) relayCommand(args []string) {
 		}
 		a.message("Relay " + mode + " · " + r.config.Address + " · " + status + relayOptions(r.config))
 	case "stop":
+		a.relayAutoDone = true
 		a.stopRelay()
 		a.message("Relay stopped")
 	case "status":
@@ -307,7 +333,26 @@ func (a *app) relayCommand(args []string) {
 				cfg.Verify = v.Matches
 				a.nativeView = a.newWebView()
 				a.nativeView.otr = cfg.OTR
+				// Private chats are outside a channel filter, so a filtered
+				// listener shares only the ones a guest opens.
+				a.nativeView.chats = cfg.Queries && len(cfg.Channels) == 0
 				a.nativeView.publish()
+				var told map[string]time.Time
+				cfg.OnLogin = func(l relayapi.Login) {
+					// Guests sign in again on every reconnect, so say it once
+					// per address and result, then every ten minutes.
+					a.scriptPost(func() {
+						if told == nil {
+							told = make(map[string]time.Time)
+						}
+						key := l.Source + " " + l.Result
+						if l.At.Sub(told[key]) < 10*time.Minute {
+							return
+						}
+						told[key] = l.At
+						a.systemLines([]string{"Relay " + l.Result + ": " + clean(l.Source) + " · /relay logins"})
+					})
+				}
 				server, err := relayapi.Start(cfg, a.nativeView)
 				if err != nil {
 					a.stopRelay()
@@ -319,8 +364,33 @@ func (a *app) relayCommand(args []string) {
 			})
 		}()
 	default:
-		a.message("/relay add api PORT [IP] [-allow-plain] | add tls.api PORT CERT KEY [IP] (options -network=ID -server=NAME -channel=#NAME -read-only -chat-only -commands -moderate -queries -sync-reads -otr) | networks | password | start | restart | stop | list | status | clients | disconnect ID")
+		a.message("/relay add api PORT [IP] [-allow-plain] | add tls.api PORT CERT KEY [IP] (options -network=ID -server=NAME -channel=#NAME -read-only -chat-only -commands -moderate -queries -sync-reads -otr -trust-proxy) | networks | password | start | restart | stop | list | status | clients | logins | autostart on|off | disconnect ID")
 	}
+}
+
+// autostartRelay starts the saved listener once per run. A manual stop wins.
+func (a *app) autostartRelay() {
+	if !a.persist || a.relayAutoDone || a.vault != nil && !a.vault.Unlocked() {
+		return
+	}
+	a.relayAutoDone = true
+	if cfg, err := core.LoadConfig(); err == nil || core.MissingProfiles(err) {
+		if cfg.RelayAutostart && len(cfg.RelayListener) != 0 && !a.native.server.Running() {
+			a.relayCommand([]string{"start"})
+		}
+	}
+}
+
+// systemLines puts notices in the status bar and keeps them in the current
+// network's Server buffer.
+func (a *app) systemLines(lines []string) {
+	if n := a.selected.n; n != nil && n.state != nil && !isVirtual(a.selected) {
+		for _, line := range lines {
+			n.state.Buffer("Server").Append(line)
+		}
+		a.render()
+	}
+	a.message(strings.Join(lines, " · "))
 }
 
 func (a *app) relayPassword() {

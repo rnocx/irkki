@@ -1,14 +1,17 @@
 package relayapi
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 	"unicode"
 
 	"github.com/rnocx/irkki/internal/relay"
+	"github.com/rnocx/irkki/internal/webbridge"
 )
 
 // A legacy host may ignore unknown JSON fields. Never send a peer or action
@@ -36,12 +39,18 @@ func (c *Client) writable(id relay.ID) (Message, error) {
 }
 
 func (c *Client) Input(id relay.ID, text string) error {
+	_, err := c.InputReplies(id, text)
+	return err
+}
+
+// InputReplies is Input that also returns the server's answers to a command.
+func (c *Client) InputReplies(id relay.ID, text string) ([]string, error) {
 	m, err := c.writable(id)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if strings.TrimSpace(text) == "" || len(text) > 4608 || strings.ContainsFunc(text, unicode.IsControl) || strings.ContainsAny(text, "\u2028\u2029") {
-		return errors.New("enter one line of relay input")
+		return nil, errors.New("enter one line of relay input")
 	}
 	m.Text = text
 	if strings.HasPrefix(text, "/") {
@@ -50,41 +59,48 @@ func (c *Client) Input(id relay.ID, text string) error {
 		if !c.Supports(command) {
 			// A channel filter withholds the network-wide commands.
 			if (command == "nick" || command == "away" || command == "whois") && c.Supports("join") {
-				return fmt.Errorf("relay does not allow /%s with a channel filter", command)
+				return nil, fmt.Errorf("relay does not allow /%s with a channel filter", command)
 			}
 			if flag := hostFlag(command); flag != "" {
-				return fmt.Errorf("relay does not allow /%s · the host needs %s", command, flag)
+				return nil, fmt.Errorf("relay does not allow /%s · the host needs %s", command, flag)
 			}
-			return fmt.Errorf("/%s is not available over the relay", command)
+			return nil, fmt.Errorf("/%s is not available over the relay", command)
 		}
 		switch command {
 		case "me":
 			m.Text, m.Action = args, true
 		case "msg":
 			m.Peer, m.Text, _ = strings.Cut(args, " ")
+			// Services aren't channel members, so they have their own route.
+			if strings.HasSuffix(strings.ToLower(m.Peer), "serv") && c.Supports("service") && strings.TrimSpace(m.Text) != "" {
+				return c.submitReplies("service", operation{Network: m.Network, Buffer: m.Buffer, Target: m.Target, Name: m.Peer, Args: strings.TrimSpace(m.Text)})
+			}
 			if m.Peer == "" {
-				return errors.New("use /msg NICK TEXT")
+				return nil, errors.New("use /msg NICK TEXT")
 			}
 		case "part", "join", "query", "topic", "nick", "op", "deop", "voice", "devoice", "kick",
 			"away", "invite", "mode", "notice", "ban", "unban", "ctcp", "otr":
 			op, err := parseOperation(command, args)
 			if err != nil {
-				return err
+				return nil, err
 			}
 			// A host without "args" would reject the unknown field.
 			if (command == "join" && op.Args != "" || command == "kick" && op.Args != "" || command == "part" && op.Args+op.Name != "") && !c.Supports("args") {
-				return fmt.Errorf("update the relay host to pass more to /%s", command)
+				return nil, fmt.Errorf("update the relay host to pass more to /%s", command)
 			}
 			op.Network, op.Buffer, op.Target = m.Network, m.Buffer, m.Target
-			return c.submit(command, op)
+			if !webbridge.Replies(command) {
+				return nil, c.submit(command, op)
+			}
+			return c.submitReplies(command, op)
 		default:
-			return errors.New("unsupported relay command")
+			return nil, errors.New("unsupported relay command")
 		}
 	}
 	if !c.Supports("send") || len(m.Text) > 4096 || strings.TrimSpace(m.Text) == "" || strings.HasPrefix(strings.TrimSpace(m.Text), "/") {
-		return errors.New("send plain text of up to 4096 bytes")
+		return nil, errors.New("send plain text of up to 4096 bytes")
 	}
-	return c.submit("send", m)
+	return nil, c.submit("send", m)
 }
 
 func hostFlag(command string) string {
@@ -164,6 +180,29 @@ func (c *Client) Whois(id relay.ID, nick string) ([]string, error) {
 	var lines []string
 	if json.Unmarshal(data, &lines) != nil || len(lines) > 32 {
 		return nil, errors.New("invalid relay WHOIS response")
+	}
+	return lines, nil
+}
+
+func (c *Client) submitReplies(path string, m any) ([]string, error) {
+	data, err := json.Marshal(m)
+	if err != nil {
+		return nil, err
+	}
+	req, _ := http.NewRequestWithContext(c.ctx, "POST", c.base+path, bytes.NewReader(data))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(repliesHeader, repliesVersion)
+	return c.replies(req)
+}
+
+func (c *Client) replies(req *http.Request) ([]string, error) {
+	data, err := c.do(req, 200, 64<<10)
+	if err != nil || len(data) == 0 {
+		return nil, err
+	}
+	var lines []string
+	if json.Unmarshal(data, &lines) != nil || len(lines) > maxReplies {
+		return nil, errors.New("invalid relay reply")
 	}
 	return lines, nil
 }

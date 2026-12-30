@@ -165,7 +165,9 @@ func (c *Client) do(req *http.Request, status int, limit int64) ([]byte, error) 
 	if res.StatusCode == 401 {
 		return nil, &relay.AuthError{Reason: "relay authentication failed"}
 	}
-	if res.StatusCode != status {
+	// A host that predates replies answers 204.
+	older := res.StatusCode == 204 && req.Header.Get(repliesHeader) != ""
+	if res.StatusCode != status && !older {
 		switch res.StatusCode {
 		case 413:
 			if req.URL.Path == prefix+"state" {

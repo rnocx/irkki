@@ -27,6 +27,9 @@ type webLookup struct {
 	nick  string
 	lines []string
 	done  chan []string
+	// replies collects what the server says about a command instead of a WHOIS.
+	replies       bool
+	kind, channel string
 }
 
 func (v *webView) Whois(ctx context.Context, m webbridge.Action) ([]string, error) {
@@ -49,7 +52,7 @@ func (v *webView) Whois(ctx context.Context, m webbridge.Action) ([]string, erro
 
 func (v *webView) whoisLine(n *network, server, nick, line string, done bool) {
 	for q := range v.lookups {
-		if q.n != n || q.dest.generation != n.generation || q.dest.server != server || !n.state.Roster.Same(nick, q.nick) {
+		if q.replies || q.n != n || q.dest.generation != n.generation || q.dest.server != server || !n.state.Roster.Same(nick, q.nick) {
 			continue
 		}
 		if line != "" && len(q.lines) < 32 {
@@ -70,6 +73,7 @@ func (v *webView) whoisIRC(n *network, m irc.Message) {
 	if len(p) < 2 {
 		return
 	}
+	v.replyIRC(n, m)
 	line := ""
 	switch m.Command {
 	case "311":
@@ -139,4 +143,100 @@ func (v *webView) whoisRelay(n *network, server string, line relay.Line) {
 		v.whoisLine(n, server, nick, text, code == "318" || code == "401")
 		return
 	}
+}
+
+// replyWindow is how long a command's answers are collected.
+const replyWindow = 3 * time.Second
+
+// Numerics that answer mode, ban, invite and moderation commands, or refuse them.
+var replyNumerics = map[string]bool{
+	"221": true, "324": true, "341": true, "346": true, "347": true, "348": true, "349": true,
+	"367": true, "368": true, "401": true, "403": true, "404": true, "421": true, "441": true,
+	"442": true, "443": true, "461": true, "467": true, "472": true, "473": true, "474": true,
+	"475": true, "477": true, "478": true, "481": true, "482": true, "501": true, "502": true,
+}
+
+// replyIRC collects command answers, service notices and CTCP replies.
+func (v *webView) replyIRC(n *network, m irc.Message) {
+	p := m.Params
+	// Each kind of command collects only its own sort of answer.
+	kind, line := "", ""
+	switch {
+	case replyNumerics[m.Command]:
+		fields := p[1:]
+		// Mode arguments include the channel key, which guests don't see.
+		if m.Command == "324" && len(fields) > 2 {
+			fields = fields[:2]
+		}
+		line = strings.Join(fields, " ")
+	case m.Command == "NOTICE" && strings.Contains(m.Prefix, "!"):
+		switch {
+		case strings.HasPrefix(p[1], "\x01"):
+			kind = "ctcp"
+		case strings.HasSuffix(strings.ToLower(m.Nick()), "serv"):
+			kind = "service"
+		default:
+			return
+		}
+		line = m.Nick() + ": " + strings.Trim(p[1], "\x01")
+	default:
+		return
+	}
+	for q := range v.lookups {
+		if !q.replies || q.n != n || q.dest.generation != n.generation || len(q.lines) >= 100 {
+			continue
+		}
+		if kind != "" && q.kind != kind || kind == "" && (q.kind == "ctcp" || q.kind == "service") {
+			continue
+		}
+		// A numeric that names another channel answers someone else's command.
+		if kind == "" && slices.ContainsFunc(p[1:], func(s string) bool {
+			return len(s) > 1 && strings.ContainsRune("#&", rune(s[0])) && !strings.ContainsRune(s, ' ') && !n.state.Roster.Same(s, q.channel)
+		}) {
+			continue
+		}
+		q.lines = append(q.lines, clean(appearance.Plain(line)))
+	}
+}
+
+// ActReplies runs m and returns the answers that arrive shortly after it. Only
+// direct IRC reports any.
+func (v *webView) ActReplies(ctx context.Context, m webbridge.Action) ([]string, error) {
+	q := &webLookup{replies: true, kind: m.Kind}
+	a := v.app
+	a.post(func() {
+		for n, id := range v.networks {
+			if id == m.Network && webDirect(n) {
+				q.n, q.dest.generation = n, n.generation
+				for _, row := range v.previous {
+					for _, b := range row.Buffers {
+						if row.ID == id && b.ID == m.Buffer {
+							q.channel = b.Label
+						}
+					}
+				}
+				if v.lookups == nil {
+					v.lookups = make(map[*webLookup]bool)
+				}
+				v.lookups[q] = true
+			}
+		}
+	})
+	defer a.post(func() { delete(v.lookups, q) })
+	if err := v.Act(ctx, m); err != nil {
+		return nil, err
+	}
+	var lines []string
+	if q.n == nil {
+		return lines, nil
+	}
+	select {
+	case <-time.After(replyWindow):
+	case <-ctx.Done():
+		return lines, nil // the command was sent
+	case <-a.ctx.Done():
+		return nil, webbridge.ErrTarget
+	}
+	a.post(func() { lines = append(lines, q.lines...) })
+	return lines, nil
 }

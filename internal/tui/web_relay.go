@@ -26,6 +26,13 @@ func (v *webView) relayExtended(n *network, dest webBinding, m webbridge.Action,
 	var line string
 	var direct func() error
 	switch m.Kind {
+	case "service":
+		if relayed {
+			line = "/msg " + m.Name + " " + m.Args
+			break
+		}
+		// No local echo: the argument is often a password.
+		direct = func() error { return client.Privmsg(m.Name, m.Args) }
 	case "otr":
 		if relayed || inChannel || !v.otr {
 			result <- webbridge.ErrTarget

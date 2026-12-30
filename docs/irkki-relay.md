@@ -4,7 +4,7 @@
 
 Connect a second Irkki terminal to a running terminal. Only the host needs an upstream IRC, bouncer, Injected API or WeeChat connection. The guest can follow channels, send messages and run IRC commands as the host. By default, reading messages on the guest leaves the host’s unread counts alone. Each terminal keeps its own selection.
 
-**By default, the listener shares all eligible channels and allows every [guest command](#guest-commands-and-nickname-actions).** Anyone with the relay password can read recent messages, topics and nicklists, send as you, moderate where you are an operator and open private chats. Existing private conversations stay hidden. Terminal status, remote Irkki sessions, scripts and on-disk history are excluded. You can [restrict access](#restrict-access) to specific networks and channels or make the whole listener read-only. Use a separate password and share it only with someone who should have that access.
+**By default, the listener shares all eligible channels and allows every [guest command](#guest-commands-and-nickname-actions).** Anyone with the relay password can read recent messages, topics and nicklists, send as you, moderate where you are an operator, talk to services such as NickServ and read your [open private chats](#private-messages-and-read-markers), earlier lines included. Terminal status, remote Irkki sessions, scripts and on-disk history are excluded. You can [restrict access](#restrict-access) to specific networks and channels or make the whole listener read-only. Use a separate password and share it only with someone who should have that access.
 
 Manage the listener with `/relay` and guests with `/remote`. Relay aliases are separate from saved network profiles and never appear in the connection manager. The relay starts disabled. The host needs a regular build. A `noweb` build can be a guest. This is Irkki's own API, separate from the [web client](web.md) and WeeChat's API.
 
@@ -19,7 +19,7 @@ In the host terminal, enter each command separately.
 /relay status
 ~~~
 
-Enter a password of 12 to 1024 bytes in the masked form. The host saves an Argon2id verifier in the selected credential store. The listener binds to `127.0.0.1` by default. Keep the terminal running. Irkki saves the listener address, transport choice and certificate paths. On the next launch, check `/relay list` and run `/relay start`. Saving a listener never starts it automatically.
+Enter a password of 12 to 1024 bytes in the masked form. The host saves an Argon2id verifier in the selected credential store. The listener binds to `127.0.0.1` by default. Keep the terminal running. Irkki saves the listener address, transport choice and certificate paths. On the next launch, check `/relay list` and run `/relay start`. Saving a listener never starts it automatically. To have it start with Irkki, see [start the listener automatically](#start-the-listener-automatically).
 
 In a second terminal, save a connection called `home`. Enter the relay password in the form and wait for confirmation before connecting.
 
@@ -29,6 +29,10 @@ In a second terminal, save a connection called `home`. Enter the relay password 
 ~~~
 
 Choose a channel in the buffer list. Send a normal line of text. The send endpoint rejects multiline input, and slash commands go through separate routes. The guest saves the address and password together in its OS keychain or encrypted vault. Use `/vault unlock` first if needed.
+
+## Start the listener automatically
+
+Run `/relay autostart on` once you're happy with the saved listener. Irkki then starts it at launch, or after your first vault unlock if you use the encrypted vault. Irkki still has to be running, and nothing unlocks the vault for you. `/relay stop` keeps the listener down for the rest of the session. `/relay autostart off` turns this off.
 
 ## Restrict access
 
@@ -69,8 +73,13 @@ A listener saved with no command flags allows all of them, the same as `-command
 | `-commands` without a channel filter | Also `/nick newNick`, `/away [message]` and `/whois ann` for a current member. A nick or away change affects the whole network, and WHOIS may reveal other channel names. |
 | `-moderate` | `/op`, `/deop`, `/voice`, `/devoice`, `/kick nick [reason]`, `/ban mask`, `/unban mask` and `/mode [target] [modes]`. |
 | `-queries` | `/query ann` and `/msg ann hello` for a current member (see [private messages](#private-messages-and-read-markers)), plus `/notice target text` and `/ctcp nick request`, where the request is VERSION, PING or TIME. |
+| `-queries` without a channel filter | Also `/msg NickServ ...` and other services whose name ends in `serv`. |
 
-Click a nickname or run `/nickmenu` to see the actions available for the current buffer, which also depend on your operator status. WHOIS results open on the requesting guest. **Other server replies stay in the host's Server buffer**, including CTCP answers and the output of a bare `/mode`.
+Click a nickname or run `/nickmenu` to see the actions available for the current buffer, which also depend on your operator status. WHOIS results open on the requesting guest.
+
+On a direct IRC host, the guest also sees what the server says back to mode, moderation, invite, CTCP and service commands. The host collects replies for three seconds and prints them in the guest's status bar and Server buffer, so a slower answer is only on the host. A matching reply to something the host did in those seconds can be included. WeeChat and Injected hosts don't report replies.
+
+**Service commands act on your services account.** Anyone with the relay password can identify, change settings or change the account password. ChanServ commands work too, so leaving out `-moderate` doesn't stop a guest from moderating through it. Irkki doesn't echo the command into a host buffer. Use `-chat-only` if guests shouldn't have that access.
 
 With a `-channel` filter, a channel named in a command has to be on the list. `/notice` and `/ctcp` can also target a member of the current channel.
 
@@ -90,9 +99,23 @@ The host accepts only the commands listed here. `/quit`, `/vault`, `/script`, `/
 
 With `-queries`, select a writable channel on the guest and enter `/query ann`, using the exact nickname of a current member. Type plain text in the new buffer. The channel filter controls where a query can start. With queries enabled, all guests share the approved conversation, including replies, until the host closes it, the upstream connection changes or the listener stops. Opening a query in the browser alone does not publish it to the relay.
 
-Existing direct IRC conversations and service nicknames are excluded. Encrypted conversations are excluded too, unless you add [`-otr`](#otr-conversations). For WeeChat and Injected, the host can reuse an existing buffer but shares only live messages after approval. Private buffers have no history paging. Messages already delivered to guests cannot be recalled.
+You don't need to open anything. Every private chat that is open on the host appears on every guest with its last 100 lines, and new ones appear as they arrive. **That includes what was said before `/relay start`, and anything you typed to a bot.** Closing a chat on the host keeps it there until a new message reopens it, and then its retained lines are shared. Use `-chat-only` to keep every private chat off the relay. A listener with a `-channel` filter shares none of them, because private chats fall outside the filter.
+
+Chats with nicknames ending in `serv` are never shared, since your own passwords are typed there. A bot or gateway with another kind of name is an ordinary chat. Encrypted conversations are excluded too, unless you add [`-otr`](#otr-conversations). Private buffers have no history paging. Messages already delivered to guests cannot be recalled.
 
 With `-sync-reads`, reaching the bottom of a channel on the guest marks the channel read on the host. This can also update the upstream read marker according to the host’s settings. The host rejects a read if a newer message has arrived. Private reads stay local.
+
+## Alerts and typing
+
+The guest raises desktop alerts for new mentions and private messages, following its own notification settings. Lines that were there when it connected don't alert, and neither does history the host loads later.
+
+Who is typing shows in the guest's status bar. The host needs typing indicators turned on and a server that sends them, and so does the guest's own setting.
+
+## Sign-ins
+
+The host announces relay sign-ins and rejected passwords, once per address every ten minutes. `/relay logins` lists the last 100 attempts since the listener started.
+
+Three wrong passwords from one address start a delay that grows to a minute, and 30 failures a minute pause sign-ins for everyone. A reverse proxy or Tailscale Serve makes every guest look like `127.0.0.1`, so one person guessing can delay the others. If your proxy sets `X-Forwarded-For` itself and replaces whatever the client sent, add `-trust-proxy` to count and log each client separately. The listener reads that header only from a loopback connection.
 
 ## OTR conversations
 
@@ -106,7 +129,7 @@ Add `-otr` to let guests read, verify and reply in OTR conversations on direct I
 
 **This hands decrypted OTR messages to anyone with the relay password, and lets them decide which fingerprint to trust.** The encryption still ends on the host, so protect the relay link with HTTPS or a private tunnel.
 
-The conversation shows up on the guest once a session is established, including one the other person starts. Lines from before that stay on the host. To start one yourself, enter `/query ann` from a channel where ann is a member, then use these commands in the new buffer.
+The conversation is on the guest like any other private chat, including a session the other person starts and the lines that came before it. To start one yourself, enter `/query ann` from a channel where ann is a member, then use these commands in the new buffer.
 
 | Guest command | Effect |
 | --- | --- |
@@ -200,8 +223,8 @@ The API uses JSON at the root of the configured origin. Pass the session token i
 
 | Request | Purpose |
 | --- | --- |
-| `POST /api/v1/login` | HTTP Basic authentication with username `irkki` and the relay password. Returns a JSON `token` and a list of `capabilities`. Ten failed attempts in a minute temporarily block login across the listener. |
-| `GET /api/v1/state` | Returns `epoch`, `revision` and `buffers`. Each buffer includes network and group IDs, ID, send target, server, name, topic, own nick, members and up to 100 lines. Each response is limited to 8 MiB. |
+| `POST /api/v1/login` | HTTP Basic authentication with username `irkki` and the relay password. Returns a JSON `token` and a list of `capabilities`. Failed attempts are delayed as described under [sign-ins](#sign-ins). |
+| `GET /api/v1/state` | Returns `epoch`, `revision` and `buffers`. Each buffer includes network and group IDs, ID, send target, server, name, topic, own nick, members, typing text and up to 100 lines. Each response is limited to 8 MiB. |
 | `GET /api/v1/live` | Upgrade to WebSocket with the bearer header and `Origin: https://relay.irkki.invalid`. The server sends JSON revision notices, including an initial notice and idle heartbeats. Fetch state on a newer revision. |
 | `POST /api/v1/history` | Retrieve up to 100 retained lines immediately before a displayed line. See [History pages](#history-pages). |
 | `POST /api/v1/otr` | With `-otr`, send the private conversation’s identifiers with `name` set to `status`, `start` or `verify`, and the fingerprint in `args`. |
@@ -210,10 +233,10 @@ The API uses JSON at the root of the configured origin. Pass the session token i
 | `POST /api/v1/join`, `part`, `nick`, `topic` | Send the channel’s `network`, `buffer` and `target`. Include `name` for the new channel, nick or topic. See [command arguments](#command-arguments) for part. |
 | `POST /api/v1/whois` | Send the channel identifiers and member `name`. Returns a JSON array of reply lines. |
 | `POST /api/v1/op`, `deop`, `voice`, `devoice`, `kick` | Send the channel identifiers and member `name`. |
-| `POST /api/v1/away`, `invite`, `mode`, `notice`, `ban`, `unban`, `ctcp` | Send the channel identifiers with `name` and `args` as described under [command arguments](#command-arguments). |
+| `POST /api/v1/away`, `invite`, `mode`, `notice`, `ban`, `unban`, `ctcp`, `service` | Send the channel identifiers with `name` and `args` as described under [command arguments](#command-arguments). |
 | `POST /api/v1/send` | Send a JSON object with `network`, `buffer`, `target` and `text`. Use `action: true` only with the `me` capability or a `peer` nickname only with `msg`. Returns 204 on success. A zero target means read-only. A stale target or failed send returns 409. |
 
-Never send a private message as channel text to a host that lacks the `msg` capability. An older host could ignore the peer field. Permission failures return 403. A stale or inaccessible binding returns 409. A successful write returns 204.
+Never send a private message as channel text to a host that lacks the `msg` capability. An older host could ignore the peer field. With the `X-Irkki-Replies: v1` request header, `op`, `deop`, `voice`, `devoice`, `kick`, `ban`, `unban`, `mode`, `invite`, `ctcp` and `service` answer 200 with a JSON array of up to 100 reply lines, after about three seconds. Permission failures return 403. A stale or inaccessible binding returns 409. A successful write returns 204.
 
 A listener accepts up to 16 live sockets and separately handles up to 16 concurrent authenticated HTTP requests. HTTP 429 means the relevant limit or a login limit was reached. Wait before retrying. Each socket writes its own updates and skips intermediate revisions as needed. A stalled write closes that stream after five seconds for a normal frame or 30 seconds for a paged snapshot.
 
@@ -232,6 +255,7 @@ Send `args` only to a host that lists the route's capability. A join key, a part
 | `notice` | Channel or nickname | Text |
 | `ban`, `unban` | Mask | Empty |
 | `ctcp` | Nickname | `VERSION`, `PING` or `TIME` |
+| `service` | Service nickname ending in `serv` | The message |
 
 ### Incremental WebSocket updates
 
@@ -242,7 +266,7 @@ For snapshots that fit in one frame, the first incremental frame contains `revis
 - An optional top-level `replay` object maps buffer IDs to intervening lines in chronological order. Apply these lines once before displaying the new live window. Keep only the normal delta result as the base for the next update. An empty array confirms adjacent windows. When the previous channel tail disappears from a window with older history and no replay is supplied for that binding, report a possible gap.
 - The host checks up to 16 disjoint channels per update and sends at most 1,000 extra lines in total, subject to the 8 MiB frame limit. Replay never crosses a listener epoch or target change.
 - Check that `base` equals the previous revision. Reconnect for a fresh snapshot after a mismatch.
-- Install new and changed buffers from `replace`. Each entry in `lines` identifies a buffer by `id`. Discard `drop` lines from the front and append the supplied `append` array. If the edit includes `read_target`, replace the previous marker even when the new value is zero.
+- Install new and changed buffers from `replace`. Each entry in `lines` identifies a buffer by `id`. Discard `drop` lines from the front and append the supplied `append` array. If it includes `typing`, replace the buffer's typing text, which may be empty. If the edit includes `read_target`, replace the previous marker even when the new value is zero.
 - When present, `order` is the complete new list of buffer IDs. Discard missing buffers. An `empty` value of `true` clears the list.
 - A repeated revision is a heartbeat. A `disconnected` value of `true` means the host ended the session. Stop automatic retries.
 
