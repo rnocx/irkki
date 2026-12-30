@@ -184,6 +184,84 @@ func TestRelayIncomingAndReplies(t *testing.T) {
 		}
 	}
 
+	// The network's row opens a status buffer that takes commands.
+	var status string
+	waitSim(t, guest, func() bool {
+		for name := range remote.metadata {
+			if name != "Server" && remote.isRelayStatus(name) {
+				status = name
+			}
+		}
+		return status != ""
+	})
+	own := status
+	enter := func(text string) (notice string) {
+		guest.ui.QueueUpdateDraw(func() {
+			group := bufferGroup{remote, remote.metadata[status].Local["server_id"]}
+			if group.statusBuffer() != status {
+				t.Error("network row doesn't open the status buffer")
+			}
+			guest.selectBuffer(selection{remote, status})
+			guest.input.SetText(text)
+			guest.input.done(tcell.KeyEnter)
+			notice = guest.status.GetText(true)
+		})
+		return notice
+	}
+	for text, want := range map[string]string{"hello": "select a channel", "/part": "name a channel", "/topic x": "needs a channel", "/mode +m": "name a target", "/invite ann bob": "use /invite", "/msg nobody hi": "isn't in a channel"} {
+		if got := enter(text); !strings.Contains(got, want) {
+			t.Error(text, got)
+		}
+	}
+	enter("/mode #go +i")
+	for deadline, got := time.Now().Add(10*time.Second), false; !got; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("no reply in the status buffer")
+		}
+		guest.ui.QueueUpdate(func() {
+			got = slices.ContainsFunc(remote.state.Buffer(status).Entries, func(e core.Entry) bool { return strings.Contains(e.Text, "not channel operator") })
+		})
+	}
+	enter("/msg ann from the status buffer")
+	waitSim(t, a, func() bool {
+		return slices.ContainsFunc(n.state.Buffer("ann").Entries, func(e core.Entry) bool { return strings.Contains(e.Text, "from the status buffer") })
+	})
+	// The remote's own row works too while the host shares one network.
+	guest.ui.QueueUpdateDraw(func() {
+		guest.selectBuffer(selection{remote, "Server"})
+		guest.input.SetText("/query ann")
+		guest.input.done(tcell.KeyEnter)
+	})
+	waitSim(t, guest, func() bool { return remote.bufferLabel(guest.selected.name) == "ann" })
+	guest.ui.QueueUpdateDraw(func() {
+		guest.selectBuffer(selection{remote, "Server"})
+		guest.input.SetText("/mode #go +t")
+		guest.input.done(tcell.KeyEnter)
+	})
+	for deadline, got := time.Now().Add(10*time.Second), false; !got; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("no reply in the remote's own buffer")
+		}
+		guest.ui.QueueUpdate(func() {
+			got = slices.ContainsFunc(remote.state.Buffer("Server").Entries, func(e core.Entry) bool { return strings.Contains(e.Text, "not channel operator") })
+		})
+	}
+	// With several networks, the remote's row can't tell which one is meant.
+	guest.ui.QueueUpdate(func() {
+		other := remote.metadata[channel]
+		other.Name, other.ID = "other", 999
+		other.Local = map[string]string{"type": "channel", "server": "B", "server_id": "9.0", "channel": "#b"}
+		remote.state.Buffer("other")
+		remote.metadata["other"], remote.remote["other"] = other, 999
+		remote.remoteWindows[999] = remoteWindow{writable: true}
+		if _, err := remote.statusRoute("Server", "/join #x"); err == nil || !strings.Contains(err.Error(), "several networks") {
+			t.Error("ambiguous network", err)
+		}
+		if _, err := remote.statusRoute(own, "/join #x"); err != nil {
+			t.Error("network row", err)
+		}
+	})
+
 	// The password must not be echoed into a host buffer.
 	a.ui.QueueUpdate(func() {
 		for _, b := range n.state.Buffers {
@@ -264,7 +342,13 @@ func TestRelayAutostart(t *testing.T) {
 		if a.native.starting || a.native.server.Running() {
 			t.Error("autostart undid a manual stop")
 		}
+		a.relayCommand([]string{"remove"})
 	})
+	waitSim(t, a, func() bool { return !a.native.saving })
+	cfg, err := core.LoadConfig()
+	if _, stored := vault.Get(relayPasswordKey); stored == nil || err != nil && !core.MissingProfiles(err) || len(cfg.RelayListener) != 0 || cfg.RelayAutostart || a.native.config.Address != "" {
+		t.Fatal("relay not removed", cfg.RelayListener, cfg.RelayAutostart, stored, err)
+	}
 }
 
 func TestRelayIncomingGrouped(t *testing.T) {

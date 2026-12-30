@@ -87,6 +87,12 @@ Each join takes one channel. Reasons, keys, away messages and mode arguments are
 
 The host accepts only the commands listed here. `/quit`, `/vault`, `/script`, `/relay`, `/web` and raw IRC lines can't be sent to it, and `/masks` isn't available to guests. Commands such as `/help`, `/theme`, `/ignore` and `/split` run in the guest's own terminal.
 
+## Commands from a network row
+
+Click a network's name under the remote to open its status buffer. You can run `/join`, `/nick`, `/away`, `/msg`, `/notice`, `/ctcp`, `/query` and `/whois` there, plus `/part`, `/mode` and `/invite` when you name the channel. The remote's own row works the same way when the host shares one network. Server replies appear in the buffer you typed in.
+
+Each command travels through one of the network's shared channels, so the host's flags and filters still apply. `/msg`, `/query` and `/whois` need the person to be in one of those channels, except for services. A host that shares nothing on a network gives it no row, so there's nothing to type into until it shares a channel.
+
 ## Private messages and read markers
 
 `-queries` is on [by default](#guest-commands-and-nickname-actions). `-sync-reads` is off until you add it to the host’s `/relay add api` or `/relay add tls.api` command. Both apply to **every authenticated guest**. To change them, stop the listener and save the complete listener command again. Check the saved options with `/relay list`.
@@ -212,6 +218,7 @@ Bind only to the host's tunnel IP. Restrict access to trusted devices in the tun
 ## Disconnect and change access
 
 - `/remote disconnect home` closes the guest connection. `/remote connect home` uses its saved login. `/remote remove home` disconnects and deletes that login.
+- `/relay remove` stops the listener and deletes its saved settings, autostart choice and password.
 - `/relay stop` shuts down the listener and invalidates its tokens. Guests may try to reconnect when the host returns. To revoke a saved password, change it with `/relay password` before restarting. Update the guest with `/remote add` again.
 - Use `/relay list` for the configured listener and `/relay status` for runtime status. Stop the relay before changing its listener. Use `/relay restart` to reload the password and TLS files. Locking the host vault stops the listener.
 - `/relay clients` shows active WebSocket session IDs and their peer IPs. Behind a proxy or tunnel the address may be the proxy or tunnel endpoint. `/relay disconnect ID` invalidates that session and asks the current guest to stop retrying. Someone with the password can log in again. Change the password to block future logins.

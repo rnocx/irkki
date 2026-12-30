@@ -1305,7 +1305,14 @@ func (a *app) sendRelayInput(n *network, target, text string, explicit bool) {
 	}
 	fields := strings.Fields(text)
 	id, ok := n.remote[target]
-	if !ok || id <= 0 {
+	status := n.isRelayStatus(target)
+	if status {
+		var err error
+		if id, err = n.statusRoute(target, text); err != nil {
+			a.message(err.Error())
+			return
+		}
+	} else if !ok || id <= 0 {
 		a.message("Choose a relay buffer first")
 		return
 	}
@@ -1328,6 +1335,12 @@ func (a *app) sendRelayInput(n *network, target, text string, explicit bool) {
 		}
 		a.reopenRelayChannels(n, target, fields[1])
 	}
+	// A status buffer has no network details of its own, so use those of the
+	// buffer that carries the command.
+	carrier := target
+	if status {
+		carrier = n.ids[id]
+	}
 	client, gen := n.relay, n.generation
 	destination := selection{n, target}
 	chat := !strings.HasPrefix(text, "/") || strings.EqualFold(fields[0], "/me")
@@ -1346,7 +1359,11 @@ func (a *app) sendRelayInput(n *network, target, text string, explicit bool) {
 			if len(replies) > 0 && gen == n.generation {
 				for i, line := range replies {
 					replies[i] = clean(line)
-					n.state.Buffer("Server").Append("[reply] " + replies[i])
+					where := "Server"
+					if status {
+						where = target
+					}
+					n.state.Buffer(where).Append("[reply] " + replies[i])
 				}
 				a.message(strings.Join(replies, " · "))
 				a.render()
@@ -1356,10 +1373,10 @@ func (a *app) sendRelayInput(n *network, target, text string, explicit bool) {
 			}
 			if err != nil {
 				a.message(err.Error())
-			} else if n.profile.Backend == "irkki" && len(fields) >= 2 && strings.EqualFold(fields[0], "/join") && n.remote[target] == id {
-				a.reopenRelayChannels(n, target, fields[1])
-			} else if n.profile.Backend == "irkki" && len(fields) >= 2 && (strings.EqualFold(fields[0], "/query") || strings.EqualFold(fields[0], "/msg") && !strings.HasSuffix(strings.ToLower(fields[1]), "serv")) && a.selected == destination && n.remote[target] == id {
-				a.showRelayQuery(n, serverOf(n.metadata[target]), fields[1])
+			} else if n.profile.Backend == "irkki" && len(fields) >= 2 && strings.EqualFold(fields[0], "/join") && (status || n.remote[target] == id) {
+				a.reopenRelayChannels(n, carrier, fields[1])
+			} else if n.profile.Backend == "irkki" && len(fields) >= 2 && (strings.EqualFold(fields[0], "/query") || strings.EqualFold(fields[0], "/msg") && !strings.HasSuffix(strings.ToLower(fields[1]), "serv")) && a.selected == destination && (status || n.remote[target] == id) {
+				a.showRelayQuery(n, serverOf(n.metadata[carrier]), fields[1])
 			} else if chat {
 				a.sentTo(destination, gen)
 			}

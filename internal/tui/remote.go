@@ -309,6 +309,20 @@ func (a *app) irkkiState(n *network, data []byte) {
 		present[bufferName(b)] = true
 		seen[b.Binding()] = true
 	}
+	// One status buffer per network on the host, so its row can be opened.
+	statuses := make(map[string]relay.Buffer)
+	for _, b := range state.Buffers {
+		name := fmt.Sprintf("irkki.%s.%d.%d.status", state.Epoch, b.Network, b.Group)
+		statuses[name] = relay.Buffer{Name: name, ShortName: clean(b.Server), LastRead: -1, Local: map[string]string{
+			"type": "server", "server": clean(b.Server), "server_id": fmt.Sprintf("%d.%d", b.Network, b.Group), "channel": clean(b.Server), "nick": clean(b.Nick),
+		}}
+		present[name] = true
+	}
+	for name, meta := range n.metadata {
+		if meta.Local["type"] == "server" && !present[name] {
+			delete(n.metadata, name)
+		}
+	}
 	for id, name := range n.ids {
 		if !seen[id] {
 			n.state.Roster.ForgetRelayChannel(name)
@@ -413,6 +427,10 @@ func (a *app) irkkiState(n *network, data []byte) {
 		windows[b.Binding()] = window
 	}
 	n.remoteWindows = windows
+	for name, meta := range statuses {
+		n.state.Buffer(name)
+		n.rememberMetadata(meta)
+	}
 	n.remoteAlerts = true
 	a.refreshTyping()
 	a.chatCache = nil
@@ -504,7 +522,7 @@ func (a *app) remoteWhois(s selection, id relay.ID, nick string) {
 	go func() {
 		lines, err := client.Whois(id, nick)
 		a.post(func() {
-			if gen != n.generation || a.selected != s || n.remote[s.name] != id {
+			if gen != n.generation || a.selected != s || !n.isRelayStatus(s.name) && n.remote[s.name] != id {
 				return
 			}
 			if err != nil {

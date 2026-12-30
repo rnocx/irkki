@@ -3,6 +3,7 @@
 package tui
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/rivo/tview"
 	"github.com/rnocx/irkki/internal/core"
+	"github.com/rnocx/irkki/internal/credentials"
 	"github.com/rnocx/irkki/internal/relayapi"
 	"github.com/rnocx/irkki/internal/web"
 )
@@ -221,6 +223,10 @@ func (a *app) relayCommand(args []string) {
 	if len(args) != 1 {
 		sub = "help"
 	}
+	if sub == "remove" {
+		a.removeRelay()
+		return
+	}
 	if (sub == "list" || sub == "start" || sub == "restart") && r.config.Address == "" {
 		settings, err := core.LoadConfig()
 		if err != nil && !core.MissingProfiles(err) {
@@ -364,8 +370,40 @@ func (a *app) relayCommand(args []string) {
 			})
 		}()
 	default:
-		a.message("/relay add api PORT [IP] [-allow-plain] | add tls.api PORT CERT KEY [IP] (options -network=ID -server=NAME -channel=#NAME -read-only -chat-only -commands -moderate -queries -sync-reads -otr -trust-proxy) | networks | password | start | restart | stop | list | status | clients | logins | autostart on|off | disconnect ID")
+		a.message("/relay add api PORT [IP] [-allow-plain] | add tls.api PORT CERT KEY [IP] (options -network=ID -server=NAME -channel=#NAME -read-only -chat-only -commands -moderate -queries -sync-reads -otr -trust-proxy) | networks | password | start | restart | stop | list | status | clients | logins | autostart on|off | disconnect ID | remove")
 	}
+}
+
+// removeRelay stops the listener and forgets its settings and password.
+func (a *app) removeRelay() {
+	r := &a.native
+	if r.starting || r.saving {
+		a.message("Relay operation in progress")
+		return
+	}
+	a.stopRelay()
+	if err := core.UpdateConfig(func(c *core.Config) error { c.RelayListener, c.RelayAutostart = nil, false; return nil }); err != nil {
+		a.message("Cannot remove relay listener")
+		return
+	}
+	r.config = relayapi.Config{}
+	store := a.keychain
+	if store == nil || a.vault != nil && !a.vault.Unlocked() {
+		a.message("Relay removed · its password stays saved until you /vault unlock and run /relay remove again")
+		return
+	}
+	r.saving = true
+	go func() {
+		err := store.Delete(relayPasswordKey)
+		a.post(func() {
+			r.saving = false
+			if err != nil && !errors.Is(err, credentials.ErrNotFound) {
+				a.message("Relay removed, but its saved password could not be deleted")
+				return
+			}
+			a.message("Relay removed")
+		})
+	}()
 }
 
 // autostartRelay starts the saved listener once per run. A manual stop wins.

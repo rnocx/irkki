@@ -12,6 +12,7 @@
 
 - Added the [Irkki Relay API](docs/irkki-relay.md), a preview that connects a second terminal to a running one. Set it up with `/relay` on the host and `/remote` on the other machine.
 - Relay guests can use channel, moderation and private message commands. All three are on unless you narrow them, with `-chat-only` for plain messages.
+- On a relay guest, click a network's name to run commands such as `/join` and `/msg` there. `/relay remove` deletes a saved listener.
 - A relay guest gets your open private chats with their recent lines, plus desktop alerts, typing indicators and the server's replies to its commands, and can message services such as NickServ.
 - The relay host announces sign-ins and lists them with `/relay logins`. `/relay autostart on` starts the saved listener with Irkki, and `-trust-proxy` counts guests behind a reverse proxy separately.
 - Add `-otr` to a relay listener to read, verify and reply in direct IRC OTR conversations from a guest.
