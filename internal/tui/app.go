@@ -156,12 +156,12 @@ type app struct {
 	networks                       []*network
 	mentions                       *network
 	scriptsNet                     *network
+	help                           helpBuffer
 	windowsNet                     *network // hidden home of script windows
 	scriptsCursor                  string
 	scriptCode                     *scripthost.Code // the code on screen in the Scripts buffer, when one is being read
 	scriptCodeTop, scriptCodeLeft  int
 	selected                       selection
-	help                           helpBuffer
 	bufferLayouts                  []core.BufferLayout
 	splitSelection                 selection
 	splitActive                    bool
@@ -218,13 +218,13 @@ func newApp() *app {
 	}
 	a.mentions = &network{profile: core.Profile{ID: globalMentionsID, Name: "Mentions"}, state: core.NewState("")}
 	a.scriptsNet = &network{profile: core.Profile{ID: globalScriptsID, Name: scriptsName}, state: core.NewState("")}
+	a.help.net = &network{profile: core.Profile{ID: globalHelpID, Name: helpName}, state: core.NewState("")}
 	a.windowsNet = &network{profile: core.Profile{ID: globalWindowsID, Name: "Windows"}, state: core.NewState(""), views: map[string]*bufferView{}}
 	if os.Getenv("IRKKI_DEBUG") == "1" {
 		core.DebugEnable()
 	}
 	a.tree = tview.NewTreeView()
 	a.tree.SetBorder(true).SetTitle(" Networks ")
-	a.help.net = &network{profile: core.Profile{ID: globalHelpID, Name: helpName}, state: core.NewState("")}
 	a.chat = tview.NewTextView().SetScrollable(true).SetWrap(true).SetDynamicColors(true)
 	a.chat.SetBorder(true).SetTitle(" Irkki ")
 	a.splitChat = tview.NewTextView().SetScrollable(true).SetWrap(true).SetDynamicColors(true)
@@ -691,6 +691,10 @@ func (a *app) render() {
 		a.networkBuffers(n, node, expanded)
 		root.AddChild(node)
 	}
+	if a.help.open {
+		// Last, so opening it leaves the other buffer numbers alone.
+		root.AddChild(a.styleNode(tview.NewTreeNode(helpName).SetReference(a.helpSelection())))
+	}
 	if a.classic() {
 		flattenTree(root)
 	}
@@ -701,10 +705,6 @@ func (a *app) render() {
 		root.Walk(func(node, parent *tview.TreeNode) bool {
 			if node.GetReference() == ref {
 				current = node
-	if a.help.open {
-		// Last, so opening it leaves the other buffer numbers alone.
-		root.AddChild(a.styleNode(tview.NewTreeNode(helpName).SetReference(a.helpSelection())))
-	}
 			}
 			return true
 		})
@@ -734,6 +734,10 @@ func (a *app) render() {
 		a.renderWindow()
 		return
 	}
+	if isHelp(a.selected) {
+		a.renderHelp()
+		return
+	}
 	if a.selected.n == nil {
 		return
 	}
@@ -742,10 +746,6 @@ func (a *app) render() {
 	if n.profile.Backend == "weechat" && n.profile.WeeChat.StructuredFSet && isFSetBuffer(a.selected.name) {
 		a.ensureFSet(n, a.selected.name)
 		a.renderFSet(n, b)
-		return
-	}
-	if isHelp(a.selected) {
-		a.renderHelp()
 		return
 	}
 	v := a.view(a.selected)
@@ -850,6 +850,7 @@ func (a *app) render() {
 			text.WriteString("[" + rank.String() + "]" + tview.Escape(cmp.Or(symbol, " ")) + gap + "[" + nickColor.String() + "]" + tview.Escape(clean(m.Nick)) + "[-]\n")
 		}
 	}
+	a.nicks.SetTitle(" Users ")
 	a.nicks.SetText(text.String())
 }
 func (a *app) modal(title string, form *tview.Form) {
@@ -860,7 +861,6 @@ func (a *app) modal(title string, form *tview.Form) {
 	box := tview.NewFlex().AddItem(nil, 0, 1, false).AddItem(form, 64, 0, true).AddItem(nil, 0, 1, false)
 	height := 6
 	for i := 0; i < form.GetFormItemCount(); i++ {
-	a.nicks.SetTitle(" Users ")
 		height += max(1, form.GetFormItem(i).GetFieldHeight()) + 1
 	}
 	height = min(30, height)
