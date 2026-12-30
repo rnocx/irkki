@@ -78,6 +78,8 @@ type bufView struct {
 	held        bool // an unsent draft waiting for review
 	visible     []int
 	fits        bool
+	nearEnd     bool // the last frame showed the bottom, give or take a line
+	received    int  // lines ever held by the buffer when it was last drawn
 	visFor      visKey
 	dropped     int    // core.Buffer.Dropped when visible was last built
 	nickCols    int    // nickColumn of the entries when visible was built

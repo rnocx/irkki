@@ -155,3 +155,43 @@ func TestStudioApprovalBeforeWrite(t *testing.T) {
 		t.Fatal("editor focus lost")
 	}
 }
+
+func TestStudioTabsFromTheKeyboard(t *testing.T) {
+	a, _ := scriptFixture(t, map[string]string{"demo.lua": "-- original"})
+	a.setClassic(true)
+	a.scriptCommand("/script")
+	press := func(k tcell.Key) bool {
+		return a.ui.GetInputCapture()(tcell.NewEventKey(k, 0, 0)) == nil
+	}
+	walk := func(k tcell.Key, tabs ...string) {
+		t.Helper()
+		for _, want := range tabs {
+			if !press(k) || a.studio.tab != want {
+				t.Fatalf("on %s, want %s", a.studio.tab, want)
+			}
+			if grid := classicScreen(a, 120); !strings.Contains(grid, "["+want+"]") {
+				t.Fatal(grid)
+			}
+		}
+	}
+	walk(tcell.KeyTab, "Browse", "Editor", "Events", "Settings", "Local")
+	walk(tcell.KeyBacktab, "Settings", "Events", "Editor", "Browse", "Local")
+
+	// With a script open the editor has the keyboard and Tab indents.
+	a.scriptCommand("/script edit demo")
+	drainScriptJobs(a)
+	if press(tcell.KeyTab) || a.studio.tab != "Editor" {
+		t.Fatal("Tab should reach the editor")
+	}
+	walk(tcell.KeyBacktab, "Browse")
+	walk(tcell.KeyTab, "Editor")
+	press(tcell.KeyCtrlSpace)
+	walk(tcell.KeyTab, "Events")
+
+	// Nick completion keeps Tab while there is a draft.
+	a.input.SetText("ali")
+	press(tcell.KeyTab)
+	if a.studio.tab != "Events" {
+		t.Fatal("Tab switched tabs with a draft in the composer")
+	}
+}

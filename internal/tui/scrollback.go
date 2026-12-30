@@ -55,6 +55,51 @@ func (a *app) live() {
 	a.render()
 }
 
+// followAtEnd resumes live chat if a view scrolled to row shows the last line,
+// and reports whether it does. Every way of scrolling checks it, so reaching the
+// bottom works like Back to live.
+func (a *app) followAtEnd(row int) bool {
+	if a.selected.n == nil {
+		return false
+	}
+	_, _, w, h := a.chat.GetInnerRect()
+	if w <= 0 || h <= 0 {
+		return false
+	}
+	// The text view counts lines as if they never wrapped unless its size is
+	// set, and would then draw them that way too.
+	a.chat.SetSize(0, w)
+	lines := a.chat.GetWrappedLineCount()
+	a.chat.SetSize(0, 0)
+	if max(0, row)+h < lines {
+		return false
+	}
+	v := a.view(a.selected)
+	if !v.Hold {
+		return true
+	}
+	v.Hold = false
+	a.chrome.cursor = ""
+	// Selecting a message in Classic moves the focus to the chat. Hand it back
+	// so typing goes to the message box again.
+	if a.classic() && a.ui.GetFocus() == a.chat {
+		a.ui.SetFocus(a.input)
+	}
+	a.chat.ScrollToEnd()
+	a.render()
+	return true
+}
+
+// selectNext moves the selection down a message. Past the last one it returns
+// to live chat.
+func (a *app) selectNext(i int) {
+	if i+1 >= len(a.chatCache.rows) {
+		a.live()
+		return
+	}
+	a.selectRow(i + 1)
+}
+
 func (a *app) clickRow(x, y int) bool {
 	c := a.transcript()
 	if c == nil {
@@ -172,11 +217,11 @@ func (a *app) classicKey(e *tcell.EventKey) bool {
 	case tcell.KeyUp:
 		a.selectRow(i - 1)
 	case tcell.KeyDown:
-		a.selectRow(i + 1)
+		a.selectNext(i)
 	case tcell.KeyRune:
 		switch e.Rune() {
 		case 'j':
-			a.selectRow(i + 1)
+			a.selectNext(i)
 		case 'k':
 			a.selectRow(i - 1)
 		case 'g':
@@ -231,7 +276,7 @@ func (a *app) scrollActions(i int) string {
 		label string
 		run   func()
 	}{
-		{"↑", func() { a.selectRow(i - 1) }}, {"↓", func() { a.selectRow(i + 1) }}, {save, func() { a.toggleSaved(i) }}, {"Quote", a.quote}, {"Live", a.live},
+		{"↑", func() { a.selectRow(i - 1) }}, {"↓", func() { a.selectNext(i) }}, {save, func() { a.toggleSaved(i) }}, {"Quote", a.quote}, {"Live", a.live},
 	} {
 		text += " "
 		a.addHit(cellWidth(text), item.label, item.run)

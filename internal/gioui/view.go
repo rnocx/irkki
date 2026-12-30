@@ -633,6 +633,7 @@ func (a *App) layoutTranscript(gtx layout.Context) layout.Dimensions {
 	}
 	cols := v.nickCols + a.nickExtra()
 	hooks := a.rowHooks(v, b, idx)
+	v.followNew(b)
 	a.applyJump(v, b, idx)
 	return inset(18, 6, 12, 6, func(gtx layout.Context) layout.Dimensions {
 		// A transcript that fits is drawn from the top; once it overflows the
@@ -657,6 +658,7 @@ func (a *App) layoutTranscript(gtx layout.Context) layout.Dimensions {
 				gtx.Execute(op.InvalidateCmd{})
 			}
 			v.fits = fits
+			v.nearEnd = nearEnd(p, len(idx), gtx.Dp(followSlack))
 		}()
 		return material.List(a.th, &v.list).Layout(gtx, len(idx), func(gtx layout.Context, i int) layout.Dimensions {
 			e := b.Entries[idx[i]]
@@ -693,6 +695,31 @@ func (a *App) layoutTranscript(gtx layout.Context) layout.Dimensions {
 			return dims
 		})
 	})(gtx)
+}
+
+// followSlack is how far above the bottom a transcript still follows new lines,
+// a little more than one row.
+const followSlack = unit.Dp(32)
+
+// nearEnd reports whether at most slack pixels of a list are below the view.
+// Rows that were not drawn count with the average height.
+func nearEnd(p layout.Position, rows, slack int) bool {
+	if rows == 0 || !p.BeforeEnd {
+		return true
+	}
+	return (rows-p.First-p.Count)*p.Length/rows-p.OffsetLast <= slack
+}
+
+// followNew scrolls to the end when a line arrives and the view was all but
+// there. Gio only follows from the exact last pixel, which a trackpad nudge or
+// a scrollbar drag easily misses. Waiting for a new line leaves slow scrolling
+// away from the bottom alone.
+func (v *bufView) followNew(b *core.Buffer) {
+	received := b.Dropped + len(b.Entries)
+	if received > v.received && v.nearEnd {
+		v.list.Position.BeforeEnd = false
+	}
+	v.received = received
 }
 
 func (a *App) layoutMentions(gtx layout.Context) layout.Dimensions {

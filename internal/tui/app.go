@@ -399,6 +399,9 @@ func newApp() *app {
 				a.view(a.selected).Hold = true
 				a.chat.InputHandler()(e, func(tview.Primitive) {})
 				row, col := a.chat.GetScrollOffset()
+				if a.followAtEnd(row) {
+					return nil
+				}
 				a.view(a.selected).Row = row
 				a.view(a.selected).Column = col
 				a.updateScrollIndicator()

@@ -18,7 +18,7 @@
 | `Ctrl+Y`, `/mentions` | Next buffer with a mention or private message. On desktop `/mentions` and `Ctrl+Shift+M` open the Mentions view |
 | `Ctrl+W`, `/close` | Close the buffer. On a Server buffer this closes the network |
 | `Shift+Tab` | Focus the buffer tree |
-| `Page Up/Down` | Scroll the chat. New messages won't drag you back down |
+| `Page Up/Down` | Scroll the chat. New messages won't drag you back down, and scrolling to the bottom follows them again |
 | `Ctrl+End` | Follow live messages again |
 | `Ctrl+B` or `Alt+B`, `Ctrl+U` | Toggle the buffer list and the nicklist |
 | `F2`, `Ctrl+,` (`Cmd+,` on macOS) | Open Settings on desktop |
@@ -77,7 +77,7 @@ Use **Channels** to switch between all conversations, only selected channels or 
 
 [![Find in the Classic layout, listing the two #irkki lines that contain "lunch"](screenshots/tui-find.png)](screenshots/tui-find.png)
 
-**Read and quote.** Click a message or press Page Up to pause at a message. Use ↑ and ↓ or `k` and `j` to move, `g` to reach the oldest loaded line and `/` to find text. Press `q` or click **Quote** to put the message before your draft. Review it before pressing Enter. Press `G`, Escape or Ctrl+End to follow live chat again. The scrollback controls share the status bar and disappear when you return live. Drag to select text for copying as usual.
+**Read and quote.** Click a message or press Page Up to pause at a message. Use ↑ and ↓ or `k` and `j` to move, `g` to reach the oldest loaded line and `/` to find text. Press `q` or click **Quote** to put the message before your draft. Review it before pressing Enter. Press `G`, Escape or Ctrl+End to follow live chat again. Scrolling to the bottom does the same, and so does moving down past the last message. The scrollback controls share the status bar and disappear when you return live. Drag to select text for copying as usual.
 
 **Catch up across networks.** This feature is off by default. Turn on **Enable Catch up** in `/settings layout`. Click **Catch up** in the status bar or run `/catchup`. **Unread** shows one row per unread buffer, with highlights first. Each row previews the first available unread line. Muted buffers appear only for highlights. **Mentions** lists loaded highlights and private messages, newest first. **Saved** lists your bookmarks. The existing `/mentions` command still jumps to the next mention.
 
@@ -164,7 +164,9 @@ restores any split you were using. Catch up is independent and remains opt-in.
 | Events | Open `/script events` or press F8 by default. Inspect a callback, open its script or clear the session log. |
 | Settings | Open `/script settings` to change script status visibility or assign a function key. |
 
-Click a tab or use Ctrl+Left and Ctrl+Right. With an empty composer, use
+With an empty composer, Tab and Shift+Tab step through the tabs. You can also
+click one, or use Ctrl+Left and Ctrl+Right if your system leaves them to the
+terminal. Tab indents in the editor, so press Shift+Tab to leave it. Use
 Up and Down to pick a row, Left and Right to choose an action and Enter to
 run it. In the editor, press Ctrl+Space to select an action with Left and
 Right, then press Enter. You can still type chat or commands in the composer. See the

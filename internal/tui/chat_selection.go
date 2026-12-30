@@ -279,6 +279,15 @@ func (a *app) chatMouse(e *tcell.EventMouse, action tview.MouseAction) (*tcell.E
 	case tview.MouseScrollUp, tview.MouseScrollDown:
 		a.clearChatSelection()
 		if inside && a.selected.n != nil {
+			row, _ := a.chat.GetScrollOffset()
+			if action == tview.MouseScrollUp {
+				row--
+			} else {
+				row++
+			}
+			if a.followAtEnd(row) {
+				return nil, action
+			}
 			a.chrome.cursor = ""
 			a.view(a.selected).Hold = true
 			a.updateScrollIndicator()

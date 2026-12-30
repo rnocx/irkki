@@ -105,6 +105,13 @@ func (a *app) drawStudio(screen tcell.Screen, x, y, w, h int) {
 			a.selectStudioTab(tab)
 		}) + 1
 	}
+	hint := "Tab/Shift+Tab"
+	if d.tab == "Editor" && d.preview == nil && d.editor != nil {
+		hint = "Shift+Tab"
+	}
+	if at := w - 8 - len(hint); at > col {
+		paint(at, 0, hint, a.dimColor(), nil)
+	}
 	if w >= 6 {
 		paint(w-6, 0, map[bool]string{true: "−", false: "+"}[d.big], accent, func() { d.big = !d.big; a.relayout() })
 		paint(w-3, 0, "×", accent, a.hideStudio)
@@ -211,6 +218,33 @@ func (d *scriptStudio) move(delta int) {
 	d.action = 0
 }
 
+// studioTabKey switches tabs with Tab and Shift+Tab. macOS takes Ctrl+Left and
+// Ctrl+Right for its desktops, so those can't be the only keys.
+func (a *app) studioTabKey(key tcell.Key) bool {
+	switch key {
+	case tcell.KeyTab:
+		a.stepStudioTab(1)
+	case tcell.KeyBacktab:
+		a.stepStudioTab(-1)
+	default:
+		return false
+	}
+	return true
+}
+
+// stepStudioTab moves delta tabs along. It shows the Editor as it was left:
+// opening the picked script can fail, and that would block the way past it.
+func (a *app) stepStudioTab(delta int) {
+	tabs := a.studioTabs()
+	i := max(0, slices.Index(tabs, a.studio.tab))
+	tab := tabs[(i+delta+len(tabs))%len(tabs)]
+	if tab == "Browse" {
+		a.selectStudioTab(tab)
+		return
+	}
+	a.showStudio(tab)
+}
+
 func (a *app) studioKey(e *tcell.EventKey) bool {
 	d := &a.studio
 	key := e.Key()
@@ -235,21 +269,22 @@ func (a *app) studioKey(e *tcell.EventKey) bool {
 		return true
 	}
 	if e.Modifiers()&tcell.ModCtrl != 0 && (key == tcell.KeyLeft || key == tcell.KeyRight) {
-		studioTabs := a.studioTabs()
-		i := slices.Index(studioTabs, d.tab)
 		if key == tcell.KeyRight {
-			i++
+			a.stepStudioTab(1)
 		} else {
-			i += len(studioTabs) - 1
+			a.stepStudioTab(-1)
 		}
-		a.selectStudioTab(studioTabs[i%len(studioTabs)])
 		return true
 	}
 	if d.tab == "Editor" {
 		if d.preview != nil && a.ui.GetFocus() == d.preview {
-			return false
+			return a.studioTabKey(key)
 		}
 		if d.editor != nil && a.ui.GetFocus() == d.editor {
+			// Tab indents here unless an action is being chosen.
+			if (key == tcell.KeyBacktab || d.chooseAction) && a.studioTabKey(key) {
+				return true
+			}
 			if key == tcell.KeyCtrlSpace {
 				d.chooseAction = !d.chooseAction
 				d.action = 0
@@ -284,6 +319,9 @@ func (a *app) studioKey(e *tcell.EventKey) bool {
 	}
 	if a.input.GetText() != "" || a.ui.GetFocus() == a.tree {
 		return false
+	}
+	if a.studioTabKey(key) {
+		return true
 	}
 	switch key {
 	case tcell.KeyUp:
