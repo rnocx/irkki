@@ -86,7 +86,7 @@ var allCommands = []Spec{
 	{Name: "/split", Usage: "[horizontal|vertical] [buffer]", Summary: "show another buffer in a resizable split", Where: TUI, Args: args(0, 2)},
 	{Name: "/focus", Usage: "[mentions]", Summary: "focus the other split buffer or global Mentions", Where: TUI, Args: args(0, 1)},
 	{Name: "/unsplit", Summary: "close the secondary buffer pane", Where: TUI, Args: args(0, 0)},
-	{Name: "/connect", Summary: "shortcut for /settings connections (Ctrl+N)", Where: Both, Args: args(0, 0)},
+	{Name: "/connect", Usage: "[profile name]", Summary: "connect to a saved profile, or open Connections (Ctrl+N) without a name", Where: Both, Args: args(0, -1)},
 	{Name: "/disconnect", Summary: "disconnect this network", Where: Both, Args: args(0, 0)},
 	{Name: "/netstatus", Summary: "inspect latency, IRCv3 capabilities, connection events, reports and recovery controls", Where: Both, Args: args(0, 0)},
 	{Name: "/reconnect", Summary: "reconnect this network", Where: Both, Args: args(0, 0)},

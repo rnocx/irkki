@@ -10,6 +10,7 @@ import (
 	"gioui.org/layout"
 	"gioui.org/widget"
 
+	"github.com/rnocx/irkki/internal/completion"
 	"github.com/rnocx/irkki/internal/relay"
 )
 
@@ -208,6 +209,11 @@ func (a *App) tabComplete(back bool) {
 		return
 	}
 	a.remoteComp = nil
+	_, names := a.savedNetworks()
+	if a.remoteComp = completion.Profiles(text, caret, names); a.remoteComp != nil {
+		a.applyRemoteCompletion()
+		return
+	}
 	if n := a.sel.net; n != nil && n.Relay != nil && !n.Profile.WeeChat.LocalCompletion {
 		if id := n.WeeChatBufferID(a.sel.name); id > 0 && !(a.comp.active && text == a.comp.lastOut && caret == a.comp.lastPos) {
 			if a.completionBusy {

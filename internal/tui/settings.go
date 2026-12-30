@@ -110,6 +110,10 @@ func (a *app) settingsCommand(text string) bool {
 	case "/keybinds":
 		section = "keys"
 	case "/connect":
+		if len(fields) > 1 {
+			a.quickConnect(strings.Join(fields[1:], " "))
+			return true
+		}
 		section = "connections"
 	case "/width":
 		if len(fields) == 1 {

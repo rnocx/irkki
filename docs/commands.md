@@ -59,7 +59,7 @@ On [WeeChat connections](connections.md#choosing-where-a-command-runs), `/wc com
 | `/split [horizontal\|vertical] [buffer]` | show another buffer in a resizable split | Terminal |
 | `/focus [mentions]` | focus the other split buffer or global Mentions | Terminal |
 | `/unsplit` | close the secondary buffer pane | Terminal |
-| `/connect` | shortcut for /settings connections (Ctrl+N) | Both |
+| `/connect [profile name]` | connect to a saved profile, or open Connections (Ctrl+N) without a name | Both |
 | `/disconnect` | disconnect this network | Both |
 | `/netstatus` | inspect latency, IRCv3 capabilities, connection events, reports and recovery controls | Both |
 | `/reconnect` | reconnect this network | Both |

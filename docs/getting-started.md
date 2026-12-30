@@ -126,7 +126,7 @@ The rest of this guide describes the terminal client.
 
 ## Connect
 
-Press `Ctrl+N` (or type `/connect`) to open Connections.
+Press `Ctrl+N` (or type `/connect`) to open Connections. Once a profile is saved, `/connect Libera` connects to it straight away. Tab completes the name, and letter case doesn't matter.
 
 [![The Connections dialog showing the saved Libera profile](screenshots/tui-connections.png)](screenshots/tui-connections.png)
 

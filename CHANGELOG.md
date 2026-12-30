@@ -4,6 +4,7 @@
 
 ### Terminal and desktop
 
+- `/connect` takes the name of a saved profile and connects to it, as in `/connect Libera`. Tab completes the name.
 - Scrolling back down to the bottom of a chat follows new messages again. The terminal used to stay paused until you chose **Back to live**, and the desktop client did if you stopped a few pixels short.
 
 ### Desktop

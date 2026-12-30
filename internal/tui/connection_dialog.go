@@ -16,15 +16,8 @@ func (a *app) connectionDialog() {
 		a.message("Checking saved-password storage; try again shortly")
 		return
 	}
-	if a.persist {
-		a.saveSettingsNow()
-		if profiles, err := core.LoadProfiles(); err == nil {
-			a.profiles = profiles
-			a.profileBase = core.CloneProfiles(profiles)
-		} else if !core.MissingProfiles(err) {
-			a.message(err.Error())
-			return
-		}
+	if !a.reloadProfiles() {
+		return
 	}
 	var p core.Profile
 	var original core.Profile

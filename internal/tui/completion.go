@@ -19,6 +19,10 @@ func (a *app) completeDirection(back bool) {
 		return
 	}
 	a.completion = nil
+	if a.completion = completion.Profiles(text, cursor, a.profileNames()); a.completion != nil {
+		a.input.setCompletion(a.completion.Apply())
+		return
+	}
 	n := a.selected.n
 	local := func() {
 		nicks, channels := []string{}, []string{}

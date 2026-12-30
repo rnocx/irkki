@@ -30,6 +30,38 @@ func sortMentions(m []mentionLine) {
 	sort.SliceStable(m, func(i, j int) bool { return m[i].entry.At.Before(m[j].entry.At) })
 }
 
+// savedNetworks lists the networks that have a profile of their own, with the
+// names shown in Connections.
+func (a *App) savedNetworks() (nets []*network, names []string) {
+	for _, n := range a.networks() {
+		if n.Parent == nil {
+			nets, names = append(nets, n), append(names, n.edited().Name)
+		}
+	}
+	return nets, names
+}
+
+// quickConnect handles /connect name.
+func (a *App) quickConnect(name string) {
+	nets, names := a.savedNetworks()
+	found := core.FindName(names, name)
+	switch {
+	case len(names) == 0:
+		a.localNotice("No saved profiles. Use /connect to add one.")
+	case len(found) == 0:
+		a.localNotice("No saved profile named " + name + ". Saved: " + strings.Join(names, ", "))
+	case len(found) > 1:
+		a.localNotice("Several profiles are named " + name + ". Use /connect to pick one.")
+	default:
+		n := nets[found[0]]
+		if p := n.Phase(); p == session.PhaseConnected || p == session.PhaseConnecting {
+			a.selectBuffer(n, "Server")
+			return
+		}
+		a.connectSaved(n)
+	}
+}
+
 // localNotice writes a note into the current buffer (Server for Mentions).
 func (a *App) localNotice(text string) {
 	n, _ := a.currentBuffer()
@@ -255,7 +287,11 @@ func (a *App) runCommand(inv command.Invocation) {
 			a.sendChat(info, false)
 		}
 	case "/connect":
-		a.openConnect("")
+		if rest == "" {
+			a.openConnect("")
+		} else {
+			a.quickConnect(rest)
+		}
 	case "/disconnect":
 		if n != nil {
 			a.disconnect(n)
