@@ -252,7 +252,7 @@ func (a *app) jumpLabel(s selection) string {
 	if isScripts(s) {
 		return scriptsName
 	}
-	if isWindow(s) {
+	if isWindow(s) || isHelp(s) {
 		return s.name
 	}
 	return s.n.displayName() + " / " + s.n.bufferPath(s.name)

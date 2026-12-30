@@ -231,8 +231,8 @@ irkki.command("/away", {
 a string, and `ctx = {network, buffer, argv}` where `argv` is the same text split
 on whitespace.
 
-Script commands show up in a separate "Scripts" section of `/help`, in `/help
-/name` and in completion. They are not part of the static command registry, so
+Script commands show up in a separate "Scripts" section of `/help` and in
+completion, and `/help /name` opens the list at one. They are not part of the static command registry, so
 `docs/commands.md` doesn't list them. A script can't replace a built-in command,
 a built-in alias or another script's command. Registering a name that exists is
 an error and the script fails to load. Names are released when the script

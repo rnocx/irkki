@@ -111,18 +111,6 @@ func TestEveryCommandHasAHelpGroup(t *testing.T) {
 			t.Errorf("%s has no help group", s.Name)
 		}
 	}
-	text := HelpGrouped(true)
-	for _, s := range For(true) {
-		if !strings.Contains(text, s.Name) {
-			t.Errorf("grouped help omits %s", s.Name)
-		}
-	}
-	if d, ok := Detail("width"); !ok || !strings.Contains(d, "/width") {
-		t.Fatal(d)
-	}
-	if _, ok := Detail("/nope"); ok {
-		t.Fatal("unknown command described")
-	}
 }
 
 // The desktop client's /help and completion come from the registry, so the

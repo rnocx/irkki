@@ -135,6 +135,8 @@ func (a *App) dispatchKey(gtx layout.Context, ke key.Event, sc []shortcut, overl
 			a.connectEscape()
 		case a.switcher.open:
 			a.closeSwitcher()
+		case a.onHelp():
+			a.helpEscape()
 		default:
 			a.wantFocus = true // from a button back to the message box
 		}
@@ -172,6 +174,9 @@ func (a *App) dispatchKey(gtx layout.Context, ke key.Event, sc []shortcut, overl
 		if ke.Name == key.NameTab && !a.switcher.open && ke.Modifiers&^key.ModShift == 0 {
 			a.tabStop(gtx, ke.Modifiers.Contain(key.ModShift))
 		}
+		return
+	}
+	if a.onHelp() && a.helpKey(gtx, ke) {
 		return
 	}
 	switch ke.Name {
@@ -307,6 +312,10 @@ func (a *App) historyStep(dir int) {
 
 // submitInput sends the input line and clears it.
 func (a *App) submitInput() {
+	if a.onHelp() {
+		a.useHelp()
+		return
+	}
 	text := a.input.Text()
 	if strings.TrimSpace(text) == "" {
 		a.input.SetText("")

@@ -153,6 +153,10 @@ func (a *app) typingChanged() {
 	if a.typingQuiet {
 		return
 	}
+	if isHelp(a.selected) {
+		a.render() // the composer filters the list
+		return
+	}
 	if s := a.selected; s.n != nil && !isVirtual(s) && s.name != "Server" {
 		if s.n.recovery.Active {
 			a.view(s).heldDraft = plainDraft(a.input.GetText())

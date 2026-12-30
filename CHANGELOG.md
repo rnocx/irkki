@@ -4,6 +4,7 @@
 
 ### Terminal and desktop
 
+- `/help` opens in its own buffer instead of a popup or a long notice in chat. Type to filter the list, press Tab to switch section and Enter to take the selected command back to your chat. `/help join` opens it at `/join`, and commands added by scripts are listed in the desktop client too.
 - `/connect` takes the name of a saved profile and connects to it, as in `/connect Libera`. Tab completes the name.
 - Scrolling back down to the bottom of a chat follows new messages again. The terminal used to stay paused until you chose **Back to live**, and the desktop client did if you stopped a few pixels short.
 

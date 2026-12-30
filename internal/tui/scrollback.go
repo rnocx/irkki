@@ -101,6 +101,9 @@ func (a *app) selectNext(i int) {
 }
 
 func (a *app) clickRow(x, y int) bool {
+	if isHelp(a.selected) {
+		return a.helpClick(y)
+	}
 	c := a.transcript()
 	if c == nil {
 		return false

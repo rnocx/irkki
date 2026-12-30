@@ -176,7 +176,7 @@ func TestRunRejectsAnUnknownOperation(t *testing.T) {
 	}
 }
 
-func TestHelpDetailAndNamesForScriptCommands(t *testing.T) {
+func TestNamesForScriptCommands(t *testing.T) {
 	dir := t.TempDir()
 	body := `irkki.command("/away", {usage = "[why]", summary = "set an away reply"}, function() end)`
 	if err := os.WriteFile(filepath.Join(dir, "away.lua"), []byte(body), 0o600); err != nil {
@@ -184,25 +184,16 @@ func TestHelpDetailAndNamesForScriptCommands(t *testing.T) {
 	}
 	m := script.NewManager(dir, nil)
 	defer m.Close()
-	if Help(m) != "" || len(CommandNames(m)) != 0 {
-		t.Error("help or names before anything is loaded")
+	if len(CommandNames(m)) != 0 {
+		t.Error("names before anything is loaded")
 	}
 	if err := m.Load("away"); err != nil {
 		t.Fatal(err)
 	}
-	if h := Help(m); !strings.Contains(h, "/away [why]: set an away reply (away)") {
-		t.Errorf("help = %q", h)
-	}
-	if d, ok := CommandDetail(m, "away"); !ok || !strings.Contains(d, "set an away reply") {
-		t.Errorf("detail = %q %v", d, ok)
-	}
-	if _, ok := CommandDetail(m, "/nope"); ok {
-		t.Error("detail for an unknown command")
-	}
 	if n := CommandNames(m); len(n) != 1 || n[0] != "/away" {
 		t.Errorf("names = %v", n)
 	}
-	if Help(nil) != "" || CommandNames(nil) != nil {
+	if CommandNames(nil) != nil {
 		t.Error("nil manager must give nothing")
 	}
 }

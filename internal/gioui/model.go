@@ -122,7 +122,8 @@ type App struct {
 
 	sel selection
 	// prevSel is the buffer shown before the current one, for /go with no argument.
-	prevSel selection
+	prevSel  selection
+	helpPane helpPane
 	// nickSel is the member picked in the nicklist with a left click. It only
 	// marks the row; menus belong to the right click.
 	nickSel nickPick
@@ -344,7 +345,11 @@ func bufferCounts(b *core.Buffer) (unread, mentions int) { return b.Unread, b.Hi
 // selectBuffer makes a buffer current, remembering the unread boundary so the
 // "New messages" marker can be drawn, and marks the buffer read.
 func (a *App) selectBuffer(n *network, name string) {
+	a.syncHelp()
 	a.saveDraft()
+	if n == nil && name == helpView && a.sel.net != nil {
+		a.helpPane.back = a.sel
+	}
 	if next := (selection{n, name}); next != a.sel {
 		a.prevSel = a.sel
 	}
@@ -359,6 +364,9 @@ func (a *App) selectBuffer(n *network, name string) {
 			a.viewMentions()
 		}
 		a.input.SetText("")
+		if name == helpView {
+			a.setInput(a.helpPane.view.Query())
+		}
 		a.wantFocus = true
 		return
 	}
@@ -531,6 +539,10 @@ func (a *App) nextUnread(mentionsOnly bool) {
 // conversation. Closing Server disconnects the network, except for a network of
 // an Injected account, which only leaves the sidebar.
 func (a *App) closeBuffer() {
+	if a.onHelp() {
+		a.closeHelp()
+		return
+	}
 	n, _ := a.currentBuffer()
 	if n == nil {
 		return

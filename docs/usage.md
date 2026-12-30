@@ -206,7 +206,18 @@ All of these are editable in `/keybinds`, except `Alt+1` to `Alt+0`, which are f
 
 ## Commands
 
-`/help` opens a scrollable list grouped by topic, and `/help join` describes one command. These cover most days:
+`/help` opens a Help buffer with every command and shortcut, grouped by topic. `/help join` opens it at `/join`.
+
+- Type to filter. The counts beside each section show where the matches are.
+- Up, Down, Page Up and Page Down move through the list. The selected command is described in full underneath.
+- Tab and Shift+Tab switch section.
+- Enter goes back to your chat with the command in the message box, ready for you to finish and send.
+- Escape clears the filter. Press it again to go back to your chat.
+- `Ctrl+W` closes the buffer.
+
+With the mouse, click a command to select it and click it again to use it. Everything you type in Help filters the list, slashes included, so to run a command there, type it with its arguments and press Enter twice: once to carry it to your chat and once to send it. Commands added by scripts get a section of their own.
+
+These cover most days:
 
 | Command | Action |
 | --- | --- |

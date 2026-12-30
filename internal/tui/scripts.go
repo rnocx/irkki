@@ -799,14 +799,6 @@ func (a *app) scriptRunCommand(text string) bool {
 	return true
 }
 
-// scriptHelp is the "Scripts" section of /help.
-func (a *app) scriptHelp() string { return scripthost.Help(a.scripts) }
-
-// scriptCommandDetail answers /help /name for a script command.
-func (a *app) scriptCommandDetail(name string) (string, bool) {
-	return scripthost.CommandDetail(a.scripts, name)
-}
-
 func (a *app) scriptCommandNames() []string { return scripthost.CommandNames(a.scripts) }
 
 // scriptApprovalText is what the approval prompt shows.

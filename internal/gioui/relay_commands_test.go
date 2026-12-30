@@ -132,6 +132,10 @@ func TestWeeChatGetsTheCommandsIrkkiDoesNotHandle(t *testing.T) {
 	a.submit("/help irc.look.smart_filter")
 	// Irkki's own commands stay here, even the terminal-only ones.
 	a.submit("/help irkki join")
+	if i, _ := a.helpPane.view.Selected(); !a.onHelp() || i.Name != "/join" {
+		t.Errorf("/help irkki join opened %v at %q", a.sel, i.Name)
+	}
+	a.selectBuffer(n, "#go")
 	a.submit("/nickmenu")
 	a.mgr.Unlock()
 	waitFor(t, a, "forwarded input", func() bool { return len(stub.got()) >= 2 })
@@ -153,8 +157,8 @@ func TestWeeChatGetsTheCommandsIrkkiDoesNotHandle(t *testing.T) {
 		text = append(text, e.Text)
 	}
 	lines := strings.Join(text, "|")
-	if !strings.Contains(lines, "/join #channel [key]") || !strings.Contains(lines, "/nickmenu") {
-		t.Errorf("local help and refusal missing: %q", lines)
+	if !strings.Contains(lines, "/nickmenu") {
+		t.Errorf("local refusal missing: %q", lines)
 	}
 }
 

@@ -73,6 +73,9 @@ func (a *app) selectBuffer(s selection) {
 		v.Row, v.Column = a.chat.GetScrollOffset()
 		v.Divider = ""
 	}
+	if isHelp(s) && a.selected.n != nil && !isVirtual(a.selected) {
+		a.help.back = a.selected
+	}
 	if a.selected.n != nil && a.selected != s {
 		a.chrome.visited++
 		a.view(a.selected).visited = a.chrome.visited
@@ -459,6 +462,10 @@ func (a *app) closeBuffer() {
 	}
 	if isScripts(a.selected) {
 		a.closeScripts()
+		return
+	}
+	if isHelp(a.selected) {
+		a.closeHelp()
 		return
 	}
 	if isMentions(a.selected) {

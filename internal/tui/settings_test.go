@@ -47,17 +47,3 @@ func TestSetWidthValidatesAndRemembersLayout(t *testing.T) {
 		t.Fatalf("%v %+v", a.widths, a.visual)
 	}
 }
-
-func TestHelpDialogOpensAndDescribesCommands(t *testing.T) {
-	a := newApp()
-	defer a.cancel()
-	a.helpDialog("")
-	if !a.pages.HasPage("dialog") {
-		t.Fatal("help dialog missing")
-	}
-	a.dismiss()
-	a.helpDialog("width")
-	if a.pages.HasPage("dialog") {
-		t.Fatal("single-command help should be a status line")
-	}
-}

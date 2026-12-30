@@ -357,54 +357,6 @@ func Run(mgr *script.Manager, verb, name string) (string, error) {
 	return "", fmt.Errorf("unknown script operation %s", verb)
 }
 
-// Help is the "Scripts" section of /help. Script commands are listed apart
-// from the static registry, which only describes built-in commands.
-func Help(mgr *script.Manager) string {
-	if mgr == nil {
-		return ""
-	}
-	cmds := mgr.Commands()
-	if len(cmds) == 0 {
-		return ""
-	}
-	var b strings.Builder
-	b.WriteString("Scripts\n")
-	for _, c := range cmds {
-		b.WriteString("  " + c.Name)
-		if c.Usage != "" {
-			b.WriteString(" " + c.Usage)
-		}
-		if c.Summary != "" {
-			b.WriteString(": " + c.Summary)
-		}
-		b.WriteString(" (" + c.Script + ")\n")
-	}
-	b.WriteString("\n")
-	return b.String()
-}
-
-// CommandDetail answers /help /name for a script command.
-func CommandDetail(mgr *script.Manager, name string) (string, bool) {
-	if mgr == nil {
-		return "", false
-	}
-	if !strings.HasPrefix(name, "/") {
-		name = "/" + name
-	}
-	c, ok := mgr.Command(strings.ToLower(name))
-	if !ok {
-		return "", false
-	}
-	text := c.Name
-	if c.Usage != "" {
-		text += " " + c.Usage
-	}
-	if c.Summary != "" {
-		text += ": " + c.Summary
-	}
-	return text + " (script " + c.Script + ")", true
-}
-
 // CommandNames lists the commands loaded scripts registered.
 func CommandNames(mgr *script.Manager) []string {
 	if mgr == nil {

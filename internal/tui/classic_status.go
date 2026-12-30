@@ -39,6 +39,9 @@ func (a *app) statusFields(where string) []string {
 		}
 	}
 	add("destination", where)
+	if isHelp(a.selected) {
+		parts = append(parts, a.helpHints()...)
+	}
 	if a.channelSelected() {
 		add("members", fmt.Sprintf("%d nicks", a.chrome.memberCount))
 	}

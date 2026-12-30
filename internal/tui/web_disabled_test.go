@@ -13,7 +13,7 @@ import (
 )
 
 func TestNoWeb(t *testing.T) {
-	if strings.Contains(command.HelpGrouped(true), "/web") || slices.Contains(completion.Commands, "/web") {
+	if strings.Contains(command.Help(true), "/web") || slices.Contains(completion.Commands, "/web") {
 		t.Fatal("disabled web command advertised")
 	}
 	a, n := scriptFixture(t, nil)

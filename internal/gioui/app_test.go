@@ -173,7 +173,6 @@ func TestConnectJoinChatAndCommands(t *testing.T) {
 	// Slash commands go through the shared registry.
 	a.mgr.Lock()
 	a.submit("/join #extra")
-	a.submit("/help")
 	a.submit("/nosuch")
 	a.submit("/list-buffers-not-real")
 	a.mgr.Unlock()
@@ -185,8 +184,8 @@ func TestConnectJoinChatAndCommands(t *testing.T) {
 	for _, e := range n.State.Buffer("#go").Entries {
 		all = append(all, e.Text)
 	}
-	if text := strings.Join(all, "\n"); !strings.Contains(text, "/join") || !strings.Contains(text, "Unknown command /nosuch") {
-		t.Errorf("/help or unknown-command output missing:\n%s", text)
+	if text := strings.Join(all, "\n"); !strings.Contains(text, "Unknown command /nosuch") {
+		t.Errorf("unknown-command output missing:\n%s", text)
 	}
 }
 

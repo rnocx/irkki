@@ -23,7 +23,7 @@ func (a *app) resizePanel(e *tcell.EventMouse, action tview.MouseAction, x int) 
 				a.resizing = 0
 			}
 		}
-		if a.resizing < 0 && a.nicksVisible() && a.channelSelected() {
+		if a.resizing < 0 && a.sidePaneShown() {
 			nx, _, _, _ := a.nicks.GetRect()
 			if x == nx-1 || x == nx {
 				a.resizing = 1

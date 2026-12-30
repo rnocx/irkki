@@ -126,6 +126,10 @@ func (a *app) splitCommand(text string) bool {
 // physical location. Classic uses the same path as selecting a visible buffer
 // from the tree. The bordered layout swaps the two chat widgets in place.
 func (a *app) focusSplit() {
+	if isHelp(a.selected) {
+		a.leaveHelp()
+		return
+	}
 	if a.splitSelection.n == nil || isMentions(a.splitSelection) {
 		return
 	}

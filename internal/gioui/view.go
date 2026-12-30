@@ -36,7 +36,7 @@ func (a *App) layoutRoot(gtx layout.Context) layout.Dimensions {
 	fill(gtx, a.col.Bg, gtx.Constraints.Max)
 	a.ctxTaken = false
 	a.trackMouse(gtx)
-	showNicks := a.showNicks && a.sel.net != nil && isChannel(a.sel.name)
+	showNicks := a.onHelp() || a.showNicks && a.sel.net != nil && isChannel(a.sel.name)
 	if a.sideW == 0 {
 		a.sideW, a.nickW = defaultSidebar, defaultNicks
 	}
@@ -129,6 +129,7 @@ type sbRow struct {
 	header, mentions bool   // mentions: the global Mentions entry
 	catchup          bool   // the Catch up entry
 	saved            bool   // the Saved entry
+	help             bool   // the Help entry
 	empty            bool   // the hint shown when no network is connected
 	window           string // a script window: its key
 	unread, hl       int
@@ -150,6 +151,9 @@ func (a *App) sidebarRows() []sbRow {
 		for _, w := range a.scripts.windows {
 			rows = append(rows, sbRow{key: windowPrefix + w.key, mentions: true, window: w.key})
 		}
+	}
+	if a.helpPane.open {
+		rows = append(rows, sbRow{key: "help", mentions: true, help: true})
 	}
 	if len(a.listedNetworks()) == 0 {
 		rows = append(rows, sbRow{key: "empty", empty: true})
@@ -323,6 +327,8 @@ func (a *App) layoutSidebarRow(gtx layout.Context, r sbRow) layout.Dimensions {
 		selected = a.sel.net == nil && a.sel.name == catchupView
 	case r.saved:
 		selected = a.sel.net == nil && a.sel.name == savedView
+	case r.help:
+		selected = a.onHelp()
 	case r.window != "":
 		selected = a.sel.net == nil && a.sel.name == windowPrefix+r.window
 	case r.mentions:
@@ -336,6 +342,8 @@ func (a *App) layoutSidebarRow(gtx layout.Context, r sbRow) layout.Dimensions {
 			a.selectBuffer(nil, catchupView)
 		case r.saved:
 			a.selectBuffer(nil, savedView)
+		case r.help:
+			a.selectBuffer(nil, helpView)
 		case r.window != "":
 			a.selectBuffer(nil, windowPrefix+r.window)
 		case r.mentions:
@@ -399,6 +407,8 @@ func (a *App) layoutSidebarRowBody(gtx layout.Context, r sbRow, btn *widget.Clic
 						return oneLine(a.sans(14, fg, "Catch up")).Layout(gtx)
 					case r.saved:
 						return oneLine(a.sans(14, fg, "Saved")).Layout(gtx)
+					case r.help:
+						return oneLine(a.sans(14, fg, "Help")).Layout(gtx)
 					case r.window != "":
 						w := a.windowByKey(r.window)
 						if w == nil {
@@ -534,6 +544,9 @@ func (a *App) bufferTitle() (title, sub string) {
 		if a.sel.name == savedView {
 			return "Saved", "Bookmarked lines in this session · click a timestamp in chat to add one"
 		}
+		if a.sel.name == helpView {
+			return a.helpTitle()
+		}
 		if isWindowPane(a.sel.name) {
 			return a.windowTitle(a.sel.name)
 		}
@@ -616,6 +629,8 @@ func (a *App) layoutTranscript(gtx layout.Context) layout.Dimensions {
 			return a.layoutCatchUp(gtx)
 		case savedView:
 			return a.layoutSaved(gtx)
+		case helpView:
+			return a.layoutHelp(gtx)
 		}
 		if isWindowPane(a.sel.name) {
 			return a.layoutWindow(gtx)
@@ -984,6 +999,8 @@ func besideOrBelow(gtx layout.Context, minBody int, body, side layout.Widget) la
 func (a *App) inputHint() string {
 	n, _ := a.currentBuffer()
 	switch {
+	case a.onHelp():
+		return "Type to filter commands"
 	case n == nil && isPane(a.sel.name):
 		return "This view is read-only"
 	case n == nil:
@@ -1099,6 +1116,9 @@ func (a *App) sendButton(gtx layout.Context) layout.Dimensions {
 func (a *App) layoutNicklist(gtx layout.Context, w int) layout.Dimensions {
 	gtx.Constraints = layout.Exact(image.Pt(w, gtx.Constraints.Max.Y))
 	fill(gtx, a.col.Panel, gtx.Constraints.Max)
+	if a.onHelp() {
+		return a.layoutHelpSections(gtx)
+	}
 	n, _ := a.currentBuffer()
 	if n == nil {
 		// A click earlier in this frame moved the selection off a channel.

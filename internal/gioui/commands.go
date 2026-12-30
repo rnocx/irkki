@@ -247,15 +247,11 @@ func (a *App) runCommand(inv command.Invocation) {
 	rest, fields := inv.Rest, inv.Fields
 	switch inv.Name {
 	case "/help":
-		if len(fields) == 1 {
-			if d, ok := command.Detail(fields[0]); ok {
-				a.localNotice(d)
-			} else {
-				a.localNotice("Unknown command " + fields[0])
-			}
-			return
+		name := ""
+		if len(fields) > 0 {
+			name = fields[0]
 		}
-		a.localNotice(command.HelpGrouped(false))
+		a.openHelp(name)
 	case "/clear":
 		if n != nil {
 			b := n.State.Buffer(a.sel.name)

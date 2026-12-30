@@ -70,7 +70,6 @@ func TestEscapeClosesSettingsAfterAnyClick(t *testing.T) {
 func TestEscapeClosesOtherDialogsAfterAnyClick(t *testing.T) {
 	a := renderFixture(t)
 	for name, open := range map[string]func(){
-		"help": func() { a.helpDialog("") },
 		"form": func() {
 			a.modal("Form", tview.NewForm().AddTextView("", "Text", 40, 3, false, true).AddCheckbox("On", true, nil).SetCancelFunc(a.dismiss))
 		},

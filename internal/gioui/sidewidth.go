@@ -60,6 +60,8 @@ func (a *App) sidebarNeed(gtx layout.Context) float32 {
 			text, indent = "Catch up", 10
 		case r.saved:
 			text, indent = "Saved", 10
+		case r.help:
+			text, indent = "Help", 10
 		case r.window != "":
 			w := a.windowByKey(r.window)
 			if w == nil {

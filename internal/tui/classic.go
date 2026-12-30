@@ -382,7 +382,7 @@ func (a *app) classicLayout() {
 	} else {
 		a.layout.AddItem(a.pane(c.topic, a.chat), 0, 1, false)
 	}
-	if a.nicksVisible() && a.channelSelected() {
+	if a.sidePaneShown() {
 		a.layout.AddItem(c.sepNicks, 1, 0, false).AddItem(a.nicks, a.panelWidth(1), 0, false)
 	}
 }
@@ -391,6 +391,9 @@ func (a *app) classicLayout() {
 // text was last wrapped to, and remembers the new widths. The classic layout
 // wraps text itself to keep a hanging indent, so a width change needs a re-render.
 func (a *app) viewsResized() bool {
+	if isHelp(a.selected) && !a.pages.HasPage("dialog") && a.helpResized() {
+		return true
+	}
 	if !a.classic() || a.pages.HasPage("dialog") {
 		return false
 	}

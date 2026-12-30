@@ -42,9 +42,10 @@ func TestWeeChatDesktopControls(t *testing.T) {
 	}
 	a.closeMenu()
 	a.submit("/irkki help join")
-	if !strings.Contains(strings.Join(n.State.Buffer("#go").Lines, " "), "#channel") {
+	if i, _ := a.helpPane.view.Selected(); !a.onHelp() || i.Name != "/join" {
 		t.Error("missing local help")
 	}
+	a.selectBuffer(n, "#go")
 	a.submit("/script weechat")
 	a.mgr.Unlock()
 	waitFor(t, a, "remote scripts", func() bool { return !a.scripts.busy && len(a.scripts.ui.remote) == 1 })

@@ -161,6 +161,7 @@ type app struct {
 	scriptCode                     *scripthost.Code // the code on screen in the Scripts buffer, when one is being read
 	scriptCodeTop, scriptCodeLeft  int
 	selected                       selection
+	help                           helpBuffer
 	bufferLayouts                  []core.BufferLayout
 	splitSelection                 selection
 	splitActive                    bool
@@ -223,6 +224,7 @@ func newApp() *app {
 	}
 	a.tree = tview.NewTreeView()
 	a.tree.SetBorder(true).SetTitle(" Networks ")
+	a.help.net = &network{profile: core.Profile{ID: globalHelpID, Name: helpName}, state: core.NewState("")}
 	a.chat = tview.NewTextView().SetScrollable(true).SetWrap(true).SetDynamicColors(true)
 	a.chat.SetBorder(true).SetTitle(" Irkki ")
 	a.splitChat = tview.NewTextView().SetScrollable(true).SetWrap(true).SetDynamicColors(true)
@@ -302,7 +304,7 @@ func newApp() *app {
 		if a.classic() && a.classicKey(e) {
 			return nil
 		}
-		if a.scriptsKey(e) {
+		if a.scriptsKey(e) || a.helpKey(e) {
 			return nil
 		}
 		if e.Key() == tcell.KeyEscape {
@@ -512,7 +514,7 @@ func (a *app) relayout() {
 	} else {
 		a.layout.AddItem(a.chat, 0, 1, false)
 	}
-	if a.nicksVisible() && a.channelSelected() {
+	if a.sidePaneShown() {
 		a.layout.AddItem(a.nicks, a.widths[1], 0, false)
 	}
 }
@@ -616,7 +618,7 @@ func (a *app) render() {
 			break
 		}
 	}
-	if visible != (a.nicksVisible() && a.channelSelected()) {
+	if visible != a.sidePaneShown() {
 		a.clearChatSelection()
 		a.relayout()
 		if !a.channelSelected() && a.ui.GetFocus() == a.nicks {
@@ -699,6 +701,10 @@ func (a *app) render() {
 		root.Walk(func(node, parent *tview.TreeNode) bool {
 			if node.GetReference() == ref {
 				current = node
+	if a.help.open {
+		// Last, so opening it leaves the other buffer numbers alone.
+		root.AddChild(a.styleNode(tview.NewTreeNode(helpName).SetReference(a.helpSelection())))
+	}
 			}
 			return true
 		})
@@ -736,6 +742,10 @@ func (a *app) render() {
 	if n.profile.Backend == "weechat" && n.profile.WeeChat.StructuredFSet && isFSetBuffer(a.selected.name) {
 		a.ensureFSet(n, a.selected.name)
 		a.renderFSet(n, b)
+		return
+	}
+	if isHelp(a.selected) {
+		a.renderHelp()
 		return
 	}
 	v := a.view(a.selected)
@@ -850,6 +860,7 @@ func (a *app) modal(title string, form *tview.Form) {
 	box := tview.NewFlex().AddItem(nil, 0, 1, false).AddItem(form, 64, 0, true).AddItem(nil, 0, 1, false)
 	height := 6
 	for i := 0; i < form.GetFormItemCount(); i++ {
+	a.nicks.SetTitle(" Users ")
 		height += max(1, form.GetFormItem(i).GetFieldHeight()) + 1
 	}
 	height = min(30, height)
@@ -1017,9 +1028,9 @@ func (a *app) dispatch(text string) {
 	}
 	if len(fields) > 0 && fields[0] == "/help" && !forwardHelp {
 		if len(fields) > 1 {
-			a.helpDialog(fields[1])
+			a.openHelp(fields[1])
 		} else {
-			a.helpDialog("")
+			a.openHelp("")
 		}
 		return
 	}

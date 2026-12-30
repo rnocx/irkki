@@ -389,26 +389,17 @@ func TestScriptCommandDoesNotShadowOrCatchOthers(t *testing.T) {
 
 func TestScriptCommandAppearsInHelpAndCompletion(t *testing.T) {
 	a, _ := scriptFixture(t, map[string]string{"away.lua": awayScript}, "away")
-	help := a.scriptHelp()
-	if !strings.HasPrefix(help, "Scripts\n") || !strings.Contains(help, "/away [reason]: set an away reply (away)") {
-		t.Fatalf("help = %q", help)
-	}
-	detail, ok := a.scriptCommandDetail("away")
-	if !ok || !strings.Contains(detail, "set an away reply") || !strings.Contains(detail, "script away") {
-		t.Fatalf("detail = %q %v", detail, ok)
-	}
-	if _, ok := a.scriptCommandDetail("/join"); ok {
-		t.Error("built-in described as a script command")
+	a.openHelp("away")
+	item, _ := a.help.view.Selected()
+	if item.Section != "Scripts" || item.Syntax() != "/away [reason]" || item.Summary != "set an away reply" || item.Script != "away" {
+		t.Fatalf("help = %+v", item)
 	}
 	if got := a.scriptCommandNames(); len(got) != 1 || got[0] != "/away" {
 		t.Fatalf("names = %v", got)
 	}
-	// The built-in help text is generated from the static registry only.
-	if strings.Contains(command.HelpGrouped(true), "/away") {
-		t.Error("script command leaked into the static registry help")
-	}
 	a.scripts.Unload("away")
-	if a.scriptHelp() != "" || len(a.scriptCommandNames()) != 0 {
+	a.render()
+	if a.help.view.Count("Scripts") != 0 || len(a.scriptCommandNames()) != 0 {
 		t.Error("help or completion kept an unloaded script's command")
 	}
 }

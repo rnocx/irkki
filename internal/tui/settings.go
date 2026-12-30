@@ -11,7 +11,6 @@ import (
 
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
-	"github.com/rnocx/irkki/internal/command"
 )
 
 // One entry point for everything configurable: /settings (or F2) opens the
@@ -189,7 +188,7 @@ func (a *app) settingsClassicHub() {
 		list.AddItem(s.title, s.hint(a), rune('1'+n), func() { a.dismiss(); s.classic(a) })
 		n++
 	}
-	list.AddItem("Help", "commands and shortcuts · /help", 'h', func() { a.dismiss(); a.helpDialog("") })
+	list.AddItem("Help", "commands and shortcuts · /help", 'h', func() { a.dismiss(); a.openHelp("") })
 	list.AddItem("Close", "Esc", 0, a.dismiss)
 	a.listModal("Settings", list, list.GetItemCount()*2)
 }
@@ -274,40 +273,4 @@ func (a *app) saveLayout() {
 	a.visual.SplitHorizontal = a.splitHorizontal
 	a.visual.SplitRatio = a.splitRatio
 	a.saveVisual()
-}
-
-// helpDialog shows grouped help, or one command when name is given.
-func (a *app) helpDialog(name string) {
-	if name != "" {
-		if text, ok := command.Detail(name); ok {
-			a.message(text)
-		} else if text, ok := a.scriptCommandDetail(name); ok {
-			a.message(text)
-		} else {
-			a.message("No such command: " + name + " · /help lists them")
-		}
-		return
-	}
-	view := tview.NewTextView().SetDynamicColors(false).SetScrollable(true)
-	view.SetText(command.HelpGrouped(true) + a.scriptHelp() + "\nShortcuts: " + shortcutSummary(a) + "\nEsc closes")
-	view.SetBackgroundColor(a.backgroundColor())
-	view.SetTextColor(tc(a.palette.Foreground))
-	view.SetBorder(true).SetTitle(" Help ").SetBorderColor(tc(a.palette.Accent)).SetTitleColor(tc(a.palette.Foreground))
-	view.SetDoneFunc(func(tcell.Key) { a.dismiss() })
-	box := tview.NewFlex().AddItem(nil, 0, 1, false).AddItem(view, 90, 0, true).AddItem(nil, 0, 1, false)
-	center := tview.NewFlex().SetDirection(tview.FlexRow).AddItem(nil, 0, 1, false).AddItem(box, 0, 8, true).AddItem(nil, 0, 1, false)
-	a.pages.AddPage("dialog", center, true, true)
-	a.ui.SetFocus(view)
-}
-
-func shortcutSummary(a *app) string {
-	parts := []string{}
-	for _, action := range []string{"connections", "switcher", "unread", "previous", "next", "last", "buffers", "nicks", "settings", "quit"} {
-		if keys := a.keys[action]; len(keys) > 0 {
-			parts = append(parts, action+" "+keys[0])
-		}
-	}
-	alt := keybind.AltLabel(runtime.GOOS)
-	parts = append(parts, fmt.Sprintf("%s+1-9 jump to buffer 1-9, %s+0 buffer 10", alt, alt))
-	return strings.Join(parts, " · ")
 }

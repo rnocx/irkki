@@ -32,6 +32,10 @@ type chatSelection struct {
 
 func (a *app) updatePrompt() {
 	// Scripts and Mentions belong to no network, so there is no nick to show.
+	if isHelp(a.selected) {
+		a.input.SetLabel("Filter ❯ ")
+		return
+	}
 	if isVirtual(a.selected) {
 		a.input.SetLabel("> ")
 		return
@@ -227,6 +231,9 @@ func (a *app) chatMouse(e *tcell.EventMouse, action tview.MouseAction) (*tcell.E
 		return nil, action
 	}
 	if a.fsetMouse(e, action, x, y) {
+		return nil, action
+	}
+	if a.helpMouse(action, x, y) {
 		return nil, action
 	}
 	f := a.chatFrame

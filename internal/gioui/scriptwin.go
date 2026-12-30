@@ -39,7 +39,7 @@ func isWindowPane(name string) bool { return strings.HasPrefix(name, windowPrefi
 // isPane reports whether a network-less selection is one of the list views
 // rather than the Mentions view.
 func isPane(name string) bool {
-	return name == catchupView || name == savedView || isWindowPane(name)
+	return name == catchupView || name == savedView || name == helpView || isWindowPane(name)
 }
 
 func (a *App) windowByKey(key string) *scriptWindow {
