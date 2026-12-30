@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## [0.4.1](https://github.com/rnocx/irkki/releases/tag/v0.4.1) · 2026-12-30
 
 ### Terminal and desktop
 
@@ -19,18 +19,15 @@
 - Links are shown in a color from your theme instead of underlined. A theme with no color that stands out keeps the underline.
 - In the Classic layout, the divider continues beside every wrapped line, and the space under the timestamp and nickname is no longer part of a wrapped link. Copying a selection in Irkki leaves that divider out.
 - Clicking any part of a wrapped link in the Classic layout opens the whole address. It used to open only the part on the first line.
-
-### Desktop
-
-- Page Up and Page Down move most of a page. They used to move less than one message.
-
-### Terminal
-
 - Escape keeps working in Settings and other dialogs after you click an empty spot or another section. Clicks beside a dialog no longer reach the chat behind it.
 - Escape cancels the keyboard shortcut editor and the connection list.
 - Tab and Shift+Tab step through Local, Browse, Editor, Events and Settings in the Classic script window, so you no longer need the mouse on systems that keep Ctrl+Left and Ctrl+Right for themselves.
 - The Classic status bar now looks like irssi and WeeChat. Each item has its own brackets and activity follows the buffer name, as in `[09:10] [3:libera/#go] [Act: 5!alice,4,7]`. The **Layouts** button is gone, so use `/layout`.
 - Turn off **Click status bar to switch buffers** in `/settings layout`, or set `disable_status_switcher = true` in `[theme]`, to stop status bar clicks from opening the buffer switcher.
+
+### Desktop
+
+- Page Up and Page Down move most of a page. They used to move less than one message.
 
 ## [0.4.0](https://github.com/rnocx/irkki/releases/tag/v0.4.0) · 2026-12-29
 

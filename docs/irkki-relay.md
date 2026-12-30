@@ -1,6 +1,6 @@
 # Irkki Relay API
 
-**Unreleased preview.** Live replay is bounded. Large networks use [paged snapshots](#paged-snapshots) up to 32 MiB. See the [release checklist and load test results](irkki-relay-release.md) before relying on the relay.
+**Preview.** Live replay is bounded. Large networks use [paged snapshots](#paged-snapshots) up to 32 MiB. See the [release checklist and load test results](irkki-relay-release.md) before relying on the relay.
 
 Connect a second Irkki terminal to a running terminal. Only the host needs an upstream IRC, bouncer, Injected API or WeeChat connection. The guest can follow channels, send messages and run IRC commands as the host. By default, reading messages on the guest leaves the host’s unread counts alone. Each terminal keeps its own selection.
 

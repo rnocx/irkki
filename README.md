@@ -9,7 +9,7 @@ Irkki is an IRC client for the terminal and desktop. Keep channels, private mess
 ## Features
 
 - **One workspace for every network.** Browse a shared buffer tree with unread and mention counts. The desktop sidebar lists the networks you are connected to and drags buffers into the order you like. Jump to a channel or private message with the fuzzy switcher on `Ctrl+P`.
-- **[Irkki Relay API](docs/irkki-relay.md) (unreleased preview).** Attach a second terminal to your running session. Follow channels and send messages over HTTPS or use HTTP through a private tunnel.
+- **[Irkki Relay API](docs/irkki-relay.md) (preview).** Attach a second terminal to your running session. Follow channels and send messages over HTTPS or use HTTP through a private tunnel.
 - **[Web client](docs/web.md) (preview).** Open your running terminal session in a browser. Set a password with `/web password`, run `/web start` and open the address Irkki prints. Signing out leaves IRC connected.
 - **Direct IRC and bouncers.** Connect to IRC, discover networks on soju and ZNC, use WeeChat Relay, or sign in to an Injected account and manage its networks from Irkki. Supported IRCv3 capabilities include SASL, server-time, chat history, and read markers.
 - **Searchable history.** Irkki saves chat from direct IRC networks to a local SQLite file, and `/search` finds it again by words, nick, channel or network. Turn it off with `[history] enabled = false`.

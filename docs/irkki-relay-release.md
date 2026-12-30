@@ -1,8 +1,8 @@
 # Irkki Relay release checklist
 
-**30 December 2026 · Unreleased preview.** The synthetic delivery, startup and guest isolation tests passed. Start with real backend sessions. The [relay guide](irkki-relay.md) describes the commands, permissions and protocol.
+**30 December 2026 · Preview in 0.4.1.** The synthetic delivery, startup and guest isolation tests passed. Start with real backend sessions. The [relay guide](irkki-relay.md) describes the commands, permissions and protocol.
 
-## Remaining work before release
+## Remaining work for the preview
 
 ### 1. Test real backends
 
