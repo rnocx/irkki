@@ -120,11 +120,9 @@ func TestClassicLayoutMouseControls(t *testing.T) {
 	a, other := layoutFixture(t)
 	click := func(x, y int) { a.chatMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0), tview.MouseLeftDown) }
 	grid := classicScreen(a, 112)
-	click(strings.Index(strings.Split(grid, "\n")[22], "Layouts"), 22)
-	if a.frontForm() == nil {
-		t.Fatal("status layout control")
+	if strings.Contains(strings.Split(grid, "\n")[22], "Layouts") {
+		t.Fatal("the status bar should not have a layout control")
 	}
-	a.dismiss()
 	a.applyBufferLayout(a.selected, other, true, false, 38)
 	for _, action := range []string{"Change", "Focus", "×"} {
 		grid = classicScreen(a, 112)

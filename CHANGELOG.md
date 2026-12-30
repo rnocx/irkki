@@ -4,6 +4,8 @@
 
 ### Terminal
 
+- The Classic status bar now looks like irssi and WeeChat. Each item has its own brackets and activity follows the buffer name, as in `[09:10] [3:libera/#go] [Act: 5!alice,4,7]`. The **Layouts** button is gone, so use `/layout`.
+- Turn off **Click status bar to switch buffers** in `/settings layout`, or set `disable_status_switcher = true` in `[theme]`, to stop status bar clicks from opening the buffer switcher.
 - Added an opt-in [web client](docs/web.md) for a running terminal session. Use `/web password` and `/web start` to sign in locally or over an SSH tunnel. The listener binds to loopback and stays off at startup.
 - Build with `-tags noweb` to omit the browser client, embedded assets and HTTP server.
 - Browser sessions share channel activity and read markers. The web client includes a highlights view, saved direct IRC channel history, nickname actions, compact chat, IRC art and optional desktop alerts. New browser private chats are unencrypted and visible to all signed-in browsers.

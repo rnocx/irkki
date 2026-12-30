@@ -369,6 +369,8 @@ func (s *settingsScreen) layout() {
 		func() bool { return a.visual.ShowNumbers }, func(on bool) { a.visual.ShowNumbers = on; a.relayout() })
 	if a.classic() {
 		s.button("Catch up channels…", "Choose which channels appear in Catch up across all networks.", func() { s.suspend(a.catchUpFilterDialog) })
+		s.toggle("Click status bar to switch buffers", "Open the buffer switcher when you click the status bar. Ctrl+P works either way.",
+			func() bool { return !a.visual.DisableStatusSwitcher }, func(on bool) { a.visual.DisableStatusSwitcher = !on })
 		s.toggle("Enable Catch up", "Show unread buffers and mentions together in /catchup. Saved lines remain available when off.",
 			func() bool { return a.visual.CatchUp }, func(on bool) {
 				a.visual.CatchUp = on

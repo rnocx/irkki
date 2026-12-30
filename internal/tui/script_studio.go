@@ -455,14 +455,14 @@ func (h scriptHost) WindowButton(owner, title, label, command string) {
 func (a *app) drawScriptStatus(screen tcell.Screen, x, y, avail, left int) int {
 	draw := func(label string, run func()) {
 		label = clean(label)
-		w := cellWidth(tview.Escape(label))
-		if w == 0 || avail < left+w+2 {
+		w := cellWidth(tview.Escape(label)) + 2
+		if w == 2 || avail < left+w+1 {
 			return
 		}
 		start := x + 1 + avail - w
-		tview.Print(screen, tview.Escape(label), start, y, w, tview.AlignLeft, a.accentColor())
-		a.addHit(start, tview.Escape(label), run)
-		avail -= w + 2
+		a.drawStatusItem(screen, start, y, w, tview.Escape(label), a.accentColor())
+		a.addHit(start+1, tview.Escape(label), run)
+		avail -= w + 1
 	}
 	if isWindow(a.selected) {
 		if b, ok := a.studio.buttons[a.selected.name]; ok {

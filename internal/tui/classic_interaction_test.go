@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -130,8 +131,110 @@ func TestClassicPickerAndStatus(t *testing.T) {
 	}
 	a.dismiss()
 	a.visual.StatusFields = "destination,activity"
-	if strings.Contains(a.infoLine(), "09:10") {
+	if slices.Contains(a.infoFields(), "09:10") {
 		t.Fatal("minimal still shows clock")
+	}
+}
+
+func TestStatusBarSwitcherClickCanBeDisabled(t *testing.T) {
+	a := renderFixture(t)
+	status := func() string { return strings.Split(classicScreen(a, 112), "\n")[22] }
+	click := func(x, y int) bool {
+		e, _ := a.chatMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0), tview.MouseLeftDown)
+		return e == nil
+	}
+	destination := strings.Index(status(), "3:libera")
+	if destination < 0 {
+		t.Fatal("no destination on the status bar")
+	}
+	click(destination, 22)
+	if !a.pages.HasPage("dialog") {
+		t.Fatal("the switcher should open by default")
+	}
+	a.dismiss()
+
+	box := func() *tview.Checkbox {
+		form := a.settingsScreen("layout").form
+		for i := 0; i < form.GetFormItemCount(); i++ {
+			if c, ok := form.GetFormItem(i).(*tview.Checkbox); ok && strings.HasPrefix(c.GetLabel(), "Click status bar") {
+				return c
+			}
+		}
+		t.Fatal("setting is missing")
+		return nil
+	}
+	if c := box(); !c.IsChecked() {
+		t.Fatal("setting should start on")
+	} else {
+		c.SetChecked(false)
+	}
+	a.dismiss()
+	status()
+	if !click(destination, 22) || a.pages.HasPage("dialog") {
+		t.Fatal("a disabled click should be swallowed without opening the switcher")
+	}
+	click(2, 22)
+	if !a.pages.HasPage("dialog") {
+		t.Fatal("the clock should still open its dialog")
+	}
+	a.dismiss()
+	status()
+	left, top, _, _ := a.chrome.topic.GetRect()
+	click(left+1, top)
+	if !a.pages.HasPage("dialog") {
+		t.Fatal("the topic should still open the switcher")
+	}
+	a.dismiss()
+	click(strings.Index(status(), "5!alice"), 22)
+	if a.selected.name != "alice" {
+		t.Fatal("activity numbers should still jump")
+	}
+}
+
+func TestStatusBarItemsAreBracketedAndKeepTheirClicks(t *testing.T) {
+	a := renderFixture(t)
+	row := func(w int) string { return strings.TrimSpace(strings.Split(classicScreen(a, w), "\n")[22]) }
+	bar := row(112)
+	if !strings.HasPrefix(bar, "[09:10] [3:libera/#go] [Act: 5!alice,4,7]") || !strings.HasSuffix(bar, "[2/2 online]") {
+		t.Fatalf("status bar = %q", bar)
+	}
+	hitAt := func(label string) bool {
+		x := strings.Index(strings.Split(classicScreen(a, 112), "\n")[22], label)
+		for _, hit := range a.chrome.hits {
+			if x >= 0 && x >= hit.start && x < hit.end {
+				return true
+			}
+		}
+		return false
+	}
+	for _, label := range []string{"09:10", "5!alice", "4,7", "7]", "2/2"} {
+		if !hitAt(label) {
+			t.Errorf("%q is not clickable", label)
+		}
+	}
+	a.visual.CatchUp = true
+	for _, w := range []int{120, 80, 60, 50, 40, 30, 20, 12} {
+		bar := row(w)
+		if strings.Count(bar, "[") != strings.Count(bar, "]") {
+			t.Errorf("unbalanced status bar at %d columns: %q", w, bar)
+		}
+	}
+}
+
+func TestStatusBarSwitcherSettingSurvivesARestart(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("AppData", t.TempDir())
+	a := newApp()
+	t.Cleanup(a.cancel)
+	a.persist = true
+	a.visual.DisableStatusSwitcher = true
+	a.saveVisual()
+	b := newApp()
+	t.Cleanup(b.cancel)
+	b.loadVisual()
+	if !b.visual.DisableStatusSwitcher {
+		t.Fatal("setting was lost")
 	}
 }
 
@@ -166,7 +269,7 @@ func TestClassicClickableStatusAndNicks(t *testing.T) {
 		t.Fatal("still held")
 	}
 	status = strings.Split(classicScreen(a, 112), "\n")[22]
-	click(strings.Index(status, "5! alice"), 22)
+	click(strings.Index(status, "5!alice"), 22)
 	if a.selected.name != "alice" {
 		t.Fatal(status)
 	}

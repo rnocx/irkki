@@ -263,9 +263,7 @@ func (a *app) classicClick(x, y int) bool {
 				return true
 			}
 		}
-		if x < l+7 && !a.narrow(55) && a.field("clock") {
-			a.statusDialog()
-		} else {
+		if !a.visual.DisableStatusSwitcher {
 			a.switcher()
 		}
 		return true

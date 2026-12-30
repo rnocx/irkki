@@ -71,7 +71,7 @@ Use **Channels** to switch between all conversations, only selected channels or 
 
 ## Classic terminal controls
 
-**Switch buffers.** Press `Ctrl+P` or click the topic or the destination in the status bar. Highlights come first, followed by unread buffers, recently visited buffers and the rest. Type part of a network or buffer name, or an exact buffer number. Use the arrows and Enter, or click a result. Click a number under `Act` to jump straight to that buffer.
+**Switch buffers.** Press `Ctrl+P` or click the topic or the destination in the status bar. The status bar click can be [turned off](configuration.md#appearance). Highlights come first, followed by unread buffers, recently visited buffers and the rest. Type part of a network or buffer name, or an exact buffer number. Use the arrows and Enter, or click a result. Click a number under `Act` to jump straight to that buffer.
 
 **Find a message.** Press `Ctrl+F`, click **Find** or type `/find lunch`. Matches update as you type, newest first. The search covers timestamps, nicknames and text loaded in this buffer, including events inside folded groups. Enter or a click reveals the original line. Escape cancels. Use `/search` for saved history across networks.
 
@@ -172,7 +172,7 @@ Right, then press Enter. You can still type chat or commands in the composer. Se
 
 ## Saved buffer layouts
 
-In Classic, click **Layouts** on the status bar or enter `/layout`. Choose an **Active buffer** and a **Second pane**. Both lists show the network alongside each channel or private conversation. Choose **Stacked** or **Side by side** and set the second pane’s share from 20 to 80 percent. **Apply** changes the current view. To reuse it later, enter a name under **Save as** and choose **Save**. Choose **No split** to save a single buffer.
+In Classic, enter `/layout`. Choose an **Active buffer** and a **Second pane**. Both lists show the network alongside each channel or private conversation. Choose **Stacked** or **Side by side** and set the second pane’s share from 20 to 80 percent. **Apply** changes the current view. To reuse it later, enter a name under **Save as** and choose **Save**. Choose **No split** to save a single buffer.
 
 [![The Buffer layouts dialog with #irkki and #development side by side](screenshots/tui-layouts.png)](screenshots/tui-layouts.png)
 

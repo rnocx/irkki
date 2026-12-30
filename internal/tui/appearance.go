@@ -28,6 +28,7 @@ type visualSettings struct {
 	CatchUpChannels        []core.CatchUpChannel
 	CatchUp                bool
 	StatusFields           string
+	DisableStatusSwitcher  bool // Clicks on the Classic status bar do not open the buffer switcher.
 	ExpandEvents           bool // Show each event separately in Classic.
 	HideEvents             bool // hide join/part/quit lines
 	HideMentions           bool // hide the virtual Mentions window
@@ -80,6 +81,7 @@ func (a *app) loadVisual() {
 		a.visual.CatchUpMode = t.CatchUpMode
 		a.visual.CatchUpChannels = t.CatchUpChannels
 		a.visual.StatusFields = t.StatusFields
+		a.visual.DisableStatusSwitcher = t.DisableStatusSwitcher
 		a.visual.ExpandEvents = t.ExpandEvents
 		a.visual.HideMentions = t.HideMentions
 		a.visual.HideScripts = t.HideScripts
@@ -177,7 +179,7 @@ func (a *app) saveVisual() {
 			ColorNicks: a.visual.ColorNicks, ColorChat: a.visual.ColorChat,
 			HideBuffers: a.visual.HideBuffers, HideNicks: a.visual.HideNicks,
 			CatchUp: a.visual.CatchUp, CatchUpMode: a.visual.CatchUpMode, CatchUpChannels: a.visual.CatchUpChannels,
-			StatusFields: a.visual.StatusFields, ExpandEvents: a.visual.ExpandEvents, HideEvents: a.visual.HideEvents, HideMentions: a.visual.HideMentions, HideScripts: a.visual.HideScripts,
+			StatusFields: a.visual.StatusFields, DisableStatusSwitcher: a.visual.DisableStatusSwitcher, ExpandEvents: a.visual.ExpandEvents, HideEvents: a.visual.HideEvents, HideMentions: a.visual.HideMentions, HideScripts: a.visual.HideScripts,
 			ShowNumbers: a.visual.ShowNumbers, ShowTyping: a.visual.ShowTyping,
 			SendTyping: a.visual.SendTyping, Notify: a.visual.Notify, NickPrefix: a.visual.NickPrefix, NickSuffix: a.visual.NickSuffix, ShowModes: a.visual.ShowModes, SplitHorizontal: a.visual.SplitHorizontal,
 			SplitRatio: a.visual.SplitRatio, SplitActivePane: a.visual.SplitActivePane, ClassicLayout: a.visual.ClassicLayout,

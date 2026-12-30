@@ -269,8 +269,8 @@ func TestClassicInfobarListsActivityByJumpNumber(t *testing.T) {
 	a := renderFixture(t)
 	a.setClassic(true)
 	renderTo(a, 120, 36).Fini()
-	got := a.infoLine()
-	if got != "09:10  [3 libera/#go]" || !strings.Contains(a.activityText(), "5! alice") {
+	got := strings.Join(a.infoFields(), " ")
+	if got != "09:10 3:libera/#go" || !strings.Contains(a.activityText(), "5!alice") {
 		t.Fatalf("infobar = %q", got)
 	}
 	// Every number it lists must open a buffer that really has activity.
@@ -287,7 +287,7 @@ func TestClassicInfobarListsActivityByJumpNumber(t *testing.T) {
 	// Reading the buffer clears it from the list.
 	a.jumpNumber(4)
 	renderTo(a, 120, 36).Fini()
-	if got := a.infoLine(); strings.Contains(a.activityText(), "4 ") || !strings.Contains(got, "[4 libera/#linux]") {
+	if got := strings.Join(a.infoFields(), " "); strings.Contains(a.activityText(), "4") || !strings.Contains(got, "4:libera/#linux") {
 		t.Fatalf("after jumping to 4: %q", got)
 	}
 }
@@ -313,7 +313,7 @@ func TestClassicBottomRowsAreInfobarAndInput(t *testing.T) {
 	defer s.Fini()
 	rows := strings.Split(strings.TrimRight(screenGrid(s), "\n"), "\n")
 	n := len(rows)
-	if !strings.Contains(rows[n-2], "[3 libera/#go]") {
+	if !strings.Contains(rows[n-2], "[3:libera/#go]") {
 		t.Fatalf("infobar missing: %q", rows[n-2])
 	}
 	if !strings.HasPrefix(rows[n-1], "me ❯ ") || strings.Contains(rows[n-1], ">") || strings.ContainsAny(rows[n-1], "║╔╚") {
@@ -349,27 +349,13 @@ func TestClassicInfobarShowsTypingAndMessages(t *testing.T) {
 	}
 }
 
-func TestInfobarFollowTextSitsRightAfterTheTitle(t *testing.T) {
-	a := &app{}
-	bar := a.newTitleBar(func() string { return tview.Escape("[12:00] [me] [1:net/#go]") }, func() string { return "bob is typing…" })
-	scr := tcell.NewSimulationScreen("")
-	if err := scr.Init(); err != nil {
-		t.Fatal(err)
-	}
-	defer scr.Fini()
-	scr.SetSize(80, 1)
-	bar.SetRect(0, 0, 80, 1)
-	bar.Draw(scr)
-	scr.Show()
-	cells, w, _ := scr.GetContents()
-	var row []rune
-	for _, c := range cells[:w] {
-		if len(c.Runes) > 0 {
-			row = append(row, c.Runes[0])
-		}
-	}
-	if got := strings.TrimRight(string(row), " "); got != " [12:00] [me] [1:net/#go]  bob is typing…" {
-		t.Errorf("bar = %q", got)
+func TestStatusBarNoticeFollowsTheActivity(t *testing.T) {
+	a := renderFixture(t)
+	a.status.SetText("bob is typing…")
+	a.typingShown = true
+	bar := strings.Split(classicScreen(a, 120), "\n")[22]
+	if !strings.Contains(bar, "[3:libera/#go] [Act: 5!alice,4,7] bob is typing…") {
+		t.Errorf("bar = %q", bar)
 	}
 }
 

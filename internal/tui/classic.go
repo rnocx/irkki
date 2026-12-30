@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -145,21 +144,22 @@ func (a *app) activityText() string {
 				label += "!"
 			}
 			if len(labels) == 0 && !a.narrow(60) {
-				label += " " + clean(sel.n.bufferLabel(sel.name))
+				label += clean(sel.n.bufferLabel(sel.name))
 			}
 			label = tview.Escape(label)
 			if highlight {
 				label = "[" + a.rankColor(1).String() + "::b]" + label + "[-::B]"
 			}
 			a.addHit(offset, label, func() { a.jumpTo(sel) })
-			offset += cellWidth(label) + 2
+			offset += cellWidth(label) + 1
 			labels = append(labels, label)
 		}
 	}
-	return "Act: " + strings.Join(labels, "  ")
+	return "Act: " + strings.Join(labels, ",")
 }
 
-func (a *app) infoLine() string {
+// infoFields lists what the status bar says about the open buffer.
+func (a *app) infoFields() []string {
 	where := "offline"
 	if n := a.selected.n; n != nil {
 		where = n.displayName()
@@ -170,12 +170,12 @@ func (a *app) infoLine() string {
 		}
 		for i, s := range a.jumpList() {
 			if s == a.selected {
-				where = strconv.Itoa(i+1) + " " + where
+				where = strconv.Itoa(i+1) + ":" + where
 				break
 			}
 		}
 	}
-	return a.statusText(where)
+	return a.statusFields(where)
 }
 
 func (a *app) toggleNicks() {
@@ -241,7 +241,7 @@ func (a *app) classicParts() *classicChrome {
 		c.sepTree, c.sepNicks, c.sepSplit = a.newSeparator(), a.newSeparator(), a.newSeparator()
 		c.topic = a.newTitleBar(func() string { return a.chat.GetTitle() })
 		c.splitTopic = a.newTitleBar(func() string { return a.splitChat.GetTitle() })
-		c.info = a.newTitleBar(a.infoLine, a.statusFollow)
+		c.info = a.newStatusBar()
 	}
 	return c
 }
@@ -263,22 +263,23 @@ func (a *app) newSeparator() *tview.Box {
 	return b
 }
 
+// fillBar paints the background shared by the title bars and the status bar.
+func (a *app) fillBar(screen tcell.Screen, x, y, w int) {
+	style := a.selectedStyle()
+	if a.palette.Name == "Irkki" {
+		style = style.Background(tcell.NewHexColor(0x203544))
+	}
+	for col := x; col < x+w; col++ {
+		screen.SetContent(col, y, ' ', nil, style)
+	}
+}
+
 // newTitleBar is a one-row bar showing a pane's title, which the normal layout
 // puts in the pane's border.
-//
-// An optional follow function supplies text that sits right after the title, so
-// it moves with the title instead of waiting at the far edge, where the eye is
-// not. The title is cut back to half the width if the two do not fit together.
-func (a *app) newTitleBar(title func() string, follow ...func() string) *tview.Box {
+func (a *app) newTitleBar(title func() string) *tview.Box {
 	b := tview.NewBox()
 	b.SetDrawFunc(func(screen tcell.Screen, x, y, w, h int) (int, int, int, int) {
-		style := a.selectedStyle()
-		if a.palette.Name == "Irkki" {
-			style = style.Background(tcell.NewHexColor(0x203544))
-		}
-		for col := x; col < x+w; col++ {
-			screen.SetContent(col, y, ' ', nil, style)
-		}
+		a.fillBar(screen, x, y, w)
 		avail := max(0, w-2)
 		left := strings.TrimSpace(title())
 		var right string
@@ -292,94 +293,13 @@ func (a *app) newTitleBar(title func() string, follow ...func() string) *tview.B
 			}
 		case a.chrome.splitTopic:
 			right = a.splitControls(w)
-		case a.chrome.info:
-			a.chrome.hits = nil
-			if i := a.transcript().position(a.chrome.cursor); i >= 0 {
-				right = a.scrollActions(i)
-			} else if a.transcript() != nil && a.chatSelection == nil && a.view(a.selected).Hold {
-				right = "↓ Back to live"
-				a.addHit(0, right, a.live)
-			} else if a.field("activity") {
-				right = a.activityText()
-			}
 		}
 		if right != "" && avail >= 16 {
 			rightW := min(cellWidth(right), avail/2)
-			if b == a.chrome.info {
-				if a.chrome.cursor != "" || right == "↓ Back to live" {
-					rightW = min(cellWidth(right), avail-5)
-				}
-				for i := range a.chrome.hits {
-					hit := &a.chrome.hits[i]
-					hit.start += x + w - 1 - rightW
-					hit.end = min(x+w-1, hit.end+x+w-1-rightW)
-				}
-			}
 			tview.Print(screen, right, x+w-1-rightW, y, rightW, tview.AlignLeft, a.accentColor())
 			avail -= rightW + 1
 		}
 		leftW := tview.TaggedStringWidth(left)
-		if b == a.chrome.info && a.chrome.cursor == "" && avail >= 20 {
-			if a.visual.CatchUp || len(a.chrome.saved) > 0 {
-				saved := "★ " + strconv.Itoa(len(a.chrome.saved))
-				start := x + 1 + avail - cellWidth(saved)
-				tview.Print(screen, saved, start, y, cellWidth(saved), tview.AlignLeft, a.rankColor(3))
-				a.addHit(start, saved, func() { a.showPanel(panelSaved, "") })
-				avail -= cellWidth(saved) + 2
-			}
-			if a.visual.CatchUp {
-				count := 0
-				for _, s := range a.jumpList() {
-					if a.catchUpIncludes(s) && a.badgeShown(s.n, s.n.state.Buffer(s.name)) {
-						count++
-					}
-				}
-				unread := "Catch up " + strconv.Itoa(count)
-				if avail < leftW+cellWidth(unread)+2 {
-					unread = "New " + strconv.Itoa(count)
-				}
-				start := x + 1 + avail - cellWidth(unread)
-				tview.Print(screen, unread, start, y, cellWidth(unread), tview.AlignLeft, a.rankColor(3))
-				a.addHit(start, unread, func() { a.showPanel(panelUnread, "") })
-				avail -= cellWidth(unread) + 1
-			}
-		}
-		if b == a.chrome.info && a.chrome.cursor == "" && avail >= leftW+10 {
-			if len(a.networks) > 0 && avail >= leftW+24 {
-				online := 0
-				for _, n := range a.networks {
-					if n.status == "connected" {
-						online++
-					}
-				}
-				label := fmt.Sprintf("%d/%d online", online, len(a.networks))
-				start := x + 1 + avail - len(label)
-				tview.Print(screen, label, start, y, len(label), tview.AlignLeft, a.accentColor())
-				a.addHit(start, label, a.networkStatus)
-				avail -= len(label) + 2
-			}
-			const layouts = "Layouts"
-			start := x + 1 + avail - len(layouts)
-			tview.Print(screen, layouts, start, y, len(layouts), tview.AlignLeft, a.accentColor())
-			a.addHit(start, layouts, a.bufferLayoutDialog)
-			avail -= len(layouts) + 2
-		}
-		if b == a.chrome.info && a.chrome.cursor == "" && a.scripts != nil {
-			avail = a.drawScriptStatus(screen, x, y, avail, leftW)
-		}
-		var extra string
-		if len(follow) > 0 {
-			extra = follow[0]()
-		}
-		if extra != "" {
-			const gap = 2
-			extraW := tview.TaggedStringWidth(extra)
-			if leftW+gap+extraW > avail {
-				leftW = min(leftW, avail/2)
-				extraW = min(extraW, max(0, avail-leftW-gap))
-			}
-			tview.Print(screen, extra, x+1+leftW+gap, y, extraW, tview.AlignLeft, tc(a.palette.Foreground))
-		}
 		tview.Print(screen, left, x+1, y, min(leftW, avail), tview.AlignLeft, tc(a.palette.Foreground))
 		return x, y, w, h
 	})

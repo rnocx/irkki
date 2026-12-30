@@ -96,6 +96,10 @@ type ThemeSettings struct {
 	ClassicLayout   bool             `toml:"classic_layout"`
 	Widths          [2]int           `toml:"widths,omitempty"`
 	CustomThemes    []CustomTheme    `toml:"custom_themes,omitempty"`
+
+	// DisableStatusSwitcher stops clicks on the Classic status bar from opening
+	// the buffer switcher. The clock and the bar's other buttons still work.
+	DisableStatusSwitcher bool `toml:"disable_status_switcher,omitempty"`
 }
 
 // DefaultDesktopScrollback is the desktop client's scrollback when

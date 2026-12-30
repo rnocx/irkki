@@ -56,6 +56,8 @@ catch_up = false
 # catch_up_channels = [{ profile = "libera", buffer = "#go" }, { profile = "libera", buffer = "#linux" }]
 # Customize with /status. Optional fields include nick, modes, members and latency.
 status_fields = "clock,destination,activity"
+# Set to true to stop status bar clicks from opening the buffer switcher.
+disable_status_switcher = false
 color_nicks = true
 color_chat = true
 hide_buffers = false
