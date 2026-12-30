@@ -270,14 +270,32 @@ func (a *app) formattedOn(text string, background tcell.Color) string {
 		if s.Reverse {
 			flags += "r"
 		}
-		fg := tc(appearance.Color(s.FG, a.palette.Foreground, a.palette))
+		ink := appearance.Color(s.FG, a.palette.Foreground, a.palette)
+		fg := tc(ink)
 		bg := background
 		if s.BG != "" && s.BG != "i99" {
 			bg = tc(appearance.Color(s.BG, a.palette.Background, a.palette))
 		}
-		fmt.Fprintf(&out, "[%s:%s:%s]%s[-:-:BUILDSR]", fg.String(), bg.String(), flags, terminalLinks(clean(span.Text)))
+		fmt.Fprintf(&out, "[%s:%s:%s]%s[-:-:BUILDSR]", fg.String(), bg.String(), flags, terminalLinks(clean(span.Text), a.linkColor(ink, bg, s.Underline), fg.String()))
 	}
 	return out.String()
+}
+
+// linkColor is the tag color for links in text drawn as ink on bg, or empty if
+// the theme has none that stands out. Text that is underlined already keeps its
+// underline, so a link in it needs no other mark then.
+func (a *app) linkColor(ink color.Color, bg tcell.Color, underlined bool) string {
+	under := a.palette.Background
+	if r, g, b := bg.RGB(); r >= 0 {
+		under = color.NRGBA{R: uint8(r), G: uint8(g), B: uint8(b), A: 255}
+	}
+	if c, ok := a.palette.LinkColor(under, color.NRGBAModel.Convert(ink).(color.NRGBA)); ok {
+		return tc(c).String()
+	}
+	if underlined {
+		return tc(ink).String()
+	}
+	return ""
 }
 
 // nickFull is how a speaker's name reads: nick_prefix and nick_suffix from the

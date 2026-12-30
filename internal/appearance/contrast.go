@@ -29,6 +29,26 @@ func Readable(c color.NRGBA, p Palette) color.NRGBA {
 	return c
 }
 
+// LinkColor picks a color for links that reads well on bg and stands apart
+// from the text around them. It tries the theme's blues first, then its accent
+// and cyan. ok is false if none of them will do, as in a monochrome theme.
+func (p Palette) LinkColor(bg, text color.NRGBA) (c color.NRGBA, ok bool) {
+	for _, c := range []color.NRGBA{p.ANSI[4], p.ANSI[12], p.Accent, p.ANSI[6]} {
+		for i := 0; i < 5 && Contrast(c, bg) < 3.5; i++ {
+			c = mix(c, p.Foreground, .25)
+		}
+		if Contrast(c, bg) >= 3.5 && distance(c, text) >= 60 {
+			return c, true
+		}
+	}
+	return color.NRGBA{}, false
+}
+
+func distance(a, b color.NRGBA) float64 {
+	r, g, bl := float64(a.R)-float64(b.R), float64(a.G)-float64(b.G), float64(a.B)-float64(b.B)
+	return math.Sqrt(r*r + g*g + bl*bl)
+}
+
 // FieldColors keeps values and placeholders readable on the actual editor
 // background, which can differ from the surrounding terminal panel.
 func FieldColors(p Palette, bg color.NRGBA) (value, hint color.NRGBA) {

@@ -15,7 +15,13 @@ var chatURL = regexp.MustCompile(`https?://[^\s<>]+`)
 
 // tview's fourth style field becomes a tcell URL/OSC 8 hyperlink. The visible
 // label remains the actual URL; only HTTP(S) targets are generated from text.
-func terminalLinks(text string) string {
+// Links are drawn in color and followed by after, the color of the text around
+// them. Without a color they are underlined instead.
+func terminalLinks(text, color, after string) string {
+	start, end := "["+color+":::", "["+after+":::-]"
+	if color == "" {
+		start, end = "[::u:", "[::U:-]"
+	}
 	var out strings.Builder
 	position := 0
 	for _, match := range chatURL.FindAllStringIndex(text, -1) {
@@ -30,10 +36,9 @@ func terminalLinks(text string) string {
 		u, err := url.Parse(link)
 		if err == nil && u.Hostname() != "" && (u.Scheme == "http" || u.Scheme == "https") {
 			target := strings.NewReplacer("[", "%5B", "]", "%5D").Replace(u.String())
-			// Keep the OSC 8 target in tview's fourth style field and add a
-			// visible underline so links remain obvious in terminals that do not
-			// render OSC 8 specially.
-			out.WriteString("[::u:" + target + "]" + tview.Escape(link) + "[:::-]")
+			// Keep the OSC 8 target in tview's fourth style field. The color keeps
+			// links obvious in terminals that do not render OSC 8 specially.
+			out.WriteString(start + target + "]" + tview.Escape(link) + end)
 			out.WriteString(tview.Escape(raw[len(link):]))
 		} else {
 			out.WriteString(tview.Escape(raw))

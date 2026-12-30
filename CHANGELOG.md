@@ -8,6 +8,12 @@
 - `/connect` takes the name of a saved profile and connects to it, as in `/connect Libera`. Tab completes the name.
 - Scrolling back down to the bottom of a chat follows new messages again. The terminal used to stay paused until you chose **Back to live**, and the desktop client did if you stopped a few pixels short.
 
+### Terminal
+
+- Links are shown in a color from your theme instead of underlined. A theme with no color that stands out keeps the underline.
+- In the Classic layout, the divider continues beside every wrapped line, and the space under the timestamp and nickname is no longer part of a wrapped link. Copying a selection in Irkki leaves that divider out.
+- Clicking any part of a wrapped link in the Classic layout opens the whole address. It used to open only the part on the first line.
+
 ### Desktop
 
 - Page Up and Page Down move most of a page. They used to move less than one message.

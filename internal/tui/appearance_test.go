@@ -1,11 +1,11 @@
 package tui
 
 import (
+	"github.com/gdamore/tcell/v2"
+	"github.com/rivo/tview"
 	"github.com/rnocx/irkki/internal/appearance"
 	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/irc"
-	"github.com/gdamore/tcell/v2"
-	"github.com/rivo/tview"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -136,9 +136,9 @@ func TestUnderlineStopsAtSpanAndLineBoundaries(t *testing.T) {
 	defer screen.Fini()
 	screen.SetSize(100, 16)
 	a.chat.SetRect(0, 0, 100, 16)
-	a.chat.SetText(a.chatText("<alice> \x1fUNDER\x1f plain-after") + "\n" + a.chatText("<mira> next-line") + "\n" + a.chatText("\x1b[4mANSI\x1b[0m reset-after"))
+	a.chat.SetText(a.chatText("<alice> \x1fUNDER\x1f plain-after") + "\n" + a.chatText("<mira> next-line") + "\n" + a.chatText("\x1b[4mANSI\x1b[0m reset-after") + "\n" + a.chatText("https://example.com beside-link") + "\n" + a.chatText("\x1fhttps://example.org still-under\x1f"))
 	a.chat.Draw(screen)
-	for word, want := range map[string]bool{"UNDER": true, "plain-after": false, "mira": false, "next-line": false, "ANSI": true, "reset-after": false} {
+	for word, want := range map[string]bool{"UNDER": true, "plain-after": false, "mira": false, "next-line": false, "ANSI": true, "reset-after": false, "beside-link": false, "still-under": true} {
 		found := false
 		for y := 0; y < 16; y++ {
 			row := []rune{}

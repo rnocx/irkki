@@ -132,7 +132,8 @@ func (a *app) prepareRows(entries []core.Entry, view *tview.TextView) {
 }
 
 // classicEntry lays one entry out as "HH:MM:SS     nick │ text", with the nick
-// right-aligned in its column and wrapped lines indented under the text.
+// right-aligned in its column. Wrapped lines sit under the text, with the
+// divider carried down beside them.
 func (a *app) classicEntry(e core.Entry) string {
 	p := splitEntry(e)
 	at := e.At
@@ -180,8 +181,9 @@ func (a *app) classicEntry(e core.Entry) string {
 	}
 	pad := strings.Repeat(" ", max(0, a.rowNickWidth-cellWidth(label)))
 	head := stamp + " " + pad + "[" + color + "::" + flags + "]" + tview.Escape(clean(label)) + "[-:-:BUILDSR] " + dimTag + "│[-:-:BUILDSR] "
-	indent := strings.Repeat(" ", len(a.clockFormat())+1+a.rowNickWidth+classicSepWidth)
-	avail := a.rowWidth - len(indent)
+	gutter := len(a.clockFormat()) + 1 + a.rowNickWidth
+	indent := strings.Repeat(" ", gutter) + " " + dimTag + "│[-:-:BUILDSR] "
+	avail := a.rowWidth - gutter - classicSepWidth
 	if a.rowWidth < 20 || avail < 10 {
 		return head + body
 	}
@@ -189,11 +191,16 @@ func (a *app) classicEntry(e core.Entry) string {
 	if len(lines) == 0 {
 		return head
 	}
+	var style textStyle
 	for i := range lines {
+		// Each line ends with its style switched off and the next one picks it
+		// up after the divider, so an underline or link never covers the gutter.
+		text := style.tag() + lines[i] + "[:::-][-:-:BUILDSR]"
+		style.read(lines[i])
 		if i == 0 {
-			lines[i] = head + lines[i]
+			lines[i] = head + text
 		} else {
-			lines[i] = indent + lines[i]
+			lines[i] = indent + text
 		}
 		if e.Highlight && p.Kind != lineEvent {
 			fill := "[:" + bg.String() + "]"

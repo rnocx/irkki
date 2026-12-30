@@ -24,6 +24,7 @@ type chatFrame struct {
 }
 type chatPoint struct{ x, y int }
 type chatSelection struct {
+	classic        bool // drawn in the Classic layout
 	buffer         selection
 	frame          chatFrame
 	start, end     chatPoint
@@ -139,12 +140,15 @@ func (s *chatSelection) text() string {
 	var result strings.Builder
 	for row := first / s.frame.w; row <= last/s.frame.w; row++ {
 		var line strings.Builder
+		divider := s.wrapDivider(row)
 		for i := max(first, row*s.frame.w); i <= min(last, (row+1)*s.frame.w-1); i++ {
 			c := s.frame.cells[i]
 			if c.width == 0 {
 				continue
 			}
-			if c.main >= 32 && c.main != 127 {
+			if i == divider {
+				line.WriteByte(' ')
+			} else if c.main >= 32 && c.main != 127 {
 				line.WriteRune(c.main)
 			}
 			for _, r := range c.combining {
@@ -159,6 +163,25 @@ func (s *chatSelection) text() string {
 		result.WriteString(strings.TrimRight(line.String(), " "))
 	}
 	return result.String()
+}
+
+// wrapDivider finds the divider in front of a wrapped Classic line, or returns
+// -1. Only wrapped lines have nothing to the left of it. It is decoration, so
+// copied text gets a space there.
+func (s *chatSelection) wrapDivider(row int) int {
+	if !s.classic {
+		return -1
+	}
+	for i := row * s.frame.w; i < (row+1)*s.frame.w; i++ {
+		switch s.frame.cells[i].main {
+		case 0, ' ':
+		case '│':
+			return i
+		default:
+			return -1
+		}
+	}
+	return -1
 }
 func (a *app) clearChatSelection() {
 	if s := a.chatSelection; s != nil {
@@ -249,7 +272,7 @@ func (a *app) chatMouse(e *tcell.EventMouse, action tview.MouseAction) (*tcell.E
 				a.view(a.selected).Hold = true
 			}
 			p := point()
-			a.chatSelection = &chatSelection{buffer: a.selected, frame: f, start: p, end: p, dragging: true, held: held}
+			a.chatSelection = &chatSelection{classic: a.classic(), buffer: a.selected, frame: f, start: p, end: p, dragging: true, held: held}
 			a.ui.SetFocus(a.chat)
 			return nil, action
 		}
@@ -318,7 +341,7 @@ func (a *app) mentionsSplitMouse(e *tcell.EventMouse, action tview.MouseAction) 
 		}
 		a.clearChatSelection()
 		p := point()
-		a.chatSelection = &chatSelection{buffer: a.selected, frame: a.splitFrame(), start: p, end: p, dragging: true}
+		a.chatSelection = &chatSelection{classic: a.classic(), buffer: a.selected, frame: a.splitFrame(), start: p, end: p, dragging: true}
 		return nil, action
 	case tview.MouseMove, tview.MouseLeftUp:
 		if s := a.chatSelection; s != nil && s.dragging {
@@ -369,6 +392,15 @@ func (a *app) linkAt(x, y int) string {
 	}
 	row := y - f.y
 	column := x - f.x
+	if c := a.transcript(); c != nil {
+		// The screen only shows part of a wrapped link. Its tags have all of it.
+		top, _ := a.chat.GetScrollOffset()
+		if lines := strings.Split(c.text, "\n"); top+row < len(lines) {
+			if link := linkInTags(lines[top+row], column); link != "" {
+				return link
+			}
+		}
+	}
 	runes := make([]rune, 0, f.w)
 	columns := make([]int, 0, f.w)
 	for col := 0; col < f.w; col++ {
