@@ -1,7 +1,55 @@
 # Irkki Relay release checklist
 
-**Status as of 30 December 2026 — unreleased preview.** Keep the relay in preview until the delivery, capacity and performance issues below are resolved and the remaining validation is recorded. See the [relay guide](irkki-relay.md) for setup, permissions and protocol details.
+**30 December 2026 · Unreleased preview.** The synthetic delivery, startup and guest isolation tests passed. Start with real backend sessions. The [relay guide](irkki-relay.md) describes the commands, permissions and protocol.
 
+## Remaining work before release
+
+### 1. Test real backends
+
+Use a test channel and consenting test accounts. For each backend, record the host and guest builds, upstream version, options, results and any failures. The synthetic WeeChat-style load fixture does not exercise a live upstream.
+
+- [ ] Direct IRC
+- [ ] WeeChat
+- [ ] Injected
+
+Run these checks on each backend and compare the host, guest and upstream results.
+
+| Area | Expected result |
+| --- | --- |
+| Channels | Text and `/me` arrive once. Join, part, topic changes and nick changes reach the intended network. |
+| Nickname menu | WHOIS replies reach the requesting guest. Op, deop, voice, devoice and kick update the correct channel and roster. |
+| Private messages | With `-queries`, open a query and exchange replies. Verify that earlier private lines stay hidden. |
+| History and reads | Page Up and mouse scrolling preserve the reading position. By default guest reads leave host markers alone. With `-sync-reads`, only displayed lines are marked read. |
+
+### 2. Verify recovery after interruptions
+
+- [ ] Drop the connection during startup and history paging. Check reconnect backoff, fresh state after a listener restart and rejection of stale pages, send targets and read markers.
+- [ ] Interrupt a send after the host accepts it but before the guest receives confirmation. Verify that reconnecting never resends it automatically.
+- [ ] Exercise session expiry, `/remote disconnect` and `/relay disconnect ID`. Check that explicit disconnects stop retries and that revoked or expired tokens cannot fetch state or write.
+
+### 3. Review access and privacy
+
+- [ ] Check login throttling, password rotation and vault locking. Inspect logs for credentials and tokens. Verify that both ends require explicit opt-in for non-loopback HTTP.
+- [ ] Apply network, server and channel filters separately and together. Check initial pages, live updates, replay, history and writes, including stale IDs. Verify every write fails on a read-only listener.
+- [ ] Test browser and relay sessions together. Verify that private approvals stay separate, encrypted conversations stay hidden and private lines never appear in replay or history. All relay guests share the listener policy.
+
+### 4. Check sustained performance
+
+- [ ] Reduce repeated host roster projection and guest JSON encoding and decoding of unchanged buffers. Compare allocations and delivery lag with the [recorded results](#after-roster-optimization-and-live-replay).
+- [ ] Run longer than the 20-second baseline with terminal drawing enabled. Track whether backlog grows, measure catch-up time and record host input and rendering latency.
+
+### 5. Prepare the release candidate
+
+- [ ] Connect a `noweb` guest to a regular host. Verify that the guest cannot start a listener. Check that relay management stays in `/relay` and `/remote` and outside the connection manager.
+- [ ] Update `CHANGELOG.md` and the relay guide with verified behavior and remaining limits.
+- [ ] Rerun the full suite, race checks, regular and `noweb` builds, [load tests](#reproduce-the-measurements) and strict documentation build on the final revision. Record the revision and results, then review the diff against `main`.
+
+## Completed verification
+
+At `58cfc2f`, the full Go suite with the `ci` tag, targeted `noweb` checks, relay capacity and slow-reader integration tests, and strict documentation build passed after the rebase. The relay integration suite also passed under the race detector before the rebase.
+
+- [x] **Guest isolation and capacity.** Two active guests continued receiving changes while a third stopped reading a 6 MiB update. The host timed out the blocked write in about five seconds and released the session. A separate test filled 16 sockets, rejected the 17th, fetched state, sent a message, loaded history and reused a freed slot. Closing all guests left no session tokens. The relay integration suite passed under the race detector.
+- [x] **Two-machine transport.** A temporary Linux x86-64 host served synthetic data to two macOS guests over loopback SSH forwards. The guest rejected an untrusted certificate and connected after explicitly trusting the temporary certificate. The HTTPS and HTTP guests each sent a message and received both updates. The private buffer stayed hidden. This check covered tunneled connections only.
 ## What the load tests showed
 
 The baseline used one synthetic WeeChat-style source, one guest and HTTP over loopback on macOS ARM64 with Go 1.26.12. The test exercises host projection, login with a test verifier, incremental WebSocket updates and installation in the guest’s terminal buffers. It excludes upstream network traffic, password hashing, terminal drawing and on-disk history. The messages were 80 bytes each. Each channel started with 100 lines. Membership counts include the host nick in each channel.
@@ -35,7 +83,7 @@ The same busy-channel test delivered all 4,000 messages in order without manual 
 
 The four-second peak run was profiled separately. Maximum resident memory was about 227 MiB for the combined test process. Roster list construction and transcript projection accounted for about 23% and 16% of sampled allocation bytes. JSON decoding remained a significant cost on the guest. Before paging, the 500-channel snapshot still returned HTTP 503.
 
-## Release checklist
+## Delivery and performance fixes
 
 ### 1. Busy-channel delivery
 
@@ -55,24 +103,13 @@ In a separate loopback run, the guest installed 500 channels and 50,000 membersh
 - [x] Validate each member and all 100 history lines and cursors per channel over HTTP and WebSocket. Exclude an extra channel and remove write targets on a read-only listener.
 - [x] Stop automatic retries on an explicit size error and direct the guest to the host’s network and channel filters.
 
-### 3. Reduce allocation and latency under sustained traffic
+### 3. Roster allocation and latency
 
-The sustained run allocated about 63 GiB cumulatively across the test process and triggered 538 garbage collections. This measures allocation churn, not peak resident memory. In a separate four-second peak profile, creating and building string replacers accounted for about 81% of sampled allocation bytes. The profile points to IRC roster case folding in `internal/irc/roster.go`.
+The original sustained run allocated about 63 GiB cumulatively across the test process and triggered 538 garbage collections. This measures allocation churn, not peak resident memory. In a separate four-second peak profile, creating and building string replacers accounted for about 81% of sampled allocation bytes. The profile points to IRC roster case folding in `internal/irc/roster.go`.
 
 - [x] Reuse case-folding machinery and verify ASCII, RFC1459 and strict RFC1459 behavior, including changes to the server’s case mapping.
 - [x] Skip unchanged guest rosters and avoid searching unrelated channels for identities supplied by a snapshot.
-- [ ] Reduce repeated host roster projection and guest encoding and decoding of unchanged buffers.
 - [x] Repeat the profiles and sustained run on the same toolchain. Record allocations, garbage collections, peak resident memory, p50/p95 lag and catch-up time.
-- [ ] Verify that backlog stays bounded over a longer run and measure actual host input and rendering responsiveness.
-
-## Remaining release validation
-
-- [x] **Guest isolation and capacity.** Two active guests continued receiving changes while a third stopped reading a 6 MiB update. The host timed out the blocked write in about five seconds and released the session. A separate test filled 16 sockets, rejected the 17th, fetched state, sent a message, loaded history and reused a freed slot. Closing all guests left no session tokens. The relay integration suite passed under the race detector.
-- [x] **Two-machine transport.** A temporary Linux x86-64 host served synthetic data to two macOS guests over loopback SSH forwards. The guest rejected an untrusted certificate and connected after explicitly trusting the temporary certificate. The HTTPS and HTTP guests each sent a message and received both updates. The private buffer stayed hidden. This check covered tunneled connections only.
-- [ ] Run real direct IRC, WeeChat and Injected sessions. Check join, part, topic, nick, actions, private messages, WHOIS, operator actions, history and read synchronization. Confirm that a `noweb` guest works and cannot host.
-- [ ] Interrupt connections during startup, history paging and sends. Check backoff, manual disconnect, restart, session expiry, stale targets and read markers. Confirm that uncertain sends are never automatically repeated.
-- [ ] Review authentication, token revocation, vault locking, logs and explicit cleartext opt-in. Test read-only access and all filters on snapshots, live updates, history and writes. Check browser isolation, encrypted conversations and private replay. All guests currently share the listener policy.
-- [ ] Run the full suite, race checks, build variants and strict documentation build. Update the changelog and guide with the verified behavior and remaining limits. Review the final diff before merging to main or tagging a release.
 
 ## Reproduce the measurements
 
