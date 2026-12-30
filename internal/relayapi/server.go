@@ -12,6 +12,8 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -21,27 +23,34 @@ import (
 )
 
 type Config struct {
-	Address, Cert, Key string
-	AllowPlain         bool
-	Verify             func(string) bool
+	Access
+	Address, Cert, Key             string
+	AllowPlain, Queries, SyncReads bool
+	Verify                         func(string) bool
 }
 
 type Server struct {
-	URL       string
-	epoch     string
-	http      *http.Server
-	ctx       context.Context
-	cancel    context.CancelFunc
-	source    webbridge.Session
-	verify    func(string) bool
-	mu        sync.Mutex
-	attempts  []time.Time
-	tokens    map[string]time.Time
-	slots     chan struct{}
-	loginSlot chan struct{}
+	access             Access
+	queries, syncReads bool
+	URL                string
+	epoch              string
+	http               *http.Server
+	ctx                context.Context
+	cancel             context.CancelFunc
+	source             webbridge.Session
+	verify             func(string) bool
+	mu                 sync.Mutex
+	attempts           []time.Time
+	tokens             map[string]*session
+	nextID             uint64
+	slots              chan struct{}
+	loginSlot          chan struct{}
 }
 
 func Start(c Config, source webbridge.Session) (*Server, error) {
+	if err := c.ValidateAccess(); err != nil {
+		return nil, err
+	}
 	host, _, err := net.SplitHostPort(c.Address)
 	if err != nil || net.ParseIP(host) == nil || source == nil || c.Verify == nil {
 		return nil, errors.New("relay requires a numeric bind address, a session and a password")
@@ -68,7 +77,7 @@ func Start(c Config, source webbridge.Session) (*Server, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Server{
 		epoch: rand.Text(), URL: scheme + "://" + l.Addr().String(), ctx: ctx, cancel: cancel,
-		source: source, verify: c.Verify, tokens: make(map[string]time.Time),
+		access: c.Access, queries: c.Queries, syncReads: c.SyncReads, source: source, verify: c.Verify, tokens: make(map[string]*session),
 		slots: make(chan struct{}, 16), loginSlot: make(chan struct{}, 1),
 	}
 	s.http = &http.Server{
@@ -102,9 +111,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	s.mu.Lock()
-	expiry := s.tokens[token]
+	session := s.tokens[token]
 	s.mu.Unlock()
-	if !ok || !time.Now().Before(expiry) {
+	if !ok || session == nil || session.ctx.Err() != nil {
 		w.WriteHeader(401)
 		return
 	}
@@ -115,7 +124,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(429)
 		return
 	}
-	ctx, cancel := context.WithDeadline(r.Context(), expiry)
+	ctx, cancel := context.WithCancel(r.Context())
+	stop := context.AfterFunc(session.ctx, cancel)
+	defer stop()
 	defer cancel()
 	switch r.Method + " " + path {
 	case "GET " + prefix + "state":
@@ -124,7 +135,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(503)
 			return
 		}
-		state := project(snap)
+		state := s.project(snap)
 		state.Epoch = s.epoch
 		data, err := json.Marshal(state)
 		if err != nil || len(data) > maxState {
@@ -138,13 +149,41 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(426)
 			return
 		}
-		websocket.Handler(func(ws *websocket.Conn) { s.stream(ctx, ws) }).ServeHTTP(w, r)
+		incremental := r.Header.Get(updatesHeader) == updatesVersion
+		websocket.Handler(func(ws *websocket.Conn) {
+			s.mu.Lock()
+			session.streams++
+			s.mu.Unlock()
+			defer func() {
+				s.mu.Lock()
+				session.streams--
+				// Native guests log in afresh for each connection. Release
+				// their session slot immediately, even after network loss.
+				if incremental && session.streams == 0 {
+					delete(s.tokens, token)
+					session.cancel()
+				}
+				s.mu.Unlock()
+			}()
+			s.stream(ctx, ws, session, incremental)
+		}).ServeHTTP(w, r)
+	case "POST " + prefix + "history":
+		s.history(ctx, w, r)
+	case "POST " + prefix + "query", "POST " + prefix + "read",
+		"POST " + prefix + "join", "POST " + prefix + "part", "POST " + prefix + "nick", "POST " + prefix + "topic",
+		"POST " + prefix + "whois", "POST " + prefix + "op", "POST " + prefix + "deop",
+		"POST " + prefix + "voice", "POST " + prefix + "devoice", "POST " + prefix + "kick":
+		s.action(ctx, w, r)
 	case "POST " + prefix + "send":
 		var m Message
 		d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192))
 		d.DisallowUnknownFields()
 		if d.Decode(&m) != nil || d.Decode(new(any)) != io.EOF || !m.send().Valid() {
 			w.WriteHeader(400)
+			return
+		}
+		if s.access.ReadOnly || (m.Peer != "" && !s.queries) {
+			w.WriteHeader(403)
 			return
 		}
 		sender, ok := s.source.(webbridge.Sender)
@@ -155,8 +194,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		ctx, stop := context.WithTimeout(ctx, 8*time.Second)
 		defer stop()
 		snap, err := s.source.View(ctx, m.Network, m.Buffer, 1)
-		b, found := snap.Lookup(m.Network, m.Buffer)
-		if err != nil || !found || b.Private || b.Target != m.Target {
+		b, found := s.lookup(snap, m.Network, m.Buffer)
+		if err != nil || !found || (b.Private && m.Peer != "") || b.Target != m.Target {
 			w.WriteHeader(409)
 			return
 		}
@@ -195,8 +234,8 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	}
 	token := rand.Text()
 	s.mu.Lock()
-	for k, end := range s.tokens {
-		if !now.Before(end) {
+	for k, active := range s.tokens {
+		if active.ctx.Err() != nil {
 			delete(s.tokens, k)
 		}
 	}
@@ -205,16 +244,58 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(429)
 		return
 	}
-	s.tokens[token] = now.Add(12 * time.Hour)
+	s.nextID++
+	ctx, cancel := context.WithTimeout(s.ctx, 12*time.Hour)
+	host, _, _ := net.SplitHostPort(r.RemoteAddr)
+	s.tokens[token] = &session{ctx: ctx, cancel: cancel, id: strconv.FormatUint(s.nextID, 10), host: host}
 	s.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(login{Token: token})
+	json.NewEncoder(w).Encode(login{Token: token, Capabilities: s.capabilities()})
 }
 
-func (s *Server) stream(ctx context.Context, ws *websocket.Conn) {
+type session struct {
+	ctx      context.Context
+	cancel   context.CancelFunc
+	id, host string
+	streams  int
+}
+
+func (s *Server) Clients() []string {
+	if !s.Running() {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var names []string
+	for _, c := range s.tokens {
+		if c.streams > 0 && c.ctx.Err() == nil {
+			names = append(names, c.id+" "+c.host)
+		}
+	}
+	sort.Strings(names)
+	return names
+}
+
+func (s *Server) Disconnect(id string) bool {
+	if !s.Running() {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for token, c := range s.tokens {
+		if c.id == id && c.streams > 0 && c.ctx.Err() == nil {
+			delete(s.tokens, token)
+			c.cancel()
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Server) stream(ctx context.Context, ws *websocket.Conn, client *session, incremental bool) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	stop := context.AfterFunc(ctx, func() { ws.SetDeadline(time.Now()) })
+	stop := context.AfterFunc(ctx, func() { ws.SetReadDeadline(time.Now()) })
 	defer stop()
 	ws.SetDeadline(time.Time{})
 	ws.MaxPayloadBytes = 128
@@ -225,6 +306,13 @@ func (s *Server) stream(ctx context.Context, ws *websocket.Conn) {
 		_ = websocket.Message.Receive(ws, &unexpected)
 	}()
 	var last uint64
+	var previous State
+	defer func() {
+		if client.ctx.Err() == context.Canceled && s.Running() {
+			ws.SetWriteDeadline(time.Now().Add(time.Second))
+			_ = websocket.JSON.Send(ws, notice{Disconnected: true})
+		}
+	}()
 	for ctx.Err() == nil {
 		wait, finish := context.WithTimeout(ctx, 20*time.Second)
 		revision, err := s.source.Revision(wait, last)
@@ -234,11 +322,32 @@ func (s *Server) stream(ctx context.Context, ws *websocket.Conn) {
 		} else if err != nil {
 			return
 		}
-		ws.SetWriteDeadline(time.Now().Add(5 * time.Second))
-		if websocket.JSON.Send(ws, notice{Revision: revision}) != nil {
+		event := notice{Revision: revision}
+		if incremental && revision > last {
+			snap, err := s.source.Snapshot(ctx, last)
+			if err != nil {
+				return
+			}
+			next := s.project(snap)
+			next.Epoch = s.epoch
+			event.Revision = next.Revision
+			if last == 0 {
+				event.Initial = &next
+			} else {
+				diff := changes(previous, next)
+				event.Delta = &diff
+			}
+			previous = next
+		}
+		data, err := json.Marshal(event)
+		if err != nil || len(data) > maxState || ctx.Err() != nil {
 			return
 		}
-		last = revision
+		ws.SetWriteDeadline(time.Now().Add(5 * time.Second))
+		if websocket.Message.Send(ws, string(data)) != nil {
+			return
+		}
+		last = event.Revision
 		select {
 		case <-ctx.Done():
 			return
@@ -248,17 +357,22 @@ func (s *Server) stream(ctx context.Context, ws *websocket.Conn) {
 }
 
 func (m Message) send() webbridge.Send {
-	return webbridge.Send{Network: m.Network, Buffer: m.Buffer, Target: m.Target, Text: m.Text}
+	return webbridge.Send{Network: m.Network, Buffer: m.Buffer, Target: m.Target, Text: m.Text, Peer: m.Peer, Action: m.Action}
 }
 
-func project(s webbridge.Snapshot) State {
+func (host *Server) project(s webbridge.Snapshot) State {
 	result := State{Revision: s.Revision, Buffers: []Buffer{}}
 	for _, n := range s.Networks {
 		for _, b := range n.Buffers {
-			if b.Private {
+			if !host.visible(n, b) {
 				continue
 			}
-			row := Buffer{Network: n.ID, Group: b.Group, ID: b.ID, Target: b.Target, Server: n.Name, Name: b.Label, Nick: b.OwnNick, Topic: b.Topic}
+			row := Buffer{Private: b.Private, HasOlder: !b.Private && b.HasOlder, Network: n.ID, Group: b.Group, ID: b.ID, Target: b.Target, Server: n.Name, Name: b.Label, Nick: b.OwnNick, Topic: b.Topic}
+			if host.access.ReadOnly {
+				row.Target = 0
+			} else if host.syncReads && !b.Private {
+				row.ReadTarget = b.ReadTarget
+			}
 			for _, m := range b.Members {
 				row.Members = append(row.Members, Member{Nick: m.Nick, Prefix: m.Prefix})
 			}
@@ -269,7 +383,7 @@ func project(s webbridge.Snapshot) State {
 				row.Name = b.Name
 			}
 			for _, l := range b.Lines {
-				row.Lines = append(row.Lines, Line{At: l.At, Text: l.Text, Highlight: l.Highlight, Unread: l.Unread, Mode: l.Mode, Membership: l.Membership})
+				row.Lines = append(row.Lines, projectLine(l))
 			}
 			result.Buffers = append(result.Buffers, row)
 		}

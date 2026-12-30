@@ -91,12 +91,12 @@ func (v *webView) relayQuery(ctx context.Context, n *network, source *core.Buffe
 		return false
 	}
 	finish := func() {
-		if v.app.web != v || ctx.Err() != nil || n.state == nil || v.targets[source] != original || n.generation != dest.generation || !webChannel(n, source) {
+		if !v.active() || ctx.Err() != nil || n.state == nil || v.targets[source] != original || n.generation != dest.generation || !webChannel(n, source) {
 			result <- webbridge.ErrTarget
 			return
 		}
 		members := webMembers(n, source)
-		binding, ok := v.app.webBinding(n, source, members)
+		binding, ok := v.webBinding(n, source, members)
 		if !ok || binding != dest || !queryMember(n, binding.nick, peer, members) || !find() || q.remote <= 0 || !q.relayAvailable(n) {
 			result <- webbridge.ErrTarget
 			return
@@ -118,7 +118,7 @@ func (v *webView) relayQuery(ctx context.Context, n *network, source *core.Buffe
 			v.queries[b] = q
 			v.app.render()
 		}
-		target, ok := v.app.webBinding(n, b, nil)
+		target, ok := v.webBinding(n, b, nil)
 		if !ok || target.remote != q.remote || target.server != dest.server || ctx.Err() != nil {
 			result <- webbridge.ErrTarget
 			return

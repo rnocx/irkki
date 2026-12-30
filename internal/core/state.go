@@ -107,6 +107,8 @@ func (s *State) Buffer(name string) *Buffer {
 }
 
 type Entry struct {
+	// RelayCursor is a local, in-memory scrollback anchor. It never contains an upstream message ID.
+	RelayCursor       uint64 `json:"-"`
 	ID, Text          string
 	At                time.Time
 	Unread, Highlight bool

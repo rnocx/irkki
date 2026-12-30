@@ -259,6 +259,15 @@ func (a *app) chatMouse(e *tcell.EventMouse, action tview.MouseAction) (*tcell.E
 	if a.helpMouse(action, x, y) {
 		return nil, action
 	}
+	if action == tview.MouseLeftDown && !a.classic() && a.nicksVisible() && a.channelSelected() && a.selected.n.profile.Backend == "irkki" {
+		left, top, width, height := a.nicks.GetInnerRect()
+		offset, _ := a.nicks.GetScrollOffset()
+		i := y - top + offset
+		if x >= left && x < left+width && y >= top && y < top+height && i >= 0 && i < len(a.chrome.names) && a.chrome.names[i] != "" {
+			a.remoteNickMenu(a.chrome.names[i])
+			return nil, action
+		}
+	}
 	f := a.chatFrame
 	inside := f.w > 0 && f.h > 0 && x >= f.x && x < f.x+f.w && y >= f.y && y < f.y+f.h
 	point := func() chatPoint { return chatPoint{max(0, min(f.w-1, x-f.x)), max(0, min(f.h-1, y-f.y))} }
@@ -312,6 +321,9 @@ func (a *app) chatMouse(e *tcell.EventMouse, action tview.MouseAction) (*tcell.E
 			row, _ := a.chat.GetScrollOffset()
 			if action == tview.MouseScrollUp {
 				row--
+				if row <= 0 {
+					a.remoteScrollTop()
+				}
 			} else {
 				row++
 			}

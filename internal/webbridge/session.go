@@ -42,6 +42,7 @@ type Snapshot struct {
 }
 
 type Network struct {
+	ProfileID  string `json:"-"`
 	JoinTarget uint64
 	CanQuery   bool
 	ID         uint64
@@ -79,8 +80,9 @@ type Member struct {
 }
 
 type Line struct {
-	Membership bool `json:",omitempty"`
-	Mode       bool `json:",omitempty"`
+	Cursor     uint64 `json:"-"`
+	Membership bool   `json:",omitempty"`
+	Mode       bool   `json:",omitempty"`
 	palette    *appearance.Palette
 	At         time.Time
 	Text       string

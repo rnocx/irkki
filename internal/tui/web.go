@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/rnocx/irkki/internal/appearance"
@@ -14,6 +15,10 @@ import (
 	"github.com/rnocx/irkki/internal/otr"
 	"github.com/rnocx/irkki/internal/webbridge"
 )
+
+// Assign each retained entry once on the UI loop. The cursor survives
+// trimming, time collisions and a restarted web view.
+var relayLineSequence atomic.Uint64
 
 // Only the UI loop touches these maps. Object identity survives renames,
 // while a replacement buffer with the same name gets a fresh ID.
@@ -39,14 +44,14 @@ type webView struct {
 // startWebView runs on the UI loop. No view is allocated at normal startup.
 func (a *app) startWebView() webbridge.Session {
 	if a.web == nil {
-		a.web = &webView{Feed: webbridge.NewFeed(), app: a, store: core.History, queries: make(map[*core.Buffer]webQuery)}
+		a.web = a.newWebView()
 		a.publishWebView()
 	}
 	return a.web
 }
 
 func (a *app) stopWebView() {
-	if a.browser.server.Running() || a.native.server.Running() {
+	if a.browser.server.Running() {
 		return
 	}
 	if a.web != nil {
@@ -64,7 +69,21 @@ func (v *webView) id(previous uint64) uint64 {
 }
 
 func (a *app) publishWebView() {
-	v := a.web
+	if a.nativeView != nil {
+		a.nativeView.publish()
+	}
+	if a.web != nil {
+		a.web.publish()
+	}
+}
+
+// Separate views scope private approvals and pending queries to each listener.
+func (a *app) newWebView() *webView {
+	return &webView{Feed: webbridge.NewFeed(), app: a, store: core.History, queries: make(map[*core.Buffer]webQuery)}
+}
+func (v *webView) active() bool { return v.app.web == v || v.app.nativeView == v }
+func (v *webView) publish() {
+	a := v.app
 	v.typing = false
 	now := time.Now()
 	previousLines := make(map[uint64][]webbridge.Line, len(v.buffers))
@@ -85,7 +104,7 @@ func (a *app) publishWebView() {
 		if n.profile.Backend == "irkki" || n.state == nil || n == a.mentions || n == a.scriptsNet || n == a.windowsNet {
 			continue
 		}
-		row := webbridge.Network{ID: v.id(v.networks[n]), Name: n.displayName(), Connected: n.status == "connected"}
+		row := webbridge.Network{ProfileID: n.profile.ID, ID: v.id(v.networks[n]), Name: n.displayName(), Connected: n.status == "connected"}
 		networks[n] = row.ID
 		if webDirect(n) {
 			route := v.routes[n]
@@ -138,7 +157,7 @@ func (a *app) publishWebView() {
 					item.Server = n.displayName()
 				}
 			}
-			if cursor, ok := webTail(n, b); ok {
+			if cursor, ok := webTail(n, b); ok && (v != a.nativeView || webVisibleLine(cursor.last)) {
 				previous := v.reads[b]
 				if previous.cursor == cursor {
 					item.ReadTarget = previous.id
@@ -155,7 +174,7 @@ func (a *app) publishWebView() {
 				}
 			}
 			item.Members = webMembers(n, b)
-			if binding, ok := a.webBinding(n, b, item.Members); ok {
+			if binding, ok := v.webBinding(n, b, item.Members); ok {
 				previous := v.targets[b]
 				if previous.binding == binding {
 					item.Target = previous.id
@@ -185,6 +204,13 @@ func (a *app) publishWebView() {
 				if item.Unread == 0 {
 					item.ReadTarget = 0
 					delete(reads, b)
+				}
+			}
+			if !private && a.nativeView == v {
+				for i := max(0, len(entries)-webbridge.MaxLines); i < len(entries); i++ {
+					if entries[i].RelayCursor == 0 {
+						entries[i].RelayCursor = relayLineSequence.Add(1)
+					}
 				}
 			}
 			item.Lines = webLines(entries, previousLines[item.ID])
@@ -230,7 +256,7 @@ func webLines(entries []core.Entry, previous []webbridge.Line) []webbridge.Line 
 		if !webVisibleLine(e) {
 			continue
 		}
-		line := webbridge.Line{Membership: e.Kind.Hideable(), At: e.At, Text: e.Text, Highlight: e.Highlight, Unread: e.Unread}
+		line := webbridge.Line{Cursor: e.RelayCursor, Membership: e.Kind.Hideable(), At: e.At, Text: e.Text, Highlight: e.Highlight, Unread: e.Unread}
 		if e.Kind == core.EventMode {
 			line.Mode = true
 			line.Text = core.EventBody(strings.TrimSpace(appearance.Plain(e.Text)))
@@ -255,7 +281,7 @@ func webLines(entries []core.Entry, previous []webbridge.Line) []webbridge.Line 
 }
 
 func sameWebNetwork(a, b webbridge.Network) bool {
-	if a.JoinTarget != b.JoinTarget || a.CanQuery != b.CanQuery || a.ID != b.ID || a.Name != b.Name || a.Connected != b.Connected {
+	if a.ProfileID != b.ProfileID || a.JoinTarget != b.JoinTarget || a.CanQuery != b.CanQuery || a.ID != b.ID || a.Name != b.Name || a.Connected != b.Connected {
 		return false
 	}
 	return slices.EqualFunc(a.Buffers, b.Buffers, func(x, y webbridge.Buffer) bool {

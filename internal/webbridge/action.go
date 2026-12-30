@@ -3,6 +3,7 @@ package webbridge
 import (
 	"context"
 	"regexp"
+	"strings"
 )
 
 // Action describes a single operation. Name is a channel for join and a
@@ -41,4 +42,16 @@ func (m Action) Valid() bool {
 		return m.Buffer != 0 && queryName.MatchString(m.Name)
 	}
 	return false
+}
+
+// ValidRelayTopic is separate from Valid so the browser cannot acquire
+// topic editing. A lone dash clears the topic. Avoid backend options,
+// explicit channel arguments and command expansion in WeeChat.
+func (m Action) ValidRelayTopic() bool {
+	if m.Kind != "topic" || m.Buffer == 0 || len(m.Name) > 350 {
+		return false
+	}
+	text := strings.TrimSpace(m.Name)
+	return text == m.Name && (Send{Network: m.Network, Buffer: m.Buffer, Target: m.Target, Text: text}).Valid() &&
+		(text == "-" || !strings.ContainsAny(text[:1], "-#&!+")) && !strings.ContainsAny(text, ";$\\")
 }

@@ -196,6 +196,9 @@ func (a *app) classicKey(e *tcell.EventKey) bool {
 		for j, r := range c.rows {
 			if r.start+r.height > target {
 				a.selectRow(j)
+				if j == 0 && e.Key() == tcell.KeyPgUp {
+					a.remoteScrollTop()
+				}
 				return true
 			}
 		}
@@ -219,6 +222,9 @@ func (a *app) classicKey(e *tcell.EventKey) bool {
 	switch e.Key() {
 	case tcell.KeyUp:
 		a.selectRow(i - 1)
+		if i <= 1 {
+			a.remoteScrollTop()
+		}
 	case tcell.KeyDown:
 		a.selectNext(i)
 	case tcell.KeyRune:

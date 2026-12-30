@@ -42,6 +42,8 @@ type panelHit struct {
 }
 
 type classicPanel struct {
+	choices    []string
+	binding    int64
 	kind       panelKind
 	box        *tview.Box
 	nick       string
@@ -191,6 +193,12 @@ func (a *app) showPanel(kind panelKind, nick string) {
 	p := &a.chrome.panel
 	p.kind, p.nick, p.pos, p.source = kind, nick, 0, a.selected
 	p.hits = nil
+	if kind == panelNick {
+		p.choices = nicknameChoices(a.selected, nick)
+		if a.selected.n != nil {
+			p.binding = int64(a.selected.n.remote[a.selected.name])
+		}
+	}
 	p.rows = nil
 	if a.selected.n != nil {
 		p.generation = a.selected.n.generation
@@ -256,23 +264,38 @@ var nickChoices = []string{"Address", "Query", "WHOIS", "Find lines"}
 
 func (a *app) runNickAction(i int) {
 	p := &a.chrome.panel
+	if i < 0 || i >= len(p.choices) {
+		return
+	}
+	chosen := p.choices[i]
 	name := p.nick
 	valid := a.selected == p.source && a.selected.n != nil && a.selected.n.generation == p.generation
+	if valid && p.source.n.profile.Backend == "irkki" {
+		valid = int64(p.source.n.remote[p.source.name]) == p.binding && slices.Contains(nicknameChoices(p.source, name), chosen)
+	}
 	a.showPanel(panelClosed, "")
 	if !valid || name == "" || strings.ContainsAny(name, " ,:\r\n\t\x00\x01") {
 		a.message("Select a nickname again")
 		return
 	}
-	switch i {
-	case 0:
+	a.performNickAction(chosen, name)
+}
+
+func (a *app) performNickAction(chosen, name string) {
+	switch chosen {
+	case "Copy":
+		a.copyTerminalText(clean(name), "Nickname copied")
+	case "Address":
 		a.input.SetText(clean(name) + ": " + a.input.GetText())
 		a.ui.SetFocus(a.input)
-	case 1:
+	case "Query":
 		a.send("/query " + name)
-	case 2:
+	case "WHOIS":
 		a.send("/whois " + name)
-	case 3:
+	case "Find lines":
 		a.findAuthor(name)
+	case "Op", "Deop", "Voice", "Devoice", "Kick":
+		a.send("/" + strings.ToLower(chosen) + " " + name)
 	}
 }
 
@@ -290,7 +313,7 @@ func (a *app) panelKey(e *tcell.EventKey) bool {
 	}
 	n := len(p.rows)
 	if p.kind == panelNick {
-		n = len(nickChoices)
+		n = len(p.choices)
 	}
 	switch e.Key() {
 	case tcell.KeyLeft, tcell.KeyRight, tcell.KeyTab, tcell.KeyBacktab:
@@ -375,7 +398,7 @@ func (a *app) drawPanel(screen tcell.Screen, x, y, w, h int) (int, int, int, int
 		title := prefix + p.nick + "  " + a.mentionSource(s.n, s.name)
 		tview.Print(screen, tview.Escape(clean(title)), x+1, y, max(0, w-3), tview.AlignLeft, a.accentColor())
 		col, row := x+1, y+1
-		for i, label := range nickChoices {
+		for i, label := range p.choices {
 			if col+len(label) > x+w && col > x+1 {
 				col = x + 1
 				row++

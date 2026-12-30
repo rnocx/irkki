@@ -5,10 +5,12 @@ package tui
 import (
 	"fmt"
 	"net"
+	"path/filepath"
 	"strconv"
 	"strings"
 
 	"github.com/rivo/tview"
+	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/relayapi"
 	"github.com/rnocx/irkki/internal/web"
 )
@@ -27,12 +29,15 @@ func (a *app) stopRelay() {
 	a.native.starting = false
 	a.native.server.Stop()
 	a.native.server = nil
-	a.stopWebView()
+	if a.nativeView != nil {
+		a.nativeView.Close()
+		a.nativeView = nil
+	}
 }
 
 func relayConfig(args []string) (relayapi.Config, error) {
 	var c relayapi.Config
-	usage := fmt.Errorf("use /relay add api PORT [IP] [-allow-plain] or /relay add tls.api PORT CERT KEY [IP]")
+	usage := fmt.Errorf("use /relay add api PORT [IP] [-allow-plain] or /relay add tls.api PORT CERT KEY [IP], see /relay help for options")
 	if len(args) < 2 {
 		return c, usage
 	}
@@ -46,15 +51,59 @@ func relayConfig(args []string) (relayapi.Config, error) {
 		if len(rest) < 2 {
 			return c, usage
 		}
-		c.Cert, c.Key = rest[0], rest[1]
+		if rest[0] == "" || rest[1] == "" {
+			return c, usage
+		}
+		c.Cert, err = filepath.Abs(rest[0])
+		if err != nil {
+			return c, err
+		}
+		c.Key, err = filepath.Abs(rest[1])
+		if err != nil {
+			return c, err
+		}
 		rest = rest[2:]
 	case "api":
-		if len(rest) > 0 && rest[len(rest)-1] == "-allow-plain" {
-			c.AllowPlain = true
-			rest = rest[:len(rest)-1]
-		}
 	default:
 		return c, usage
+	}
+	for len(rest) > 0 && strings.HasPrefix(rest[len(rest)-1], "-") {
+		arg := rest[len(rest)-1]
+		key, value, filter := strings.Cut(arg, "=")
+		if filter {
+			switch key {
+			case "-network":
+				c.Networks = append(c.Networks, value)
+			case "-server":
+				c.Servers = append(c.Servers, value)
+			case "-channel":
+				c.Channels = append(c.Channels, value)
+			default:
+				return c, usage
+			}
+			rest = rest[:len(rest)-1]
+			continue
+		}
+		switch arg {
+		case "-read-only":
+			c.ReadOnly = true
+		case "-commands":
+			c.Commands = true
+		case "-moderate":
+			c.Moderate = true
+		case "-queries":
+			c.Queries = true
+		case "-sync-reads":
+			c.SyncReads = true
+		case "-allow-plain":
+			if c.Cert != "" {
+				return c, usage
+			}
+			c.AllowPlain = true
+		default:
+			return c, usage
+		}
+		rest = rest[:len(rest)-1]
 	}
 	ip := "127.0.0.1"
 	if len(rest) == 1 {
@@ -67,7 +116,36 @@ func relayConfig(args []string) (relayapi.Config, error) {
 		return c, fmt.Errorf("HTTP exposes credentials and chat. Use tls.api or add -allow-plain")
 	}
 	c.Address = net.JoinHostPort(ip, args[1])
-	return c, nil
+	return c, c.ValidateAccess()
+}
+
+func relayOptions(c relayapi.Config) string {
+	var options string
+	if c.ReadOnly {
+		options += " · read-only"
+	}
+	if c.Commands {
+		options += " · commands"
+	}
+	if c.Moderate {
+		options += " · moderation"
+	}
+	if len(c.Networks) > 0 {
+		options += " · networks " + strings.Join(c.Networks, ",")
+	}
+	if len(c.Servers) > 0 {
+		options += " · servers " + strings.Join(c.Servers, ",")
+	}
+	if len(c.Channels) > 0 {
+		options += " · channels " + strings.Join(c.Channels, ",")
+	}
+	if c.Queries {
+		options += " · private queries shared"
+	}
+	if c.SyncReads {
+		options += " · channel reads synced"
+	}
+	return options
 }
 
 func (a *app) relayCommand(args []string) {
@@ -86,31 +164,95 @@ func (a *app) relayCommand(args []string) {
 			a.message(err.Error())
 			return
 		}
+		saved := append([]string(nil), args[1:]...)
+		if cfg.Cert != "" {
+			saved[2], saved[3] = cfg.Cert, cfg.Key
+		}
+		if err := core.UpdateConfig(func(c *core.Config) error { c.RelayListener = saved; return nil }); err != nil {
+			a.message("Cannot save relay listener")
+			return
+		}
 		r.config = cfg
 		msg := "Relay configured on " + cfg.Address + " · /relay password then /relay start"
 		if cfg.AllowPlain {
 			msg += " · WARNING: unencrypted credentials and chat"
 		}
-		a.message(msg)
+		a.message(msg + relayOptions(cfg))
+		return
+	}
+	if sub == "disconnect" && len(args) == 2 {
+		if r.server.Disconnect(args[1]) {
+			a.message("Relay client disconnected")
+		} else {
+			a.message("No such relay client")
+		}
 		return
 	}
 	if len(args) != 1 {
 		sub = "help"
 	}
+	if (sub == "list" || sub == "start" || sub == "restart") && r.config.Address == "" {
+		settings, err := core.LoadConfig()
+		if err != nil && !core.MissingProfiles(err) {
+			a.message("Cannot load relay settings")
+			return
+		}
+		if len(settings.RelayListener) != 0 {
+			cfg, err := relayConfig(settings.RelayListener)
+			if err != nil {
+				a.message("Invalid saved relay listener · /relay add")
+				return
+			}
+			r.config = cfg
+		}
+	}
 	switch sub {
+	case "networks":
+		var names []string
+		for _, n := range a.networks {
+			if n.profile.ID != "" && n.profile.Backend != "irkki" && n != a.mentions && n != a.scriptsNet && n != a.windowsNet {
+				names = append(names, clean(n.displayName())+" (-network="+clean(n.profile.ID)+")")
+			}
+		}
+		if len(names) == 0 {
+			a.message("No upstream profile IDs available")
+			return
+		}
+		a.message(strings.Join(names, " · "))
+	case "clients":
+		clients := r.server.Clients()
+		if len(clients) == 0 {
+			a.message("No connected relay clients")
+			return
+		}
+		a.message("Relay clients · " + strings.Join(clients, " · "))
+	case "list":
+		if r.config.Address == "" {
+			a.message("No listener configured · /relay add")
+			return
+		}
+		mode := "HTTP (unencrypted)"
+		if r.config.Cert != "" {
+			mode = "HTTPS"
+		}
+		status := "stopped"
+		if r.server.Running() {
+			status = "running"
+		}
+		a.message("Relay " + mode + " · " + r.config.Address + " · " + status + relayOptions(r.config))
 	case "stop":
 		a.stopRelay()
 		a.message("Relay stopped")
 	case "status":
 		switch {
 		case r.server.Running():
-			a.message("Relay running at " + r.server.URL)
+			a.message("Relay running at " + r.server.URL + relayOptions(r.config))
 		case r.starting:
 			a.message("Relay starting")
 		default:
 			a.message("Relay stopped · /relay help")
 		}
-	case "password", "start":
+	case "password", "start", "restart":
 		if r.starting || r.saving {
 			a.message("Relay operation in progress")
 			return
@@ -121,6 +263,9 @@ func (a *app) relayCommand(args []string) {
 		if sub == "password" {
 			a.relayPassword()
 			return
+		}
+		if sub == "restart" {
+			a.stopRelay()
 		}
 		if r.server.Running() {
 			a.message("Relay already running at " + r.server.URL)
@@ -139,24 +284,26 @@ func (a *app) relayCommand(args []string) {
 				if generation != r.generation {
 					return
 				}
-				r.starting = false
+				defer func() { r.starting = false }()
 				if err != nil || parseErr != nil {
 					a.message("Cannot load relay password · /relay password")
 					return
 				}
 				cfg.Verify = v.Matches
-				server, err := relayapi.Start(cfg, a.startWebView())
+				a.nativeView = a.newWebView()
+				a.nativeView.publish()
+				server, err := relayapi.Start(cfg, a.nativeView)
 				if err != nil {
-					a.stopWebView()
+					a.stopRelay()
 					a.message("Cannot start relay: " + clean(err.Error()))
 					return
 				}
 				r.server = server
-				a.message("Relay running at " + server.URL + " · all visible channels shared")
+				a.message("Relay running at " + server.URL + " · sharing eligible channels" + relayOptions(cfg))
 			})
 		}()
 	default:
-		a.message("/relay add api PORT [IP] [-allow-plain] | add tls.api PORT CERT KEY [IP] | password | start | stop | status")
+		a.message("/relay add api PORT [IP] [-allow-plain] | add tls.api PORT CERT KEY [IP] (options -network=ID -server=NAME -channel=#NAME -read-only -commands -moderate -queries -sync-reads) | networks | password | start | restart | stop | list | status | clients | disconnect ID")
 	}
 }
 

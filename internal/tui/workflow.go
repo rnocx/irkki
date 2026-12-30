@@ -363,6 +363,12 @@ func (a *app) syncRead(n *network, b *core.Buffer) {
 	if n.status != "connected" {
 		return
 	}
+	if n.profile.Backend == "irkki" {
+		if a.selected == (selection{n, b.Name}) && !v.Hold && b.Unread == 0 {
+			a.syncRemoteRead(n, b)
+		}
+		return
+	}
 	at, gen := b.ReadAt, n.generation
 	var send func() error
 	if n.irc != nil && canSyncIRCRead(n, b.Name) && n.irc.ReadCommand() != "" {
@@ -887,7 +893,7 @@ func (a *app) reopenRelayChannels(n *network, from, channels string) {
 	server := n.metadata[from].Local["server"]
 	for _, channel := range strings.Split(channels, ",") {
 		for name, b := range n.metadata {
-			if b.Local["server"] == server && n.state.Roster.Same(b.Local["channel"], channel) {
+			if b.Local["server"] == server && (n.profile.Backend != "irkki" || serverOf(b) == serverOf(n.metadata[from])) && n.state.Roster.Same(b.Local["channel"], channel) {
 				a.reopenClosedBuffer(n, name)
 			}
 		}

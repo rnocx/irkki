@@ -48,6 +48,7 @@ func (a *app) chooseCredentialStore() {
 				return
 			}
 			a.keychain, a.vault = store, vault
+			a.startRemotes()
 		})
 	}()
 }
@@ -103,6 +104,7 @@ func (a *app) unlockVault(done func(ok bool)) {
 				}
 				a.message("Saved passwords unlocked")
 				finish(true)
+				a.startRemotes()
 			})
 		}()
 	}).AddButton("Cancel", func() { finish(false) })

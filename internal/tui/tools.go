@@ -5,10 +5,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rivo/tview"
 	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/irc"
 	"github.com/rnocx/irkki/internal/version"
-	"github.com/rivo/tview"
 )
 
 func (a *app) toolCommand(text string) bool {
@@ -24,6 +24,10 @@ func (a *app) toolCommand(text string) bool {
 	}
 	if n == nil || n.status != "connected" {
 		a.message("Select a connected network")
+		return true
+	}
+	if n.profile.Backend == "irkki" {
+		a.sendRelayInput(n, a.selected.name, text, false)
 		return true
 	}
 	client, session, id, gen := n.irc, n.relay, n.remote[a.selected.name], n.generation
@@ -62,6 +66,19 @@ func (a *app) nickActions() {
 		return
 	}
 	selected, generation := a.selected, a.selected.n.generation
+	if selected.n.profile.Backend == "irkki" {
+		list := tview.NewList().ShowSecondaryText(false)
+		for _, name := range names {
+			list.AddItem(tview.Escape(clean(name)), "", 0, func() {
+				a.dismiss()
+				if a.selected == selected && selected.n.generation == generation {
+					a.remoteNickMenu(name)
+				}
+			})
+		}
+		a.listModal("Relay nickname actions", list, len(names))
+		return
+	}
 	form := tview.NewForm()
 	nick := tview.NewDropDown().SetLabel("Nickname ").SetOptions(names, nil).SetCurrentOption(0)
 	// Talking to someone and looking them up are one action each. CTCP and the

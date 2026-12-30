@@ -5,6 +5,7 @@ package tui
 import (
 	"fmt"
 	"net"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -14,9 +15,14 @@ import (
 	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/irc"
 	"github.com/rnocx/irkki/internal/relay"
+	"github.com/rnocx/irkki/internal/relayapi"
 )
 
 func TestIrkkiRelayTerminals(t *testing.T) {
+	t.Run("default", func(t *testing.T) { testRelayTerminals(t, false) })
+	t.Run("queries-and-reads", func(t *testing.T) { testRelayTerminals(t, true) })
+}
+func testRelayTerminals(t *testing.T, shared bool) {
 	dir := t.TempDir()
 	for _, key := range []string{"HOME", "XDG_CONFIG_HOME", "AppData"} {
 		t.Setenv(key, dir)
@@ -32,7 +38,7 @@ func TestIrkkiRelayTerminals(t *testing.T) {
 		remote: map[string]relay.ID{channel: 8}, ids: map[relay.ID]string{8: channel}}
 	n.rememberMetadata(relay.Buffer{Name: channel, ID: 8, Local: map[string]string{"type": "channel", "plugin": "irc", "server": "network", "nick": "me", "channel": "#go"}})
 	n.state.Buffer(channel).Append("<ann> first")
-	n.state.Roster.ReplaceMembers(channel, []irc.Member{{Nick: "me"}, {Nick: "ann"}})
+	n.state.Roster.ReplaceMembers(channel, []irc.Member{{Nick: "me", Prefix: "@"}, {Nick: "ann"}})
 	host.networks = []*network{n}
 	host.selected = selection{n, "Server"}
 	runSim(t, host)
@@ -59,17 +65,39 @@ func TestIrkkiRelayTerminals(t *testing.T) {
 	}
 	port := l.Addr().(*net.TCPAddr).Port
 	l.Close()
-	send(host, fmt.Sprintf("/relay add api %d", port))
+	options := ""
+	if shared {
+		options = " -sync-reads -queries -commands -moderate -network=test -server=network"
+	}
+	send(host, fmt.Sprintf("/relay add api %d%s", port, options))
 	send(host, "/relay password")
 	save(host, 2)
 	waitSim(t, host, func() bool { return !host.native.saving })
+	// Forget the in-memory listener to exercise the restart path.
+	host.ui.QueueUpdate(func() { host.native = relayControl{} })
+	send(host, "/relay list")
+	host.ui.QueueUpdate(func() {
+		if !strings.Contains(host.statusBase, fmt.Sprint(port)) || host.native.server.Running() {
+			t.Error(host.statusBase)
+		}
+	})
 	send(host, "/relay start")
 	waitSim(t, host, func() bool { return host.native.server.Running() })
 	send(host, "/web stop")
 	send(guest, fmt.Sprintf("/remote add home http://127.0.0.1:%d", port))
 	save(guest, 1)
 	waitSim(t, guest, func() bool { return strings.Contains(guest.statusBase, "Remote saved") })
-	send(guest, "/remote connect home")
+	send(guest, "/remote autoconnect home on")
+	send(guest, "/remote list")
+	guest.ui.QueueUpdate(func() {
+		if !strings.Contains(guest.statusBase, "home (auto)") || len(guest.profiles) != 0 {
+			t.Error(guest.statusBase)
+		}
+		guest.persist = true
+		guest.remoteGeneration = nil // simulate a fresh process
+		guest.startRemotes()
+		guest.persist = false
+	})
 	var remote *network
 	var name string
 	waitSim(t, guest, func() bool {
@@ -103,22 +131,173 @@ func TestIrkkiRelayTerminals(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("guest send failed")
 	}
+	expect := func(want string) {
+		t.Helper()
+		select {
+		case got := <-upstream.sent:
+			if got != want {
+				t.Fatalf("got %q, want %q", got, want)
+			}
+		case <-time.After(4 * time.Second):
+			guest.ui.QueueUpdate(func() { t.Errorf("missing %s, status %s", want, guest.statusBase) })
+			t.FailNow()
+		}
+	}
+	send(guest, "/me waves")
+	expect("8:/me waves")
+	send(guest, "/remote status home")
+	guest.ui.QueueUpdate(func() {
+		if strings.Contains(guest.statusBase, "whois") != shared || !strings.Contains(guest.statusBase, "HTTP (unencrypted)") {
+			t.Error(guest.statusBase)
+		}
+		options := nicknameChoices(guest.selected, "ann")
+		for _, option := range []string{"WHOIS", "Query", "Voice"} {
+			if slices.Contains(options, option) != shared {
+				t.Errorf("menu %v for shared=%v", options, shared)
+			}
+		}
+	})
+	if shared {
+		for _, input := range []string{"/join #new", "/part", "/nick newNick", "/topic welcome here"} {
+			send(guest, input)
+			expect("8:" + input)
+		}
+		send(guest, "/topic -")
+		expect("8:/topic -delete")
+		click := func(label string) {
+			guest.ui.QueueUpdateDraw(func() {
+				guest.showPanel(panelNick, "ann")
+				guest.runNickAction(slices.Index(guest.chrome.panel.choices, label))
+			})
+		}
+		click("Voice")
+		expect("8:/mode #go +v ann")
+		click("WHOIS")
+		expect("8:/whois ann")
+		host.ui.QueueUpdate(func() {
+			host.nativeView.whoisRelay(n, "network", relay.Line{Displayed: true, Tags: []string{"irc_311"}, Message: "ann user@example"})
+			host.nativeView.whoisRelay(n, "network", relay.Line{Displayed: true, Tags: []string{"irc_318"}, Message: "ann end"})
+		})
+		waitSim(t, guest, func() bool { return guest.frontForm() != nil })
+		guest.ui.QueueUpdateDraw(guest.dismiss)
+		waitSim(t, host, func() bool { return n.state.Buffer(channel).Unread == 0 })
+		host.ui.QueueUpdate(func() { host.startWebView() })
+		click("Query")
+		select {
+		case got := <-upstream.sent:
+			if got != "8:/query ann" {
+				t.Fatal(got)
+			}
+		case <-time.After(3 * time.Second):
+			guest.ui.QueueUpdate(func() { t.Error("missing query", guest.statusBase) })
+			t.FailNow()
+		}
+		peer := relay.Buffer{ID: 10, Name: "irc.network.ann", ShortName: "ann", Local: map[string]string{"type": "private", "plugin": "irc", "server": "network", "nick": "me", "channel": "ann"}}
+		host.ui.QueueUpdateDraw(func() {
+			host.relayBuffer(n, peer)
+			n.state.Buffer(peer.Name).Add(core.Entry{ID: "prior", Text: "before approval", Live: true})
+			host.render()
+		})
+		waitSim(t, guest, func() bool { return remote.metadata[guest.selected.name].Local["type"] == "private" })
+		guest.ui.QueueUpdateDraw(func() { guest.selectBuffer(selection{remote, name}) })
+		send(guest, "/msg ann private reply")
+		expect("10:private reply")
+		waitSim(t, guest, func() bool { return remote.metadata[guest.selected.name].Local["type"] == "private" })
+		send(guest, "hello ann")
+		select {
+		case got := <-upstream.sent:
+			if got != "10:hello ann" {
+				t.Fatal(got)
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatal("missing reply")
+		}
+		host.ui.QueueUpdateDraw(func() {
+			b := n.state.Buffer(peer.Name)
+			b.Add(core.Entry{ID: "old", Text: "late replay"})
+			b.Add(core.Entry{ID: "new", Text: "live reply", Live: true})
+			host.render()
+			if host.web.private(n, b) || len(host.web.previous[0].Buffers) != 1 {
+				t.Error("browser saw native query")
+			}
+		})
+		waitSim(t, guest, func() bool {
+			lines := remote.state.Buffer(guest.selected.name).Entries
+			return len(lines) == 1 && lines[0].Text == "live reply"
+		})
+		host.ui.QueueUpdateDraw(func() {
+			peer.Local["otr_encrypted"] = "true"
+			n.rememberMetadata(peer)
+			host.render()
+		})
+		waitSim(t, guest, func() bool { return len(remote.remote) == 1 && guest.selected.name == "Server" })
+		host.ui.QueueUpdate(func() { host.stopWebView() })
+		guest.ui.QueueUpdateDraw(func() { guest.selectBuffer(selection{remote, name}) })
+	}
 	host.ui.QueueUpdate(func() {
-		if host.selected.name != "Server" || n.state.Buffer(channel).Unread != 2 {
+		if host.selected.name != "Server" || !shared && n.state.Buffer(channel).Unread != 2 {
 			t.Error("remote affected host selection or reads")
 		}
 	})
+	// Exact duplicate lines straddle the live/history boundary. Channel
+	// key changes must be filtered out before the history page is built.
+	host.ui.QueueUpdateDraw(func() {
+		at := time.Now()
+		for range 210 {
+			n.state.Buffer(channel).Add(core.Entry{At: at, Text: "<ann> duplicate"})
+		}
+		n.state.Buffer(channel).Add(core.Entry{At: at, Kind: core.EventMode, Text: "* ann sets mode +k hidden-secret"})
+		host.render()
+	})
+	waitSim(t, guest, func() bool { return len(remote.state.Buffer(name).Entries) == 100 })
+	send(guest, "/history")
+	waitSim(t, guest, func() bool { return len(remote.state.Buffer(name).Entries) == 200 })
+	host.ui.QueueUpdateDraw(func() { n.state.Buffer(channel).Append("<ann> latest"); host.render() })
+	waitSim(t, guest, func() bool { return len(remote.state.Buffer(name).Entries) == 201 })
+	guest.ui.QueueUpdateDraw(func() {
+		guest.chat.ScrollTo(0, 0)
+		guest.remoteScrollTop()
+		guest.remoteScrollTop()
+	})
+	waitSim(t, guest, func() bool { return len(remote.state.Buffer(name).Entries) == 213 })
+	guest.ui.QueueUpdate(func() {
+		b := remote.state.Buffer(name)
+		if b.Entries[0].Text != "<ann> first" || b.Entries[212].Text != "<ann> latest" || remote.remoteWindows[remote.remote[name]].more {
+			t.Error("wrong history boundary")
+		}
+		seen := map[uint64]bool{}
+		for _, e := range b.Entries {
+			if e.RelayCursor == 0 || seen[e.RelayCursor] || strings.Contains(e.Text, "hidden-secret") {
+				t.Error("invalid history entry", e)
+				break
+			}
+			seen[e.RelayCursor] = true
+		}
+	})
+	send(guest, "/remote autoconnect home off")
+	cfg, err := core.LoadConfig()
+	if auto, ok := cfg.RemoteAutoconnect["home"]; err != nil || !ok || auto || len(cfg.Profiles) != 0 {
+		t.Fatal("remote leaked into profiles or did not persist", err)
+	}
 	send(guest, "/remote disconnect home")
+	send(guest, "/remote reconnect home")
+	waitSim(t, guest, func() bool { return remote.status == "connected" && len(remote.remote) > 0 })
+	send(guest, "/remote remove home")
+	waitSim(t, guest, func() bool { return strings.Contains(guest.statusBase, "Removed remote") })
+	cfg, err = core.LoadConfig()
+	if err != nil || len(cfg.RemoteAutoconnect) != 0 {
+		t.Fatal("remote index survived removal", err)
+	}
 	send(host, "/relay stop")
 	host.ui.QueueUpdate(func() {
-		if host.native.server != nil || host.web != nil {
+		if host.native.server != nil || host.web != nil || host.nativeView != nil {
 			t.Error("relay did not release its view")
 		}
 	})
 }
 
 func TestRelayConfiguration(t *testing.T) {
-	for _, args := range []string{"api 9000 0.0.0.0", "tls.api 9000", "api -1", "api 0", "api 9000 example.com", "api 9000 127.0.0.1 unexpected"} {
+	for _, args := range []string{"api 9000 0.0.0.0", "tls.api 9000", "api -1", "api 0", "api 9000 example.com", "api 9000 127.0.0.1 unexpected", "api 9000 -channel=", "api 9000 -server=", "api 9000 -read-only -commands", "api 9000 -read-only -queries", "api 9000 -read-only -sync-reads", "api 9000 -read-only -moderate"} {
 		if _, err := relayConfig(strings.Fields(args)); err == nil {
 			t.Error(args)
 		}
@@ -144,4 +323,42 @@ func TestRelayCommandsStayLocal(t *testing.T) {
 	if !strings.Contains(a.statusBase, "directly") || a.native.starting {
 		t.Fatal("noninteractive relay command accepted")
 	}
+}
+
+type delayedRelayHistory struct {
+	*webRelay
+	release chan struct{}
+}
+
+func (r *delayedRelayHistory) Older(id relay.ID, before uint64, limit int) (relayapi.HistoryPage, error) {
+	<-r.release
+	return relayapi.HistoryPage{Before: before, Lines: []relayapi.Line{{Cursor: 6, At: time.Now(), Text: "stale history"}}}, nil
+}
+
+func TestRemoteHistoryRejectsReboundChannel(t *testing.T) {
+	a, n := workflowFixture(t)
+	n.profile.Backend = "irkki"
+	r := &delayedRelayHistory{webRelay: &webRelay{}, release: make(chan struct{})}
+	n.relay = r
+	n.remote = map[string]relay.ID{"room": 2}
+	n.ids = map[relay.ID]string{2: "room"}
+	n.remoteWindows = map[relay.ID]remoteWindow{2: {more: true}}
+	b := n.state.Buffer("room")
+	b.Add(core.Entry{At: time.Now(), Text: "latest", RelayCursor: 7})
+	runSim(t, a)
+	a.ui.QueueUpdate(func() {
+		a.requestHistory(n, "room", true)
+		if !n.historyPending["room"] {
+			t.Error("expected pending request")
+		}
+		n.ids = map[relay.ID]string{8: "room"}
+		n.remote["room"] = 8
+		close(r.release)
+	})
+	waitSim(t, a, func() bool { return !n.historyPending["room"] })
+	a.ui.QueueUpdate(func() {
+		if len(b.Entries) != 1 || b.Entries[0].Text != "latest" {
+			t.Error("stale history applied")
+		}
+	})
 }

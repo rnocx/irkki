@@ -12,6 +12,10 @@ import (
 // Config is Irkki's shared, human-editable configuration. Secrets are kept in
 // the OS keyring, or in an encrypted file, and are deliberately not represented here.
 type Config struct {
+	// Relay commands have their own namespace. Credentials and remote URLs
+	// stay together in the credential store, outside connection profiles.
+	RelayListener     []string          `toml:"relay_listener,omitempty"`
+	RemoteAutoconnect map[string]bool   `toml:"remote_autoconnect,omitempty"`
 	Web               *WebSettings      `toml:"web,omitempty"`
 	Version           int               `toml:"version,omitempty"`
 	BindHost          string            `toml:"bind_host,omitempty"`

@@ -14,29 +14,43 @@ type Member struct {
 }
 
 type login struct {
-	Token string `json:"token"`
+	Capabilities []string `json:"capabilities,omitempty"`
+	Token        string   `json:"token"`
 }
 type notice struct {
-	Revision uint64 `json:"revision"`
+	Initial      *State `json:"initial,omitempty"`
+	Delta        *delta `json:"delta,omitempty"`
+	Disconnected bool   `json:"disconnected,omitempty"`
+	Revision     uint64 `json:"revision"`
 }
 type State struct {
 	Epoch    string   `json:"epoch"`
 	Revision uint64   `json:"revision"`
 	Buffers  []Buffer `json:"buffers"`
 }
+type operation struct {
+	Network uint64 `json:"network"`
+	Buffer  uint64 `json:"buffer"`
+	Target  uint64 `json:"target"`
+	Name    string `json:"name,omitempty"`
+}
 type Buffer struct {
-	Network uint64   `json:"network"`
-	Group   uint64   `json:"group"`
-	ID      uint64   `json:"id"`
-	Target  uint64   `json:"target"`
-	Server  string   `json:"server"`
-	Name    string   `json:"name"`
-	Nick    string   `json:"nick"`
-	Topic   string   `json:"topic"`
-	Members []Member `json:"members"`
-	Lines   []Line   `json:"lines"`
+	Private    bool     `json:"private,omitempty"`
+	ReadTarget uint64   `json:"read_target,omitempty"`
+	HasOlder   bool     `json:"has_older,omitempty"`
+	Network    uint64   `json:"network"`
+	Group      uint64   `json:"group"`
+	ID         uint64   `json:"id"`
+	Target     uint64   `json:"target"`
+	Server     string   `json:"server"`
+	Name       string   `json:"name"`
+	Nick       string   `json:"nick"`
+	Topic      string   `json:"topic"`
+	Members    []Member `json:"members"`
+	Lines      []Line   `json:"lines"`
 }
 type Line struct {
+	Cursor     uint64    `json:"cursor,omitempty"`
 	At         time.Time `json:"at"`
 	Text       string    `json:"text"`
 	Highlight  bool      `json:"highlight,omitempty"`
@@ -45,6 +59,8 @@ type Line struct {
 	Membership bool      `json:"membership,omitempty"`
 }
 type Message struct {
+	Peer    string `json:"peer,omitempty"`
+	Action  bool   `json:"action,omitempty"`
 	Network uint64 `json:"network"`
 	Buffer  uint64 `json:"buffer"`
 	Target  uint64 `json:"target"`

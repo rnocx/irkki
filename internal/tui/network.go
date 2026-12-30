@@ -91,6 +91,7 @@ func (a *app) connectNetwork(p core.Profile, password, totp string, focus bool) 
 	}
 	n.profile.ClosedBuffers = n.closed
 	n.historyPending = map[string]bool{}
+	n.remoteWindows = nil
 	if n.state == nil {
 		n.state = core.NewState(p.Nick)
 	} else {
@@ -195,6 +196,9 @@ func (a *app) connectNetwork(p core.Profile, password, totp string, focus bool) 
 				n.diagnostics.Connected(nil)
 				n.connectionError = ""
 				a.announceConnected(n)
+				if p.Backend == "irkki" {
+					n.state.Buffer("Server").Append("Irkki relay · " + remoteStatus(n, true))
+				}
 				a.restoreConnectionBuffers(n)
 				if n.retry.Attempts > 0 || !n.recovery.Lost.IsZero() {
 					a.emit("reconnected", map[string]any{"network": n.profile.Name})
@@ -454,8 +458,10 @@ func (a *app) relayEvent(n *network, r relay.Response) {
 				n.whois[server] = irc.NewRoster()
 			}
 			n.whois[server].RememberWhois(who.Nick, who.Info)
-			if a.web.hasLookups() {
-				a.web.whoisInjected(n, server, who.Nick, who.Info)
+			for _, view := range []*webView{a.web, a.nativeView} {
+				if view.hasLookups() {
+					view.whoisInjected(n, server, who.Nick, who.Info)
+				}
 			}
 			return
 		}
@@ -605,8 +611,10 @@ func (a *app) relayEvent(n *network, r relay.Response) {
 		var line relay.Line
 		if json.Unmarshal(r.Body, &line) == nil {
 			if target, ok := n.ids[r.BufferID]; ok {
-				if a.web.hasLookups() && core.IsWeeChatBackend(n.profile.Backend) && (r.Event == "" || r.Event == "buffer_line_added") {
-					a.web.whoisRelay(n, serverOf(n.metadata[target]), line)
+				for _, view := range []*webView{a.web, a.nativeView} {
+					if view.hasLookups() && core.IsWeeChatBackend(n.profile.Backend) && (r.Event == "" || r.Event == "buffer_line_added") {
+						view.whoisRelay(n, serverOf(n.metadata[target]), line)
+					}
 				}
 				if n.masks != nil && n.maskServer != "" && serverOf(n.metadata[target]) == n.maskServer && (r.Event == "" || r.Event == "buffer_line_added") {
 					n.masks.Relay(n.state.Roster, line, core.IsInjectedBackend(n.profile.Backend))
@@ -732,6 +740,9 @@ func (a *app) relayBuffer(n *network, b relay.Buffer) {
 	n.rememberMetadata(b)
 	if a.web != nil && b.Local["type"] == "private" {
 		a.web.queryArrived(n, b)
+	}
+	if a.nativeView != nil && b.Local["type"] == "private" {
+		a.nativeView.queryArrived(n, b)
 	}
 	if core.IsInjectedBackend(n.profile.Backend) && b.Local["type"] == "private" && !a.selectionExists(selection{n, name}) {
 		// /buffers enumerates every historical correspondent, including chats

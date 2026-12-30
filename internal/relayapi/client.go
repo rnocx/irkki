@@ -20,13 +20,15 @@ import (
 )
 
 type Client struct {
-	ctx         context.Context
-	cancel      context.CancelFunc
-	base, token string
-	http        *http.Client
-	ws          *websocket.Conn
-	mu          sync.Mutex
-	targets     map[relay.ID]Message
+	capabilities []string
+	ctx          context.Context
+	cancel       context.CancelFunc
+	base, token  string
+	http         *http.Client
+	ws           *websocket.Conn
+	mu           sync.Mutex
+	epoch        string
+	targets      map[relay.ID]Message
 }
 
 func Endpoint(raw string, allowPlain bool) (*url.URL, error) {
@@ -90,6 +92,19 @@ func Connect(parent context.Context, cfg relay.Config) (*Client, error) {
 	req.SetBasicAuth("irkki", cfg.Password)
 	data, err := c.do(req, 200, 1024)
 	if err != nil {
+		var cert *tls.CertificateVerificationError
+		var dns *net.DNSError
+		var netErr net.Error
+		switch {
+		case errors.As(err, &cert):
+			return nil, errors.New("relay TLS certificate verification failed · check the host name and trusted CA")
+		case errors.As(err, &dns):
+			return nil, errors.New("cannot resolve relay host · check the saved URL")
+		case errors.As(err, &netErr) && netErr.Timeout():
+			return nil, errors.New("relay login timed out · check network connectivity")
+		case errors.As(err, &netErr):
+			return nil, errors.New("cannot reach relay · check the listener, port and HTTP or HTTPS setting")
+		}
 		return nil, err
 	}
 	var auth login
@@ -97,6 +112,7 @@ func Connect(parent context.Context, cfg relay.Config) (*Client, error) {
 		return nil, errors.New("invalid relay login response")
 	}
 	c.token = auth.Token
+	c.capabilities = auth.Capabilities
 	port := u.Port()
 	if u.Scheme == "https" {
 		u.Scheme = "wss"
@@ -113,6 +129,7 @@ func Connect(parent context.Context, cfg relay.Config) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
+	wc.Header.Set(updatesHeader, updatesVersion)
 	wc.Header.Set("Authorization", "Bearer "+c.token)
 	wait, stop := context.WithTimeout(ctx, 10*time.Second)
 	defer stop()
@@ -127,9 +144,9 @@ func Connect(parent context.Context, cfg relay.Config) (*Client, error) {
 	c.ws, err = websocket.NewClient(wc, raw)
 	if !interrupt() || err != nil {
 		raw.Close()
-		return nil, errors.New("relay WebSocket upgrade failed")
+		return nil, errors.New("relay live connection failed · check WebSocket forwarding for /api/v1/live")
 	}
-	c.ws.MaxPayloadBytes = 1024
+	c.ws.MaxPayloadBytes = maxState
 	context.AfterFunc(ctx, func() { raw.Close(); c.http.CloseIdleConnections() })
 	success = true
 	return c, nil
@@ -148,6 +165,18 @@ func (c *Client) do(req *http.Request, status int, limit int64) ([]byte, error) 
 		return nil, &relay.AuthError{Reason: "relay authentication failed"}
 	}
 	if res.StatusCode != status {
+		switch res.StatusCode {
+		case 403:
+			return nil, errors.New("relay permission denied · check /remote status")
+		case 404:
+			return nil, errors.New("relay endpoint unavailable · check the host version and URL")
+		case 409:
+			return nil, errors.New("relay target changed or operation refused · check the buffer and member list")
+		case 429:
+			return nil, errors.New("relay busy or rate limited · wait before retrying")
+		case 400:
+			return nil, errors.New("invalid relay request · check the command arguments")
+		}
 		return nil, errors.New("relay request refused (HTTP " + strconv.Itoa(res.StatusCode) + ")")
 	}
 	b, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
@@ -169,28 +198,55 @@ func (c *Client) Run(events chan<- relay.Event) {
 }
 func (c *Client) run(events chan<- relay.Event) error {
 	var last uint64
-	var epoch string
+	var previous State
 	for {
 		c.ws.SetReadDeadline(time.Now().Add(45 * time.Second))
 		var event notice
 		if err := websocket.JSON.Receive(c.ws, &event); err != nil {
+			if e, ok := err.(net.Error); ok && e.Timeout() {
+				return errors.New("Irkki relay heartbeat timed out")
+			}
 			return errors.New("Irkki relay stream closed")
+		}
+		if event.Disconnected {
+			return &relay.AuthError{Reason: "disconnected by Irkki relay host"}
 		}
 		if event.Revision <= last {
 			continue
 		}
-		req, _ := http.NewRequestWithContext(c.ctx, "GET", c.base+"state", nil)
-		data, err := c.do(req, 200, maxState)
-		if err != nil {
-			return err
-		}
 		var state State
-		if json.Unmarshal(data, &state) != nil || state.Revision < event.Revision ||
-			len(state.Epoch) < 26 || len(state.Epoch) > 64 || strings.Trim(state.Epoch, "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567") != "" ||
-			(epoch != "" && state.Epoch != epoch) {
-			return errors.New("invalid relay snapshot")
+		switch {
+		case event.Initial != nil:
+			if last != 0 || event.Delta != nil {
+				return errDelta
+			}
+			state = *event.Initial
+		case event.Delta != nil:
+			next, err := event.Delta.apply(previous, event.Revision)
+			if err != nil {
+				return err
+			}
+			state = next
+		default:
+			// Older v1 hosts only send revision notices.
+			req, _ := http.NewRequestWithContext(c.ctx, "GET", c.base+"state", nil)
+			body, err := c.do(req, 200, maxState)
+			if err != nil {
+				return err
+			}
+			if json.Unmarshal(body, &state) != nil {
+				return errDelta
+			}
 		}
-		epoch = state.Epoch
+		if state.Revision < event.Revision || len(state.Epoch) < 26 || len(state.Epoch) > 64 ||
+			strings.Trim(state.Epoch, "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567") != "" || (last != 0 && state.Epoch != previous.Epoch) {
+			return errDelta
+		}
+		data, err := json.Marshal(state)
+		if err != nil || len(data) > maxState {
+			return errDelta
+		}
+		previous = state
 		targets := make(map[relay.ID]Message)
 		seen := make(map[uint64]bool)
 		for _, b := range state.Buffers {
@@ -204,6 +260,7 @@ func (c *Client) run(events chan<- relay.Event) error {
 			targets[b.Binding()] = Message{Network: b.Network, Buffer: b.ID, Target: b.Target}
 		}
 		c.mu.Lock()
+		c.epoch = state.Epoch
 		c.targets = targets
 		c.mu.Unlock()
 		last = state.Revision
@@ -224,24 +281,31 @@ func (b Buffer) Binding() relay.ID {
 	return relay.ID(b.ID)
 }
 
-func (c *Client) Input(id relay.ID, text string) error {
+// MarkRead uses the boundary rendered by the guest, never a newer socket update.
+func (c *Client) MarkRead(id relay.ID, target uint64) error {
 	c.mu.Lock()
 	m := c.targets[id]
 	c.mu.Unlock()
-	m.Text = text
-	if m.Target == 0 || strings.TrimSpace(text) == "" || len(text) > 4096 || strings.HasPrefix(strings.TrimSpace(text), "/") || strings.ContainsAny(text, "\r\n\x00") {
-		return errors.New("choose a writable Irkki channel and send plain text")
+	if m.Buffer == 0 || target == 0 {
+		return errDelta
 	}
-	data, err := json.Marshal(m)
-	if err != nil {
-		return err
-	}
-	req, _ := http.NewRequestWithContext(c.ctx, "POST", c.base+"send", bytes.NewReader(data))
-	req.Header.Set("Content-Type", "application/json")
-	_, err = c.do(req, 204, 1024)
+	return c.submit("read", operation{Network: m.Network, Buffer: m.Buffer, Target: target})
+}
+
+func (c *Client) submit(path string, m any) error {
+	_, err := c.post(path, m, 204, 1024)
 	return err
 }
-func (c *Client) Read(relay.ID) error { return nil } // local read markers only
+func (c *Client) post(path string, m any, status, limit int) ([]byte, error) {
+	data, err := json.Marshal(m)
+	if err != nil {
+		return nil, err
+	}
+	req, _ := http.NewRequestWithContext(c.ctx, "POST", c.base+path, bytes.NewReader(data))
+	req.Header.Set("Content-Type", "application/json")
+	return c.do(req, status, int64(limit))
+}
+func (c *Client) Read(relay.ID) error { return nil } // unpositioned reads stay local
 func (c *Client) Fetch(relay.ID, int) (relay.Response, error) {
 	return relay.Response{}, errors.New("older relay history unavailable")
 }

@@ -54,6 +54,7 @@ type network struct {
 	closed            core.ClosedBuffers
 	joinKeys          map[string]string // channel keys used this session; kept in memory only, to rejoin after a reconnect
 	historyPending    map[string]bool
+	remoteWindows     map[relay.ID]remoteWindow
 	ctx               context.Context
 	profile           core.Profile
 	state             *core.State
@@ -92,9 +93,11 @@ type selection struct {
 }
 type app struct {
 	native                         relayControl
+	remoteSaving                   map[string]bool
+	remoteStartupDone              bool
 	remoteGeneration               map[string]uint64
 	browser                        webControl
-	web                            *webView
+	web, nativeView                *webView
 	remoteSearch                   uint64
 	nickCtx                        selection // the buffer being drawn, so nicks can show their status symbol
 	posting                        bool
@@ -404,6 +407,9 @@ func newApp() *app {
 				a.view(a.selected).Hold = true
 				a.chat.InputHandler()(e, func(tview.Primitive) {})
 				row, col := a.chat.GetScrollOffset()
+				if e.Key() == tcell.KeyPgUp && row <= 0 {
+					a.remoteScrollTop()
+				}
 				if a.followAtEnd(row) {
 					return nil
 				}
@@ -604,7 +610,7 @@ func (a *app) render() {
 	if a.posting {
 		return
 	}
-	if a.web != nil {
+	if a.web != nil || a.nativeView != nil {
 		defer a.publishWebView()
 	}
 	if s := a.splitSelection; a.classic() && s.n != nil && !isVirtual(s) && (!a.selectionExists(s) || s.n.closed.Has(s.n.state.Roster, s.name)) {
@@ -829,6 +835,9 @@ func (a *app) render() {
 				rank := a.rankColor([]int{1, 4, 2, 6, 3, -1}[i])
 				text.WriteString("[" + rank.String() + "]" + tview.Escape([]string{"OWNERS", "ADMINS", "OPERATORS", "HALF-OPS", "VOICED", "USERS"}[i]+" ("+strconv.Itoa(counts[i])+")") + "[-]\n")
 				heading = true
+				if n.profile.Backend == "irkki" {
+					a.chrome.names = append(a.chrome.names, "")
+				}
 			}
 			rank := a.rankColor([]int{1, 4, 2, 6, 3, -1}[i])
 			nickColor := tc(a.palette.Foreground)
@@ -842,6 +851,8 @@ func (a *app) render() {
 			gap := " "
 			if a.classic() {
 				gap = ""
+			}
+			if a.classic() || n.profile.Backend == "irkki" {
 				a.chrome.names = append(a.chrome.names, m.Nick)
 			}
 			symbol := p
@@ -855,6 +866,7 @@ func (a *app) render() {
 		}
 	}
 	a.nicks.SetTitle(" Users ")
+	a.nicks.SetWrap(!a.classic() && n.profile.Backend != "irkki")
 	a.nicks.SetText(text.String())
 }
 func (a *app) modal(title string, form *tview.Form) {
@@ -1281,10 +1293,14 @@ func (a *app) sendRelayInput(n *network, target, text string, explicit bool) {
 		a.message("Choose a relay buffer first")
 		return
 	}
+	if n.profile.Backend == "irkki" && len(fields) == 2 && strings.EqualFold(fields[0], "/whois") {
+		a.remoteWhois(selection{n, target}, id, fields[1])
+		return
+	}
 	if core.IsInjectedBackend(n.profile.Backend) && len(fields) >= 2 && strings.EqualFold(fields[0], "/query") {
 		a.showRelayQuery(n, serverOf(n.metadata[target]), fields[1])
 	}
-	if len(fields) > 1 && (strings.EqualFold(fields[0], "/join") || core.IsWeeChatBackend(n.profile.Backend) && (strings.EqualFold(fields[0], "/query") || strings.EqualFold(fields[0], "/msg"))) {
+	if n.profile.Backend != "irkki" && len(fields) > 1 && (strings.EqualFold(fields[0], "/join") || core.IsWeeChatBackend(n.profile.Backend) && (strings.EqualFold(fields[0], "/query") || strings.EqualFold(fields[0], "/msg"))) {
 		if !explicit && core.IsWeeChatBackend(n.profile.Backend) && len(fields) == 2 && (strings.EqualFold(fields[0], "/join") || strings.EqualFold(fields[0], "/query")) {
 			for name, b := range n.metadata {
 				if b.Local["server"] == n.metadata[target].Local["server"] && n.state.Roster.Same(b.Local["channel"], fields[1]) && n.closed.Has(n.state.Roster, name) && n.remote[name] > 0 {
@@ -1299,7 +1315,7 @@ func (a *app) sendRelayInput(n *network, target, text string, explicit bool) {
 	client, gen := n.relay, n.generation
 	destination := selection{n, target}
 	chat := !strings.HasPrefix(text, "/") || strings.EqualFold(fields[0], "/me")
-	if !explicit && text == "/topic -" {
+	if n.profile.Backend != "irkki" && !explicit && text == "/topic -" {
 		text = "/topic -delete"
 	}
 	go func() {
@@ -1310,6 +1326,10 @@ func (a *app) sendRelayInput(n *network, target, text string, explicit bool) {
 			}
 			if err != nil {
 				a.message(err.Error())
+			} else if n.profile.Backend == "irkki" && len(fields) == 2 && strings.EqualFold(fields[0], "/join") && n.remote[target] == id {
+				a.reopenRelayChannels(n, target, fields[1])
+			} else if n.profile.Backend == "irkki" && len(fields) >= 2 && (strings.EqualFold(fields[0], "/query") || strings.EqualFold(fields[0], "/msg")) && a.selected == destination && n.remote[target] == id {
+				a.showRelayQuery(n, serverOf(n.metadata[target]), fields[1])
 			} else if chat {
 				a.sentTo(destination, gen)
 			}

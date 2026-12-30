@@ -53,7 +53,7 @@ func (v *webView) private(n *network, b *core.Buffer) bool {
 		if !q.relayAvailable(n) {
 			return false
 		}
-	} else if !webDirect(n) {
+	} else if !webDirect(n) || n.irc.RequiresEncryption(b.Name) {
 		return false
 	} else if _, known := n.irc.OTRSession(b.Name); known {
 		return false
@@ -72,6 +72,7 @@ func webTail(n *network, b *core.Buffer) (webCursor, bool) {
 		return webCursor{}, false
 	}
 	last := b.Entries[len(b.Entries)-1]
+	last.RelayCursor = 0 // Publishing history cursors does not change the read boundary.
 	// A filtered mode event after a message should not prevent a click
 	// from acknowledging the buffer. Still bind the actual terminal tail.
 	if !webVisibleLine(last) {
@@ -97,13 +98,13 @@ func (v *webView) Act(ctx context.Context, m webbridge.Action) error {
 }
 
 func (v *webView) act(ctx context.Context, m webbridge.Action, lookup *webLookup) error {
-	if !m.Valid() || (m.Kind == "whois") != (lookup != nil) {
+	if (!m.Valid() && !m.ValidRelayTopic()) || (m.Kind == "whois") != (lookup != nil) {
 		return webbridge.ErrText
 	}
 	result := make(chan error, 1)
 	a := v.app
 	a.post(func() {
-		if a.web != v || ctx.Err() != nil {
+		if !v.active() || ctx.Err() != nil {
 			result <- webbridge.ErrTarget
 			return
 		}
@@ -139,12 +140,34 @@ func (v *webView) act(ctx context.Context, m webbridge.Action, lookup *webLookup
 					break
 				}
 				members := webMembers(n, b)
-				dest, ok := a.webBinding(n, b, members)
+				dest, ok := v.webBinding(n, b, members)
 				if !ok || v.targets[b] != (webTarget{dest, m.Target}) || ctx.Err() != nil {
 					break
 				}
 				switch m.Kind {
+				case "topic":
+					if v != a.nativeView {
+						break
+					}
+					topic := m.Name
+					if dest.remote > 0 {
+						if topic == "-" {
+							topic = "-delete"
+						}
+						client := n.relay
+						go func() { result <- client.Input(dest.remote, "/topic "+topic) }()
+					} else {
+						if topic == "-" {
+							topic = ""
+						}
+						client := n.irc
+						go func() { result <- client.SetTopic(dest.channel, topic) }()
+					}
+					return
 				case "nick", "whois":
+					if m.Kind == "whois" && v == a.nativeView && !slices.ContainsFunc(members, func(member webbridge.Member) bool { return member.Nick == m.Name }) {
+						break
+					}
 					if lookup != nil {
 						lookup.n, lookup.dest, lookup.nick = n, dest, m.Name
 						if v.lookups == nil {
@@ -197,7 +220,13 @@ func (v *webView) act(ctx context.Context, m webbridge.Action, lookup *webLookup
 					return
 				case "join":
 					if dest.remote == 0 {
-						break
+						if v != a.nativeView || !webDirect(n) {
+							break
+						}
+						a.reopenClosedBuffer(n, m.Name)
+						client := n.irc
+						go func() { result <- client.Join(m.Name) }()
+						return
 					}
 					for name, meta := range n.metadata {
 						if meta.Local["type"] == "channel" && serverOf(meta) == dest.server &&

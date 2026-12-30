@@ -3,12 +3,14 @@ package tui
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/rivo/tview"
 	"github.com/rnocx/irkki/internal/core"
+	"github.com/rnocx/irkki/internal/irc"
 	"github.com/rnocx/irkki/internal/relay"
 	"github.com/rnocx/irkki/internal/relayapi"
 )
@@ -34,8 +36,125 @@ func (a *app) relayStoreReady() bool {
 	return true
 }
 
+// A locked vault defers automatic connections until the first unlock.
+// Never reopen a manually disconnected guest on later unlocks.
+func (a *app) startRemotes() {
+	if !a.persist || a.remoteStartupDone || a.vault != nil && !a.vault.Unlocked() {
+		return
+	}
+	a.remoteStartupDone = true
+	cfg, err := core.LoadConfig()
+	if err != nil {
+		return
+	}
+	for _, name := range slices.Sorted(maps.Keys(cfg.RemoteAutoconnect)) {
+		if cfg.RemoteAutoconnect[name] && remoteAlias.MatchString(name) && a.remoteGeneration[name] == 0 {
+			a.openRemote(name, false)
+		}
+	}
+}
+
+func (a *app) openRemote(name string, focus bool) {
+	if a.remoteGeneration == nil {
+		a.remoteGeneration = make(map[string]uint64)
+	}
+	a.remoteGeneration[name]++
+	generation, store := a.remoteGeneration[name], a.keychain
+	go func() {
+		data, err := store.Get("irkki:remote:v1:" + name)
+		var login remoteLogin
+		if err == nil {
+			err = json.Unmarshal([]byte(data), &login)
+		}
+		// Older previews stored only the credential. Index it after the
+		// first explicit lookup so existing users need not re-enter it.
+		if focus && err == nil && login.Password != "" {
+			cfg, readErr := core.LoadConfig()
+			if _, known := cfg.RemoteAutoconnect[name]; !known && (readErr == nil || core.MissingProfiles(readErr)) {
+				err = saveRemoteIndex(name, false, false)
+			}
+		}
+		a.post(func() {
+			if generation != a.remoteGeneration[name] || !a.relayStoreReady() {
+				return
+			}
+			if err != nil || login.Password == "" {
+				a.message("Cannot load remote · /remote add " + name + " URL")
+				return
+			}
+			p := core.Profile{ID: "remote:" + name, Backend: "irkki", Name: name, Address: login.URL, DisableTLS: login.AllowPlain, Reconnect: true}
+			if focus {
+				a.connect(p, login.Password, "")
+			} else {
+				a.connectNetwork(p, login.Password, "", false)
+			}
+		})
+	}()
+}
+
+func (a *app) listRemotes() {
+	cfg, err := core.LoadConfig()
+	if err != nil && !core.MissingProfiles(err) {
+		a.message("Cannot load remotes")
+		return
+	}
+	var rows []string
+	for _, name := range slices.Sorted(maps.Keys(cfg.RemoteAutoconnect)) {
+		if !remoteAlias.MatchString(name) {
+			continue
+		}
+		label := name
+		if cfg.RemoteAutoconnect[name] {
+			label += " (auto)"
+		}
+		for _, n := range a.networks {
+			if n.profile.Backend == "irkki" && n.profile.ID == "remote:"+name {
+				label += " " + remoteStatus(n, false)
+			}
+		}
+		rows = append(rows, label)
+	}
+	if len(rows) == 0 {
+		a.message("No saved remotes · /remote add")
+		return
+	}
+	a.message("Remotes · " + strings.Join(rows, " · "))
+}
+
+func saveRemoteIndex(name string, auto, remove bool) error {
+	return core.UpdateConfig(func(cfg *core.Config) error {
+		if remove {
+			delete(cfg.RemoteAutoconnect, name)
+			return nil
+		}
+		if cfg.RemoteAutoconnect == nil {
+			cfg.RemoteAutoconnect = make(map[string]bool)
+		}
+		cfg.RemoteAutoconnect[name] = auto
+		return nil
+	})
+}
+
+func (a *app) beginRemoteSave(name string) {
+	if a.remoteSaving == nil {
+		a.remoteSaving = make(map[string]bool)
+	}
+	a.remoteSaving[name] = true
+	if a.remoteGeneration == nil {
+		a.remoteGeneration = make(map[string]uint64)
+	}
+	a.remoteGeneration[name]++
+}
+
 func (a *app) remoteCommand(args []string) {
-	const usage = "/remote add NAME URL [-allow-plain] | connect NAME | disconnect NAME | remove NAME"
+	const usage = "/remote add NAME URL [-allow-plain] | connect|reconnect|disconnect|remove|status NAME | list | autoconnect NAME on|off"
+	if len(args) == 0 || len(args) == 1 && strings.EqualFold(args[0], "list") {
+		a.listRemotes()
+		return
+	}
+	if len(args) == 1 && strings.EqualFold(args[0], "status") && a.selected.n != nil && a.selected.n.profile.Backend == "irkki" {
+		args = append(args, a.selected.n.profile.Name)
+	}
 	if len(args) < 2 || !remoteAlias.MatchString(args[1]) {
 		a.message(usage)
 		return
@@ -43,11 +162,38 @@ func (a *app) remoteCommand(args []string) {
 	sub, name := strings.ToLower(args[0]), strings.ToLower(args[1])
 	key := "irkki:remote:v1:" + name
 	id := "remote:" + name
+	if a.remoteSaving[name] && sub != "disconnect" {
+		a.message("Remote save in progress")
+		return
+	}
+	if sub == "autoconnect" && len(args) == 3 && (args[2] == "on" || args[2] == "off") {
+		cfg, err := core.LoadConfig()
+		if _, ok := cfg.RemoteAutoconnect[name]; err != nil || !ok {
+			a.message("Save the remote with /remote add first")
+			return
+		}
+		if saveRemoteIndex(name, args[2] == "on", false) != nil {
+			a.message("Cannot save autoconnect")
+			return
+		}
+		a.message("Remote " + name + " autoconnect " + args[2])
+		return
+	}
 	if sub != "add" && len(args) != 2 {
 		a.message(usage)
 		return
 	}
-	if sub == "disconnect" || sub == "remove" || sub == "connect" {
+	if sub == "status" {
+		for _, n := range a.networks {
+			if n.profile.Backend == "irkki" && n.profile.ID == id {
+				a.message(name + " · " + remoteStatus(n, true))
+				return
+			}
+		}
+		a.message("No active session · /remote connect " + name)
+		return
+	}
+	if sub == "disconnect" || sub == "remove" {
 		if a.remoteGeneration == nil {
 			a.remoteGeneration = make(map[string]uint64)
 		}
@@ -88,10 +234,23 @@ func (a *app) remoteCommand(args []string) {
 				return
 			}
 			a.dismiss()
+			a.beginRemoteSave(name)
 			data, _ := json.Marshal(remoteLogin{u.String(), password, plain})
 			go func() {
-				err := store.Set(key, string(data))
+				cfg, err := core.LoadConfig()
+				previous, existed := cfg.RemoteAutoconnect[name]
+				if err == nil || core.MissingProfiles(err) {
+					// Disable automatic login before replacing the destination.
+					err = saveRemoteIndex(name, false, false)
+					if err == nil {
+						err = store.Set(key, string(data))
+						if err != nil {
+							_ = saveRemoteIndex(name, previous, !existed)
+						}
+					}
+				}
 				a.post(func() {
+					delete(a.remoteSaving, name)
 					if err != nil {
 						a.message("Cannot save remote")
 						return
@@ -105,26 +264,10 @@ func (a *app) remoteCommand(args []string) {
 			title += " · UNENCRYPTED"
 		}
 		a.modal(title, form)
-	case "connect":
-		generation := a.remoteGeneration[name]
-		go func() {
-			data, err := store.Get(key)
-			var login remoteLogin
-			if err == nil {
-				err = json.Unmarshal([]byte(data), &login)
-			}
-			a.post(func() {
-				if generation != a.remoteGeneration[name] || !a.relayStoreReady() {
-					return
-				}
-				if err != nil || login.Password == "" {
-					a.message("Cannot load remote · /remote add " + name + " URL")
-					return
-				}
-				a.connect(core.Profile{ID: id, Backend: "irkki", Name: name, Address: login.URL, DisableTLS: login.AllowPlain, Reconnect: true}, login.Password, "")
-			})
-		}()
+	case "connect", "reconnect":
+		a.openRemote(name, true)
 	case "remove":
+		a.beginRemoteSave(name)
 		for _, n := range a.networks {
 			if n.profile.ID == id && n.profile.Backend == "irkki" {
 				a.disconnectNetwork(n)
@@ -132,7 +275,11 @@ func (a *app) remoteCommand(args []string) {
 		}
 		go func() {
 			err := store.Delete(key)
+			if err == nil {
+				err = saveRemoteIndex(name, false, true)
+			}
 			a.post(func() {
+				delete(a.remoteSaving, name)
 				if err != nil {
 					a.message("Cannot remove remote")
 					return
@@ -183,11 +330,15 @@ func (a *app) irkkiState(n *network, data []byte) {
 		a.selectBuffer(selection{n, "Server"})
 	}
 	n.state.Buffers = slices.DeleteFunc(n.state.Buffers, func(b *core.Buffer) bool { return !present[b.Name] })
+	windows := make(map[relay.ID]remoteWindow, len(state.Buffers))
 	for _, b := range state.Buffers {
 		name := bufferName(b)
 		meta := relay.Buffer{ID: b.Binding(), Name: name, ShortName: clean(b.Name), LastRead: -1, Local: map[string]string{
 			"type": "channel", "server": clean(b.Server), "server_id": fmt.Sprintf("%d.%d", b.Network, b.Group), "channel": clean(b.Name), "nick": clean(b.Nick),
 		}}
+		if b.Private {
+			meta.Local["type"] = "private"
+		}
 		meta.Root.ID = 1
 		for _, m := range b.Members {
 			meta.Root.Nicks = append(meta.Root.Nicks, relay.Nick{Name: clean(m.Nick), Prefix: clean(m.Prefix), Visible: true})
@@ -195,17 +346,190 @@ func (a *app) irkkiState(n *network, data []byte) {
 		a.relayBuffer(n, meta)
 		buf := n.state.Buffer(name)
 		buf.Topic = clean(b.Topic)
-		entries := make([]core.Entry, 0, len(b.Lines))
-		for _, line := range b.Lines {
-			e := core.Entry{At: line.At, Text: line.Text, Unread: line.Unread && line.At.After(buf.ReadAt), Highlight: line.Highlight, SuppressAlert: true}
-			if line.Mode {
-				e.Kind = core.EventMode
-			} else if line.Membership {
-				e.Kind = core.EventJoin
+		old := n.remoteWindows[b.Binding()]
+		window := remoteWindow{more: b.HasOlder}
+		var prefix []core.Entry
+		if b.HasOlder && len(b.Lines) > 0 && (old.expanded || n.historyPending[n.state.Roster.Fold(name)]) {
+			// Keep the older prefix only across an exact overlap in this binding.
+			cursor := b.Lines[0].Cursor
+			i := slices.IndexFunc(buf.Entries, func(e core.Entry) bool { return e.RelayCursor == cursor })
+			if cursor != 0 && i >= 0 {
+				prefix = buf.Entries[:i]
+				window = old
 			}
-			entries = append(entries, e)
+		}
+		entries := make([]core.Entry, len(prefix), len(prefix)+len(b.Lines))
+		copy(entries, prefix)
+		for _, line := range b.Lines {
+			entries = append(entries, remoteEntry(line, buf))
 		}
 		buf.ReplaceRemoteWindow(entries)
+		window.writable = b.Target != 0
+		window.queued = old.queued && b.ReadTarget == old.readTarget
+		window.readTarget = b.ReadTarget
+		window.sent, window.reading = old.sent, old.reading
+		windows[b.Binding()] = window
 	}
+	n.remoteWindows = windows
 	a.chatCache = nil
+}
+
+// A newer update can already be in the socket queue. Acknowledge only
+// the exact window installed by irkkiState on the UI loop.
+func (a *app) syncRemoteRead(n *network, b *core.Buffer) {
+	id := n.remote[b.Name]
+	w := n.remoteWindows[id]
+	client, ok := n.relay.(interface{ MarkRead(relay.ID, uint64) error })
+	if !ok || w.readTarget == 0 || w.sent == w.readTarget || n.ids[id] != b.Name {
+		return
+	}
+	if w.reading {
+		w.queued = true
+		n.remoteWindows[id] = w
+		return
+	}
+	w.reading = true
+	w.sent = w.readTarget
+	n.remoteWindows[id] = w
+	gen := n.generation
+	go func() {
+		err := client.MarkRead(id, w.readTarget)
+		a.post(func() {
+			current, exists := n.remoteWindows[id]
+			if gen != n.generation || !exists || current.sent != w.readTarget || n.ids[id] != b.Name {
+				return
+			}
+			queued := current.queued
+			current.reading, current.queued = false, false
+			n.remoteWindows[id] = current
+			if queued {
+				// A render during the request may have acknowledged a newer window locally.
+				a.syncRead(n, b)
+			} else if err != nil && current.readTarget == w.readTarget {
+				a.message("Relay read marker was not synchronized")
+			}
+		})
+	}()
+}
+
+func remoteStatus(n *network, details bool) string {
+	if n.status != "connected" {
+		label := n.status
+		if strings.HasPrefix(label, "retry in ") {
+			label = fmt.Sprintf("attempt %d · %s", n.retry.Attempts, retryStatus(n))
+		}
+		if details && n.connectionError != "" {
+			label += " · " + clean(n.connectionError)
+		}
+		return label
+	}
+	client, ok := n.relay.(*relayapi.Client)
+	if !ok {
+		return n.status
+	}
+	label := "connected · HTTPS"
+	if strings.HasPrefix(n.profile.Address, "http://") {
+		label = "connected · HTTP (unencrypted)"
+	}
+	if client.Supports("read-only") {
+		label += " · read-only"
+	}
+	if details {
+		var caps []string
+		for _, cap := range []string{"send", "history", "me", "query", "msg", "read", "join", "part", "nick", "topic", "whois", "op", "deop", "voice", "devoice", "kick"} {
+			if client.Supports(cap) {
+				caps = append(caps, cap)
+			}
+		}
+		if client.Capabilities() == nil {
+			label += " · legacy host, capabilities unknown"
+		} else {
+			label += " · " + strings.Join(caps, " ")
+		}
+	}
+	return label
+}
+
+func (a *app) remoteWhois(s selection, id relay.ID, nick string) {
+	n, gen := s.n, s.n.generation
+	client, ok := n.relay.(*relayapi.Client)
+	if !ok {
+		return
+	}
+	a.message("Looking up " + clean(nick))
+	go func() {
+		lines, err := client.Whois(id, nick)
+		a.post(func() {
+			if gen != n.generation || a.selected != s || n.remote[s.name] != id {
+				return
+			}
+			if err != nil {
+				a.message(err.Error())
+				return
+			}
+			if a.pages.HasPage("dialog") {
+				return
+			}
+			for i, line := range lines {
+				lines[i] = clean(line)
+			}
+			form := tview.NewForm().AddTextView("WHOIS ", clean(nick), 52, 1, false, false).AddTextView("Details ", strings.Join(lines, "\n"), 52, 12, false, true)
+			form.AddButton("Close", a.dismiss).SetCancelFunc(a.dismiss)
+			a.modal("Relay user information", form)
+		})
+	}()
+}
+
+func nicknameChoices(s selection, nick string) []string {
+	n := s.n
+	if n == nil || n.profile.Backend != "irkki" {
+		return nickChoices
+	}
+	client, ok := n.relay.(*relayapi.Client)
+	if !ok || !n.remoteWindows[n.remote[s.name]].writable {
+		return []string{"Copy", "Find lines"}
+	}
+	choices := []string{"Address"}
+	self := n.ownNick(s.name)
+	if s.isChannel() && slices.ContainsFunc(n.state.Roster.Members(s.name), func(m irc.Member) bool { return m.Nick == nick }) {
+		other := !n.state.Roster.Same(nick, self)
+		if other && client.Supports("query") && !strings.HasSuffix(strings.ToLower(nick), "serv") {
+			choices = append(choices, "Query")
+		}
+		if client.Supports("whois") {
+			choices = append(choices, "WHOIS")
+		}
+		if other && strings.ContainsAny(n.state.Roster.Prefix(s.name, self), "~&@") {
+			for _, action := range []string{"Op", "Deop", "Voice", "Devoice", "Kick"} {
+				if client.Supports(strings.ToLower(action)) {
+					choices = append(choices, action)
+				}
+			}
+		}
+	}
+	return append(choices, "Copy", "Find lines")
+}
+
+func (a *app) remoteNickMenu(nick string) {
+	if a.classic() {
+		a.showPanel(panelNick, nick)
+		return
+	}
+	s := a.selected
+	gen, id := s.n.generation, s.n.remote[s.name]
+	list := tview.NewList().ShowSecondaryText(false)
+	for _, choice := range nicknameChoices(s, nick) {
+		if choice == "Find lines" {
+			continue
+		}
+		list.AddItem(choice, "", 0, func() {
+			a.dismiss()
+			if a.selected != s || s.n.generation != gen || s.n.remote[s.name] != id || !slices.Contains(nicknameChoices(s, nick), choice) || nick == "" || strings.ContainsAny(nick, " ,:\r\n\t\x00\x01") {
+				a.message("Select a nickname again")
+				return
+			}
+			a.performNickAction(choice, nick)
+		})
+	}
+	a.listModal(tview.Escape(clean(nick)), list, list.GetItemCount())
 }

@@ -26,13 +26,13 @@ type webTarget struct {
 }
 
 // A cached transcript by itself is not evidence that we are joined.
-func (a *app) webBinding(n *network, b *core.Buffer, members []webbridge.Member) (webBinding, bool) {
+func (v *webView) webBinding(n *network, b *core.Buffer, members []webbridge.Member) (webBinding, bool) {
 	var zero webBinding
 	if n.status != "connected" || n.recovery.Active || n.closed.Has(n.state.Roster, b.Name) {
 		return zero, false
 	}
 	nick := n.ownNick(b.Name)
-	private := a.web != nil && a.web.private(n, b)
+	private := v.private(n, b)
 	if private && !n.grouped() {
 		return webBinding{generation: n.generation, name: b.Name, channel: b.Name, nick: nick}, true
 	}
@@ -50,7 +50,7 @@ func (a *app) webBinding(n *network, b *core.Buffer, members []webbridge.Member)
 			return zero, false
 		}
 		if core.IsInjectedBackend(n.profile.Backend) {
-			gate, ok := a.injectedRoot(n).relay.(interface{ APIScopeAllowed(string) bool })
+			gate, ok := v.app.injectedRoot(n).relay.(interface{ APIScopeAllowed(string) bool })
 			if !ok || !gate.APIScopeAllowed("send") {
 				return zero, false
 			}
@@ -77,7 +77,7 @@ func (v *webView) Send(ctx context.Context, m webbridge.Send) error {
 	result := make(chan error, 1)
 	a := v.app
 	a.post(func() {
-		if ctx.Err() != nil || a.web != v {
+		if ctx.Err() != nil || !v.active() {
 			result <- webbridge.ErrTarget
 			return
 		}
@@ -91,7 +91,7 @@ func (v *webView) Send(ctx context.Context, m webbridge.Send) error {
 				}
 				target := v.targets[b]
 				members := webMembers(n, b)
-				dest, ok := a.webBinding(n, b, members)
+				dest, ok := v.webBinding(n, b, members)
 				if !ok || target.id != m.Target || target.binding != dest || ctx.Err() != nil {
 					break
 				}

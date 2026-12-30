@@ -67,6 +67,9 @@ func (a *app) lost(n *network, generation int, err error) {
 	decision, delay := n.retry.Next(err, n.profile.Reconnect)
 	if decision == core.ReconnectDenied {
 		n.status = "authentication failed · reconnect stopped"
+		if n.profile.Backend == "irkki" {
+			n.status = "reconnect stopped"
+		}
 	}
 	core.Debugf("reconnect: network=%q err=%q enabled=%t decision=%d delay=%s attempts=%d", n.profile.Name, err, n.profile.Reconnect, decision, delay, n.retry.Attempts)
 	if decision != core.ReconnectRetry {
@@ -99,12 +102,18 @@ func (a *app) scheduleRetry(n *network, delay time.Duration) {
 			a.connectNetwork(n.profile, n.secret, "", false)
 		})
 	})
-	a.message(n.profile.Name + ": " + n.status)
+	if n.profile.Backend == "irkki" {
+		a.message(n.profile.Name + " · " + remoteStatus(n, true))
+	} else {
+		a.message(n.profile.Name + ": " + n.status)
+	}
 	a.render()
 }
 func (a *app) ircMessage(n *network, m irc.Message) {
-	if a.web.hasLookups() {
-		a.web.whoisIRC(n, m)
+	for _, view := range []*webView{a.web, a.nativeView} {
+		if view.hasLookups() {
+			view.whoisIRC(n, m)
+		}
 	}
 	a.emitMembership(n, m)
 	switch m.Command {
@@ -342,6 +351,10 @@ func (a *app) requestHistory(n *network, target string, before bool) {
 	b := n.state.Buffer(target)
 	if t := n.recovery.Targets[key]; len(b.Entries) >= 1000 && (before || t == nil || !t.Waiting) {
 		a.message("History limit reached (1000 lines)")
+		return
+	}
+	if n.profile.Backend == "irkki" {
+		a.loadRemotePage(n, b, key)
 		return
 	}
 	gen := n.generation

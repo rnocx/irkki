@@ -329,8 +329,13 @@ func (a *app) pane(bar *tview.Box, chat tview.Primitive) *tview.Flex {
 			height := min(7, max(2, len(p.rows)+1))
 			if p.kind == panelNick {
 				height = 2
-				if w < 37 {
-					height = 3
+				col := 1
+				for _, label := range p.choices {
+					if col+len(label) > w && col > 1 {
+						height++
+						col = 1
+					}
+					col += len(label) + 2
 				}
 			}
 			pane.ResizeItem(p.box, min(height, max(1, h-2)), 0)

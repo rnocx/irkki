@@ -1,10 +1,12 @@
 # Irkki Relay API
 
-Connect a second Irkki terminal to a running terminal. Only the host needs an upstream IRC, bouncer, Injected API or WeeChat connection. The guest can follow channels and send plain text as the host. Selecting a buffer and reading messages on the guest leave the host's selection and unread counts alone.
+**Unreleased preview.** Busy channels can skip messages, and large networks can exceed the initial snapshot limit. See the [release checklist and load test results](irkki-relay-release.md) before relying on the relay.
 
-**This preview grants access to all eligible channels.** Anyone with the relay password can read their recent messages, topics and nicklists and send as you in writable channels. Private conversations, terminal status, remote Irkki sessions, scripts and saved history are excluded. There are no per-channel permissions. Use a separate password and share it only with someone who should have that access.
+Connect a second Irkki terminal to a running terminal. Only the host needs an upstream IRC, bouncer, Injected API or WeeChat connection. The guest can follow channels and send plain text as the host. By default, reading messages on the guest leaves the host’s unread counts alone. Each terminal keeps its own selection.
 
-The relay starts disabled. The host needs a regular build. A `noweb` build can be a guest. This is Irkki's own API, separate from the [web client](web.md) and WeeChat's API.
+**By default, the listener shares all eligible channels.** Anyone with the relay password can read their recent messages, topics and nicklists and send as you in writable channels. Private conversations are off by default. Terminal status, remote Irkki sessions, scripts and on-disk history are excluded. You can [restrict access](#restrict-access) to specific networks and channels or make the whole listener read-only. Use a separate password and share it only with someone who should have that access.
+
+Manage the listener with `/relay` and guests with `/remote`. Relay aliases are separate from saved network profiles and never appear in the connection manager. The relay starts disabled. The host needs a regular build. A `noweb` build can be a guest. This is Irkki's own API, separate from the [web client](web.md) and WeeChat's API.
 
 ## Try it locally
 
@@ -17,7 +19,7 @@ In the host terminal, enter each command separately.
 /relay status
 ~~~
 
-Enter a password of 12 to 1024 bytes in the masked form. The host saves an Argon2id verifier in the selected credential store. The listener binds to `127.0.0.1` by default. Keep the terminal running.
+Enter a password of 12 to 1024 bytes in the masked form. The host saves an Argon2id verifier in the selected credential store. The listener binds to `127.0.0.1` by default. Keep the terminal running. Irkki saves the listener address, transport choice and certificate paths. On the next launch, check `/relay list` and run `/relay start`. Saving a listener never starts it automatically.
 
 In a second terminal, save a connection called `home`. Enter the relay password in the form and wait for confirmation before connecting.
 
@@ -26,7 +28,75 @@ In a second terminal, save a connection called `home`. Enter the relay password 
 /remote connect home
 ~~~
 
-Choose a channel in the buffer list. Send a normal line of text. The relay rejects slash commands and multiline input. The guest saves the address and password together in its OS keychain or encrypted vault. Use `/vault unlock` first if needed.
+Choose a channel in the buffer list. Send a normal line of text. The send endpoint rejects slash commands and multiline input. The guest saves the address and password together in its OS keychain or encrypted vault. Use `/vault unlock` first if needed.
+
+## Restrict access
+
+All guests use the same password and permissions. Run `/relay networks` on the host to find profile IDs. To share only two channels from one profile, replace `PROFILE_ID` in this example with its ID.
+
+~~~text
+/relay stop
+/relay add api 9000 -network=PROFILE_ID -channel=#go -channel=#help -read-only
+/relay list
+/relay start
+~~~
+
+- `-network=ID` matches a profile ID, even when two profiles have the same display name.
+- `-server=NAME` matches a server within a grouped connection such as WeeChat. Combine it with a profile ID to distinguish servers with the same name.
+- `-channel=#NAME` matches the channel label on the selected networks. It also limits which channels a guest can join.
+- `-read-only` allows viewing shared channels and paging through their retained history. It cannot be combined with commands, moderation, queries or read synchronization.
+
+Matches are exact and case-sensitive. Repeat a filter to allow several values. A buffer must match every supplied filter type. Omitted filters impose no restriction. Saving a new listener replaces all previous flags. Check `/relay list` before starting it.
+
+## Guest commands and nickname actions
+
+Start from a writable channel on the intended network. Commands act as the host’s IRC user. The upstream server still decides whether the action succeeds.
+
+| Host option | Guest actions |
+| --- | --- |
+| Default | Send plain text or `/me waves`. View the cached topic with `/topic`. |
+| `-commands` | Use `/join #channel`, `/part` for the current channel, `/topic new text` or `/topic -` to clear it. |
+| `-commands` without a channel filter | Also use `/nick newNick` or `/whois ann` for a current member. A nick change affects the whole network. WHOIS may reveal other channel names. |
+| `-queries` | Use `/query ann` or `/msg ann hello` for a current member. See [private messages](#private-messages-and-read-markers). |
+| `-moderate` | Channel operators can use `/op`, `/deop`, `/voice`, `/devoice` or `/kick` with a single member nickname. |
+
+Click a nickname or run `/nickmenu` to see available actions. They depend on the host permissions, the current buffer and your operator status. WHOIS results open on the requesting guest. The guest keeps drafts in read-only buffers.
+
+The relay accepts one channel per join, without a key, and a bare `/part` without a reason. Topic updates are limited to 350 bytes. Except for the clear command, avoid leading channel or option prefixes, semicolons, dollar signs and backslashes. The host rejects arbitrary IRC commands.
+
+## Private messages and read markers
+
+Append either or both flags to the host’s `/relay add api` or `/relay add tls.api` command. The flags apply to **every authenticated guest**. To change them, stop the listener and save the complete listener command again. Omit a flag to disable it. Check the saved options with `/relay list`.
+
+~~~text
+/relay stop
+/relay add api 9000 -queries -sync-reads
+/relay start
+~~~
+
+With `-queries`, select a writable channel on the guest and enter `/query ann`, using the exact nickname of a current member. Type plain text in the new buffer. The channel filter controls where a query can start. With queries enabled, all guests share the approved conversation, including replies, until the host closes it, the upstream connection changes or the listener stops. Opening a query in the browser alone does not publish it to the relay.
+
+Existing direct IRC conversations, service nicknames and known encrypted conversations are excluded. For WeeChat and Injected, the host can reuse an existing buffer but shares only live messages after approval. Private buffers have no history paging. Messages already delivered to guests cannot be recalled.
+
+With `-sync-reads`, reaching the bottom of a channel on the guest marks the channel read on the host. This can also update the upstream read marker according to the host’s settings. The host rejects a read if a newer message has arrived. Private reads stay local.
+
+## Read older channel messages
+
+The guest opens each channel with up to 100 recent lines. Scroll to the top with Page Up or the mouse wheel to load another page, or enter `/history` in the channel. The guest keeps your reading position as it adds older lines. Live chat continues to arrive.
+
+The guest can page through up to 1,000 lines retained in the host terminal. It cannot retrieve messages from the host’s database or ask an upstream server for more. A new connection starts with the latest window again. If the channel reconnects or its oldest messages expire during a request, the guest discards the stale page.
+
+## Manage remote connections
+
+Run `/remote list` to see saved aliases and their connection status. Use `/remote status home` for the transport, permissions advertised by the host, or the latest connection error and retry countdown. Omit the alias in a remote buffer. Older hosts may report unknown capabilities. The guest disables new command formats in that case. The configuration stores only alias names and autoconnect preferences. The URL and password stay together in the credential store. If an alias predates the list, connect by name once to register it.
+
+~~~text
+/remote autoconnect home on
+/remote reconnect home
+/remote autoconnect home off
+~~~
+
+Autoconnect is off by default. When enabled it runs once at terminal startup, or after the first vault unlock. It leaves the current buffer selected. Turning it off affects future starts. Use `/remote disconnect home` to end the current session. Saving a replacement address or password turns autoconnect off again.
 
 ## Choose a transport
 
@@ -78,21 +148,53 @@ Bind only to the host's tunnel IP. Restrict access to trusted devices in the tun
 
 - `/remote disconnect home` closes the guest connection. `/remote connect home` uses its saved login. `/remote remove home` disconnects and deletes that login.
 - `/relay stop` shuts down the listener and invalidates its tokens. Guests may try to reconnect when the host returns. To revoke a saved password, change it with `/relay password` before restarting. Update the guest with `/remote add` again.
-- Stop the relay before changing its listener. The host remembers the password across restarts. Repeat `/relay add` and `/relay start` after restarting Irkki. Locking the host vault stops the listener.
+- Use `/relay list` for the configured listener and `/relay status` for runtime status. Stop the relay before changing its listener. Use `/relay restart` to reload the password and TLS files. Locking the host vault stops the listener.
+- `/relay clients` shows active WebSocket session IDs and their peer IPs. Behind a proxy or tunnel the address may be the proxy or tunnel endpoint. `/relay disconnect ID` invalidates that session and asks the current guest to stop retrying. Someone with the password can log in again. Change the password to block future logins.
 - The guest retries interrupted connections and stops on a rejected password. It never automatically resends a chat message. If a send fails, check the channel before trying again.
 
 ## API v1
 
-The API uses JSON at the root of the configured origin. Pass the session token in the `Authorization: Bearer TOKEN` header. Tokens expire after 12 hours or when the listener stops. Keep tokens out of URLs. Browser cookies are rejected.
+The API uses JSON at the root of the configured origin. Pass the session token in the `Authorization: Bearer TOKEN` header. Tokens expire after 12 hours or when the listener stops. A native incremental session also releases its token when its last socket closes. Keep tokens out of URLs. Browser cookies are rejected.
 
 | Request | Purpose |
 | --- | --- |
-| `POST /api/v1/login` | HTTP Basic authentication with username `irkki` and the relay password. Returns a JSON `token`. Ten failed attempts in a minute temporarily block login across the listener. |
+| `POST /api/v1/login` | HTTP Basic authentication with username `irkki` and the relay password. Returns a JSON `token` and a list of `capabilities`. Ten failed attempts in a minute temporarily block login across the listener. |
 | `GET /api/v1/state` | Returns `epoch`, `revision` and `buffers`. Each buffer includes network and group IDs, ID, send target, server, name, topic, own nick, members and up to 100 lines. The response is limited to 8 MiB. |
 | `GET /api/v1/live` | Upgrade to WebSocket with the bearer header and `Origin: https://relay.irkki.invalid`. The server sends JSON revision notices, including an initial notice and idle heartbeats. Fetch state on a newer revision. |
-| `POST /api/v1/send` | Send a JSON object with `network`, `buffer`, `target` and `text`. Returns 204 on success. A zero target means read-only. A stale target or failed send returns 409. |
+| `POST /api/v1/history` | Retrieve up to 100 retained lines immediately before a displayed line. See [History pages](#history-pages). |
+| `POST /api/v1/query` | With `-queries`, send the channel’s `network`, `buffer`, `target` and member `name`. On success, look for a buffer with `private` set in the same network and group. |
+| `POST /api/v1/read` | With `-sync-reads`, send the channel’s `network`, `buffer` and the displayed nonzero `read_target` as `target`. A stale marker returns 409. |
+| `POST /api/v1/join`, `part`, `nick`, `topic` | Send the channel’s `network`, `buffer` and `target`. Include `name` for the new channel, nick or topic. Omit it for part. |
+| `POST /api/v1/whois` | Send the channel identifiers and member `name`. Returns a JSON array of reply lines. |
+| `POST /api/v1/op`, `deop`, `voice`, `devoice`, `kick` | Send the channel identifiers and member `name`. |
+| `POST /api/v1/send` | Send a JSON object with `network`, `buffer`, `target` and `text`. Use `action: true` only with the `me` capability or a `peer` nickname only with `msg`. Returns 204 on success. A zero target means read-only. A stale target or failed send returns 409. |
 
-Treat each state response as a complete replacement. Use the buffer's `id` as `buffer` and copy its current `network` and `target` exactly. Discard old IDs on a new epoch. An example request body follows.
+Never send a private message as channel text to a host that lacks the `msg` capability. An older host could ignore the peer field. Permission failures return 403. A stale or inaccessible binding returns 409. A successful write returns 204.
+
+### Incremental WebSocket updates
+
+Current Irkki guests request `X-Irkki-Updates: delta-v1` during the WebSocket upgrade. Forward this header through a proxy to enable incremental updates. A client without the header gets revision notices. A new guest connected to an older host falls back to fetching state on each newer notice.
+
+The first incremental frame contains `revision` and an `initial` snapshot. Subsequent frames contain `revision` and a `delta` relative to the last delivered revision. The host can combine several updates. A normal new message transfers just the changed line and window position. No additional HTTP request is needed.
+
+- Check that `base` equals the previous revision. Reconnect for a fresh snapshot after a mismatch.
+- Install new and changed buffers from `replace`. Each entry in `lines` identifies a buffer by `id`. Discard `drop` lines from the front and append the supplied `append` array. If the edit includes `read_target`, replace the previous marker even when the new value is zero.
+- When present, `order` is the complete new list of buffer IDs. Discard missing buffers. An `empty` value of `true` clears the list.
+- A repeated revision is a heartbeat. A `disconnected` value of `true` means the host ended the session. Stop automatic retries.
+
+### History pages
+
+If a buffer has `has_older` set, copy the current `epoch`, network ID, buffer ID and target from state. Use the oldest displayed line’s `cursor` as `before`. A read-only buffer uses target zero. The cursor identifies a line within this channel, including when several lines have identical timestamps and text.
+
+~~~json
+{"epoch":"EXAMPLE","network":1,"buffer":2,"target":4,"before":153,"limit":100}
+~~~
+
+Set `limit` between 1 and 100. The response echoes `before` and returns `lines` in chronological order with a `has_older` flag. Prepend the page only if the binding and first line still match. HTTP 409 means the selection or cursor is unavailable. Refresh from the current window before trying again.
+
+### Sending messages
+
+Treat each full state response as a complete replacement. Use the buffer's `id` as `buffer` and copy its current `network` and `target` exactly. Discard old IDs on a new epoch. An example request body follows.
 
 ~~~json
 {"network":1,"buffer":2,"target":4,"text":"Hello from the second terminal"}
