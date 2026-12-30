@@ -13,6 +13,8 @@ On [WeeChat connections](connections.md#choosing-where-a-command-runs), `/wc com
 | `/query nick` | open a private conversation | Both |
 | `/msg nick message` | send a private message | Both |
 | `/me action` | send an action to this conversation | Both |
+| `/relay [add api\|tls.api …\|password\|start\|stop\|status]` | host an Irkki channel relay | Terminal |
+| `/remote add <name> <url> [-allow-plain] \| connect\|disconnect\|remove <name>` | manage an Irkki relay connection | Terminal |
 | `/web [start\|stop\|restart\|status\|password\|sessions\|logins\|revoke <id\|all>\|help]` | manage local browser access | Terminal |
 | `/vault [lock\|unlock\|passwd]` | lock or unlock the encrypted password file, or change its master password (passwd is terminal only) | Both |
 | `/version [-o]` | show the Irkki release, commit and build time (-o: send it to this conversation) | Both |

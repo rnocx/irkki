@@ -99,7 +99,7 @@ func (a *app) connectNetwork(p core.Profile, password, totp string, focus bool) 
 	n.state.HighlightWords = append([]string(nil), a.visual.HighlightKeywords...)
 	n.state.OnAlert = func(buffer string, e core.Entry) { a.alert(n, buffer, e) }
 	n.attachHistory()
-	if p.Backend == "weechat" || core.IsInjectedBackend(p.Backend) {
+	if p.Backend == "irkki" || p.Backend == "weechat" || core.IsInjectedBackend(p.Backend) {
 		n.state.Roster.Apply(irc.Message{Command: "005", Params: []string{p.Nick, "PREFIX=(qaohv)~&@%+", "supported"}}, p.Nick)
 	}
 	n.windows = relay.Windows{}
@@ -142,7 +142,7 @@ func (a *app) connectNetwork(p core.Profile, password, totp string, focus bool) 
 			})
 			return
 		}
-		if p.Backend == "weechat" || core.IsInjectedBackend(p.Backend) {
+		if p.Backend == "irkki" || p.Backend == "weechat" || core.IsInjectedBackend(p.Backend) {
 			cfg := relay.Config{InjectedCountUnmarked: p.InjectedCountUnmarked, OnDemand: core.IsWeeChatBackend(p.Backend), URL: p.Address, Password: password, TOTP: totp, AllowPlain: p.DisableTLS, TLS: tlsConfig, DialContext: dial}
 			client, e := backend.Connect(ctx, p.Backend, cfg)
 			if e != nil {
@@ -377,6 +377,12 @@ func (a *app) closeRelayBuffer(n *network, b relay.Buffer) {
 }
 
 func (a *app) relayEvent(n *network, r relay.Response) {
+	if n.profile.Backend == "irkki" {
+		if r.Type == "irkki-state" {
+			a.irkkiState(n, r.Body)
+		}
+		return
+	}
 	if core.DebugOn() {
 		name, known := n.ids[r.BufferID]
 		core.Debugf("relay %s/%s buffer=%d name=%q known=%t selected=%q", r.Type, r.Event, r.BufferID, name, known, a.selected.name)

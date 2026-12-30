@@ -22,3 +22,10 @@ func (*webView) whoisIRC(*network, irc.Message)                       {}
 func (*webView) whoisInjected(*network, string, string, irc.UserInfo) {}
 func (*webView) whoisRelay(*network, string, relay.Line)              {}
 func (*webView) queryArrived(*network, relay.Buffer)                  {}
+
+type relayControl struct{}
+
+func (*app) stopRelay() {}
+func (a *app) relayCommand([]string) {
+	a.message("Relay hosting is disabled in this build. Rebuild without -tags noweb.")
+}

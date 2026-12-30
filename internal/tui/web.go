@@ -46,6 +46,9 @@ func (a *app) startWebView() webbridge.Session {
 }
 
 func (a *app) stopWebView() {
+	if a.browser.server.Running() || a.native.server.Running() {
+		return
+	}
 	if a.web != nil {
 		a.web.Close()
 		a.web = nil
@@ -79,7 +82,7 @@ func (a *app) publishWebView() {
 	buffers := make(map[*core.Buffer]uint64)
 	result := make([]webbridge.Network, 0, len(a.networks))
 	for _, n := range a.networks {
-		if n.state == nil || n == a.mentions || n == a.scriptsNet || n == a.windowsNet {
+		if n.profile.Backend == "irkki" || n.state == nil || n == a.mentions || n == a.scriptsNet || n == a.windowsNet {
 			continue
 		}
 		row := webbridge.Network{ID: v.id(v.networks[n]), Name: n.displayName(), Connected: n.status == "connected"}

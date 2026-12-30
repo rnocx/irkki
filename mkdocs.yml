@@ -62,6 +62,7 @@ nav:
       - Catch up and search: daily.md
       - Interface guide: usage.md
       - Web client: web.md
+      - Irkki Relay API: irkki-relay.md
       - Commands: commands.md
       - Configuration: configuration.md
   - Networks:

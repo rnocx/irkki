@@ -47,7 +47,7 @@ func (g bufferGroup) statusBuffer() string {
 // collapsible row per network with short names instead of one flat list of
 // raw buffer names like irc.libera.#weechat.
 func (n *network) grouped() bool {
-	return core.IsInjectedBackend(n.profile.Backend) || n.profile.Backend == "weechat"
+	return n.profile.Backend == "irkki" || core.IsInjectedBackend(n.profile.Backend) || n.profile.Backend == "weechat"
 }
 
 // serverOf is the IRC network a relay buffer belongs to ("" for core buffers).

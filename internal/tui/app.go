@@ -91,6 +91,8 @@ type selection struct {
 	name string
 }
 type app struct {
+	native                         relayControl
+	remoteGeneration               map[string]uint64
 	browser                        webControl
 	web                            *webView
 	remoteSearch                   uint64
@@ -185,6 +187,7 @@ func Run() error {
 	a := newApp()
 	defer a.cancel()
 	defer a.stopWeb()
+	defer a.stopRelay()
 	profiles, err := core.LoadProfiles()
 	if err != nil && !core.MissingProfiles(err) {
 		return err
@@ -243,7 +246,7 @@ func newApp() *app {
 			if a.holdOfflineDraft(text) {
 				return
 			}
-			if _, ok := webArgs(text); !ok {
+			if _, _, ok := localAccess(text); !ok {
 				a.recordInput(text)
 			}
 			a.typingSender.Sent()
@@ -519,6 +522,7 @@ func (a *app) relayout() {
 	}
 }
 func (a *app) shutdown() {
+	a.stopRelay()
 	a.stopWeb()
 	if a.redrawTimer != nil {
 		a.redrawTimer.Stop()
@@ -889,8 +893,15 @@ func (a *app) settingsHub() { _ = a.settingsScreen("") }
 // send takes a line the user entered. Plain chat goes through the scripts'
 // input handlers first; everything else is dispatched at once.
 func (a *app) send(text string) {
-	if args, ok := webArgs(text); ok {
-		a.webCommand(args)
+	if cmd, args, ok := localAccess(text); ok {
+		switch cmd {
+		case "/web":
+			a.webCommand(args)
+		case "/relay":
+			a.relayCommand(args)
+		case "/remote":
+			a.remoteCommand(args)
+		}
 		return
 	}
 	if a.scriptInput(text) {
@@ -901,8 +912,8 @@ func (a *app) send(text string) {
 
 // dispatch runs a line as typed: command, literal or chat message.
 func (a *app) dispatch(text string) {
-	if _, ok := webArgs(text); ok {
-		a.message("Enter /web commands directly in the terminal")
+	if cmd, _, ok := localAccess(text); ok {
+		a.message("Enter " + cmd + " commands directly in the terminal")
 		return
 	}
 	if path, ok := pastedImagePath(text); ok {

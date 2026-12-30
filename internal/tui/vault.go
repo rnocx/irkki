@@ -170,6 +170,7 @@ func (a *app) vaultCommand(text string) bool {
 		}
 		a.message("Saved passwords: " + storeFile + " " + clean(v.Path()) + " (" + state + ") · /vault lock|unlock|passwd")
 	case "lock":
+		a.stopRelay()
 		a.stopWeb()
 		v.Lock()
 		a.message("Saved passwords locked")

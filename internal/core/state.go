@@ -569,3 +569,10 @@ func (s *State) Apply(m irc.Message) {
 	}
 	s.Buffer("Server").Append(m.Command + " " + strings.Join(m.Params, " "))
 }
+
+// ReplaceRemoteWindow installs an authoritative window without replaying
+// alert callbacks or adding duplicate entries on reconnect.
+func (b *Buffer) ReplaceRemoteWindow(entries []Entry) {
+	b.Entries = entries
+	b.rebuild()
+}

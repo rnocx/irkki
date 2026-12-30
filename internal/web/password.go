@@ -48,6 +48,6 @@ func ParseVerifier(value string) (Verifier, error) {
 	return v, nil
 }
 
-func (v Verifier) matches(password string) bool {
+func (v Verifier) Matches(password string) bool {
 	return subtle.ConstantTimeCompare(v.hash[:], derive(password, v.salt[:])) == 1
 }

@@ -172,7 +172,7 @@ func (a *auth) login(w http.ResponseWriter, r *http.Request) {
 		showPage(w, 429, "", "Too many attempts. "+retryMessage(w, wait))
 		return
 	}
-	if !a.verifier.matches(r.PostForm.Get("password")) {
+	if !a.verifier.Matches(r.PostForm.Get("password")) {
 		event.Result = "Incorrect password"
 		msg := "Incorrect password."
 		if wait := a.failed(event.Source, a.now()); wait > 0 {

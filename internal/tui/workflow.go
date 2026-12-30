@@ -784,6 +784,10 @@ func baseProfile(base []core.Profile, id string) *core.Profile {
 }
 
 func (a *app) reconnect(n *network) {
+	if n.profile.Backend == "irkki" {
+		a.remoteCommand([]string{"connect", n.profile.Name})
+		return
+	}
 	if n.secret != "" || (n.profile.SASLUser == "" && n.profile.Backend != "weechat" && !core.IsInjectedBackend(n.profile.Backend)) {
 		a.connect(n.profile, n.secret, "")
 		return
