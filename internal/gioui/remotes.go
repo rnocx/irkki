@@ -14,6 +14,7 @@ import (
 	"github.com/rnocx/irkki/internal/command"
 	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/credentials"
+	"github.com/rnocx/irkki/internal/relay"
 	"github.com/rnocx/irkki/internal/relayapi"
 	"github.com/rnocx/irkki/internal/remote"
 	"github.com/rnocx/irkki/internal/session"
@@ -297,7 +298,14 @@ func (a *App) remoteCommand(args []string) {
 	case len(args) != 2:
 		a.localNotice(remoteUsage)
 	case sub == "status":
-		a.localNotice(name + " · " + remoteState(a.remoteNetwork(name)))
+		n := a.remoteNetwork(name)
+		status := name + " · " + remoteState(n)
+		if n != nil {
+			if access := n.GuestAccess(); access != "" {
+				status += " · " + access
+			}
+		}
+		a.localNotice(status)
 	case sub == "connect" || sub == "reconnect":
 		a.openRemote(name, true)
 	case sub == "disconnect":
@@ -318,8 +326,11 @@ func (a *App) remoteCommand(args []string) {
 var (
 	guestLocalCommands = []string{"/help", "/go", "/mentions", "/find", "/search", "/catchup", "/saved", "/settings", "/theme", "/keybinds",
 		"/version", "/events", "/quiet", "/buffer", "/hide", "/mute", "/hideevents", "/notify", "/script", "/vault", "/config", "/typing",
-		"/history", "/paste", "/netstatus", "/connect", "/move", "/close", "/save", "/disconnect", "/reconnect", "/remote"}
-	guestHostCommands    = []string{"/me", "/msg", "/query", "/join", "/part", "/topic", "/nick", "/away"}
+		"/history", "/paste", "/share", "/netstatus", "/connect", "/move", "/close", "/save", "/disconnect", "/reconnect", "/remote"}
+	guestHostCommands = []string{"/me", "/msg", "/query", "/join", "/part", "/topic", "/nick", "/away", "/whois"}
+	// guestChatCommands go to the host as typed. It decides what is allowed and
+	// names the setting that would allow it.
+	guestChatCommands    = []string{"/notice", "/ctcp", "/mode", "/invite", "/op", "/deop", "/voice", "/devoice", "/kick", "/ban", "/unban"}
 	guestRefusedCommands = map[string]string{
 		"/relay":    "/relay is this computer's own relay. Run it from one of your own buffers.",
 		"/server":   "/server changes saved servers. Run it from one of your own buffers.",
@@ -351,7 +362,7 @@ func (a *App) refuseGuestCommand(n *network, inv command.Invocation) bool {
 		a.localNotice("/version -o isn't available in a relay buffer.")
 		return true
 	}
-	if slices.Contains(guestLocalCommands, inv.Name) || slices.Contains(guestHostCommands, inv.Name) {
+	if slices.Contains(guestLocalCommands, inv.Name) || slices.Contains(guestHostCommands, inv.Name) || slices.Contains(guestChatCommands, inv.Name) {
 		return false
 	}
 	a.localNotice(inv.Name + " is not available in a relay buffer in the desktop app yet.")
@@ -360,7 +371,7 @@ func (a *App) refuseGuestCommand(n *network, inv command.Invocation) bool {
 
 // guestSend sends a line typed in a relay buffer. It is bound to the chat it
 // was typed in before anything else happens.
-func (a *App) guestSend(n *network, target, text string, action bool) {
+func (a *App) guestSend(n *network, target, text string, action bool, want relay.ID) {
 	// keep puts back what was typed, unless something else is there by now.
 	// Put back as text: a message "/part" must not return as the command.
 	typed := share.LiteralDraft(text)
@@ -368,17 +379,50 @@ func (a *App) guestSend(n *network, target, text string, action bool) {
 		typed = "/me " + text
 	}
 	gen := n.Gen
+	bound := want
+	if bound == 0 {
+		bound = n.GuestBinding(target)
+	}
+	key, known := n.GuestChatKey(target)
+	// The host may rename chats while a line is in flight. A dropped link, or
+	// one the host has lost, leaves the chat what it was.
+	moved := func() bool {
+		if a.mgr.Network(n.ID) != n.Network {
+			return true
+		}
+		now, ok := n.GuestChatKey(target)
+		if !ok {
+			return known && n.Ready
+		}
+		// A binding equal to the chat's ID means it can't be written to now.
+		binding := n.GuestBinding(target)
+		return known && now != key || bound != 0 && binding != bound && binding != relay.ID(now)
+	}
 	keep := func() {
+		if moved() {
+			root := n
+			if n.Parent != nil {
+				root = a.netOf(n.Parent)
+			}
+			root.view("Server").history = append(root.view("Server").history, share.LiteralDraft(typed))
+			root.Notice("Server", "Not sent, and "+target+" changed on the host. Up in this buffer brings the text back.")
+			return
+		}
+		// Held until a deliberate second Enter if it can't go out right now.
+		v := n.view(target)
+		if !n.Ready || !n.GuestWritable(target) {
+			v.held = true
+		}
 		if a.sel.net == n && n.State.Roster.Same(a.sel.name, target) && a.input.Text() == "" {
 			a.input.SetText(typed)
 			a.input.SetCaret(len([]rune(typed)), len([]rune(typed)))
 			return
 		}
-		if v := n.view(target); v.draft == "" {
+		if v.draft == "" {
 			v.draft = typed
 		}
 	}
-	send, err := n.GuestSend(target, text, action)
+	send, err := n.GuestSend(target, text, action, want)
 	if err != nil {
 		n.Notice(target, "Cannot send: "+err.Error())
 		keep()
@@ -390,6 +434,10 @@ func (a *App) guestSend(n *network, target, text string, action bool) {
 			return
 		}
 		var confirm *session.ConfirmError
+		where := target
+		if moved() {
+			where = "Server"
+		}
 		switch {
 		case err == nil:
 		case errors.As(err, &confirm):
@@ -411,9 +459,9 @@ func (a *App) guestSend(n *network, target, text string, action bool) {
 				}})
 		case errors.Is(err, relayapi.ErrUncertain) || errors.Is(err, webbridge.ErrDelivery):
 			// Sending it again could say it twice, so it isn't put back.
-			n.Notice(target, "May have been sent · check before sending it again")
+			n.Notice(where, "May have been sent · check before sending it again")
 		default:
-			n.Notice(target, "Cannot send: "+err.Error())
+			n.Notice(where, "Cannot send: "+err.Error())
 			keep()
 		}
 	}
@@ -436,7 +484,8 @@ func (a *App) keepGuestDrafts(n *network) {
 	kept := a.netOf(n.Parent).view("Server")
 	for _, v := range n.views {
 		if strings.TrimSpace(v.draft) != "" {
-			kept.history = append(kept.history, v.draft)
+			// Recalled here, a command must not run on this computer.
+			kept.history = append(kept.history, share.LiteralDraft(v.draft))
 		}
 	}
 }
@@ -606,4 +655,103 @@ func relayLines(lines []string) ([]string, bool) {
 		}
 	}
 	return out, true
+}
+
+// guestDo binds a relay command under the lock, then runs it without it.
+func (a *App) guestDo(n *network, prepare func() (func() error, error)) {
+	run, err := prepare()
+	if err != nil {
+		a.localNotice(err.Error())
+		return
+	}
+	a.do(n, func(session.Client) error { return run() })
+}
+
+func (a *App) setTopic(n *network, channel, text string) {
+	if n != nil && n.Guest() {
+		a.guestDo(n, func() (func() error, error) { return n.GuestTopic(channel, text) })
+		return
+	}
+	a.do(n, func(c session.Client) error { return c.SetTopic(channel, text) })
+}
+
+// guestCommand sends a typed command to the host.
+func (a *App) guestCommand(n *network, buffer string, inv command.Invocation) {
+	line := strings.TrimSpace(inv.Name + " " + inv.Rest)
+	run, err := n.GuestCommand(buffer, line)
+	if err != nil {
+		a.localNotice(err.Error())
+		return
+	}
+	var report func(error)
+	report = func(err error) {
+		var confirm *session.ConfirmError
+		switch {
+		case err == nil:
+		case errors.As(err, &confirm):
+			a.openPrompt(&promptState{title: "Send a long command?", action: "Send",
+				text: "The host asks before sending a line this long.",
+				submit: func([]string) string {
+					go func() {
+						err := confirm.Send()
+						a.update(func() { report(err) })
+					}()
+					return ""
+				}})
+		case errors.Is(err, relayapi.ErrUncertain) || errors.Is(err, webbridge.ErrDelivery):
+			n.Notice(buffer, inv.Name+" may have happened · check before trying again")
+		default:
+			n.Notice(buffer, inv.Name+": "+err.Error())
+		}
+	}
+	go func() {
+		err := run()
+		a.update(func() { report(err) })
+	}()
+}
+
+// onlyHostNetwork is the network a command typed in the relay's own buffer is
+// for, when the host shares just one.
+func (a *App) onlyHostNetwork(n *network) *network {
+	if n == nil || !n.Guest() || n.Parent != nil {
+		return n
+	}
+	if children := a.mgr.Children(n.Network); len(children) == 1 {
+		return a.netOf(children[0])
+	}
+	return n
+}
+
+// guestNickItems is the nickname menu of a relay channel: what stays on this
+// computer, and what the host allows.
+func (a *App) guestNickItems(n *network, buffer, nick string, local []menuItem) []menuItem {
+	at, want := a.sel, n.GuestBinding(buffer)
+	// The menu may be answered after the chat changed on the host.
+	checked := func(label string, run func()) menuItem {
+		return menuItem{label: label, run: func() {
+			if a.sel != at || n.GuestBinding(buffer) != want {
+				a.localNotice("Select a nickname again")
+				return
+			}
+			run()
+		}}
+	}
+	items := []menuItem{checked("Message "+nick, func() { n.Open(nick); a.selectBuffer(n, nick) })}
+	actions := n.GuestNickActions(buffer, nick)
+	for _, action := range actions {
+		switch action {
+		case "Query": // Message does this.
+		case "WHOIS":
+			items = append(items, checked("Whois", func() { a.runLine("/whois " + nick) }))
+		default:
+			items = append(items, checked(action+" "+nick, func() { a.runLine("/" + strings.ToLower(action) + " " + nick) }))
+		}
+	}
+	for _, item := range local {
+		switch item.label {
+		case "Mention", "Copy nickname", "Search messages from " + nick:
+			items = append(items, item)
+		}
+	}
+	return items
 }

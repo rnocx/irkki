@@ -3,6 +3,7 @@ package session
 import (
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/irc"
@@ -301,6 +302,18 @@ func (n *Network) typingMessage(m irc.Message) bool {
 // TypingLine says who is typing in a buffer, or "".
 func (n *Network) TypingLine(buffer string, now time.Time) string {
 	if !n.m.Prefs.ShowTyping {
+		return ""
+	}
+	// A relay host sends a finished sentence.
+	if n.Guest() {
+		if chat := n.chatFor(buffer); chat != nil && n.Ready {
+			return strings.Map(func(r rune) rune {
+				if unicode.IsControl(r) {
+					return -1
+				}
+				return r
+			}, guestClean(chat.last.Typing, maxGuestName))
+		}
 		return ""
 	}
 	return core.TypingText(n.Typing.Who(buffer, now))

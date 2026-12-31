@@ -238,7 +238,9 @@ The host's networks appear as `home / NETWORK`. You can read and send in channel
 
 Commands that act on this computer are refused in a relay buffer: `/server`, `/relay` and `/remote add`, `remove` or `autoconnect`. Closing a channel or private chat closes it on the host, as `/close` does in the terminal, so a channel is left and the chat goes away for every guest. The host needs `-commands` for channels and `-queries` for private chats. **Hide from the list** takes a buffer out of your sidebar only. Closing a network's server buffer hides that network here.
 
-These are not in the desktop app yet: the host's `Irkki` window, the host's saved servers and networks, WHOIS, nickname actions, moderation, OTR, typing notices, `/remote run` and keeping drafts across a restart of the desktop app.
+`/whois`, `/notice`, `/ctcp`, `/mode` and `/invite` work in channels, and in private chats and server buffers where the host allows it, as long as you name the target there. `/op`, `/deop`, `/voice`, `/devoice`, `/kick`, `/ban` and `/unban` need a channel. The nickname menu offers what the host allows. Typing notices from the host's chats are shown. The desktop app sends none through a relay, and neither does the terminal.
+
+These are not in the desktop app yet: the host's `Irkki` window, the host's saved servers and networks, OTR and `/remote run`. Drafts are kept in memory only, in both apps.
 
 ## Manage remote connections
 

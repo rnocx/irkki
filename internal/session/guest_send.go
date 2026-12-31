@@ -134,6 +134,11 @@ func (n *Network) unhide(name string) { delete(n.Hidden, n.Fold(name)) }
 // sharing it. Caller holds the lock.
 func (n *Network) closeGuest(name string) {
 	chat := n.chatFor(name)
+	// With the link down every chat is unknown, so nothing can be told apart.
+	if (!n.Ready || n.guest == nil) && !n.opened[n.Fold(name)] {
+		n.Notice("Server", "Not connected, so "+name+" is still open on the host.")
+		return
+	}
 	if chat == nil {
 		// Opened here and never shared, so there is nothing to close there.
 		delete(n.opened, n.Fold(name))
@@ -141,14 +146,13 @@ func (n *Network) closeGuest(name string) {
 		return
 	}
 	c, ok := n.Client.(*guestClient)
-	if !ok || !n.Ready {
-		n.Notice("Server", "Not connected, so "+name+" is still open on the host.")
+	if !ok {
 		return
 	}
 	// A channel already left has no send target, and can still be closed.
 	id := chat.binding
 	go func() {
-		if err := c.input(id, "/close", false); err != nil {
+		if err := c.input(id, "/close", false, ""); err != nil {
 			c.local(func(n *Network) { n.Notice("Server", "Cannot close "+name+" on the host: "+err.Error()) })
 		}
 	}()
@@ -178,21 +182,26 @@ func (n *Network) openGuest(name string) {
 	}()
 }
 
-// input runs one line on the host. Replies go to the server buffer.
-func (c *guestClient) input(id relay.ID, text string, confirmed bool) error {
+// input runs one line on the host. Replies go to the buffer named where, or to
+// the server buffer once that has gone.
+func (c *guestClient) input(id relay.ID, text string, confirmed bool, where string) error {
 	send := c.client.InputReplies
 	if confirmed {
 		send = c.client.InputConfirmed
 	}
 	replies, err := send(id, text)
 	if errors.Is(err, webbridge.ErrConfirm) && !confirmed {
-		return &ConfirmError{Send: func() error { return c.input(id, text, true) }}
+		return &ConfirmError{Send: func() error { return c.input(id, text, true, where) }}
 	}
 	if err == nil && len(replies) > 0 {
 		c.local(func(n *Network) {
-			for _, reply := range replies {
-				remote.AppendReply(n.State.Buffer("Server"), "[reply] "+guestText(reply))
+			if where == "" || !n.HasChat(where) {
+				where = "Server"
 			}
+			for _, reply := range replies {
+				remote.AppendReply(n.State.Buffer(where), "[reply] "+guestText(reply))
+			}
+			n.readIfViewed(where)
 		})
 	}
 	return err
@@ -204,7 +213,7 @@ func (c *guestClient) command(line string) error {
 	if err != nil {
 		return err
 	}
-	return c.input(id, line, false)
+	return c.input(id, line, false, "")
 }
 
 // prepare binds a message to the chat shared under this name now, so a change
@@ -244,7 +253,7 @@ func (c *guestClient) prepare(target, text string, action bool, want relay.ID) (
 	}
 	var send func(bool) error
 	send = func(confirmed bool) error {
-		err := c.input(t.binding, line, confirmed)
+		err := c.input(t.binding, line, confirmed, target)
 		var confirm *ConfirmError
 		if errors.As(err, &confirm) {
 			return &ConfirmError{Send: func() error { return send(true) }}
@@ -268,27 +277,78 @@ func (c *guestClient) sentSecret(buffer, peer string) {
 	})
 }
 
-// GuestSend prepares a message typed in a relay buffer. Caller holds the lock,
-// and calls what is returned without it.
-func (n *Network) GuestSend(target, text string, action bool) (func() error, error) {
+// GuestBinding is what a name stands for on the host now, or 0 if the host
+// shares no such chat. Take it when a line is written and give it back when the
+// line is sent, so a rename in between can't move it. Caller holds the lock.
+func (n *Network) GuestBinding(name string) relay.ID {
+	if chat := n.chatFor(name); chat != nil {
+		return chat.binding
+	}
+	return 0
+}
+
+// GuestChatKey identifies the chat behind a name apart from how it is sent to.
+// It is false when the link is down or the host shares no such chat.
+func (n *Network) GuestChatKey(name string) (uint64, bool) {
+	if chat := n.chatFor(name); chat != nil {
+		return chat.last.ID, true
+	}
+	return 0, false
+}
+
+// GuestSend prepares a message typed in a relay buffer. A want other than 0 is
+// the binding the message was written for. Caller holds the lock, and calls
+// what is returned without it.
+func (n *Network) GuestSend(target, text string, action bool, want relay.ID) (func() error, error) {
 	c, ok := n.Client.(*guestClient)
 	if !ok || !n.Ready {
 		return nil, errors.New("not connected")
 	}
-	return c.prepare(target, text, action, 0)
+	return c.prepare(target, text, action, want)
+}
+
+// GuestPart and GuestTopic bind to the chat now, and run without the lock.
+func (n *Network) GuestPart(channel, reason string) (func() error, error) {
+	line := "/part"
+	// The host reads a first word like "#rust" as the channel to leave, so the
+	// channel is named ahead of any reason.
+	if chat := n.chatFor(channel); chat != nil && reason != "" {
+		line = "/part " + chat.host + " " + reason
+	}
+	return n.guestLine(channel, line)
+}
+
+func (n *Network) GuestTopic(channel, text string) (func() error, error) {
+	if text == "" {
+		text = "-"
+	}
+	return n.guestLine(channel, "/topic "+text)
+}
+
+func (n *Network) guestLine(name, line string) (func() error, error) {
+	c, ok := n.Client.(*guestClient)
+	if !ok || !n.Ready {
+		return nil, errors.New("not connected")
+	}
+	chat := n.chatFor(name)
+	if chat == nil || !chat.writable {
+		return nil, fmt.Errorf("can't do that in %s right now", name)
+	}
+	id := chat.binding
+	return func() error { return c.input(id, line, false, name) }, nil
 }
 
 // GuestSender is for sending several lines to one chat over time. It stops if
 // the host changes what that name stands for. Caller holds the lock, and calls
 // what is returned without it.
-func (n *Network) GuestSender(target string) (func(line string) error, error) {
+func (n *Network) GuestSender(target string, want relay.ID) (func(line string) error, error) {
 	c, ok := n.Client.(*guestClient)
 	if !ok || !n.Ready {
 		return nil, errors.New("not connected")
 	}
 	t, open := c.chat(target)
-	if !open {
-		return nil, errors.New("open the conversation first")
+	if !open || want != 0 && t.binding != want {
+		return nil, errors.New("open the conversation first, the chat may have changed on the host")
 	}
 	return func(line string) error {
 		send, err := c.prepare(target, line, false, t.binding)
@@ -297,6 +357,62 @@ func (n *Network) GuestSender(target string) (func(line string) error, error) {
 		}
 		return send()
 	}, nil
+}
+
+// GuestCommand prepares a typed command for the host. From a channel or chat
+// it goes to that chat, and from a server buffer to whichever shared chat can
+// carry it. Caller holds the lock, and calls what is returned without it.
+func (n *Network) GuestCommand(buffer, line string) (func() error, error) {
+	c, ok := n.Client.(*guestClient)
+	if !ok || !n.Ready {
+		return nil, errors.New("not connected")
+	}
+	line = n.memberSpelling(buffer, line)
+	var id relay.ID
+	if buffer == "Server" {
+		var err error
+		if id, err = c.route(line); err != nil {
+			return nil, err
+		}
+	} else {
+		chat := n.chatFor(buffer)
+		if chat == nil || !chat.writable {
+			return nil, fmt.Errorf("can't do that in %s right now", buffer)
+		}
+		id = chat.binding
+	}
+	var run func(bool) error
+	run = func(confirmed bool) error {
+		err := c.input(id, line, confirmed, buffer)
+		var confirm *ConfirmError
+		if errors.As(err, &confirm) {
+			return &ConfirmError{Send: func() error { return run(true) }}
+		}
+		return err
+	}
+	return func() error { return run(false) }, nil
+}
+
+// memberSpelling writes a moderated nickname the way the member list does,
+// since the host matches it exactly.
+func (n *Network) memberSpelling(buffer, line string) string {
+	fields := strings.Fields(line)
+	if len(fields) < 2 || !IsChannel(buffer) {
+		return line
+	}
+	switch strings.ToLower(fields[0]) {
+	case "/op", "/deop", "/voice", "/devoice", "/kick":
+	default:
+		return line
+	}
+	for _, m := range n.State.Roster.Members(buffer) {
+		if n.State.Roster.Same(m.Nick, fields[1]) {
+			// Not in the command word, which may hold the same letters.
+			command, rest, _ := strings.Cut(line, " ")
+			return command + " " + strings.Replace(rest, fields[1], m.Nick, 1)
+		}
+	}
+	return line
 }
 
 // Guest reports whether the network is carried by an Irkki relay.
@@ -317,7 +433,7 @@ func (c *guestClient) inChat(name, line string) error {
 	if !open || !t.writable {
 		return fmt.Errorf("can't do that in %s right now", name)
 	}
-	return c.input(t.binding, line, false)
+	return c.input(t.binding, line, false, name)
 }
 
 func (c *guestClient) Join(channel string) error { return c.JoinKey(channel, "") }
@@ -361,4 +477,93 @@ func (n *Network) HasChat(name string) bool { return n.chatFor(name) != nil }
 func (n *Network) GuestWritable(name string) bool {
 	c := n.chatFor(name)
 	return n.Ready && (c == nil || c.writable)
+}
+
+// GuestNickActions are what the host allows for a member of a shared channel.
+// Caller holds the lock.
+func (n *Network) GuestNickActions(buffer, nick string) []string {
+	c, ok := n.Client.(*guestClient)
+	chat := n.chatFor(buffer)
+	if !ok || !n.Ready || chat == nil || !chat.writable {
+		return nil
+	}
+	r := n.State.Roster
+	return remote.NickActions(remote.Member{
+		Shared:   IsChannel(buffer) && slices.ContainsFunc(r.Members(buffer), func(m irc.Member) bool { return r.Same(m.Nick, nick) }),
+		Other:    !r.Same(nick, n.State.Nick),
+		Operator: strings.ContainsAny(r.Prefix(buffer, n.State.Nick), "~&@"),
+		Service:  remote.IsService(nick),
+	}, c.client.Supports)
+}
+
+// GuestWhois looks a nickname up through a channel it is in, and lists the
+// answer in the buffer it was asked from. Caller holds the lock, and calls what
+// is returned without it.
+func (n *Network) GuestWhois(buffer, nick string) (func() error, error) {
+	c, ok := n.Client.(*guestClient)
+	if !ok || !n.Ready {
+		return nil, errors.New("not connected")
+	}
+	var id relay.ID
+	r := n.State.Roster
+	if chat := n.chatFor(buffer); chat != nil && chat.writable && IsChannel(buffer) {
+		for _, m := range r.Members(buffer) {
+			if r.Same(m.Nick, nick) {
+				id, nick = chat.binding, m.Nick
+			}
+		}
+	}
+	if id == 0 {
+		var err error
+		if id, err = c.route("/whois " + nick); err != nil {
+			return nil, err
+		}
+	}
+	return func() error {
+		lines, err := c.client.Whois(id, nick)
+		if err != nil {
+			return err
+		}
+		c.local(func(n *Network) {
+			where := buffer
+			if !n.HasChat(where) {
+				where = "Server"
+			}
+			for _, entry := range lines {
+				for _, line := range strings.Split(entry, "\n") {
+					remote.AppendReply(n.State.Buffer(where), "[whois] "+guestText(line))
+				}
+			}
+			n.readIfViewed(where)
+		})
+		return nil
+	}, nil
+}
+
+// GuestAccess says what the host lets this guest do. Caller holds the lock.
+func (n *Network) GuestAccess() string {
+	c, ok := n.Client.(*guestClient)
+	if !ok || !n.Ready {
+		return ""
+	}
+	if c.client.Capabilities() == nil {
+		return "older host, abilities unknown"
+	}
+	var can []string
+	for _, ability := range []string{"send", "history", "me", "query", "msg", "read", "join", "part", "nick", "topic", "whois", "away", "invite", "notice", "ctcp", "op", "deop", "voice", "devoice", "kick", "ban", "unban", "mode", "close", "otr", "service", "status-v1", "host-v1"} {
+		if c.client.Supports(ability) {
+			can = append(can, ability)
+		}
+	}
+	if c.client.Supports("read-only") {
+		can = append([]string{"read-only"}, can...)
+	}
+	return strings.Join(can, " ")
+}
+
+// readIfViewed keeps an answer in the open buffer from counting as unread.
+func (n *Network) readIfViewed(buffer string) {
+	if n.m.isViewed(n, buffer) && !n.m.ViewingHeld {
+		n.MarkRead(buffer)
+	}
 }

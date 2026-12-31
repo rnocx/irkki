@@ -493,12 +493,12 @@ func (a *App) scriptInput(n *network, text string) bool {
 	if sc.mgr == nil || !scripthost.WantsInput(sc.mgr, text) {
 		return false
 	}
-	origin, gen := a.sel.name, n.Gen
-	ev := script.InputEvent{Network: n.Profile.Name, Buffer: origin, Text: text}
+	origin := a.targetFor(n, a.sel.name)
+	ev := script.InputEvent{Network: n.Profile.Name, Buffer: origin.name, Text: text}
 	select {
 	case sc.in <- func() {
 		verdict := sc.mgr.Input(ev)
-		a.update(func() { a.finishScriptInput(n, origin, gen, text, verdict) })
+		a.update(func() { a.finishScriptInput(origin, text, verdict) })
 	}:
 		return true
 	default:
@@ -507,16 +507,20 @@ func (a *App) scriptInput(n *network, text string) bool {
 	}
 }
 
-func (a *App) finishScriptInput(n *network, origin string, gen int, text string, v script.Verdict) {
+func (a *App) finishScriptInput(t shareTarget, text string, v script.Verdict) {
 	out, ok := scripthost.InputResult(v)
 	if !ok {
 		return // a script swallowed it
 	}
-	if n.Gen != gen {
-		n.Notice(origin, "The connection changed while scripts were working; message not sent: "+text)
+	if t.n.Gen != t.gen || !t.same() {
+		t.n.Notice(t.name, "The connection or chat changed while scripts were working; message not sent: "+text)
 		return
 	}
-	a.sendTo(n, origin, out, false)
+	if t.n.Guest() && t.n.Ready {
+		a.guestSend(t.n, t.name, out, false, t.bound)
+		return
+	}
+	a.sendTo(t.n, t.name, out, false)
 }
 
 // scriptCommandLine runs a command a script registered. Script commands cannot

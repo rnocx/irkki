@@ -24,6 +24,16 @@ const relayTestPassword = "fixture password"
 type relayTestHost struct {
 	*webbridge.Feed
 	sent chan webbridge.Send
+	acts chan webbridge.Action
+}
+
+func (h relayTestHost) Whois(_ context.Context, a webbridge.Action) ([]string, error) {
+	return []string{a.Name + " is here\nsecond"}, nil
+}
+
+func (h relayTestHost) Act(_ context.Context, a webbridge.Action) error {
+	h.acts <- a
+	return nil
 }
 
 func (h relayTestHost) Send(_ context.Context, s webbridge.Send) error {
@@ -44,12 +54,12 @@ func relayApp(t *testing.T) (*App, relayTestHost, *relayapi.Server) {
 		t.Fatal(err)
 	}
 	a.store, a.vault = v, v
-	h := relayTestHost{webbridge.NewFeed(), make(chan webbridge.Send, 16)}
+	h := relayTestHost{webbridge.NewFeed(), make(chan webbridge.Send, 16), make(chan webbridge.Action, 16)}
 	t.Cleanup(h.Close)
 	h.Publish([]webbridge.Network{{ID: 1, Name: "alpha", Buffers: []webbridge.Buffer{
 		{ID: 2, Target: 4, Name: "#go", OwnNick: "me", Members: []webbridge.Member{{Nick: "ann"}}},
 	}}})
-	s, err := relayapi.Start(relayapi.Config{Address: "127.0.0.1:0", Queries: true, Access: relayapi.Access{Commands: true},
+	s, err := relayapi.Start(relayapi.Config{Address: "127.0.0.1:0", Queries: true, Access: relayapi.Access{Commands: true, Moderate: true},
 		Verify: func(p string) bool { return p == relayTestPassword }}, h)
 	if err != nil {
 		t.Fatal(err)
@@ -121,7 +131,7 @@ func TestRelayBufferCommands(t *testing.T) {
 	a.mgr.Lock()
 	connections := len(a.mgr.Nets)
 	for _, line := range []string{"/server add x irc.example.org", "/relay start", "/remote add other https://x.example", "/remote remove home",
-		"/remote autoconnect home on", "/ignore ann", "/op ann", "/list", "/whois ann", "/web start", "/share x", "/raw QUIT", "/nonsense"} {
+		"/remote autoconnect home on", "/ignore ann", "/list", "/web start", "/raw QUIT", "/nonsense"} {
 		a.submit(line)
 	}
 	if len(a.mgr.Nets) != connections || a.prompt != nil {
@@ -387,5 +397,137 @@ func TestRelayDraftSurvivesHostRestart(t *testing.T) {
 	defer a.mgr.Unlock()
 	if kept := a.remoteNetwork("home").view("Server").history; !slices.Contains(kept, "half a thought") {
 		t.Fatal("draft lost", kept, a.input.Text())
+	}
+}
+
+// A draft from a network that goes away is text in the history, never a command.
+func TestRelayKeptDraftIsNotACommand(t *testing.T) {
+	a, _, s := relayApp(t)
+	alpha := openChannel(t, a, s.URL)
+	a.mgr.Lock()
+	defer a.mgr.Unlock()
+	a.input.SetText("/connect home")
+	a.keepGuestDrafts(alpha)
+	kept := a.netOf(alpha.Parent).view("Server").history
+	if len(kept) == 0 || kept[len(kept)-1] != "//connect home" {
+		t.Fatalf("%q", kept)
+	}
+}
+
+// Chat commands reach the host bound to the chat they were typed in.
+func TestRelayChatCommands(t *testing.T) {
+	a, h, s := relayApp(t)
+	openChannel(t, a, s.URL)
+	for line, kind := range map[string]string{"/op ANN": "op", "/kick ann be nice": "kick", "/mode +m": "mode", "/notice ann hi": "notice", "/invite bob": "invite"} {
+		a.mgr.Lock()
+		a.submit(line)
+		a.mgr.Unlock()
+		select {
+		case got := <-h.acts:
+			if got.Kind != kind || got.Target != 4 || (kind == "op" || kind == "kick") && got.Name != "ann" {
+				t.Errorf("%s: %+v", line, got)
+			}
+		case <-time.After(3 * time.Second):
+			a.mgr.Lock()
+			defer a.mgr.Unlock()
+			t.Fatal(line, "not sent", a.sel.net.State.Buffer("#go").Lines)
+		}
+	}
+}
+
+// Text whose chat changed on the host goes to the relay's history, never into
+// the box of whatever has the name now.
+func TestRelayFailedSendAndInsertAfterRename(t *testing.T) {
+	a, h, s := relayApp(t)
+	alpha := openChannel(t, a, s.URL)
+	a.mgr.Lock()
+	target := a.targetFor(alpha, "#go")
+	a.mgr.Unlock()
+	h.Publish([]webbridge.Network{{ID: 1, Name: "alpha", Buffers: []webbridge.Buffer{
+		{ID: 2, Target: 9, Name: "#go", OwnNick: "me"},
+	}}})
+	until(t, a, "the new chat", func() bool { return alpha.GuestBinding("#go") == 9 })
+	a.mgr.Lock()
+	defer a.mgr.Unlock()
+	a.input.SetText("")
+	if a.insertDraft(target, "a link") || a.input.Text() != "" {
+		t.Error("inserted into another chat", a.input.Text())
+	}
+	a.guestSend(alpha, "#go", "secret for go", false, target.bound)
+	kept := a.netOf(alpha.Parent).view("Server").history
+	if a.input.Text() != "" || len(kept) == 0 || kept[len(kept)-1] != "secret for go" {
+		t.Error(a.input.Text(), kept)
+	}
+}
+
+// A link that drops keeps a failed line in its own chat, and closing while
+// offline says the chat is still open.
+func TestRelaySendAndCloseWhileOffline(t *testing.T) {
+	a, _, s := relayApp(t)
+	alpha := openChannel(t, a, s.URL)
+	s.Stop()
+	until(t, a, "the drop", func() bool { return !alpha.Ready })
+	a.mgr.Lock()
+	defer a.mgr.Unlock()
+	a.input.SetText("")
+	a.guestSend(alpha, "#go", "still mine", false, 4)
+	if a.input.Text() != "still mine" || !alpha.view("#go").held {
+		t.Error("not put back held", a.input.Text(), alpha.view("#go").held)
+	}
+	alpha.CloseBuffer("#go")
+	if !slices.Contains(alpha.Buffers(), "#go") {
+		t.Error("removed without a word")
+	}
+}
+
+// WHOIS answers where it was asked, and a menu made before the chat changed
+// does nothing.
+func TestRelayWhoisAndNickMenu(t *testing.T) {
+	a, h, s := relayApp(t)
+	alpha := openChannel(t, a, s.URL)
+	a.mgr.Lock()
+	a.submit("/whois ANN")
+	a.mgr.Unlock()
+	until(t, a, "the answer", func() bool {
+		lines := strings.Join(alpha.State.Buffer("#go").Lines, "\n")
+		return strings.Contains(lines, "[whois] ann is here") && strings.Contains(lines, "[whois] second")
+	})
+	a.mgr.Lock()
+	labels := func() (out []string) {
+		for _, item := range a.guestNickItems(alpha, "#go", "ann", nil) {
+			out = append(out, item.label)
+		}
+		return
+	}
+	if got := labels(); slices.Contains(got, "Op ann") || !slices.Contains(got, "Whois") {
+		t.Error("without operator", got)
+	}
+	a.mgr.Unlock()
+	share := func(target uint64) {
+		h.Publish([]webbridge.Network{{ID: 1, Name: "alpha", Buffers: []webbridge.Buffer{
+			{ID: 2, Target: target, Name: "#go", OwnNick: "me", Members: []webbridge.Member{{Nick: "ann"}, {Nick: "me", Prefix: "@"}}},
+		}}})
+	}
+	share(4)
+	until(t, a, "operator", func() bool { return alpha.State.Roster.Prefix("#go", "me") == "@" })
+	a.mgr.Lock()
+	items := a.guestNickItems(alpha, "#go", "ann", nil)
+	if !slices.Contains(labels(), "Op ann") {
+		t.Error("with operator", labels())
+	}
+	a.mgr.Unlock()
+	share(9)
+	until(t, a, "the new chat", func() bool { return alpha.GuestBinding("#go") == 9 })
+	a.mgr.Lock()
+	for _, item := range items {
+		if item.label == "Op ann" {
+			item.run()
+		}
+	}
+	a.mgr.Unlock()
+	select {
+	case got := <-h.acts:
+		t.Fatal("sent", got)
+	case <-time.After(200 * time.Millisecond):
 	}
 }

@@ -554,22 +554,11 @@ func nicknameChoices(s selection, nick string) []string {
 	}
 	choices := []string{"Address"}
 	self := n.ownNick(s.name)
-	if s.isChannel() && slices.ContainsFunc(n.state.Roster.Members(s.name), func(m irc.Member) bool { return m.Nick == nick }) {
-		other := !n.state.Roster.Same(nick, self)
-		if other && client.Supports("query") && !strings.HasSuffix(strings.ToLower(nick), "serv") {
-			choices = append(choices, "Query")
-		}
-		if client.Supports("whois") {
-			choices = append(choices, "WHOIS")
-		}
-		if other && strings.ContainsAny(n.state.Roster.Prefix(s.name, self), "~&@") {
-			for _, action := range []string{"Op", "Deop", "Voice", "Devoice", "Kick"} {
-				if client.Supports(strings.ToLower(action)) {
-					choices = append(choices, action)
-				}
-			}
-		}
-	}
+	choices = append(choices, remote.NickActions(remote.Member{
+		Shared: s.isChannel() && slices.ContainsFunc(n.state.Roster.Members(s.name), func(m irc.Member) bool { return m.Nick == nick }),
+		Other:  !n.state.Roster.Same(nick, self), Operator: strings.ContainsAny(n.state.Roster.Prefix(s.name, self), "~&@"),
+		Service: strings.HasSuffix(strings.ToLower(nick), "serv"),
+	}, client.Supports)...)
 	return append(choices, "Copy", "Find lines")
 }
 

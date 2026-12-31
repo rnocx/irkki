@@ -218,7 +218,7 @@ func (c *Client) replies(req *http.Request) ([]string, error) {
 	}
 	var lines []string
 	if json.Unmarshal(data, &lines) != nil || len(lines) > maxReplies {
-		return nil, errors.New("invalid relay reply")
+		return nil, ErrUncertain
 	}
 	return lines, nil
 }

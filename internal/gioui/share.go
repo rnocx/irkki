@@ -19,6 +19,8 @@ import (
 
 	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/injected"
+	"github.com/rnocx/irkki/internal/relay"
+	"github.com/rnocx/irkki/internal/session"
 	"github.com/rnocx/irkki/internal/share"
 )
 
@@ -32,6 +34,9 @@ type shareTarget struct {
 	n    *network
 	name string
 	gen  int
+	// A relay network's connection and chat can change under the same name.
+	client session.Client
+	bound  relay.ID
 }
 
 func (a *App) here() (shareTarget, bool) {
@@ -39,14 +44,28 @@ func (a *App) here() (shareTarget, bool) {
 	if n == nil {
 		return shareTarget{}, false
 	}
-	return shareTarget{n, a.sel.name, n.Gen}, true
+	return a.targetFor(n, a.sel.name), true
+}
+
+// targetFor is the chat a name stands for now. Caller holds the lock.
+func (a *App) targetFor(n *network, name string) shareTarget {
+	t := shareTarget{n: n, name: name, gen: n.Gen}
+	if n.Guest() {
+		t.client, t.bound = n.Client, n.GuestBinding(name)
+	}
+	return t
+}
+
+// same reports whether a relay target still means what it did.
+func (t shareTarget) same() bool {
+	return !t.n.Guest() || t.n.Client == t.client && (t.bound == 0 || t.n.GuestBinding(t.name) == t.bound)
 }
 
 func (t shareTarget) label() string { return t.name + " on " + t.n.Label() }
 
 func (a *App) canPost(t shareTarget) bool {
 	return t.n != nil && t.n.Gen == t.gen && t.n.Ready && !t.n.InjectedReadOnly() && t.n.Client != nil && t.name != "Server" &&
-		(!isChannel(t.name) || t.n.State.Roster.Has(t.name))
+		(!isChannel(t.name) || t.n.State.Roster.Has(t.name)) && t.same()
 }
 
 // transferJob is a running upload or paced paste.
@@ -186,7 +205,10 @@ func (a *App) reviewPaste(raw string) {
 			d.err = "The connection changed. Paste again in the intended conversation."
 			return
 		}
-		a.insertDraft(t, share.OneLine(text))
+		if !a.insertDraft(t, share.OneLine(text)) {
+			d.err = chatChanged
+			return
+		}
 		a.closeDialog()
 	}}
 	bin := &dlgAction{label: "PrivateBin…", run: func() { a.reviewPrivateBin(text, t) }}
@@ -241,8 +263,14 @@ func pastePreview(text string) string {
 	return text
 }
 
-// insertDraft appends text to the draft of the conversation the share started in.
-func (a *App) insertDraft(t shareTarget, text string) {
+const chatChanged = "The chat changed on the host. Start again in the intended conversation."
+
+// insertDraft appends text to the draft of the conversation the share started
+// in, unless a relay host has since given that name to another chat.
+func (a *App) insertDraft(t shareTarget, text string) bool {
+	if !t.same() {
+		return false
+	}
 	same := a.sel.net == t.n && t.n.State.Roster.Same(a.sel.name, t.name)
 	existing := a.input.Text()
 	if !same {
@@ -261,6 +289,7 @@ func (a *App) insertDraft(t shareTarget, text string) {
 	} else {
 		t.n.view(t.name).draft = combined
 	}
+	return true
 }
 
 // pasteSpacing is overridden by tests.
@@ -294,7 +323,7 @@ func (a *App) sendPaste(messages []string, t shareTarget) {
 	send := func(line string) (bool, error) { return client.SendChat(t.name, line, false) }
 	// A relay chat is fixed now: lines must not follow its name to another one.
 	if t.n.Guest() {
-		bound, err := t.n.GuestSender(t.name)
+		bound, err := t.n.GuestSender(t.name, t.bound)
 		send = func(line string) (bool, error) {
 			if err != nil {
 				return true, err
@@ -606,7 +635,13 @@ func (a *App) uploadResult(link string, t shareTarget, deletion ...string) {
 	d.actions = []*dlgAction{
 		{label: "Close", run: a.closeDialog},
 		{label: "Copy link", run: func() { a.copyText(link) }},
-		{label: "Insert in draft", run: func() { a.insertDraft(t, link); a.closeDialog() }},
+		{label: "Insert in draft", run: func() {
+			if !a.insertDraft(t, link) {
+				d.err = chatChanged
+				return
+			}
+			a.closeDialog()
+		}},
 	}
 	if len(deletion) > 0 && deletion[0] != "" {
 		del := deletion[0]
@@ -616,7 +651,11 @@ func (a *App) uploadResult(link string, t shareTarget, deletion ...string) {
 		if !a.canPost(t) {
 			return
 		}
-		a.sendTo(t.n, t.name, link, false)
+		if t.n.Guest() {
+			a.guestSend(t.n, t.name, link, false, t.bound)
+		} else {
+			a.sendTo(t.n, t.name, link, false)
+		}
 		a.closeDialog()
 	}})
 	a.openDialog(d)

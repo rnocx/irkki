@@ -146,7 +146,7 @@ func Connect(parent context.Context, cfg relay.Config) (*Client, error) {
 	defer stop()
 	raw, err := dial(wait, "tcp", net.JoinHostPort(u.Hostname(), port))
 	if err != nil {
-		return nil, err
+		return nil, hide(err)
 	}
 	raw = idleConn{raw}
 	if u.Scheme == "wss" {
@@ -179,6 +179,8 @@ func (c idleConn) Read(p []byte) (int, error) {
 	return c.Conn.Read(p)
 }
 
+var errResponse = errors.New("invalid relay response")
+
 // ErrUncertain reports a send or command that may have reached the server.
 var ErrUncertain = errors.New("may have been sent · check before sending it again")
 
@@ -199,6 +201,10 @@ func refusal(body io.Reader) error {
 // uncertain rewrites a transport failure on a request that changes something.
 // Only a failed dial proves the host never saw it.
 func uncertain(err error) error {
+	// The host accepted the request and the answer got lost.
+	if errors.Is(err, errResponse) {
+		return ErrUncertain
+	}
 	var transport *url.Error
 	var op *net.OpError
 	if !errors.As(err, &transport) || errors.As(err, &op) && op.Op == "dial" {
@@ -213,7 +219,7 @@ func (c *Client) do(req *http.Request, status int, limit int64) ([]byte, error) 
 	}
 	res, err := c.http.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, hide(err)
 	}
 	defer res.Body.Close()
 	if res.StatusCode == 401 {
@@ -242,7 +248,7 @@ func (c *Client) do(req *http.Request, status int, limit int64) ([]byte, error) 
 	}
 	b, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
 	if err != nil || int64(len(b)) > limit {
-		return nil, errors.New("invalid relay response")
+		return nil, errResponse
 	}
 	return b, nil
 }
@@ -252,7 +258,7 @@ func (c *Client) Run(events chan<- relay.Event) {
 	defer c.Close()
 	if err := c.run(events); err != nil {
 		select {
-		case events <- relay.Event{Err: err}:
+		case events <- relay.Event{Err: hide(err)}:
 		case <-c.ctx.Done():
 		}
 	}

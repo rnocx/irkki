@@ -4,6 +4,7 @@ package gioui
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -198,7 +199,7 @@ func (a *App) sendTo(n *network, target, text string, action bool) {
 		return
 	}
 	if n.Guest() {
-		a.guestSend(n, target, text, action)
+		a.guestSend(n, target, text, action, 0)
 		return
 	}
 	c, gen := n.Client, n.Gen
@@ -252,6 +253,25 @@ func (a *App) runCommand(inv command.Invocation) {
 		return
 	}
 	rest, fields := inv.Rest, inv.Fields
+	if n != nil && n.Guest() {
+		chat := slices.Contains(guestChatCommands, inv.Name)
+		if chat || slices.Contains(guestHostCommands, inv.Name) {
+			if n.Parent == nil && len(a.mgr.Children(n.Network)) > 1 {
+				a.localNotice("The host shares several networks. Click one of them first.")
+				return
+			}
+			// The answer appears in the network's own server buffer, so that is
+			// where the view goes.
+			if only := a.onlyHostNetwork(n); only != n {
+				n = only
+				a.selectBuffer(n, "Server")
+			}
+		}
+		if chat {
+			a.guestCommand(n, a.sel.name, inv)
+			return
+		}
+	}
 	switch inv.Name {
 	case "/help":
 		name := ""
@@ -371,7 +391,11 @@ func (a *App) runCommand(inv command.Invocation) {
 			channel = fields[0]
 			reason = strings.TrimSpace(strings.TrimPrefix(rest, fields[0]))
 		}
-		a.do(n, func(c session.Client) error { return c.Part(channel, reason) })
+		if n != nil && n.Guest() {
+			a.guestDo(n, func() (func() error, error) { return n.GuestPart(channel, reason) })
+		} else {
+			a.do(n, func(c session.Client) error { return c.Part(channel, reason) })
+		}
 	case "/query", "/msg":
 		if n == nil {
 			a.localNotice("Select a network first.")
@@ -392,6 +416,11 @@ func (a *App) runCommand(inv command.Invocation) {
 	case "/nick":
 		a.do(n, func(c session.Client) error { return c.Nick(fields[0]) })
 	case "/whois":
+		if n != nil && n.Guest() {
+			buffer := a.sel.name
+			a.guestDo(n, func() (func() error, error) { return n.GuestWhois(buffer, fields[0]) })
+			return
+		}
 		a.do(n, func(c session.Client) error { return c.Whois(fields[0]) })
 	case "/masks":
 		a.openMasks(n, a.sel.name)
@@ -411,9 +440,9 @@ func (a *App) runCommand(inv command.Invocation) {
 		case "":
 			a.do(n, func(c session.Client) error { return c.Topic(channel) })
 		case "-":
-			a.do(n, func(c session.Client) error { return c.SetTopic(channel, "") })
+			a.setTopic(n, channel, "")
 		default:
-			a.do(n, func(c session.Client) error { return c.SetTopic(channel, rest) })
+			a.setTopic(n, channel, rest)
 		}
 	case "/buffer":
 		a.openBufferManager(n)
@@ -476,7 +505,7 @@ func (a *App) runCommand(inv command.Invocation) {
 	case "/typing":
 		a.typingCommand(fields)
 	case "/history":
-		if n == nil || a.sel.name == "Server" {
+		if n == nil || a.sel.name == "Server" && !n.Guest() {
 			a.localNotice("/history loads older lines of a channel or query")
 			return
 		}
@@ -654,7 +683,11 @@ func (a *App) ignoreCommand(remove bool, rule string) {
 func (a *App) typingCommand(fields []string) {
 	p := &a.mgr.Prefs
 	state := func() string {
-		return "Typing: showing " + onOff(p.ShowTyping) + ", sending " + onOff(p.SendTyping)
+		text := "Typing: showing " + onOff(p.ShowTyping) + ", sending " + onOff(p.SendTyping)
+		if n, _ := a.currentBuffer(); n != nil && n.Guest() {
+			text += " · sending isn't supported over a relay"
+		}
+		return text
 	}
 	if len(fields) == 0 {
 		a.localNotice(state())

@@ -375,7 +375,11 @@ func (g *guest) window(c *guestChat, b relayapi.Buffer, replay []relayapi.Line, 
 	if b.Status {
 		topic = ""
 	}
-	if !disjoint && len(buf.Entries) > 0 && reflect.DeepEqual(c.last, b) {
+	// Someone typing changes no lines, so it mustn't rebuild them.
+	before := c.last
+	before.Typing = b.Typing
+	if !disjoint && len(buf.Entries) > 0 && reflect.DeepEqual(before, b) {
+		c.last.Typing = b.Typing
 		// A gap holds the read position back for one window only.
 		c.readTarget = b.ReadTarget
 		return

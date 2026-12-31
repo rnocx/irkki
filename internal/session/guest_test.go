@@ -357,7 +357,7 @@ func TestGuestSends(t *testing.T) {
 	}
 	m.Lock()
 	client := alpha.Client
-	say, err := alpha.GuestSend("#go", "waves", true)
+	say, err := alpha.GuestSend("#go", "waves", true, 0)
 	m.Unlock()
 	if err != nil {
 		t.Fatal(err)
@@ -377,7 +377,7 @@ func TestGuestSends(t *testing.T) {
 		t.Fatal("no confirmation asked", err)
 	}
 	m.Lock()
-	later, err := alpha.GuestSend("#go", "too late", false)
+	later, err := alpha.GuestSend("#go", "too late", false, 0)
 	m.Unlock()
 	if err != nil {
 		t.Fatal(err)
@@ -491,7 +491,7 @@ func TestGuestPartAndSender(t *testing.T) {
 	})
 	m.Lock()
 	client := alpha.Client
-	paste, err := alpha.GuestSender("#go")
+	paste, err := alpha.GuestSender("#go", 0)
 	m.Unlock()
 	if err != nil {
 		t.Fatal(err)
@@ -544,5 +544,63 @@ func TestGuestMuteAndClock(t *testing.T) {
 	}
 	if b := alpha.State.Buffer("#go"); b.Unread != 1 || b.Highlights != 1 {
 		t.Fatal("new line counted as read", b.Unread, b.Highlights)
+	}
+}
+
+// A line written for one chat must not follow the name to another.
+func TestGuestBindingSurvivesNameSwap(t *testing.T) {
+	m, owner := offlineGuest(t)
+	applyState(owner, "A", row(2, "#go"), row(3, "#rust"))
+	alpha := m.Children(owner)[0]
+	alpha.Client = &guestClient{net: alpha}
+	alpha.Ready = true
+	owner.guest.share(alpha)
+	want := alpha.GuestBinding("#go")
+	applyState(owner, "A", row(2, "#rust"), row(3, "#go"))
+	owner.guest.share(alpha)
+	if want == 0 || alpha.GuestBinding("#go") == want {
+		t.Fatal("binding", want, alpha.GuestBinding("#go"))
+	}
+	if _, err := alpha.GuestSend("#go", "hello", false, want); err == nil {
+		t.Fatal("message followed the name")
+	}
+	if _, err := alpha.GuestSender("#go", want); err == nil {
+		t.Fatal("paste followed the name")
+	}
+}
+
+// A typing notice shows, leaves the lines alone and goes with the connection.
+func TestGuestTyping(t *testing.T) {
+	m, owner := offlineGuest(t)
+	m.Prefs.ShowTyping = true
+	b := row(2, "#go", said(1, "one"))
+	applyState(owner, "A", b)
+	alpha := m.Children(owner)[0]
+	alpha.Ready = true
+	entries := alpha.State.Buffer("#go").Entries
+	b.Typing = "ann is typing\x02…"
+	applyState(owner, "A", b)
+	if got := alpha.TypingLine("#go", time.Now()); got != "ann is typing…" {
+		t.Fatalf("%q", got)
+	}
+	if after := alpha.State.Buffer("#go").Entries; &after[0] != &entries[0] {
+		t.Fatal("lines were rebuilt")
+	}
+	alpha.Ready = false
+	if got := alpha.TypingLine("#go", time.Now()); got != "" {
+		t.Fatal(got)
+	}
+}
+
+func TestGuestNickSpelling(t *testing.T) {
+	m, owner := offlineGuest(t)
+	b := row(2, "#go")
+	b.Members = []relayapi.Member{{Nick: "K"}, {Nick: "Ice"}}
+	applyState(owner, "A", b)
+	alpha := m.Children(owner)[0]
+	for line, want := range map[string]string{"/kick k": "/kick K", "/voice ice": "/voice Ice"} {
+		if got := alpha.memberSpelling("#go", line); got != want {
+			t.Fatal(got, want)
+		}
 	}
 }
