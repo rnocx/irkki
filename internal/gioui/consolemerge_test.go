@@ -108,7 +108,17 @@ func TestMergedWindowRoutesToTheHost(t *testing.T) {
 // Each way of losing the host with a line typed for it. The line must not run
 // here on the next Enter.
 func TestMergedInputNeverRunsAHostLineHere(t *testing.T) {
-	const line = "/remote list"
+	for _, line := range []string{"/remote list", "/server remove one"} {
+		lostHostHolds(t, line)
+	}
+}
+
+func lostHostHolds(t *testing.T, line string) {
+	t.Helper()
+	ran := "Remotes ·"
+	if strings.HasPrefix(line, "/server") {
+		ran = "> /server"
+	}
 	for name, leave := range map[string]func(*testing.T, *App, relayTestHost, func()){
 		"link down": func(t *testing.T, a *App, _ relayTestHost, stop func()) {
 			a.mgr.Unlock()
@@ -149,14 +159,14 @@ func TestMergedInputNeverRunsAHostLineHere(t *testing.T) {
 				t.Fatal("draft lost", a.sel.name, a.input.Text())
 			}
 			enter(a, line)
-			if a.input.Text() != line || strings.Contains(consoleText(a), "Remotes ·") {
+			if a.input.Text() != line || strings.Contains(consoleText(a), ran) {
 				t.Fatal("ran here", consoleText(a))
 			}
 			if !strings.Contains(consoleText(a), "input now goes to this computer") {
 				t.Error("not said", consoleText(a))
 			}
 			enter(a, line)
-			if !strings.Contains(consoleText(a), "Remotes ·") {
+			if !strings.Contains(consoleText(a), ran) {
 				t.Error("a second Enter did not run it", consoleText(a))
 			}
 		})
@@ -318,6 +328,41 @@ func TestMergingOverAHostWindowHoldsTheLine(t *testing.T) {
 	case got := <-h.changes:
 		t.Fatal(got)
 	default:
+	}
+}
+
+// Something finishing late doesn't move the view from under a host, even with
+// nothing typed yet.
+func TestMergedViewStaysPut(t *testing.T) {
+	a, _, root, _ := mergedApp(t)
+	a.mgr.Lock()
+	defer a.mgr.Unlock()
+	a.input.SetText("")
+	a.connectProfile(core.Profile{ID: "late", Name: "late", Address: "127.0.0.1:1", Nick: "me"}, "")
+	if !a.onConsole() || a.target() != root {
+		t.Error("moved to", a.sel.name)
+	}
+}
+
+// The same goes for a script's window or switch and a join of our own.
+func TestMergedViewStaysPutForScriptsAndJoins(t *testing.T) {
+	a, _, root, _ := mergedApp(t)
+	a.mgr.Lock()
+	a.input.SetText("")
+	n := a.netOf(a.mgr.Add(core.Profile{ID: "own", Name: "own", Address: "127.0.0.1:1", Nick: "me"}))
+	n.Open("#x")
+	n.JoinFocus = "#x"
+	a.mgr.OnOwnJoin(n.Network, "#x")
+	a.mgr.Unlock()
+	h := scriptHost{a}
+	h.Switch("own", "#x")
+	h.Query("own", "bob")
+	h.WindowShow("s", "w")
+	time.Sleep(300 * time.Millisecond)
+	a.mgr.Lock()
+	defer a.mgr.Unlock()
+	if !a.onConsole() || a.target() != root {
+		t.Error("moved to", a.sel.name)
 	}
 }
 

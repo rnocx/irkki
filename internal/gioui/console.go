@@ -226,7 +226,7 @@ func (a *App) layoutConsole(gtx layout.Context) layout.Dimensions {
 	a.console.view.pageHeight = gtx.Constraints.Max.Y
 	return inset(18, 6, 12, 6, func(gtx layout.Context) layout.Dimensions {
 		if len(lines) == 0 {
-			return layout.Center.Layout(gtx, a.sans(14, a.col.Muted, "Output from /remote is kept here until you quit.").Layout)
+			return layout.Center.Layout(gtx, a.sans(14, a.col.Muted, "Output from /remote and /server is kept here until you quit.").Layout)
 		}
 		return material.List(a.th, list).Layout(gtx, len(lines), func(gtx layout.Context, i int) layout.Dimensions {
 			return a.layoutLine(gtx, lines[i].Entry, lines[i].Tag, cols, nil)

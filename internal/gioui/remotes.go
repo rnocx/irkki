@@ -342,7 +342,7 @@ var (
 	guestChatCommands    = []string{"/notice", "/ctcp", "/mode", "/invite", "/op", "/deop", "/voice", "/devoice", "/kick", "/ban", "/unban"}
 	guestRefusedCommands = map[string]string{
 		"/relay":    "For the host's relay, type /remote run NAME status.",
-		"/server":   "For the host's saved servers, type /remote run NAME server list.",
+		"/server":   "/server changes this computer's servers, so type it in your own buffers. For the host's, type /remote run NAME server list.",
 		"/networks": "For the host's networks, type /remote run NAME networks.",
 		"/web":      "/web is only in the terminal app.",
 		"/ignore":   "Relayed lines carry no sender to ignore.",

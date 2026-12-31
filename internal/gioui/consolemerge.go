@@ -32,6 +32,12 @@ type typingTarget struct {
 	hostDraft string // what was typed for a host that was then left
 }
 
+// stayPut reports whether the view must not move by itself: the Irkki window
+// has a line being typed, or is typing to a host.
+func (a *App) stayPut() bool {
+	return a.onConsole() && (a.input.Text() != "" || a.target() != nil)
+}
+
 // merged reports whether the windows are shown as one. A hidden Irkki window
 // leaves the hosts' own rows in place.
 func (a *App) merged() bool { return a.mergeIrkki && !a.hideRows.irkki }
@@ -211,7 +217,7 @@ func (a *App) consoleTitle() (string, string) {
 	if len(a.mergedHosts()) > 0 {
 		return "Irkki · typing to this computer", "Output from this computer and your hosts"
 	}
-	return "Irkki", "This computer · output from /remote"
+	return "Irkki", "This computer · output from /remote and /server"
 }
 
 func (a *App) consoleHint() string {

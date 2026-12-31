@@ -8,6 +8,7 @@ import (
 	"gioui.org/font"
 	"image"
 	"net/http"
+	"regexp"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -242,6 +243,8 @@ type App struct {
 	hideRows      struct{ mentions, catchup, saved, scripts, irkki bool }
 	console       console
 	mergeIrkki    bool
+	serverSaving  bool // one /server change is on its way to disk
+	typedLine     string
 	typing        typingTarget
 	targetBtn     widget.Clickable
 	saves         saveQueue // ordered writes to config.toml
@@ -448,16 +451,20 @@ func (a *App) selectBuffer(n *network, name string) {
 	}
 }
 
+var passwordOption = regexp.MustCompile(`(?i)(^|\s)-pass[a-z-]*[=:]`)
+
 func (a *App) saveDraft() {
+	// A command that may hold a password is not kept once its buffer is left.
+	// Chat text is always kept.
+	draft := a.input.Text()
+	if sensitiveLine(draft) || strings.HasPrefix(draft, "/") && passwordOption.MatchString(draft) {
+		draft = ""
+	}
 	if a.onConsole() {
-		a.console.view.draft = a.input.Text()
-		// A line naming a password is not kept once the window is left.
-		if strings.Contains(strings.ToLower(a.console.view.draft), "-password=") {
-			a.console.view.draft = ""
-		}
+		a.console.view.draft = draft
 	}
 	if n, _ := a.currentBuffer(); n != nil {
-		n.view(a.sel.name).draft = a.input.Text()
+		n.view(a.sel.name).draft = draft
 		n.TypingStop()
 	}
 }

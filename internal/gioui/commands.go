@@ -100,6 +100,7 @@ func (a *App) submit(text string) {
 	if strings.TrimSpace(text) == "" {
 		return
 	}
+	typed := text // as entered, before any routing rewrites it
 	if a.holdTarget(text) {
 		return
 	}
@@ -185,7 +186,14 @@ func (a *App) submit(text string) {
 		a.runHistorySearch(inv.Rest)
 		return
 	}
+	// "/irkki server" in a WeeChat buffer means this app's, not WeeChat's.
+	if localOnly && inv.Name == "/server" {
+		a.serverCommand(typed, inv.Fields)
+		return
+	}
+	a.typedLine = typed
 	a.runCommand(inv)
+	a.typedLine = ""
 }
 
 // weechatOTR forwards /otr to WeeChat's plugin, or says why it can't.
@@ -577,6 +585,20 @@ func (a *App) runCommand(inv command.Invocation) {
 		}
 	case "/vault":
 		a.vaultCommand(rest)
+	case "/server":
+		// In a WeeChat buffer /server is WeeChat's own command.
+		// It never falls through to this computer, sent or not.
+		if n != nil && core.IsWeeChatBackend(n.Profile.Backend) {
+			if !a.forwardCommand(n, inv.Raw) {
+				a.localNotice("Not sent to WeeChat. For this computer's servers, type /irkki server.")
+			}
+			return
+		}
+		line := a.typedLine
+		if line == "" {
+			line = inv.Raw
+		}
+		a.serverCommand(line, inv.Fields)
 	case "/op", "/deop", "/voice", "/devoice", "/kick", "/ban", "/unban", "/ctcp":
 		action, _, err := irc.ParseTool(a.sel.name, inv.Normalized())
 		if err != nil {
@@ -619,11 +641,6 @@ func (a *App) runCommand(inv command.Invocation) {
 		a.notifyCommand(fields)
 	default:
 		if a.scriptCommandLine(n, inv.Name, rest) {
-			return
-		}
-		// /server manages saved servers in the terminal, but in a WeeChat
-		// buffer it is WeeChat's own command.
-		if inv.Name == "/server" && n != nil && core.IsWeeChatBackend(n.Profile.Backend) && a.forwardCommand(n, inv.Raw) {
 			return
 		}
 		if spec, ok := command.Lookup(inv.Name); ok && spec.Where&command.GUI != 0 {

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"image/color"
+	"slices"
 	"strings"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 
 	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/credentials"
+	"github.com/rnocx/irkki/internal/remote"
 	"github.com/rnocx/irkki/internal/session"
 )
 
@@ -404,7 +406,7 @@ func (a *App) deleteSaved(shown core.Profile) {
 	fail := func(err error) { c.saveErr = "Not deleted: " + err.Error() }
 	run := func(store credentials.Store) {
 		a.saves.add(func() {
-			keys, err := removeProfile(id, store)
+			keys, err := removeProfile(id, store, nil)
 			var left error
 			if err == nil {
 				for _, key := range keys {
@@ -455,9 +457,13 @@ func (a *App) deleteSaved(shown core.Profile) {
 
 // removeProfile deletes a profile and the networks saved under it, and returns
 // the keys its passwords are stored by. The file decides what those are.
-func removeProfile(id string, store credentials.Store) (keys []string, err error) {
+// expected, when set, is how the profile must still be.
+func removeProfile(id string, store credentials.Store, expected *core.Profile) (keys []string, err error) {
 	err = core.UpdateConfig(func(cfg *core.Config) error {
 		keys = nil
+		if expected != nil && !slices.ContainsFunc(cfg.Profiles, func(q core.Profile) bool { return q.ID == id && remote.SameConnection(q, *expected) }) {
+			return errServerChanged
+		}
 		out := []core.Profile{}
 		for _, q := range cfg.Profiles {
 			if q.ID != id && q.ParentID != id {
@@ -473,10 +479,10 @@ func removeProfile(id string, store credentials.Store) (keys []string, err error
 		}
 		for _, key := range keys {
 			if store == nil {
-				return errors.New("the saved passwords can't be reached")
+				return fmt.Errorf("%w: the saved passwords can't be reached", errStoreRead)
 			}
 			if _, e := store.Get(key); e != nil && !errors.Is(e, credentials.ErrNotFound) {
-				return e
+				return fmt.Errorf("%w: %w", errStoreRead, e)
 			}
 		}
 		cfg.Profiles = out
@@ -513,7 +519,8 @@ func (a *App) dropConn(id string) {
 	}
 	a.mgr.Remove(n.Network)
 	switch {
-	case !shown:
+	// A closed window must not take the keyboard.
+	case !shown || !c.open:
 	case next != "":
 		a.selectConn(next)
 	default:

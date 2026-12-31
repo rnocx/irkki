@@ -101,7 +101,12 @@ func (h scriptHost) WindowClear(script, title string) {
 }
 
 func (h scriptHost) WindowShow(script, title string) {
-	h.a.later(func() { h.a.selectBuffer(nil, windowPrefix+h.a.openWindow(script, title).key) })
+	h.a.later(func() {
+		key := h.a.openWindow(script, title).key
+		if !h.a.stayPut() {
+			h.a.selectBuffer(nil, windowPrefix+key)
+		}
+	})
 }
 
 func (h scriptHost) WindowClose(script, title string) {

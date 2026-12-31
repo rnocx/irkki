@@ -37,7 +37,7 @@ func (a *App) newManager() {
 	m.OnOwnJoin = func(sn *session.Network, channel string) {
 		n := a.netOf(sn)
 		wasServer := a.sel.net == n && a.sel.name == "Server"
-		if a.onConsole() && a.input.Text() != "" {
+		if a.stayPut() {
 			n.JoinFocus = ""
 			return
 		}
@@ -134,7 +134,7 @@ func (a *App) connectProfile(p core.Profile, password string) {
 		return
 	}
 	n := a.netOf(a.mgr.Connect(p, password, ""))
-	if a.onConsole() && a.input.Text() != "" {
+	if a.stayPut() {
 		return
 	}
 	a.selectBuffer(n, "Server")

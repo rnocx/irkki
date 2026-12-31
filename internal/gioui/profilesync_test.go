@@ -178,7 +178,7 @@ func TestDeleteTakesThePasswords(t *testing.T) {
 	outside(t, func(list []core.Profile) []core.Profile { return append(list, child) })
 	// Locked: nothing goes.
 	v.Lock()
-	if _, err := removeProfile("p1", v); err == nil {
+	if _, err := removeProfile("p1", v, nil); err == nil {
 		t.Fatal("deleted with the passwords out of reach")
 	}
 	if got := savedProfiles(t, a); len(got) != 2 {
