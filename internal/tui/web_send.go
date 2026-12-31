@@ -8,10 +8,12 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/irc"
 	"github.com/rnocx/irkki/internal/relay"
+	"github.com/rnocx/irkki/internal/share"
 	"github.com/rnocx/irkki/internal/webbridge"
 )
 
@@ -108,11 +110,16 @@ func (v *webView) Send(ctx context.Context, m webbridge.Send) error {
 						break
 					}
 					if dest.remote != 0 {
-						if len(m.Text) > 400 {
+						if !webbridge.CommandSafe(m.Peer) {
 							result <- webbridge.ErrText
 							return
 						}
-						v.relayQuery(ctx, n, b, dest, m.Peer, m.Text, result)
+						send, err := relayChat(n, m)
+						if err != nil {
+							result <- err
+							return
+						}
+						v.relayQuery(ctx, n, b, dest, m.Peer, send, result)
 						return
 					}
 					dest.channel = m.Peer
@@ -123,16 +130,12 @@ func (v *webView) Send(ctx context.Context, m webbridge.Send) error {
 					}
 				}
 				if dest.remote > 0 {
-					if len(m.Text) > 400 {
-						result <- webbridge.ErrText
+					send, err := relayChat(n, m)
+					if err != nil {
+						result <- err
 						return
 					}
-					text := m.Text
-					if m.Action {
-						text = "/me " + text
-					}
-					client := n.relay
-					go func() { result <- client.Input(dest.remote, text) }()
+					go func() { result <- send(dest.remote) }()
 					return
 				}
 				if _, query := v.queries[b]; query && !v.otr && n.irc.RequiresEncryption(dest.channel) {
@@ -166,6 +169,73 @@ func (v *webView) Send(ctx context.Context, m webbridge.Send) error {
 	case <-a.ctx.Done():
 		return webbridge.ErrDelivery
 	}
+}
+
+// relayChatBytes is the most text one message carries. WeeChat splits longer
+// input itself, and Injected refuses it.
+const relayChatBytes = 400
+
+// injectedParts is what Injected's pacing lets through well inside the time a
+// send request has.
+const injectedParts = 6
+
+// relayChat prepares a guest's message for a WeeChat or Injected host. A long
+// one needs the same confirmation as on a direct connection.
+func relayChat(n *network, m webbridge.Send) (func(relay.ID) error, error) {
+	client, injected := n.relay, core.IsInjectedBackend(n.profile.Backend)
+	parts := []string{m.Text}
+	if injected {
+		// One byte is kept for escaping a leading slash.
+		parts = splitText(m.Text, relayChatBytes-1)
+		if len(parts) > injectedParts {
+			return nil, webbridge.ErrText
+		}
+	}
+	if !m.Confirmed && (len(parts) > irc.ConfirmChatParts || len(m.Text) > irc.ConfirmChatParts*relayChatBytes) {
+		return nil, webbridge.ErrConfirm
+	}
+	return func(id relay.ID) error {
+		for i, part := range parts {
+			// A later part may begin with a slash, which must stay text.
+			switch {
+			case m.Action:
+				part = "/me " + part
+			case injected:
+				part = share.LiteralDraft(part)
+			}
+			if err := client.Input(id, part); err != nil {
+				if i > 0 {
+					return webbridge.ErrDelivery
+				}
+				return err
+			}
+		}
+		return nil
+	}, nil
+}
+
+// splitText cuts text into pieces of at most limit bytes, at a space where
+// there is one in the second half.
+func splitText(text string, limit int) []string {
+	var parts []string
+	for len(text) > limit {
+		cut := limit
+		for cut > 0 && !utf8.RuneStart(text[cut]) {
+			cut--
+		}
+		if space := strings.LastIndexByte(text[:cut+1], ' '); space >= limit/2 {
+			cut = space
+		}
+		// Injected refuses a blank message, which would drop the rest.
+		if strings.TrimSpace(text[:cut]) != "" {
+			parts = append(parts, text[:cut])
+		}
+		text = strings.TrimPrefix(text[cut:], " ")
+	}
+	if strings.TrimSpace(text) != "" {
+		parts = append(parts, text)
+	}
+	return parts
 }
 
 func webMembers(n *network, b *core.Buffer) []webbridge.Member {

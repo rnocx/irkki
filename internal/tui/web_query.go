@@ -77,8 +77,8 @@ func (v *webView) queryArrived(n *network, meta relay.Buffer) {
 	}
 }
 
-func (v *webView) relayQuery(ctx context.Context, n *network, source *core.Buffer, dest webBinding, peer, text string, result chan<- error) {
-	if !queryMember(n, dest.nick, peer, webMembers(n, source)) {
+func (v *webView) relayQuery(ctx context.Context, n *network, source *core.Buffer, dest webBinding, peer string, send func(relay.ID) error, result chan<- error) {
+	if v.app.usedNicks.has(n, dest.server, peer) || !queryMember(n, dest.nick, peer, webMembers(n, source)) {
 		result <- webbridge.ErrTarget
 		return
 	}
@@ -126,12 +126,11 @@ func (v *webView) relayQuery(ctx context.Context, n *network, source *core.Buffe
 			result <- webbridge.ErrTarget
 			return
 		}
-		if text == "" {
+		if send == nil {
 			result <- nil
 			return
 		}
-		client := n.relay
-		go func() { result <- client.Input(target.remote, text) }()
+		go func() { result <- send(target.remote) }()
 	}
 	client := n.relay
 	opener, local := client.(interface{ OpenPlainQuery(relay.ID, string) error })
@@ -195,7 +194,8 @@ func (v *webView) shareChat(n *network, b *core.Buffer) {
 	} else if (selection{n, b.Name}).isChannel() {
 		return
 	}
-	if !otr.Peer(peer) || q.remote != 0 && !q.relayAvailable(n) {
+	// A chat under one of your own nicks holds lines you typed.
+	if !otr.Peer(peer) || v.app.usedNicks.has(n, q.server, peer) || q.remote != 0 && !q.relayAvailable(n) {
 		return
 	}
 	v.queries[b] = q

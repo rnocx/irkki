@@ -51,6 +51,9 @@ func (v *webView) private(n *network, b *core.Buffer) bool {
 		n.status != "connected" || n.recovery.Active || n.closed.Has(n.state.Roster, b.Name) {
 		return false
 	}
+	if v.app.usedNicks.has(n, q.server, q.peerName()) {
+		return false
+	}
 	if q.remote != 0 {
 		if !q.relayAvailable(n) {
 			return false
@@ -150,6 +153,10 @@ func (v *webView) act(ctx context.Context, m webbridge.Action, lookup *webLookup
 				if !ok || v.targets[b] != (webTarget{dest, m.Target}) || ctx.Err() != nil {
 					break
 				}
+				if dest.remote > 0 && !webbridge.CommandSafe(m.Name+m.Args) {
+					result <- webbridge.ErrText
+					return
+				}
 				if m.Extended() {
 					v.relayExtended(n, dest, m, members, result)
 					return
@@ -214,7 +221,7 @@ func (v *webView) act(ctx context.Context, m webbridge.Action, lookup *webLookup
 					return
 				case "query":
 					if dest.remote > 0 {
-						v.relayQuery(ctx, n, b, dest, m.Name, "", result)
+						v.relayQuery(ctx, n, b, dest, m.Name, nil, result)
 						return
 					}
 					result <- v.openQuery(n, m.Name, members)

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/rnocx/irkki/internal/relay"
+	"github.com/rnocx/irkki/internal/webbridge"
 	"golang.org/x/net/websocket"
 )
 
@@ -139,6 +140,7 @@ func Connect(parent context.Context, cfg relay.Config) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
+	raw = idleConn{raw}
 	if u.Scheme == "wss" {
 		raw = tls.Client(raw, tc)
 	}
@@ -152,6 +154,49 @@ func Connect(parent context.Context, cfg relay.Config) (*Client, error) {
 	context.AfterFunc(ctx, func() { raw.Close(); c.http.CloseIdleConnections() })
 	success = true
 	return c, nil
+}
+
+// idleTimeout is how long the live stream may stay silent. The host sends at
+// least every 20 seconds.
+const idleTimeout = 45 * time.Second
+
+// idleConn times out a silent connection without cutting off a large frame that
+// is still arriving over a slow link.
+type idleConn struct{ net.Conn }
+
+func (c idleConn) Read(p []byte) (int, error) {
+	if err := c.SetReadDeadline(time.Now().Add(idleTimeout)); err != nil {
+		return 0, err
+	}
+	return c.Conn.Read(p)
+}
+
+// ErrUncertain reports a send or command that may have reached the server.
+var ErrUncertain = errors.New("may have been sent · check before sending it again")
+
+func refusal(body io.Reader) error {
+	var f failure
+	_ = json.NewDecoder(io.LimitReader(body, 1024)).Decode(&f)
+	switch f.Code {
+	case codeConfirm:
+		return webbridge.ErrConfirm
+	case codeInvalid:
+		return errors.New("the relay host refused this text or command · check it")
+	case codeUnknown:
+		return ErrUncertain
+	}
+	return errors.New("relay target changed or operation refused · check the buffer and member list")
+}
+
+// uncertain rewrites a transport failure on a request that changes something.
+// Only a failed dial proves the host never saw it.
+func uncertain(err error) error {
+	var transport *url.Error
+	var op *net.OpError
+	if !errors.As(err, &transport) || errors.As(err, &op) && op.Op == "dial" {
+		return err
+	}
+	return ErrUncertain
 }
 
 func (c *Client) do(req *http.Request, status int, limit int64) ([]byte, error) {
@@ -179,7 +224,7 @@ func (c *Client) do(req *http.Request, status int, limit int64) ([]byte, error) 
 		case 404:
 			return nil, errors.New("relay endpoint unavailable · check the host version and URL")
 		case 409:
-			return nil, errors.New("relay target changed or operation refused · check the buffer and member list")
+			return nil, refusal(res.Body)
 		case 429:
 			return nil, errors.New("relay busy or rate limited · wait before retrying")
 		case 400:
@@ -209,7 +254,6 @@ func (c *Client) run(events chan<- relay.Event) error {
 	var last uint64
 	var previous State
 	for {
-		c.ws.SetReadDeadline(time.Now().Add(45 * time.Second))
 		var event notice
 		if err := websocket.JSON.Receive(c.ws, &event); err != nil {
 			if e, ok := err.(net.Error); ok && e.Timeout() {
@@ -327,7 +371,11 @@ func (c *Client) post(path string, m any, status, limit int) ([]byte, error) {
 	}
 	req, _ := http.NewRequestWithContext(c.ctx, "POST", c.base+path, bytes.NewReader(data))
 	req.Header.Set("Content-Type", "application/json")
-	return c.do(req, status, int64(limit))
+	data, err = c.do(req, status, int64(limit))
+	if err != nil && path != "whois" {
+		err = uncertain(err)
+	}
+	return data, err
 }
 func (c *Client) Read(relay.ID) error { return nil } // unpositioned reads stay local
 func (c *Client) Fetch(relay.ID, int) (relay.Response, error) {

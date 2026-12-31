@@ -3668,7 +3668,7 @@ function Xu(e) {
   if (/[\p{Cc}\u2028\u2029]/u.test(e)) return { kind: "error", error: "Send one line at a time." };
   const t = e.trimStart();
   if (!t.startsWith("/")) return { kind: "text", body: e };
-  const [, n, i = ""] = /^\/(\S*)(?:\s+([\s\S]*))?$/.exec(t), a = n.toLowerCase(), s = i.trim(), o = /^[a-zA-Z_\[\]{}^~][a-zA-Z0-9_\[\]{}^~-]{0,63}$/, f = /^[#&][a-zA-Z0-9._+~-]{1,63}$/;
+  const [, n, i = ""] = /^\/(\S*)(?:\s+([\s\S]*))?$/.exec(t), a = n.toLowerCase(), s = i.trim(), o = /^[a-zA-Z_\[\]{}^~|`\\][a-zA-Z0-9_\[\]{}^~|`\\-]{0,63}$/, f = /^[#&][\p{L}\p{M}\p{N}._+~#/|`^!\[\]{}\-]{1,63}$/u;
   switch (a) {
     case "join":
       return f.test(s) ? { kind: a, name: s } : { kind: "error", error: "Usage: /join #channel" };

@@ -11,8 +11,8 @@ export function parseCommand(text: string): Command {
   const [,verb,args = ''] = /^\/(\S*)(?:\s+([\s\S]*))?$/.exec(input)!
   const kind = verb.toLowerCase()
   const name = args.trim()
-  const nick = /^[a-zA-Z_\[\]{}^~][a-zA-Z0-9_\[\]{}^~-]{0,63}$/
-  const channel = /^[#&][a-zA-Z0-9._+~-]{1,63}$/
+  const nick = /^[a-zA-Z_\[\]{}^~|`\\][a-zA-Z0-9_\[\]{}^~|`\\-]{0,63}$/
+  const channel = /^[#&][\p{L}\p{M}\p{N}._+~#/|`^!\[\]{}\-]{1,63}$/u
   switch (kind) {
     case 'join':
       if (channel.test(name)) return { kind,name }

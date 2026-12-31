@@ -203,7 +203,7 @@ func (s *Server) action(ctx context.Context, w http.ResponseWriter, r *http.Requ
 		target = b.ReadTarget
 	}
 	if err != nil || !found || b.Status || b.Private && !outsideChannel(m) || !b.Private && kind == "otr" || target != op.Target {
-		w.WriteHeader(409)
+		refuse(w, codeStale)
 		return
 	}
 	if !s.inScope(m, b) {
@@ -218,7 +218,12 @@ func (s *Server) action(ctx context.Context, w http.ResponseWriter, r *http.Requ
 		}
 		lines, err := provider.Whois(ctx, m)
 		if err != nil {
-			w.WriteHeader(409)
+			// A lookup changes nothing, so there is no delivery to doubt.
+			code := failureCode(err)
+			if code == codeUnknown {
+				code = ""
+			}
+			refuse(w, code)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -229,15 +234,15 @@ func (s *Server) action(ctx context.Context, w http.ResponseWriter, r *http.Requ
 	if provider, ok := s.source.(webbridge.ReplyProvider); ok && r.Header.Get(repliesHeader) == repliesVersion && webbridge.Replies(kind) {
 		lines, err := provider.ActReplies(ctx, m)
 		if err != nil {
-			w.WriteHeader(409)
+			refuse(w, failureCode(err))
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(lines)
 		return
 	}
-	if controller.Act(ctx, m) != nil {
-		w.WriteHeader(409)
+	if err := controller.Act(ctx, m); err != nil {
+		refuse(w, failureCode(err))
 		return
 	}
 	w.WriteHeader(204)

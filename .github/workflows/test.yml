@@ -54,6 +54,9 @@ jobs:
       - run: git clone --depth 1 https://github.com/rnocx/irkki-scripts ../irkki-scripts
       - run: go test -race -v -tags ci ./...
       - run: go vet -tags ci ./...
+      # Load and slow-reader tests. Their timing is only dependable on Linux.
+      - if: runner.os == 'Linux'
+        run: go test -race -tags 'ci integration' ./internal/relayapi
       - run: go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 -tags ci ./...
       - run: go build -tags ci ./cmd/irkki
       # The tests above use -tags ci, which leaves the desktop client out.

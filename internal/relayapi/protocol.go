@@ -84,4 +84,20 @@ type Message struct {
 	Buffer  uint64 `json:"buffer"`
 	Target  uint64 `json:"target"`
 	Text    string `json:"text"`
+	// Confirmed approves a long message. Older hosts reject the field, so it
+	// is sent only after a codeConfirm refusal.
+	Confirmed bool `json:"confirmed,omitempty"`
 }
+
+// failure says why a send or command got a 409. Older hosts leave the body
+// empty.
+type failure struct {
+	Code string `json:"code"`
+}
+
+const (
+	codeStale   = "stale_target"
+	codeInvalid = "invalid"
+	codeConfirm = "confirm"
+	codeUnknown = "delivery_unknown"
+)

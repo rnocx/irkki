@@ -701,6 +701,9 @@ func (a *app) relayBuffer(n *network, b relay.Buffer) {
 	if n.profile.WeeChat.LocalReads && core.IsWeeChatBackend(n.profile.Backend) {
 		b.LastRead = -1
 	}
+	if n.profile.Backend != "irkki" {
+		a.usedNicks.note(n, serverOf(b), b.Local["nick"])
+	}
 	name := b.Name
 	if name == "" {
 		name = fmt.Sprintf("buffer-%d", b.ID)

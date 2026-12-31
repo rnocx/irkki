@@ -440,7 +440,7 @@ func (a *app) irkkiState(n *network, data []byte) {
 		for _, line := range b.Lines {
 			entries = append(entries, remoteEntry(line, buf))
 		}
-		if b.Status || b.Private && isService(b.Name) {
+		if b.Status || b.Private && secretChat(b.Name) {
 			entries = keepLocal(entries, buf.Entries)
 		}
 		// The first lines of a server buffer are history, not unread.

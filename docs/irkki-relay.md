@@ -104,6 +104,14 @@ Each join takes one channel. Reasons, keys, away messages and mode arguments are
 
 The host accepts only the commands listed here. `/quit`, `/vault`, `/script`, `/relay`, `/web` and raw IRC lines can't be sent to it, and `/masks` isn't available to guests. Commands such as `/help`, `/theme`, `/ignore` and `/split` run in the guest's own terminal.
 
+## Long messages and failed sends
+
+A message that needs more than three IRC lines asks for confirmation on the guest. Direct IRC and Injected hosts split it, and WeeChat splits it itself. An Injected host takes at most six parts, about 2,400 bytes.
+
+A failed send says why. **"May have been sent" means the host or the connection gave up after the message was already on its way.** Check the channel before sending it again.
+
+A bouncer can replay what you sent under an earlier nickname, where it looks like someone else's message. The host remembers the nicknames you've used on each network in `relay-nicks.json`, and it doesn't share server lines or private chats signed with one. A nickname you used before this version, or while Irkki was closed or detached from the backend, isn't known. Someone who later takes one of yours is hidden from guests too.
+
 ## Commands from a network row
 
 Click a network's name under the remote to open its [server buffer](#server-buffers). You can run `/join`, `/nick`, `/away`, `/msg`, `/notice`, `/ctcp`, `/query` and `/whois` there, plus `/part`, `/mode` and `/invite` when you name the channel. The remote's own row works the same way when the host shares one network. Server replies appear in the buffer you typed in.
@@ -124,7 +132,7 @@ With `-queries`, select a writable channel on the guest and enter `/query ann`, 
 
 You don't need to open anything. Every private chat that is open on the host appears on every guest with its last 100 lines, and new ones appear as they arrive. **That includes what was said before `/relay start`, and anything you typed to a bot.** Closing a chat on the host keeps it there until a new message reopens it, and then its retained lines are shared. Use `-chat-only` to keep every private chat off the relay. A listener with a `-channel` filter shares none of them, because private chats fall outside the filter.
 
-In chats with nicknames ending in `serv`, such as NickServ, guests see only what the service says. What you type there stays on the host, since it includes your passwords, and a guest sees only a note that its own line was sent. Some services repeat a password in their reply, which guests do see. A bot or gateway with another kind of name is an ordinary chat. Encrypted conversations are excluded too, unless you add [`-otr`](#otr-conversations). Private buffers have no history paging. Messages already delivered to guests cannot be recalled.
+In chats with nicknames ending in `serv`, such as NickServ, and with `Q` or `X`, guests see only what the service says. What you type there stays on the host, since it includes your passwords, and a guest sees only a note that its own line was sent. Some services repeat a password in their reply, which guests do see. A bot or gateway with another kind of name is an ordinary chat, so anything you type to it is shared. Encrypted conversations are excluded too, unless you add [`-otr`](#otr-conversations). Private buffers have no history paging. Messages already delivered to guests cannot be recalled.
 
 With `-sync-reads`, reaching the bottom of a channel on the guest marks the channel read on the host. This can also update the upstream read marker according to the host’s settings. The host rejects a read if a newer message has arrived. Private reads stay local.
 
@@ -260,7 +268,7 @@ The API uses JSON at the root of the configured origin. Pass the session token i
 | `POST /api/v1/away`, `invite`, `mode`, `notice`, `ban`, `unban`, `ctcp`, `service` | Send the channel identifiers with `name` and `args` as described under [command arguments](#command-arguments). |
 | `POST /api/v1/send` | Send a JSON object with `network`, `buffer`, `target` and `text`. Use `action: true` only with the `me` capability or a `peer` nickname only with `msg`. Returns 204 on success. A zero target means read-only. A stale target or failed send returns 409. |
 
-Never send a private message as channel text to a host that lacks the `msg` capability. An older host could ignore the peer field. With the `X-Irkki-Replies: v1` request header, `op`, `deop`, `voice`, `devoice`, `kick`, `ban`, `unban`, `mode`, `invite`, `ctcp` and `service` answer 200 with a JSON array of up to 100 reply lines, after about three seconds. Permission failures return 403. A stale or inaccessible binding returns 409. A successful write returns 204.
+Never send a private message as channel text to a host that lacks the `msg` capability. An older host could ignore the peer field. With the `X-Irkki-Replies: v1` request header, `op`, `deop`, `voice`, `devoice`, `kick`, `ban`, `unban`, `mode`, `invite`, `ctcp` and `service` answer 200 with a JSON array of up to 100 reply lines, after about three seconds. Permission failures return 403. A stale or inaccessible binding returns 409 with a JSON `code`: `stale_target`, `invalid`, `confirm` or `delivery_unknown`. Resend with `"confirmed": true` after `confirm`. A successful write returns 204.
 
 A listener accepts up to 16 live sockets and separately handles up to 16 concurrent authenticated HTTP requests. HTTP 429 means the relevant limit or a login limit was reached. Wait before retrying. Each socket writes its own updates and skips intermediate revisions as needed. A stalled write closes that stream after five seconds for a normal frame or 30 seconds for a paged snapshot.
 

@@ -27,10 +27,15 @@ type Controller interface {
 	Act(context.Context, Action) error
 }
 
-// Conservative syntax also keeps relay arguments free of command separators,
-// substitutions, options, keys and multi-channel lists.
-var channelName = regexp.MustCompile(`^[#&][a-zA-Z0-9._+~-]{1,63}$`)
-var queryName = regexp.MustCompile(`^[a-zA-Z_\[\]{}^~][a-zA-Z0-9_\[\]{}^~-]{0,63}$`)
+// Conservative syntax also keeps relay arguments free of options, keys and
+// multi-channel lists. A nickname may hold a backslash, which WeeChat reads as
+// an escape, so relayed commands are checked again with CommandSafe.
+var channelName = regexp.MustCompile("^[#&][\\p{L}\\p{M}\\p{N}._+~#/|`^!\\[\\]{}-]{1,63}$")
+var queryName = regexp.MustCompile("^[a-zA-Z_\\[\\]{}^~|`\\\\][a-zA-Z0-9_\\[\\]{}^~|`\\\\-]{0,63}$")
+
+// CommandSafe reports whether text can go into a WeeChat command line, which
+// expands variables and may split a line on separators.
+func CommandSafe(text string) bool { return !strings.ContainsAny(text, ";$\\") }
 
 func ValidChannel(name string) bool { return channelName.MatchString(name) }
 

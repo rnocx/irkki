@@ -138,6 +138,15 @@ func (v *webView) publish() {
 			if id := v.buffers[b]; id != 0 {
 				buffers[b] = id
 			}
+			server := ""
+			if !webDirect(n) {
+				server = serverOf(n.metadata[b.Name])
+			}
+			nick := n.metadata[b.Name].Local["nick"]
+			if webDirect(n) {
+				nick = n.state.Nick
+			}
+			a.usedNicks.note(n, server, nick)
 			v.shareChat(n, b)
 			private := v.private(n, b)
 			if private {
@@ -209,7 +218,7 @@ func (v *webView) publish() {
 			entries := b.Entries
 			if private {
 				entries = queries[b].visible(entries)
-				if peer := queries[b].peerName(); a.nativeView == v && isService(peer) {
+				if peer := queries[b].peerName(); a.nativeView == v && secretChat(peer) {
 					entries = fromService(entries, peer)
 				}
 				item.Topic = ""
@@ -246,6 +255,9 @@ func (v *webView) publish() {
 				for i := range entries {
 					entries[i].Playback = entries[i].Playback || !entries[i].Live
 				}
+			}
+			if status {
+				entries = a.usedNicks.withoutOwn(n, server, entries)
 			}
 			item.Lines = webLines(entries, previousLines[item.ID], status, v.chats)
 			// WeeChat and Injected don't highlight private messages, and the

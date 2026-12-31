@@ -17,6 +17,8 @@ Run these checks on each backend and compare the host, guest and upstream result
 | Area | Expected result |
 | --- | --- |
 | Server buffers | MOTD, notices and numerics reach the guest, earlier ones included. Your own lines to a service, private chat messages and channel keys don't. Run `/notice NickServ test` on a WeeChat host and check that guests don't get it. Check this on WeeChat in particular, where the rules read line tags. |
+| Failures and long text | On a WeeChat and an Injected host, a long message asks once and arrives whole. Stopping the host mid-send reports that it may have been sent. |
+| Slow link | A guest throttled to about 2 Mbit/s with many busy channels connects and stays connected. |
 | Channels | Text and `/me` arrive once. Join, part, topic changes and nick changes reach the intended network. |
 | Nickname menu | WHOIS replies reach the requesting guest. Op, deop, voice, devoice and kick update the correct channel and roster. |
 | Private messages | With `-queries`, open a query and exchange replies. Have a second account message you without opening a query, and check that it arrives and alerts. Verify that earlier lines of open chats appear without alerting and that service chats show what the service said and none of what you typed to it. |

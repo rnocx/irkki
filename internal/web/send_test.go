@@ -119,7 +119,7 @@ func TestWebControlBoundary(t *testing.T) {
 		post(a.origin, invalid, 400)
 	}
 	for _, kind := range []string{"nick", "whois", "kick", "op", "voice", "deop", "devoice", "query"} {
-		for _, name := range []string{"-server", "ann bob", "ann;quit", "ann|quit", "ann\n/quit", "$nick", "a,b"} {
+		for _, name := range []string{"-server", "ann bob", "ann;quit", "ann\n/quit", "$nick", "a,b"} {
 			post(a.origin, webbridge.Action{Kind: kind, Network: 1, Buffer: 2, Target: 3, Name: name}, 400)
 		}
 	}

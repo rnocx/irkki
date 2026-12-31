@@ -20,10 +20,17 @@ func (n *network) isRelayStatus(name string) bool {
 
 func isService(nick string) bool { return strings.HasSuffix(strings.ToLower(nick), "serv") }
 
+// secretChat reports a chat the user may type a password into. Q and X are
+// QuakeNet's and Undernet's services. This is kept apart from
+// core.serviceName, which also decides whose notices count as personal.
+func secretChat(nick string) bool {
+	return isService(nick) || strings.EqualFold(nick, "Q") || strings.EqualFold(nick, "X")
+}
+
 // isServiceChat reports whether name is a guest's private chat with a service.
 // The host sends only the service's lines, so the guest keeps its own notes.
 func (n *network) isServiceChat(name string) bool {
-	return n.profile.Backend == "irkki" && n.metadata[name].Local["type"] == "private" && isService(n.bufferLabel(name))
+	return n.profile.Backend == "irkki" && n.metadata[name].Local["type"] == "private" && secretChat(n.bufferLabel(name))
 }
 
 // statusRoute picks the buffer that carries a command from a status buffer.

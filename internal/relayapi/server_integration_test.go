@@ -100,6 +100,8 @@ func TestRelaySlowReader(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Stop()
+	// Keep the size allowance of the 6 MiB frame to two seconds.
+	s.writeRate = 3 << 20
 	cfg := relay.Config{URL: s.URL, Password: password}
 	// Leave the socket unread with a small receive window. The host must
 	// time out its write while other guests continue to receive changes.
@@ -160,7 +162,7 @@ func TestRelaySlowReader(t *testing.T) {
 	if (<-f.sent).Text != "still active" {
 		t.Fatal("send lost")
 	}
-	waitClients(t, s, 2, 8*time.Second)
+	waitClients(t, s, 2, 10*time.Second)
 	s.mu.Lock()
 	_, retained := s.tokens[slow.token]
 	s.mu.Unlock()

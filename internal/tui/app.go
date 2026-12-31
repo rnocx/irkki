@@ -22,6 +22,7 @@ import (
 	"github.com/rnocx/irkki/internal/script"
 	"github.com/rnocx/irkki/internal/scripthost"
 	"github.com/rnocx/irkki/internal/termquery"
+	"github.com/rnocx/irkki/internal/webbridge"
 	"os"
 	"runtime"
 	"strconv"
@@ -98,6 +99,7 @@ type selection struct {
 	name string
 }
 type app struct {
+	usedNicks                      usedNicks
 	native                         relayControl
 	remoteSaving                   map[string]bool
 	remoteStartupDone              bool
@@ -218,6 +220,7 @@ func Run() error {
 	a.statusBase, a.statusWithKeys = "Irkki terminal", true
 	a.status.SetText(a.statusLine())
 	a.loadKeybindings()
+	a.usedNicks.load()
 	a.startScripts()
 	if a.scripts != nil {
 		defer a.scripts.Close()
@@ -1292,6 +1295,63 @@ func (a *app) disconnectNetwork(n *network) {
 	a.render()
 }
 
+// confirmRelayInput asks before a relay host splits a guest's long message.
+func (a *app) confirmRelayInput(n *network, gen int, destination selection, id relay.ID, text string) {
+	// The text goes back to the buffer it was typed in, which may no longer be
+	// the selected one.
+	restore := func() {
+		switch {
+		case !a.selectionExists(destination):
+		case a.selected == destination:
+			a.input.SetText(text)
+		default:
+			a.view(destination).Draft = text
+		}
+	}
+	remote, ok := n.relay.(*relayapi.Client)
+	if !ok || n.generation != gen {
+		restore()
+		a.message("The connection changed; long message not sent")
+		return
+	}
+	if a.pages.HasPage("dialog") {
+		restore()
+		a.message("Long message not sent · send it again to confirm")
+		return
+	}
+	name, fields := n.bufferLabel(destination.name), strings.Fields(text)
+	peer := len(fields) > 2 && (strings.EqualFold(fields[0], "/msg") || strings.EqualFold(fields[0], "/query"))
+	if peer {
+		name = fields[1]
+	}
+	form := tview.NewForm().AddTextView("", "Send this long message to "+clean(name)+" in several parts?", 54, 2, false, false)
+	form.AddButton("Cancel", func() {
+		a.dismiss()
+		restore()
+	}).AddButton("Send", func() {
+		a.dismiss()
+		if n.generation != gen || n.relay != remote || !a.selectionExists(destination) {
+			restore()
+			a.message("The destination changed; message not sent")
+			return
+		}
+		go func() {
+			_, err := remote.InputConfirmed(id, text)
+			a.post(func() {
+				switch {
+				case err != nil:
+					a.message(err.Error())
+				case peer && n.generation == gen && a.selected == destination && !secretChat(name):
+					a.showRelayQuery(n, serverOf(n.metadata[n.ids[id]]), name)
+				default:
+					a.sentTo(destination, gen)
+				}
+			})
+		}()
+	})
+	a.modal("Long message", form)
+}
+
 func (a *app) sendRelayInput(n *network, target, text string, explicit bool) {
 	if err := core.BackendCommandError(n.profile.Backend, text); err != nil {
 		a.message(err.Error())
@@ -1356,6 +1416,10 @@ func (a *app) sendRelayInput(n *network, target, text string, explicit bool) {
 			err = client.Input(id, text)
 		}
 		a.post(func() {
+			if errors.Is(err, webbridge.ErrConfirm) {
+				a.confirmRelayInput(n, gen, destination, id, text)
+				return
+			}
 			if len(replies) > 0 && gen == n.generation {
 				for i, line := range replies {
 					replies[i] = clean(line)

@@ -89,3 +89,20 @@ func TestRelayUpstream(t *testing.T) {
 		}
 	}
 }
+
+func TestIncomingNoticePrefixes(t *testing.T) {
+	for _, test := range []struct {
+		prefix, message string
+		want            bool
+	}{
+		{"--", "ann: hi", true},
+		{"=!=", "ann: hi", true},
+		{"=!=", "Notice -> NickServ: identify pw", false},
+		{"-ann-", "hi", true},
+		{"--", "Notice(me) -> NickServ: identify pw", false},
+	} {
+		if got := incomingNotice("ann", test.prefix, test.message); got != test.want {
+			t.Errorf("%q %q: %v", test.prefix, test.message, got)
+		}
+	}
+}

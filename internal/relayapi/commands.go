@@ -45,6 +45,16 @@ func (c *Client) Input(id relay.ID, text string) error {
 
 // InputReplies is Input that also returns the server's answers to a command.
 func (c *Client) InputReplies(id relay.ID, text string) ([]string, error) {
+	return c.input(id, text, false)
+}
+
+// InputConfirmed is InputReplies for a long message the user has approved,
+// after InputReplies returned webbridge.ErrConfirm.
+func (c *Client) InputConfirmed(id relay.ID, text string) ([]string, error) {
+	return c.input(id, text, true)
+}
+
+func (c *Client) input(id relay.ID, text string, confirmed bool) ([]string, error) {
 	m, err := c.writable(id)
 	if err != nil {
 		return nil, err
@@ -52,7 +62,7 @@ func (c *Client) InputReplies(id relay.ID, text string) ([]string, error) {
 	if strings.TrimSpace(text) == "" || len(text) > 4608 || strings.ContainsFunc(text, unicode.IsControl) || strings.ContainsAny(text, "\u2028\u2029") {
 		return nil, errors.New("enter one line of relay input")
 	}
-	m.Text = text
+	m.Text, m.Confirmed = text, confirmed
 	if strings.HasPrefix(text, "/") {
 		command, args, _ := strings.Cut(text[1:], " ")
 		command, args = strings.ToLower(command), strings.TrimSpace(args)
@@ -198,7 +208,7 @@ func (c *Client) submitReplies(path string, m any) ([]string, error) {
 func (c *Client) replies(req *http.Request) ([]string, error) {
 	data, err := c.do(req, 200, 64<<10)
 	if err != nil || len(data) == 0 {
-		return nil, err
+		return nil, uncertain(err)
 	}
 	var lines []string
 	if json.Unmarshal(data, &lines) != nil || len(lines) > maxReplies {

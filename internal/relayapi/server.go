@@ -52,8 +52,10 @@ type Server struct {
 	tokens             map[string]*session
 	transfers          int
 	nextID             uint64
-	requests, streams  chan struct{}
-	loginSlot          chan struct{}
+	// writeRate is in bytes per second.
+	writeRate         int
+	requests, streams chan struct{}
+	loginSlot         chan struct{}
 }
 
 func Start(c Config, source webbridge.Session) (*Server, error) {
@@ -87,7 +89,7 @@ func Start(c Config, source webbridge.Session) (*Server, error) {
 	s := &Server{
 		epoch: rand.Text(), URL: scheme + "://" + l.Addr().String(), ctx: ctx, cancel: cancel,
 		access: c.Access, queries: c.Queries, syncReads: c.SyncReads, source: source, verify: c.Verify, tokens: make(map[string]*session),
-		trustProxy: c.TrustProxy, onLogin: c.OnLogin, failures: make(map[string]failures),
+		writeRate: 128 << 10, trustProxy: c.TrustProxy, onLogin: c.OnLogin, failures: make(map[string]failures),
 		requests: make(chan struct{}, 16), streams: make(chan struct{}, 16), loginSlot: make(chan struct{}, 1),
 	}
 	s.http = &http.Server{
@@ -207,17 +209,43 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		snap, err := s.source.View(ctx, m.Network, m.Buffer, 1)
 		b, found := s.lookup(snap, m.Network, m.Buffer)
 		if err != nil || !found || (b.Private && m.Peer != "") || b.Status || b.Target != m.Target {
-			w.WriteHeader(409)
+			refuse(w, codeStale)
 			return
 		}
 		if err := sender.Send(ctx, m.send()); err != nil {
-			w.WriteHeader(409)
+			refuse(w, failureCode(err))
 			return
 		}
 		w.WriteHeader(204)
 	default:
 		w.WriteHeader(404)
 	}
+}
+
+func refuse(w http.ResponseWriter, code string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	json.NewEncoder(w).Encode(failure{code})
+}
+
+// failureCode keeps backend error text on the host. Anything unrecognised may
+// have happened after the write began.
+func failureCode(err error) string {
+	switch {
+	case errors.Is(err, webbridge.ErrTarget):
+		return codeStale
+	case errors.Is(err, webbridge.ErrText):
+		return codeInvalid
+	case errors.Is(err, webbridge.ErrConfirm):
+		return codeConfirm
+	}
+	return codeUnknown
+}
+
+// writeTime allows for a slow link: five seconds, plus the time the frame takes
+// at the slowest rate we wait for.
+func (s *Server) writeTime(size int) time.Time {
+	return time.Now().Add(5*time.Second + time.Duration(size)*time.Second/time.Duration(s.writeRate))
 }
 
 // Bound password hashing independently of client addresses and proxy headers.
@@ -323,7 +351,12 @@ func (s *Server) Disconnect(id string) bool {
 func (s *Server) stream(ctx context.Context, ws *websocket.Conn, client *session, incremental, paging, status bool) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	stop := context.AfterFunc(ctx, func() { ws.SetReadDeadline(time.Now()) })
+	// A revoked guest that has stopped reading must not hold its stream slot
+	// for the length of a large write.
+	stop := context.AfterFunc(ctx, func() {
+		ws.SetReadDeadline(time.Now())
+		ws.SetWriteDeadline(time.Now().Add(time.Second))
+	})
 	defer stop()
 	ws.SetDeadline(time.Time{})
 	ws.MaxPayloadBytes = 128
@@ -376,10 +409,9 @@ func (s *Server) stream(ctx context.Context, ws *websocket.Conn, client *session
 		if err != nil || ctx.Err() != nil {
 			return
 		}
-		ws.SetWriteDeadline(time.Now().Add(5 * time.Second))
+		ws.SetWriteDeadline(s.writeTime(len(data)))
 		if len(data) > maxState {
-			ws.SetWriteDeadline(time.Now().Add(30 * time.Second))
-			if !paging || !sendPages(ctx, ws, previous) {
+			if !paging || !s.sendPages(ctx, ws, previous) {
 				return
 			}
 		} else if websocket.Message.Send(ws, string(data)) != nil {
@@ -395,7 +427,7 @@ func (s *Server) stream(ctx context.Context, ws *websocket.Conn, client *session
 }
 
 func (m Message) send() webbridge.Send {
-	return webbridge.Send{Network: m.Network, Buffer: m.Buffer, Target: m.Target, Text: m.Text, Peer: m.Peer, Action: m.Action}
+	return webbridge.Send{Network: m.Network, Buffer: m.Buffer, Target: m.Target, Text: m.Text, Peer: m.Peer, Action: m.Action, Confirmed: m.Confirmed}
 }
 
 func (host *Server) project(s webbridge.Snapshot, status bool) State {

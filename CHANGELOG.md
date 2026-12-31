@@ -6,6 +6,13 @@
 
 - Relay guests now see each network's server buffer, with its earlier lines. It used to be empty. Saved listeners start sharing it at their next start, and it can show your IP address or hostmask and account name. Add `-no-status` to keep it on the host.
 - Relay guests also get CTCPs and what services such as NickServ say to you. What you type to a service stays on the host.
+- A guest on a slow connection can now receive a large state. The host waits longer for bigger updates, and the guest only gives up when nothing arrives for 45 seconds.
+- Relay guests can use nicknames containing `|`, a backtick or a backslash, and join channels such as `##linux` or `#café`. WeeChat and Injected hosts still refuse a backslash in commands.
+- Long messages from a guest ask for confirmation and are then sent, on WeeChat and Injected hosts too.
+- A guest is told why a send failed. If the host can't tell whether a message went out, the guest says so.
+- What you type to QuakeNet's `Q` or Undernet's `X` stays on the host.
+- The host remembers your nicknames per network and keeps replayed lines signed with them to itself. They are saved in `relay-nicks.json` next to the config file.
+- On WeeChat hosts with a custom network prefix, notices from other people reach guests again.
 
 ## [0.4.1](https://github.com/rnocx/irkki/releases/tag/v0.4.1) · 2026-12-30
 

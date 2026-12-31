@@ -16,7 +16,7 @@ test('commands preserve message spacing and separate peers from content', () => 
 
 test('unsupported and malformed actions never become messages', () => {
   for (const input of [' /raw QUIT','//quit','/me','/me /quit','/msg ann /join #x','/msg ann',
-    '/join #a,#b','/join #a key','/part all','/whois a b','/whois a|b','/nick -server','/query a\n/quit']) {
+    '/join #a,#b','/join #a key','/part all','/whois a b','/whois a;b','/nick -server','/query a\n/quit']) {
     assert.equal(parseCommand(input).kind,'error',input)
   }
 })

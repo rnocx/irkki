@@ -80,16 +80,20 @@ func RelayUpstream(tags []string, prefix, message string) (upstream, personal bo
 }
 
 // incomingNotice reports whether WeeChat formatted a notice as coming from
-// nick. Releases print "--" and then "nick: text". Newer builds put the nick in
-// the prefix, where our own notices also name the target.
+// nick. Releases print their network prefix, "--" unless configured otherwise,
+// and then "nick: text". Newer builds put the nick in the prefix, where our own
+// notices also name the target, so a prefix holding the nick decides alone.
 func incomingNotice(nick, prefix, message string) bool {
-	prefix = strings.TrimSpace(appearance.Plain(prefix))
-	if prefix == "--" {
-		rest, ok := strings.CutPrefix(strings.TrimSpace(appearance.Plain(message)), nick)
-		return ok && rest != "" && strings.ContainsRune(":( ", rune(rest[0]))
+	message = strings.TrimSpace(appearance.Plain(message))
+	// WeeChat's wording for a notice you sent, whatever the prefix says.
+	if strings.HasPrefix(message, "Notice -> ") {
+		return false
 	}
-	_, after, ok := strings.Cut(prefix, nick)
-	return ok && !strings.ContainsFunc(after, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) })
+	if _, after, ok := strings.Cut(appearance.Plain(prefix), nick); ok {
+		return !strings.ContainsFunc(after, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) })
+	}
+	rest, ok := strings.CutPrefix(message, nick)
+	return ok && rest != "" && strings.ContainsRune(":( ", rune(rest[0]))
 }
 
 // numericTag matches irc_001 and the like. Message tags arrive as irc_tag_…,

@@ -138,13 +138,14 @@ func (s *Server) serveState(ctx context.Context, c *session, w http.ResponseWrit
 	w.Write(data)
 }
 
-func sendPages(ctx context.Context, ws *websocket.Conn, state State) bool {
+func (s *Server) sendPages(ctx context.Context, ws *websocket.Conn, state State) bool {
 	pages, err := splitState(state)
 	if err != nil {
 		_ = websocket.JSON.Send(ws, notice{TooLarge: true, Revision: state.Revision})
 		return false
 	}
 	for _, page := range pages {
+		ws.SetWriteDeadline(s.writeTime(len(page.data)))
 		if ctx.Err() != nil || websocket.JSON.Send(ws, notice{Revision: state.Revision, Page: page.data}) != nil {
 			return false
 		}
