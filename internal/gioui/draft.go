@@ -72,7 +72,7 @@ func (a *App) holdOnSubmit(text string) bool {
 		a.setFlash("Read-only token · send access required")
 		return true
 	}
-	if n == nil || a.sel.name == "Server" || !draftText(text) {
+	if n == nil || a.sel.name == "Server" || n.IsHostWindow(a.sel.name) || !draftText(text) {
 		return false
 	}
 	if n.Guest() && n.connected() && !n.GuestWritable(a.sel.name) {

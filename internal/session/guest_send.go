@@ -576,3 +576,45 @@ func (n *Network) GuestOTR(buffer string) bool {
 	return ok && n.Ready && chat != nil && chat.writable && chat.last.Private &&
 		!remote.IsService(chat.host) && c.client.Supports("otr")
 }
+
+// HostLink is the connection a request to the host goes over. current reports,
+// under the lock, whether it is still the one, so that nothing prepared for one
+// host reaches another. Caller holds the lock.
+func (n *Network) HostLink() (client *relayapi.Client, current func() bool, ok bool) {
+	c, ok := n.Client.(*guestClient)
+	if !ok || !n.Ready {
+		return nil, nil, false
+	}
+	return c.client, func() bool { return n.Client == c && n.Ready && n.m.Network(n.ID) == n }, true
+}
+
+// HostJoinTarget is set for a network of the host's own connections that shares
+// no chat a /join could be typed in, so the host has to be asked directly.
+// Caller holds the lock.
+func (n *Network) HostJoinTarget() (uint64, bool) {
+	c, ok := n.Client.(*guestClient)
+	if !ok || !n.Ready || n.Parent == nil || n.hostRow == 0 || n.hostGroup != 0 {
+		return 0, false
+	}
+	if _, err := c.route("/join #x"); err == nil {
+		return 0, false
+	}
+	return n.hostRow, true
+}
+
+// HostSay writes an answer about the host where it was asked. Caller holds the
+// lock.
+func (n *Network) HostSay(buffer string, lines ...string) {
+	if !n.HasBuffer(buffer) {
+		buffer = "Server"
+	}
+	for _, line := range lines {
+		remote.AppendReply(n.State.Buffer(buffer), line)
+	}
+	n.readIfViewed(buffer)
+}
+
+// HasBuffer reports whether a buffer exists. Caller holds the lock.
+func (n *Network) HasBuffer(name string) bool {
+	return slices.ContainsFunc(n.State.Buffers, func(b *core.Buffer) bool { return n.State.Roster.Same(b.Name, name) })
+}

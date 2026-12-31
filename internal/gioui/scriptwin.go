@@ -195,7 +195,7 @@ func (a *App) layoutWindow(gtx layout.Context) layout.Dimensions {
 // runOwned runs a command that a script registered, only for its owner.
 func (a *App) runOwned(owner, command string) {
 	sc := &a.scripts
-	if sc.mgr == nil {
+	if sc.mgr == nil || a.refuseInHostWindow(a.sel.net, a.sel.name) {
 		return
 	}
 	if info, ok := sc.mgr.Command(command); !ok || info.Script != owner {

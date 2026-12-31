@@ -106,6 +106,8 @@ type Network struct {
 	// opened holds the folded names of chats opened on a guest's network that
 	// the host doesn't share yet.
 	opened map[string]bool
+	// hostRow and hostGroup are the host's numbers for a network of its own.
+	hostRow, hostGroup uint64
 	// Diag records connection events and link statistics for /netstatus.
 	Diag core.Diagnostics
 	// List is the channel list being gathered by /list, or the last one.
@@ -302,6 +304,9 @@ func (n *Network) CloseBuffer(name string) {
 	// buffer only takes the network out of the window here.
 	if n.Guest() {
 		switch {
+		case n.IsHostWindow(name):
+			// It is the host's, so closing it only takes it out of this window.
+			n.SetHidden(name, true)
 		case name != "Server":
 			n.closeGuest(name)
 		case n.relayChild():

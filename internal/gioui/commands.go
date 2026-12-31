@@ -19,6 +19,9 @@ import (
 )
 
 func (a *App) commandNames() []string {
+	if a.inHostWindow() {
+		return slices.Clone(hostCommandNames)
+	}
 	names := command.Names(false)
 	if a.scripts.mgr != nil {
 		names = append(names, scripthost.CommandNames(a.scripts.mgr)...)
@@ -87,6 +90,11 @@ func (a *App) localNotice(text string) {
 func (a *App) submit(text string) {
 	text = strings.TrimRight(text, "\r\n")
 	if strings.TrimSpace(text) == "" {
+		return
+	}
+	// First, so that no script, alias or local command sees what belongs to
+	// the host.
+	if a.inHostWindow() && a.hostInput(text) {
 		return
 	}
 	if n, _ := a.currentBuffer(); n != nil {
@@ -199,6 +207,10 @@ func (a *App) sendChat(text string, action bool) {
 // sendTo sends a chat line and, when the server will not echo it back, shows
 // it locally. The write happens off the UI goroutine.
 func (a *App) sendTo(n *network, target, text string, action bool) {
+	if n.IsHostWindow(target) {
+		a.localNotice("The host's window takes commands, not messages.")
+		return
+	}
 	if n.Client == nil || !n.Ready {
 		n.Notice(target, "Not connected.")
 		return
@@ -362,6 +374,12 @@ func (a *App) runCommand(inv command.Invocation) {
 		if n.Guest() && len(channels) == 1 && n.HasChat(channels[0]) {
 			here = channels[0]
 			n.SetHidden(channels[0], false)
+		}
+		if n.Guest() && a.sel.name == "Server" && len(channels) == 1 && key == "" {
+			if row, ok := n.HostJoinTarget(); ok {
+				a.joinThroughHost(n, row, channels[0])
+				return
+			}
 		}
 		if n.Guest() {
 			a.joinFrom = a.sel
@@ -782,6 +800,16 @@ func (a *App) goCommand(arg string) {
 		}
 		a.selectBuffer(refs[num-1].net, refs[num-1].name)
 		return
+	}
+	// The host's window can be closed, which hides it. This brings it back.
+	if strings.EqualFold(arg, session.HostWindow) {
+		for _, n := range a.networks() {
+			if n.IsHostWindow(session.HostWindow) && n.HasBuffer(session.HostWindow) && n.IsHidden(session.HostWindow) {
+				n.SetHidden(session.HostWindow, false)
+				a.selectBuffer(n, session.HostWindow)
+				return
+			}
+		}
 	}
 	labels := make([]string, len(refs))
 	for i, r := range refs {

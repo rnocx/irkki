@@ -430,6 +430,8 @@ func (a *App) prepareScriptSend(netName, name string) (n *network, target string
 	switch {
 	case !found:
 		return nil, "", nil, 0, "no such buffer: " + netName + " " + name
+	case n.IsHostWindow(target):
+		return nil, "", nil, 0, "cannot send to the host's window"
 	case target == "Server":
 		return nil, "", nil, 0, "cannot send to the Server buffer"
 	case n.Client == nil || !n.Ready:

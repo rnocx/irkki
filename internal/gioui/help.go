@@ -127,7 +127,8 @@ func (a *App) useHelp() {
 		return
 	}
 	a.openChat()
-	if draft := a.input.Text(); draft != "" && draft != text && a.sel.net != nil {
+	// A line in the host's window may hold a password, so it isn't kept.
+	if draft := a.input.Text(); draft != "" && draft != text && a.sel.net != nil && !a.inHostWindow() {
 		v := a.sel.net.view(a.sel.name)
 		v.history = append(v.history, draft)
 		v.histIdx = -1

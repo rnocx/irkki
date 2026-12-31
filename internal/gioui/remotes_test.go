@@ -26,6 +26,8 @@ type relayTestHost struct {
 	*webbridge.Feed
 	sent chan webbridge.Send
 	acts chan webbridge.Action
+	// changes are what the host was asked to do to itself.
+	changes chan string
 }
 
 func (h relayTestHost) Whois(_ context.Context, a webbridge.Action) ([]string, error) {
@@ -55,7 +57,7 @@ func relayApp(t *testing.T) (*App, relayTestHost, *relayapi.Server) {
 		t.Fatal(err)
 	}
 	a.store, a.vault = v, v
-	h := relayTestHost{webbridge.NewFeed(), make(chan webbridge.Send, 16), make(chan webbridge.Action, 16)}
+	h := relayTestHost{webbridge.NewFeed(), make(chan webbridge.Send, 16), make(chan webbridge.Action, 16), make(chan string, 16)}
 	t.Cleanup(h.Close)
 	h.Publish([]webbridge.Network{{ID: 1, Name: "alpha", Buffers: []webbridge.Buffer{
 		{ID: 2, Target: 4, Name: "#go", OwnNick: "me", Members: []webbridge.Member{{Nick: "ann"}}},

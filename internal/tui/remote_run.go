@@ -2,40 +2,12 @@ package tui
 
 import (
 	"errors"
-	"fmt"
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/rnocx/irkki/internal/relayapi"
 )
-
-type hostClient interface {
-	Host(string) (relayapi.HostReply, error)
-	HostNetworks() ([]relayapi.HostNet, error)
-	ChangeNetwork(verb, id, channel string) (string, error)
-}
-
-// hostRequest reads "status", "networks" or "disconnect NAME" and the like.
-func hostRequest(words []string) (verb, target string, ok bool) {
-	if len(words) == 0 {
-		return "", "", false
-	}
-	verb, target = strings.ToLower(words[0]), strings.Join(words[1:], " ")
-	switch {
-	case verb == "networks" || slices.Contains(relayapi.HostReports, verb):
-		return verb, "", target == ""
-	case verb == "join":
-		// The network's name, then the channel.
-		return verb, target, len(words) > 2 && isChannelName(words[len(words)-1])
-	case slices.Contains(relayapi.HostVerbs, verb):
-		return verb, target, target != ""
-	}
-	return "", "", false
-}
-
-func isChannelName(name string) bool { return len(name) > 1 && strings.ContainsAny(name[:1], "#&!+") }
 
 // remoteRun handles /remote run NAME .... It uses the open session, so it needs
 // no saved password.
@@ -110,91 +82,6 @@ func (a *app) askHost(n *network, verb, target string, show func(title string, r
 	}()
 }
 
-func hostAnswer(client hostClient, verb, target string) (string, []string, error) {
-	if slices.Contains(relayapi.HostReports, verb) {
-		reply, err := client.Host(verb)
-		return clean(reply.Title), hostRows(reply), err
-	}
-	networks, err := client.HostNetworks()
-	if err != nil {
-		if errors.Is(err, relayapi.ErrUncertain) {
-			err = errors.New("the host didn't answer · try again")
-		}
-		return "", nil, err
-	}
-	if verb == "networks" {
-		var rows []string
-		for _, n := range networks {
-			rows = append(rows, fmt.Sprintf("%-20s %s", clean(n.Name), clean(n.State)))
-		}
-		if len(rows) == 0 {
-			rows = []string{"No saved networks you can change"}
-		}
-		return "Host networks", rows, nil
-	}
-	channel := ""
-	if verb == "join" {
-		i := strings.LastIndex(target, " ")
-		target, channel = target[:i], target[i+1:]
-	}
-	var found []relayapi.HostNet
-	for _, n := range networks {
-		if strings.EqualFold(oneSpaced(n.Name), target) {
-			found = append(found, n)
-		}
-	}
-	switch len(found) {
-	case 0:
-		return clean(target) + " isn't one of the host's networks · ask for networks", nil, nil
-	case 1:
-	default:
-		return "Several host networks are called " + clean(target) + " · rename one on the host", nil, nil
-	}
-	code, err := client.ChangeNetwork(verb, found[0].ID, channel)
-	if err != nil {
-		return "", nil, err
-	}
-	if verb == "join" && code == "" {
-		return "Joining " + clean(channel) + " on " + clean(found[0].Name), nil, nil
-	}
-	return hostOutcome(verb, clean(found[0].Name), code), nil, nil
-}
-
-// oneSpaced is a network name as typed back, word by word.
-func oneSpaced(name string) string { return strings.Join(strings.Fields(clean(name)), " ") }
-
-// hostOutcome says what became of a request to change a network.
-func hostOutcome(verb, name, code string) string {
-	switch code {
-	case "":
-		return map[string]string{"connect": "Connecting to " + name, "disconnect": "Disconnected " + name, "reconnect": "Reconnecting " + name}[verb]
-	case hostAlready:
-		if verb == "disconnect" {
-			return name + " is already disconnected"
-		}
-		return name + " is already connected or connecting"
-	case hostBusyCode:
-		return "The host is busy · try again"
-	case hostChanged:
-		return name + " changed on the host meanwhile · try again"
-	case hostLocked:
-		return "The host's saved passwords are locked · unlock them on the host"
-	case hostNoPassword:
-		return "Do " + name + " on the host · it has no saved password that would sign in"
-	case hostStoreError:
-		return "The host can't read its saved passwords"
-	case hostNeedsCode:
-		return name + " needs a one-time code · do it on the host"
-	case hostOffline:
-		return name + " isn't connected on the host"
-	case hostNoJoin:
-		return "Join a channel on " + name + " from the host"
-	case hostHasChild:
-		return name + " is a bouncer with networks open · do it on the host"
-	}
-	return "The host refused to " + verb + " " + name
-}
-
 // joinThroughHost asks the host to join a channel from a network's server
 // buffer. It reports whether it took the command, and says refused if the host
 // turns out to have no network of its own behind that buffer.
@@ -257,22 +144,4 @@ func (n *network) isHostWindow(name string) bool {
 func (a *app) hostInput(text string) bool {
 	n, name := a.selected.n, a.selected.name
 	return n.isHostWindow(name) && a.hostLine(n, name, text, false)
-}
-
-// hostRows lays a report out in this computer's time zone. A row starts with
-// its time when it has one.
-func hostRows(reply relayapi.HostReply) []string {
-	rows := make([]string, 0, len(reply.Rows))
-	for _, row := range reply.Rows {
-		text := clean(row.Text)
-		if at := row.At.Local(); !row.At.IsZero() {
-			layout := "15:04:05"
-			if at.Format(time.DateOnly) != time.Now().Format(time.DateOnly) {
-				layout = "Jan 2 15:04:05"
-			}
-			text = at.Format(layout) + "  " + text
-		}
-		rows = append(rows, text)
-	}
-	return rows
 }

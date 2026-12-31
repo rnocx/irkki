@@ -12,29 +12,30 @@ import (
 	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/credentials"
 	"github.com/rnocx/irkki/internal/injected"
+	"github.com/rnocx/irkki/internal/remote"
 	"github.com/rnocx/irkki/internal/webbridge"
 )
 
 // Adding, editing and removing saved servers, for /server here and for a relay
 // guest. Every refusal is a fixed code that is safe to send.
 const (
-	serverNameTaken   = "name-taken"
-	serverBadName     = "bad-name"
-	serverBadAddress  = "bad-address"
-	serverBadNick     = "bad-nick"
-	serverBadJoin     = "bad-join"
-	serverBadAccount  = "bad-account"
-	serverNoNick      = "no-nick"
-	serverUnsupported = "unsupported"
-	serverTunnelled   = "tunnelled"
-	serverSaveFailed  = "save-failed"
-	serverSecretLeft  = "secret-left"
-	serverBadType     = "bad-type"
-	serverNeedsSecret = "password-needed"
-	serverNeedsTLS    = "needs-tls"
-	serverNoAccount   = "no-account"
-	serverNoChannels  = "no-channels"
-	serverNoNickname  = "no-nickname"
+	serverNameTaken   = remote.ServerNameTaken
+	serverBadName     = remote.ServerBadName
+	serverBadAddress  = remote.ServerBadAddress
+	serverBadNick     = remote.ServerBadNick
+	serverBadJoin     = remote.ServerBadJoin
+	serverBadAccount  = remote.ServerBadAccount
+	serverNoNick      = remote.ServerNoNick
+	serverUnsupported = remote.ServerUnsupported
+	serverTunnelled   = remote.ServerTunnelled
+	serverSaveFailed  = remote.ServerSaveFailed
+	serverSecretLeft  = remote.ServerSecretLeft
+	serverBadType     = remote.ServerBadType
+	serverNeedsSecret = remote.ServerNeedsSecret
+	serverNeedsTLS    = remote.ServerNeedsTLS
+	serverNoAccount   = remote.ServerNoAccount
+	serverNoChannels  = remote.ServerNoChannels
+	serverNoNickname  = remote.ServerNoNickname
 )
 
 // serverType names the kind of saved server a profile is, or "" for one that

@@ -9,23 +9,24 @@ import (
 
 	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/credentials"
+	"github.com/rnocx/irkki/internal/remote"
 )
 
 // Connecting and disconnecting for someone who is not at this computer, such as
 // a relay guest. Nothing here opens a dialog or moves the selection, and every
 // refusal is a fixed code that is safe to send.
 const (
-	hostUnknown    = "unknown-network"
-	hostBusyCode   = "busy"
-	hostAlready    = "already"
-	hostChanged    = "changed"
-	hostLocked     = "locked"
-	hostNoPassword = "no-password"
-	hostStoreError = "store-unavailable"
-	hostNeedsCode  = "needs-code"
-	hostHasChild   = "has-child-networks"
-	hostOffline    = "not-connected"
-	hostNoJoin     = "no-join"
+	hostUnknown    = remote.HostUnknown
+	hostBusyCode   = remote.HostBusyCode
+	hostAlready    = remote.HostAlready
+	hostChanged    = remote.HostChanged
+	hostLocked     = remote.HostLocked
+	hostNoPassword = remote.HostNoPassword
+	hostStoreError = remote.HostStoreError
+	hostNeedsCode  = remote.HostNeedsCode
+	hostHasChild   = remote.HostHasChild
+	hostOffline    = remote.HostOffline
+	hostNoJoin     = remote.HostNoJoin
 )
 
 // How long to wait for the operating system's password store.

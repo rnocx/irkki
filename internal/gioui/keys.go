@@ -215,7 +215,11 @@ func (a *App) tabComplete(back bool) {
 	}
 	a.remoteComp = nil
 	_, names := a.savedNetworks()
-	if a.remoteComp = completion.Profiles(text, caret, names); a.remoteComp != nil {
+	if a.inHostWindow() {
+		names = nil
+	}
+	// The host's window knows nothing of this computer's saved networks.
+	if a.remoteComp = completion.Profiles(text, caret, names); a.remoteComp != nil && !a.inHostWindow() {
 		a.applyRemoteCompletion()
 		return
 	}

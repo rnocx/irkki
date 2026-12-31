@@ -263,6 +263,8 @@ type App struct {
 	kept  []keptDraft
 	left  map[chatKey]time.Time
 	twins map[string]bool
+	// hostBusy marks relays with a request to the host out.
+	hostBusy map[*session.Network]bool
 	// visits counts the views chosen.
 	visits int
 	// joinFrom is where the user was when joining a relay's channel.
@@ -587,6 +589,9 @@ func (a *App) closeBuffer() {
 	}
 	a.noteLeaving(n, name)
 	n.CloseBuffer(name)
+	if n.IsHostWindow(name) {
+		n.Notice("Server", "Closed the host's window here. /go Irkki brings it back.")
+	}
 	switch {
 	case name != "Server":
 		a.selectBuffer(n, "Server")

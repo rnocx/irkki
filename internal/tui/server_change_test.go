@@ -21,11 +21,11 @@ import (
 
 func TestParseServer(t *testing.T) {
 	r, problem := parseServer(strings.Fields("add libera irc.libera.chat -nick=me -join=#go,#irkki -account=me"))
-	if problem != "" || r.verb != "add" || *r.change.Name != "libera" || *r.change.Address != "irc.libera.chat" || len(*r.change.Join) != 2 {
+	if problem != "" || r.Verb != "add" || *r.Change.Name != "libera" || *r.Change.Address != "irc.libera.chat" || len(*r.Change.Join) != 2 {
 		t.Fatal(problem, r)
 	}
 	r, problem = parseServer(strings.Fields("edit My Server -nick=other -join="))
-	if problem != "" || r.target != "My Server" || *r.change.Nick != "other" || len(*r.change.Join) != 0 || r.change.Address != nil {
+	if problem != "" || r.Target != "My Server" || *r.Change.Nick != "other" || len(*r.Change.Join) != 0 || r.Change.Address != nil {
 		t.Fatal(problem, r)
 	}
 	for _, line := range []string{"add one", "add a b c", "edit libera", "remove", "remove x -nick=y", "drop x", "add a b -password=hunter2", "edit a -pass=hunter2"} {

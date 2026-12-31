@@ -64,7 +64,7 @@ func (t shareTarget) same() bool {
 func (t shareTarget) label() string { return t.name + " on " + t.n.Label() }
 
 func (a *App) canPost(t shareTarget) bool {
-	return t.n != nil && t.n.Gen == t.gen && t.n.Ready && !t.n.InjectedReadOnly() && t.n.Client != nil && t.name != "Server" &&
+	return t.n != nil && t.n.Gen == t.gen && t.n.Ready && !t.n.InjectedReadOnly() && t.n.Client != nil && t.name != "Server" && !t.n.IsHostWindow(t.name) &&
 		(!isChannel(t.name) || t.n.State.Roster.Has(t.name)) && t.same()
 }
 
@@ -126,6 +126,10 @@ func (a *App) onPaste(raw string) {
 		return
 	}
 	text := strings.TrimRight(raw, "\r\n")
+	if strings.Contains(text, "\n") && a.inHostWindow() {
+		a.refuseInHostWindow(a.sel.net, a.sel.name)
+		return
+	}
 	t, _ := a.here()
 	force := a.pasteForce
 	a.pasteForce = false
@@ -160,6 +164,9 @@ func (a *App) reviewPaste(raw string) {
 	t, ok := a.here()
 	if !ok {
 		a.localNotice("Select a conversation first.")
+		return
+	}
+	if a.refuseInHostWindow(t.n, t.name) {
 		return
 	}
 	text, err := share.NormalizePaste(raw)
@@ -366,6 +373,9 @@ var privateBinExpiry = []string{"5min", "10min", "1hour", "1day", "1week", "1mon
 func (a *App) sharingDefaults() core.SharingDefaults { return core.CurrentSharing() }
 
 func (a *App) reviewPrivateBin(text string, t shareTarget) {
+	if a.refuseInHostWindow(t.n, t.name) {
+		return
+	}
 	server := textRow("Server", "https://privatebin.example.org", false, a.sharingDefaults().PrivateBin)
 	expiry := &dlgRow{label: "Expires", choices: privateBinExpiry, sel: 3}
 	burn := &dlgRow{check: new(widget.Bool), text: "Burn after reading"}
@@ -438,6 +448,9 @@ func (a *App) shareCommand(arg string) {
 
 // chooseShareFile opens the system file picker for the conversation on screen.
 func (a *App) chooseShareFile() {
+	if a.refuseInHostWindow(a.sel.net, a.sel.name) {
+		return
+	}
 	t, ok := a.here()
 	if !ok || t.name == "Server" {
 		a.localNotice("Select a channel or conversation first.")
@@ -517,6 +530,9 @@ var (
 )
 
 func (a *App) reviewUpload(src share.Source, t shareTarget) {
+	if a.refuseInHostWindow(t.n, t.name) {
+		return
+	}
 	defaults := a.sharingDefaults()
 	hosts := map[string]string{"Jirafeau": defaults.Jirafeau, "Litterbox": defaults.Litterbox}
 	svc := 0

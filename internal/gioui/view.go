@@ -566,6 +566,8 @@ func (a *App) bufferTitle() (title, sub string) {
 			return a.sel.name + " · " + details, b.Topic
 		}
 		return a.sel.name, b.Topic
+	case n.IsHostWindow(a.sel.name):
+		return "Irkki @ " + n.Label(), "The host's own window · commands run on the host"
 	}
 	return a.sel.name, "Private conversation on " + n.Label()
 }
@@ -1014,6 +1016,8 @@ func (a *App) inputHint() string {
 		return "Mentions are read-only"
 	case n.InjectedReadOnly():
 		return "Read-only token · commands only"
+	case n.IsHostWindow(a.sel.name):
+		return "Type a command for the host, e.g. /networks"
 	case a.sel.name == "Server":
 		return "Type a command, e.g. /join #channel"
 	}

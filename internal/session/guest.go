@@ -60,9 +60,7 @@ func (n *Network) dialGuest(ctx context.Context, gen int, p core.Profile, passwo
 		n.failed(gen, &irc.AuthError{Reason: err.Error()})
 		return
 	}
-	// The host's Irkki window stays on the host until commands typed in it are
-	// sure to run there.
-	cfg := relay.Config{URL: p.Address, Password: password, AllowPlain: p.DisableTLS, TLS: tlsConfig, DialContext: dial, NoHostWindow: true}
+	cfg := relay.Config{URL: p.Address, Password: password, AllowPlain: p.DisableTLS, TLS: tlsConfig, DialContext: dial}
 	client, err := relayapi.Connect(ctx, cfg)
 	if err != nil {
 		n.failed(gen, err)

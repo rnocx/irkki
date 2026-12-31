@@ -604,3 +604,19 @@ func TestGuestNickSpelling(t *testing.T) {
 		}
 	}
 }
+
+// Only the host's own connections are joined by asking the host. A server
+// inside a WeeChat or Injected connection has a group of its own.
+func TestGuestJoinTargetKeepsToOwnNetworks(t *testing.T) {
+	m, owner := offlineGuest(t)
+	status := row(2, "alpha")
+	status.Status, status.Target = true, 0
+	applyState(owner, "A", status)
+	alpha := m.Children(owner)[0]
+	alpha.Client = &guestClient{net: alpha}
+	alpha.Ready = true
+	owner.guest.share(alpha)
+	if _, ok := alpha.HostJoinTarget(); ok {
+		t.Fatal("asked for a group of another connection")
+	}
+}

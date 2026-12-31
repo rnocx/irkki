@@ -22,7 +22,6 @@ import (
 
 type Client struct {
 	// noHostWindow leaves the host's own window out of what it sends.
-	noHostWindow bool
 	capabilities []string
 	ctx          context.Context
 	cancel       context.CancelFunc
@@ -74,8 +73,7 @@ func Connect(parent context.Context, cfg relay.Config) (*Client, error) {
 		dial = (&net.Dialer{}).DialContext
 	}
 	ctx, cancel := context.WithCancel(parent)
-	c := &Client{noHostWindow: cfg.NoHostWindow,
-		ctx: ctx, cancel: cancel, base: u.String() + prefix,
+	c := &Client{ctx: ctx, cancel: cancel, base: u.String() + prefix,
 		http: &http.Client{
 			Timeout:       12 * time.Second,
 			Transport:     &http.Transport{TLSClientConfig: tc, DialContext: dial, MaxResponseHeaderBytes: 16384},
@@ -138,9 +136,7 @@ func Connect(parent context.Context, cfg relay.Config) (*Client, error) {
 	wc.Header.Set(pagesHeader, pagesVersion)
 	wc.Header.Set(updatesHeader, updatesVersion)
 	wc.Header.Set(statusHeader, statusVersion)
-	if !c.noHostWindow {
-		wc.Header.Set(hostHeader, hostVersion)
-	}
+	wc.Header.Set(hostHeader, hostVersion)
 	wc.Header.Set("Authorization", "Bearer "+c.token)
 	wait, stop := context.WithTimeout(ctx, 10*time.Second)
 	defer stop()

@@ -87,9 +87,24 @@ func (g *guest) apply(state relayapi.Delivery) {
 		for _, child := range n.m.Children(n) {
 			n.keepSettings(child)
 		}
+		// Lines of the host's window from the run before would be taken for
+		// this one's.
+		if n.HasBuffer(HostWindow) {
+			b := n.State.Buffer(HostWindow)
+			b.Entries, b.Lines = nil, nil
+			b.SetCounts(0, 0)
+		}
 	}
 	prefix := n.ID + "/relay/" + guestName(state.Epoch) + "."
-	// The host's own Irkki window isn't asked for. Skip it anyway.
+	// The host's own window belongs to the connection, not to a network of the
+	// host's.
+	var window *relayapi.Buffer
+	for i := range state.Buffers {
+		if state.Buffers[i].Host {
+			row := state.Buffers[i]
+			window = &row
+		}
+	}
 	rows := slices.DeleteFunc(state.Buffers, func(b relayapi.Buffer) bool { return b.Host })
 
 	if len(rows) > maxGuestBuffers {
@@ -123,7 +138,7 @@ func (g *guest) apply(state relayapi.Delivery) {
 		}
 	}
 	for id, c := range g.chats {
-		if present[id] != c.net {
+		if c.net != n && present[id] != c.net {
 			if c.name != "Server" {
 				g.drop(c.net, c.name)
 			}
@@ -234,6 +249,7 @@ func (g *guest) apply(state relayapi.Delivery) {
 	}
 
 	g.prune(nets)
+	g.hostWindow(window, state, seenBefore)
 	for _, child := range nets {
 		if child != nil {
 			g.share(child)
@@ -251,6 +267,43 @@ func lastCursor(lines []relayapi.Line) (newest uint64) {
 		newest = max(newest, l.Cursor)
 	}
 	return newest
+}
+
+// HostWindow names the buffer of the relay connection that shows the host's own
+// Irkki window.
+const HostWindow = "Irkki"
+
+// IsHostWindow reports whether a buffer is the host's window. It goes by name,
+// so it holds while the link is down and nothing typed there can act here.
+func (n *Network) IsHostWindow(name string) bool {
+	return n.Guest() && n.Parent == nil && strings.EqualFold(name, HostWindow)
+}
+
+// hostWindow installs the host's window, or removes it once the host stops
+// sharing it.
+func (g *guest) hostWindow(row *relayapi.Buffer, state relayapi.Delivery, seenBefore uint64) {
+	n := g.owner
+	for id, c := range g.chats {
+		if c.net == n && (row == nil || id != row.ID) {
+			delete(g.chats, id)
+			g.index = nil
+		}
+	}
+	if row == nil {
+		if slices.ContainsFunc(n.State.Buffers, func(b *core.Buffer) bool { return b.Name == HostWindow }) {
+			g.drop(n, HostWindow)
+		}
+		return
+	}
+	c := g.chats[row.ID]
+	if c == nil {
+		c = &guestChat{net: n, name: HostWindow, host: HostWindow}
+		g.chats[row.ID] = c
+		g.index = nil
+	}
+	replay, disjoint := state.Replay[row.ID]
+	g.window(c, *row, replay, disjoint, seenBefore)
+	n.guestSeen = max(n.guestSeen, lastCursor(row.Lines), lastCursor(replay))
 }
 
 // child finds or makes the network that shows one of the host's.
@@ -275,6 +328,8 @@ func (g *guest) child(id string, b relayapi.Buffer) *Network {
 		child.Notice("Server", "Connected to "+server+" through "+n.Label())
 	}
 	child.Profile.Name = name
+	// What the host is asked by when it shares no chat to type in.
+	child.hostRow, child.hostGroup = b.Network, uint64(b.Group)
 	if child.guest != g {
 		child.guest = g
 		child.Client = &guestClient{client: g.client, net: child}

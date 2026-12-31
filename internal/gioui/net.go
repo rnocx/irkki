@@ -12,6 +12,7 @@ import (
 	"github.com/rnocx/irkki/internal/injected"
 	"github.com/rnocx/irkki/internal/otr"
 	"github.com/rnocx/irkki/internal/session"
+	"github.com/rnocx/irkki/internal/share"
 )
 
 // newManager builds the session layer and wires its callbacks to the window.
@@ -64,6 +65,22 @@ func (a *App) newManager() {
 	m.OnRelayState = a.returnDrafts
 	m.OnRelayClosing = func(sn *session.Network, name string) {
 		n := a.netOf(sn)
+		if a.sel.net == n && n.IsHostWindow(a.sel.name) && n.IsHostWindow(name) {
+			// A line meant for the host must not run here on the next Enter.
+			typed := a.input.Text()
+			a.input.SetText("")
+			n.view(name).draft = ""
+			a.selectBuffer(n, "Server")
+			switch {
+			case strings.HasPrefix(typed, "/server"):
+				n.Notice("Server", "The /server line typed there was dropped, as it may hold a password.")
+			case a.input.Text() == "" && typed != "":
+				a.input.SetText(share.LiteralDraft(typed))
+			}
+			n.view("Server").rebound = true
+			n.Notice("Server", "The host stopped sharing its window, so nothing typed there was sent.")
+			return
+		}
 		a.keepDraft(n, name)
 		if a.sel.net == n && n.State.Roster.Same(a.sel.name, name) {
 			a.selectBuffer(n, "Server")
