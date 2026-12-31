@@ -509,6 +509,11 @@ func (a *App) runCommand(inv command.Invocation) {
 		if a.scriptCommandLine(n, inv.Name, rest) {
 			return
 		}
+		// /server manages saved servers in the terminal, but in a WeeChat
+		// buffer it is WeeChat's own command.
+		if inv.Name == "/server" && n != nil && core.IsWeeChatBackend(n.Profile.Backend) && a.forwardCommand(n, inv.Raw) {
+			return
+		}
 		if spec, ok := command.Lookup(inv.Name); ok && spec.Where&command.GUI != 0 {
 			a.localNotice(fmt.Sprintf("%s is not yet available in the Gio client.", inv.Name))
 			return

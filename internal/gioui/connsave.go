@@ -103,7 +103,24 @@ func (a *App) flushForm(prompt bool, done func(ok bool)) {
 	}
 	id := c.loaded
 	draft := r.n == nil
-	base := r.p
+	// Changed outside since the form was filled: what is in it is out of date.
+	if !draft && differs(c.base, r.p) {
+		a.loadForm(r.p)
+		c.saveErr = reloaded
+		finish(false)
+		return
+	}
+	// A form nobody touched writes nothing, however it would rewrite what it
+	// was filled with.
+	written := !a.saveFailed[id] && (!a.mgr.Persist || a.onDisk[id])
+	// A secret that isn't being saved leaves no mark on the signature, and a
+	// write still queued means the form can't be called saved yet.
+	if !draft && written && a.saving[id] == 0 && c.form.tr.secret.Text() == "" && c.form.signature() == c.clean {
+		c.dirty = false
+		finish(true)
+		return
+	}
+	base := c.base
 	p, errs := c.form.build(base, func(name string) bool { return a.nameTaken(name, id) })
 	c.errList = errs
 	c.errs = firstErrs(shownErrs(errs, draft))
@@ -115,15 +132,16 @@ func (a *App) flushForm(prompt bool, done func(ok bool)) {
 	}
 	secret := c.form.pass.Text()
 	heavy := needsStore(base, p, secret)
-	if !draft && !heavy && sameProfile(base, p) {
+	if !draft && written && !heavy && sameProfile(base, p) {
 		finish(true)
 		return
 	}
 	if !heavy {
-		a.commitProfile(base, p, secret, false, nil)
+		a.commitProfile(base, p, secret, c.sig, false, nil)
 		finish(true)
 		return
 	}
+	built := c.sig // typing may go on while the store opens
 	go func() {
 		store, vault, err := a.resolveStore()
 		a.update(func() {
@@ -155,14 +173,14 @@ func (a *App) flushForm(prompt bool, done func(ok bool)) {
 					if mine {
 						c.unlock = nil
 					}
-					a.commitProfile(base, p, secret, true, store)
+					a.commitProfile(base, p, secret, built, true, store)
 					finish(true)
 				})
 			default:
 				if mine {
 					c.unlock = nil
 				}
-				a.commitProfile(base, p, secret, true, store)
+				a.commitProfile(base, p, secret, built, true, store)
 				finish(true)
 			}
 		})
@@ -171,8 +189,18 @@ func (a *App) flushForm(prompt bool, done func(ok bool)) {
 
 // commitProfile applies a saved profile to the session and queues the write
 // to config.toml (and, for passwords, the credential store).
-func (a *App) commitProfile(old, p core.Profile, secret string, heavy bool, store credentials.Store) {
+// sig is the form's signature when p was built from it, or "" if it wasn't.
+func (a *App) commitProfile(old, p core.Profile, secret, sig string, heavy bool, store credentials.Store) {
 	c := &a.connect
+	// A password written in the file is for the old server and account. The
+	// form tidies some addresses, which alone doesn't make another server.
+	if old.ID != "" && p.Password == old.Password {
+		var f connForm
+		f.load(old)
+		if same, _ := f.build(old, nil); core.CredentialKey(same, false) != core.CredentialKey(p, false) {
+			p.Password = ""
+		}
+	}
 	n := a.netOf(a.mgr.Network(p.ID))
 	switch {
 	case n == nil:
@@ -184,22 +212,48 @@ func (a *App) commitProfile(old, p core.Profile, secret string, heavy bool, stor
 		// The running session keeps its settings until it connects again.
 		saved := p
 		n.saved = &saved
+		// Retries sign in with the one in memory, so a new password for the
+		// same account goes there.
+		if heavy && p.RememberPassword && secret != "" && core.CredentialKey(n.Profile, false) == core.CredentialKey(p, false) {
+			n.Secret = secret
+		}
 	default:
-		copyEdited(&n.Profile, p)
+		n.take(p)
 		n.saved = nil
+		// The one just saved replaces the one typed earlier.
+		if heavy && p.RememberPassword && secret != "" {
+			n.Secret = ""
+		}
 	}
+	if c.loaded == p.ID {
+		c.base = p
+		if !a.mgr.Persist {
+			c.clean = sig
+		}
+	}
+	delete(a.saveFailed, p.ID)
 	if !a.mgr.Persist {
 		return
 	}
 	pp, sec := p, secret
+	known := a.onDisk[p.ID]
+	a.saving[p.ID]++
 	a.saves.add(func() {
 		var change *core.CredentialChange
 		var err error
+		// After a save that failed, this one is made from what the file holds,
+		// so that edit isn't lost.
+		old := old
+		a.update(func() {
+			if held, ok := a.unwritten[p.ID]; ok {
+				old = held
+			}
+		})
 		if heavy {
 			change, err = core.StageCredentials(store, old, &pp, &sec, false)
 		}
 		if err == nil {
-			err = core.UpdateConfig(func(cfg *core.Config) error { mergeProfile(cfg, &pp); return nil })
+			err = core.UpdateConfig(func(cfg *core.Config) error { return writeProfile(cfg, old, pp, known) })
 			if change != nil {
 				if err != nil {
 					err = errors.Join(err, change.Rollback())
@@ -209,14 +263,51 @@ func (a *App) commitProfile(old, p core.Profile, secret string, heavy bool, stor
 			}
 		}
 		a.update(func() {
+			a.saving[p.ID]--
+			if err != nil {
+				a.saveFailed[p.ID] = true
+				if c.loaded == p.ID {
+					c.saveErr = "Not saved: " + err.Error()
+				} else {
+					a.localNotice(p.Name + " was not saved: " + err.Error())
+				}
+				switch {
+				case errors.Is(err, errProfileGone), errors.Is(err, errProfileChanged):
+					a.syncProfiles() // the file is what counts
+				case known:
+					a.unwritten[p.ID] = old
+					if a.saving[p.ID] > 0 {
+						break // a later save carries this edit too
+					}
+					// Memory was changed ahead of the write. It goes back, and what
+					// was typed stays in the form for another try.
+					if n := a.netOf(a.mgr.Network(p.ID)); n != nil {
+						if n.saved != nil {
+							before := old
+							n.saved = &before
+						} else {
+							n.take(old)
+						}
+					}
+					if c.loaded == p.ID {
+						c.base = old
+					}
+				}
+				return
+			}
+			a.onDisk[p.ID] = true
+			delete(a.unwritten, p.ID)
 			if c.loaded != p.ID {
 				return
 			}
-			if err != nil {
-				c.saveErr = "Not saved: " + err.Error()
-				return
-			}
 			c.saveErr = ""
+			untouched := c.form.signature() == sig
+			defer func() {
+				c.clean = sig
+				if untouched {
+					c.clean = c.form.signature()
+				}
+			}()
 			// A password that is saved no longer needs to sit in its field.
 			if heavy {
 				if c.form.pass.Text() == secret {
@@ -229,23 +320,6 @@ func (a *App) commitProfile(old, p core.Profile, secret string, heavy bool, stor
 			}
 		})
 	})
-}
-
-// mergeProfile writes p into the configuration, keeping the per-network
-// buffer state the form does not edit.
-func mergeProfile(cfg *core.Config, p *core.Profile) {
-	for i, q := range cfg.Profiles {
-		if q.ID == p.ID {
-			p.BufferOrder, p.ClosedBuffers, p.HiddenBuffers = q.BufferOrder, q.ClosedBuffers, q.HiddenBuffers
-			p.MutedBuffers, p.QuietBuffers, p.ReadMarkers = q.MutedBuffers, q.QuietBuffers, q.ReadMarkers
-			p.NetworkSettings = q.NetworkSettings
-			p.WeeChat = q.WeeChat
-			p.Password = q.Password
-			cfg.Profiles[i] = *p
-			return
-		}
-	}
-	cfg.Profiles = append(cfg.Profiles, *p)
 }
 
 // unlockSaved asks for the master password and saves what was waiting.

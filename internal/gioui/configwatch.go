@@ -71,6 +71,9 @@ func (a *App) startConfigWatch() {
 	go func() {
 		for range time.Tick(configPoll) {
 			a.checkConfig(path)
+			// Followed on their own: a save made here can hide an outside edit
+			// from the file check above.
+			a.update(a.syncProfiles)
 		}
 	}()
 }
@@ -98,8 +101,8 @@ func (a *App) checkConfig(path string) bool {
 // reloadConfig puts the settings that are safe to change while running into
 // effect: theme and colours, the [desktop] keys, highlight words, ignore
 // rules, typing, quiet events, catch-up, the key bindings file and (read on
-// use) sharing. Profiles, the history log and the credential store are not
-// touched; changing those takes a restart. Caller holds a.mgr.
+// use) sharing, and the saved profiles. The history log and the credential
+// store are not touched; changing those takes a restart. Caller holds a.mgr.
 func (a *App) reloadConfig(cfg core.Config) {
 	a.reloads++
 	a.adaptive.on = false
@@ -115,6 +118,7 @@ func (a *App) reloadConfig(cfg core.Config) {
 		a.localNotice(note)
 	}
 	a.startupNotes = nil
+	a.syncProfiles()
 }
 
 // configCommand is /config: open config.toml in the default editor, or with

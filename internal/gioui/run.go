@@ -118,6 +118,11 @@ func newApp() (*App, error) {
 	pal := appearance.DefaultPalette
 	a := &App{
 		wrap:        map[*session.Network]*network{},
+		onDisk:      map[string]bool{},
+		saving:      map[string]int{},
+		saveFailed:  map[string]bool{},
+		absent:      map[string]time.Time{},
+		unwritten:   map[string]core.Profile{},
 		col:         newColors(pal),
 		showBuffers: true, showNicks: true, showEvents: true, colorNicks: true, linkPreviews: true,
 		keys:          keybind.Defaults(false),

@@ -340,6 +340,10 @@ func TestDeleteNeedsDisconnectAndConfirm(t *testing.T) {
 	}
 	a.netOf(a.mgr.Network("p1")).UserDisconnect()
 	a.deleteConn()
+	// The row goes once the file has been written.
+	a.mgr.Unlock()
+	a.saves.wait()
+	a.mgr.Lock()
 	if a.mgr.Network("p1") != nil || c.sel != "p2" {
 		t.Fatalf("deleted: network=%v selected=%q", a.mgr.Network("p1"), c.sel)
 	}

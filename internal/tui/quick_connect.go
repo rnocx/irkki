@@ -2,7 +2,6 @@ package tui
 
 import (
 	"errors"
-	"net/url"
 	"strings"
 
 	"github.com/rivo/tview"
@@ -145,7 +144,7 @@ func (a *app) askPassword(p core.Profile, verb string, then func(string)) {
 	if p.PublicOnly {
 		form.AddTextView("", "A relay guest chose this address", 46, 1, false, false)
 	}
-	form.AddTextView("", "Sent to "+tview.Escape(shortAddress(p.Address, 38)), 46, 1, false, false)
+	form.AddTextView("", "Sent to "+tview.Escape(core.ShortAddress(p.Address, 38)), 46, 1, false, false)
 	form.AddButton(verb, func() {
 		if secret == "" {
 			return
@@ -154,20 +153,4 @@ func (a *app) askPassword(p core.Profile, verb string, then func(string)) {
 		then(secret)
 	}).AddButton("Cancel", a.dismiss).SetCancelFunc(a.dismiss)
 	a.modal(verb+" "+clean(p.Name), form)
-}
-
-// shortAddress cuts the middle out of a long address. The end names the domain
-// it belongs to, so most of that is kept.
-func shortAddress(address string, width int) string {
-	// A URL ends in a path, which whoever chose it can word like another host,
-	// so only its scheme and host are shown.
-	if u, err := url.Parse(address); err == nil && strings.Contains(address, "://") {
-		address = u.Scheme + "://" + u.Host
-	}
-	r := []rune(clean(address))
-	if len(r) <= width {
-		return string(r)
-	}
-	head := width / 4
-	return string(r[:head]) + "…" + string(r[len(r)-(width-head-1):])
 }

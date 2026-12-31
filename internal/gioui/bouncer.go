@@ -329,7 +329,7 @@ func (a *App) openUpstreamEditor(root *network, id string) {
 		textRow("Server password", hintIf(id == "", "optional", "blank keeps the current one"), true, ""),
 	}
 	d := &dialogState{title: title, rows: rows, width: 520, scrollRows: true, rowsMax: 400,
-		paras: []string{"soju connects to this network for you. Changes go to your account on " + root.Label() + "."}}
+		paras: []string{"soju connects to this network for you. Changes go to your account on " + root.Label() + "." + guestWarning(root.Profile)}}
 	save := &dlgAction{label: "Save", primary: true}
 	save.run = func() {
 		text := func(i int) string { return rows[i].ed.Text() }

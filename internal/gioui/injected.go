@@ -401,7 +401,7 @@ func (a *App) openInjectedEditor(root *network, id string) {
 		rows = append(rows, &dlgRow{label: "", check: clearPerform, text: "Remove the stored perform commands"})
 	}
 	rows = append(rows, &dlgRow{label: "Advanced", check: keep, text: "Reclaim nickname when available"}, &dlgRow{check: flood, text: "Flood protection"}, burst, interval)
-	paras := []string{"Injected connects to this network for you. Changes apply to your account on " + root.Label() + "."}
+	paras := []string{"Injected connects to this network for you. Changes apply to your account on " + root.Label() + "." + guestWarning(root.Profile)}
 	if id != "" {
 		paras = append(paras, injected.DestinationWarning)
 	}

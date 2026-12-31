@@ -84,6 +84,7 @@ func (a *App) addSavedProfiles(profiles []core.Profile) {
 			continue
 		}
 		n := a.netOf(a.mgr.Add(p))
+		a.onDisk[p.ID] = true
 		n.Notice("Server", "Not connected. Press Ctrl+N to connect.")
 	}
 }
@@ -148,6 +149,10 @@ func (a *App) connectSaved(n *network) {
 							secret = pw
 						}
 						p.SSHSecret = ssh
+						if !a.stillSaved(n, p) {
+							a.localNotice(p.Name + " changed while its password was being read. Connect again.")
+							return
+						}
 						a.connectProfile(p, secret)
 					})
 				}()

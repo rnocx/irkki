@@ -43,6 +43,9 @@ type network struct {
 	// The running session keeps its own settings; the saved ones apply the
 	// next time it connects.
 	saved *core.Profile
+	// gone is set when the profile was removed outside this window while the
+	// connection was live.
+	gone bool
 }
 
 // edited is the profile as the user last saved it, which differs from
@@ -58,7 +61,7 @@ func (n *network) edited() core.Profile {
 // connecting.
 func (n *network) adoptSaved() {
 	if n.saved != nil {
-		copyEdited(&n.Profile, *n.saved)
+		n.take(*n.saved)
 		n.saved = nil
 	}
 }
@@ -236,16 +239,24 @@ type App struct {
 	sidebarTabs   bool // the sidebar opens one network at a time
 	hideRows      struct{ mentions, catchup, saved, scripts bool }
 	saves         saveQueue // ordered writes to config.toml
-	cfgWatch      configWatch
-	reloads       int       // times config.toml was re-read after an edit
-	title         string    // the window title last set
-	drag          *bufDrag  // a buffer row being dragged
-	tabNet        *network  // the network the tabbed sidebar has open
-	plainChat     bool      // draw IRC colour and style codes as plain text
-	previewer     previewer // nil means internal/preview
-	previewJobs   int
-	notifier      func(mode, title, body string)                                    // replaced in tests
-	tunnelTester  func(ctx context.Context, cfg tunnel.Config, target string) error // replaced in tests
+	// Saved profiles: those seen in config.toml, writes still queued, and
+	// those whose last write failed.
+	onDisk     map[string]bool
+	saving     map[string]int
+	saveFailed map[string]bool
+	absent     map[string]time.Time // when a profile was first missing
+	// unwritten is what the file still holds after a save that failed.
+	unwritten    map[string]core.Profile
+	cfgWatch     configWatch
+	reloads      int       // times config.toml was re-read after an edit
+	title        string    // the window title last set
+	drag         *bufDrag  // a buffer row being dragged
+	tabNet       *network  // the network the tabbed sidebar has open
+	plainChat    bool      // draw IRC colour and style codes as plain text
+	previewer    previewer // nil means internal/preview
+	previewJobs  int
+	notifier     func(mode, title, body string)                                    // replaced in tests
+	tunnelTester func(ctx context.Context, cfg tunnel.Config, target string) error // replaced in tests
 
 	demo    bool
 	demoOTR bool // demo only: show OTR controls without libotr

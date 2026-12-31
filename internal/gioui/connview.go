@@ -844,6 +844,10 @@ func (a *App) loginItems(r connRow) []layout.Widget {
 			a.cols(a.lf("Account username", "sasl", a.field(&f.sasl, "SASL account (optional)")), a.lf("Account password", "pass", a.field(&f.pass, hint))),
 		)
 	}
+	// Follows the address as it is typed: another one lifts the warning.
+	if shown, _ := f.build(c.base, nil); shown.PublicOnly {
+		items = append([]layout.Widget{a.card(a.sans(13, a.col.ANSI[3], strings.TrimSpace(guestWarning(shown))).Layout)}, items...)
+	}
 	items = append(items, a.check(&f.remember, "Save the password in the "+store))
 	if c.unlock != nil {
 		items = append(items, a.card(

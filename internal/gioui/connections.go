@@ -3,6 +3,7 @@
 package gioui
 
 import (
+	"errors"
 	"fmt"
 	"image/color"
 	"strings"
@@ -22,6 +23,8 @@ type connectDialog struct {
 	filter widget.Editor
 	sel    string        // id of the selected profile
 	draft  *core.Profile // a new profile that has no name and server yet
+	base   core.Profile  // what the form was filled from
+	clean  string        // the form's signature when it last matched the file
 	loaded string        // id the form currently holds
 	form   connForm
 	tab    int
@@ -279,13 +282,11 @@ func (a *App) selectConn(id string) {
 	}
 	c.sel = id
 	c.scrollToSel = true
-	if c.loaded != id {
+	if c.loaded != id || r.n != nil && differs(c.base, r.p) {
 		c.loaded = id
-		c.form.load(r.p)
-		c.sig = c.form.signature()
-		c.dirty, c.saveErr, c.unlock = false, "", nil
+		a.loadForm(r.p)
+		c.saveErr, c.unlock = "", nil
 		c.confirmDelete = false
-		c.errList, c.errs = nil, nil
 		c.body.ScrollTo(0)
 	}
 }
@@ -363,7 +364,7 @@ func (a *App) duplicateConn() {
 	p.RememberPassword, p.RememberSSH, p.ConnectOnStart = false, false, false
 	p.BufferOrder, p.ClosedBuffers, p.HiddenBuffers, p.MutedBuffers, p.QuietBuffers = nil, nil, nil, nil, nil
 	p.ReadMarkers, p.NetworkSettings = nil, nil
-	a.commitProfile(core.Profile{}, p, "", false, nil)
+	a.commitProfile(core.Profile{}, p, "", "", false, nil)
 	a.selectConn(p.ID)
 	c.tab = tabGeneral
 	a.focusTag = &c.form.name
@@ -387,7 +388,109 @@ func (a *App) deleteConn() {
 		c.saveErr = "Disconnect this connection before deleting it."
 		return
 	}
-	id := r.id
+	if !a.mgr.Persist || a.demo {
+		a.dropConn(r.id)
+		return
+	}
+	a.deleteSaved(r.p)
+}
+
+// deleteSaved removes a profile from config.toml along with its saved
+// passwords. Nothing is removed while a password can't be.
+func (a *App) deleteSaved(shown core.Profile) {
+	c := &a.connect
+	id := shown.ID
+	fail := func(err error) { c.saveErr = "Not deleted: " + err.Error() }
+	run := func(store credentials.Store) {
+		a.saves.add(func() {
+			keys, err := removeProfile(id, store)
+			var left error
+			if err == nil {
+				for _, key := range keys {
+					if e := store.Delete(key); e != nil && !errors.Is(e, credentials.ErrNotFound) {
+						left = e
+					}
+				}
+			}
+			a.update(func() {
+				if err != nil {
+					fail(err)
+					return
+				}
+				delete(a.onDisk, id)
+				if n := a.netOf(a.mgr.Network(id)); n != nil {
+					a.dropConn(id)
+				}
+				if left != nil {
+					a.localNotice("The connection was deleted, but a saved password could not be: " + left.Error())
+				}
+			})
+		})
+	}
+	if !shown.RememberPassword && !shown.RememberSSH {
+		run(nil)
+		return
+	}
+	go func() {
+		store, vault, err := a.resolveStore()
+		a.update(func() {
+			switch {
+			case err != nil:
+				fail(err)
+			case vault != nil && !vault.Unlocked():
+				a.unlockVault(vault, func(ok bool) {
+					if ok {
+						run(store)
+					} else {
+						fail(errors.New("saved passwords are locked"))
+					}
+				})
+			default:
+				run(store)
+			}
+		})
+	}()
+}
+
+// removeProfile deletes a profile and the networks saved under it, and returns
+// the keys its passwords are stored by. The file decides what those are.
+func removeProfile(id string, store credentials.Store) (keys []string, err error) {
+	err = core.UpdateConfig(func(cfg *core.Config) error {
+		keys = nil
+		out := []core.Profile{}
+		for _, q := range cfg.Profiles {
+			if q.ID != id && q.ParentID != id {
+				out = append(out, q)
+				continue
+			}
+			if q.RememberPassword {
+				keys = append(keys, core.CredentialKey(q, false))
+			}
+			if q.RememberSSH {
+				keys = append(keys, core.CredentialKey(q, true))
+			}
+		}
+		for _, key := range keys {
+			if store == nil {
+				return errors.New("the saved passwords can't be reached")
+			}
+			if _, e := store.Get(key); e != nil && !errors.Is(e, credentials.ErrNotFound) {
+				return e
+			}
+		}
+		cfg.Profiles = out
+		return nil
+	})
+	return keys, err
+}
+
+// dropConn takes a deleted profile out of the session and the window.
+func (a *App) dropConn(id string) {
+	c := &a.connect
+	n := a.netOf(a.mgr.Network(id))
+	if n == nil {
+		return
+	}
 	rows := a.connVisible()
 	next := ""
 	for i, o := range rows {
@@ -400,28 +503,19 @@ func (a *App) deleteConn() {
 			}
 		}
 	}
-	if a.mgr.Persist {
-		a.saves.add(func() {
-			err := core.UpdateConfig(func(cfg *core.Config) error {
-				out := cfg.Profiles[:0]
-				for _, q := range cfg.Profiles {
-					if q.ID != id {
-						out = append(out, q)
-					}
-				}
-				cfg.Profiles = out
-				return nil
-			})
-			if err != nil {
-				a.update(func() { c.saveErr = "Not deleted: " + err.Error() })
-			}
-		})
+	shown := c.sel == id
+	if c.loaded == id {
+		c.loaded = ""
 	}
-	c.loaded, c.sel = "", ""
-	a.mgr.Remove(r.n.Network)
-	if next != "" {
+	if shown {
+		c.sel = ""
+	}
+	a.mgr.Remove(n.Network)
+	switch {
+	case !shown:
+	case next != "":
 		a.selectConn(next)
-	} else {
+	default:
 		a.selectFirst()
 	}
 }
@@ -482,6 +576,7 @@ func (a *App) connectConn() {
 			return
 		}
 		n := r.n
+		id := n.ID
 		typed := c.form.pass.Text()
 		known := n.edited().Password != "" || n.edited().RememberPassword
 		if errs := connectErrors(n.edited(), typed, known); len(errs) > 0 {
@@ -495,6 +590,13 @@ func (a *App) connectConn() {
 		// connectSaved reads it back.
 		a.saves.add(func() {
 			a.update(func() {
+				// Not with settings that were refused.
+				if a.saveFailed[id] || a.mgr.Network(id) != n.Network {
+					if c.saveErr == "" {
+						c.saveErr = "Not connected: this connection was not saved."
+					}
+					return
+				}
 				a.connectSaved(n)
 				a.closeConnectNoFlush()
 			})

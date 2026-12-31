@@ -691,7 +691,7 @@ func TestWeeChatAddresses(t *testing.T) {
 		}
 	}
 	// A path can't pass itself off as the host in a password prompt.
-	if got := shortAddress("wss://evil.example.org/x/irc.owner.example.com:9001/api", 38); got != "wss://evil.example.org" {
+	if got := core.ShortAddress("wss://evil.example.org/x/irc.owner.example.com:9001/api", 38); got != "wss://evil.example.org" {
 		t.Error(got)
 	}
 }

@@ -220,15 +220,20 @@ func (a *App) promptTOTP(n *network) {
 		return
 	}
 	p := &promptState{title: "WeeChat authentication", action: "Connect",
-		text:   n.Label() + " asks for a one-time code from your authenticator app.",
+		text:   n.Label() + " asks for a one-time code from your authenticator app." + guestWarning(n.Profile),
 		fields: []*promptField{newField("Fresh TOTP code", "6-digit code", false)}}
 	p.cancelled = func() { n.NeedTOTP = false; n.Status = "Offline · authentication cancelled" }
+	// What the code was asked for, which can change while it is being typed.
+	profile, secret := n.Profile, n.Secret
 	p.submit = func(values []string) string {
 		code := strings.TrimSpace(values[0])
 		if len(code) != 6 || strings.Trim(code, "0123456789") != "" {
 			return "Enter a six-digit code"
 		}
-		a.mgr.Connect(n.Profile, n.Secret, code)
+		if a.mgr.Network(profile.ID) != n.Network || core.CredentialKey(n.Profile, false) != core.CredentialKey(profile, false) {
+			return "This connection changed. Connect again."
+		}
+		a.mgr.Connect(profile, secret, code)
 		return ""
 	}
 	n.NeedTOTP = false
