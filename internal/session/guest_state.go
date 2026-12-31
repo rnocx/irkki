@@ -71,6 +71,12 @@ func cleanLines(lines []relayapi.Line) []relayapi.Line {
 
 // apply installs a new window from the host. Caller holds the lock.
 func (g *guest) apply(state relayapi.Delivery) {
+	// Deferred so that it runs on every way out.
+	defer func() {
+		if g.owner.m.OnRelayState != nil {
+			g.owner.m.OnRelayState(g.owner)
+		}
+	}()
 	n := g.owner
 	// Cursors and buffer IDs mean something only within one run of the host's
 	// listener.

@@ -219,6 +219,7 @@ func (a *App) openBufferContext(n *network, name string) {
 		closeLabel = "Leave channel"
 	}
 	items = append(items, menuItem{label: closeLabel, rule: true, run: func() {
+		a.noteLeaving(n, name)
 		n.CloseBuffer(name)
 		if a.sel.net == n && n.State.Roster.Same(a.sel.name, name) {
 			a.selectBuffer(n, "Server")

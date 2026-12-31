@@ -200,7 +200,7 @@ func (a *App) openBufferManager(n *network) {
 						a.selectBuffer(n, name)
 					}
 				}},
-				{label: "Close buffer", run: func() { n.CloseBuffer(name) }},
+				{label: "Close buffer", run: func() { a.noteLeaving(n, name); n.CloseBuffer(name) }},
 			})
 		}}
 	}

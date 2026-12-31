@@ -321,6 +321,9 @@ func (a *App) submitInput() {
 		a.input.SetText("")
 		return
 	}
+	if a.holdRebound() {
+		return
+	}
 	if a.holdOnSubmit(text) {
 		return
 	}

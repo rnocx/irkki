@@ -80,6 +80,7 @@ type bufView struct {
 	openGroups  map[string]bool     // runs the user opened, by first entry key
 	openAll     bool
 	held        bool // an unsent draft waiting for review
+	rebound     bool // the next Enter only says where the line would go
 	visible     []int
 	fits        bool
 	nearEnd     bool // the last frame showed the bottom, give or take a line
@@ -257,6 +258,13 @@ type App struct {
 	queued []*promptState
 	// storeOnce keeps the password store from being opened twice over.
 	storeOnce sync.Mutex
+	// kept holds drafts of relay chats the host has taken away, and left
+	// the chats the user closed lately.
+	kept  []keptDraft
+	left  map[chatKey]time.Time
+	twins map[string]bool
+	// visits counts the views chosen.
+	visits int
 	// joinFrom is where the user was when joining a relay's channel.
 	joinFrom     selection
 	cfgWatch     configWatch
@@ -370,6 +378,7 @@ func bufferCounts(b *core.Buffer) (unread, mentions int) { return b.Unread, b.Hi
 func (a *App) selectBuffer(n *network, name string) {
 	a.syncHelp()
 	a.saveDraft()
+	a.visits++
 	if n == nil && name == helpView && a.sel.net != nil {
 		a.helpPane.back = a.sel
 	}
@@ -576,6 +585,7 @@ func (a *App) closeBuffer() {
 		a.disconnect(n)
 		return
 	}
+	a.noteLeaving(n, name)
 	n.CloseBuffer(name)
 	switch {
 	case name != "Server":

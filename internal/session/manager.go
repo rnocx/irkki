@@ -81,6 +81,8 @@ type Manager struct {
 	// OnAlert runs, with the lock held, for each new unread mention or private
 	// message in a buffer that is not muted.
 	OnAlert func(n *Network, buffer string, e core.Entry)
+	// OnRelayState runs after a guest connection has taken in the host's state.
+	OnRelayState func(owner *Network)
 	// OnRelayClosing runs before a remote buffer disappears, under the manager lock.
 	OnRelayClosing func(n *Network, buffer string)
 	OnRelayRename  func(n *Network, oldName, newName string)

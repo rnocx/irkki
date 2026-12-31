@@ -240,7 +240,11 @@ Commands that act on this computer are refused in a relay buffer: `/server`, `/r
 
 `/whois`, `/notice`, `/ctcp`, `/mode` and `/invite` work in channels, and in private chats and server buffers where the host allows it, as long as you name the target there. `/op`, `/deop`, `/voice`, `/devoice`, `/kick`, `/ban` and `/unban` need a channel. The nickname menu offers what the host allows. Typing notices from the host's chats are shown. The desktop app sends none through a relay, and neither does the terminal.
 
-These are not in the desktop app yet: the host's `Irkki` window, the host's saved servers and networks, OTR and `/remote run`. Drafts are kept in memory only, in both apps.
+In a private chat on a host with OTR, the header offers **Start OTR**, **Status** and **Verify…**, and `/otr status`, `start` and `verify` work. The host runs the session, so the header only tells you about the last message. Run `trust`, `stop` and `off` on the host.
+
+If the host restarts or loses a network while you're writing, the text comes back to its chat and waits for a second Enter. Drafts are kept in memory only, in both apps, so quitting loses them.
+
+These are not in the desktop app yet: the host's `Irkki` window, the host's saved servers and networks, and `/remote run`.
 
 ## Manage remote connections
 

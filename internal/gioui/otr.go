@@ -213,6 +213,12 @@ func (a *App) otrTrustDialog(n *network, peer string) {
 func (a *App) layoutOTRHeader(gtx layout.Context) layout.Dimensions {
 	n, _ := a.currentBuffer()
 	peer := a.sel.name
+	if n != nil && n.Guest() {
+		if !n.GuestOTR(peer) {
+			return layout.Dimensions{}
+		}
+		return a.layoutRelayOTRHeader(gtx, n, peer)
+	}
 	if !a.otrControls(n, peer) {
 		return layout.Dimensions{}
 	}

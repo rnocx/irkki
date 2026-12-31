@@ -567,3 +567,12 @@ func (n *Network) readIfViewed(buffer string) {
 		n.MarkRead(buffer)
 	}
 }
+
+// GuestOTR reports whether the host takes OTR commands for this chat from a
+// guest. It does so only for private conversations with people.
+func (n *Network) GuestOTR(buffer string) bool {
+	c, ok := n.Client.(*guestClient)
+	chat := n.chatFor(buffer)
+	return ok && n.Ready && chat != nil && chat.writable && chat.last.Private &&
+		!remote.IsService(chat.host) && c.client.Supports("otr")
+}

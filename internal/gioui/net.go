@@ -61,10 +61,16 @@ func (a *App) newManager() {
 			a.prevSel.name = newName
 		}
 	}
+	m.OnRelayState = a.returnDrafts
 	m.OnRelayClosing = func(sn *session.Network, name string) {
 		n := a.netOf(sn)
+		a.keepDraft(n, name)
 		if a.sel.net == n && n.State.Roster.Same(a.sel.name, name) {
 			a.selectBuffer(n, "Server")
+			// Enter was about to go to the chat, not to what was typed here.
+			if n.Guest() && a.input.Text() != "" {
+				n.view("Server").rebound = true
+			}
 		}
 		if a.prevSel.net == n && n.State.Roster.Same(a.prevSel.name, name) {
 			a.prevSel = selection{}
@@ -72,10 +78,14 @@ func (a *App) newManager() {
 	}
 	m.OnNetworkRemoved = func(sn *session.Network) {
 		n := a.netOf(sn)
-		a.keepGuestDrafts(n)
+		a.keepDraft(n, "Server")
 		if a.sel.net == n {
 			if sn.Parent != nil {
 				a.selectBuffer(a.netOf(sn.Parent), "Server")
+				// Enter was about to go elsewhere, not to what was typed here.
+				if n.Guest() && a.input.Text() != "" {
+					a.netOf(sn.Parent).view("Server").rebound = true
+				}
 			} else {
 				a.selectBuffer(nil, "")
 			}

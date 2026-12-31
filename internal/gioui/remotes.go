@@ -96,6 +96,7 @@ func (a *App) openRemote(name string, show bool) {
 					return
 				}
 				p := remote.Profile(name, login)
+				a.leaveOldHost(name, p.Address)
 				if show {
 					a.connectProfile(p, login.Password)
 					return
@@ -167,8 +168,15 @@ func (a *App) storeRemote(name string, login remote.Login, done func(error)) {
 			return
 		}
 		a.saves.add(func() {
+			old, _ := remote.Load(store, name)
 			err := remote.Save(store, name, login)
-			a.update(func() { done(err) })
+			a.update(func() {
+				// Drafts for another address belong to another host.
+				if err == nil && old.URL != login.URL {
+					a.forgetDrafts(name)
+				}
+				done(err)
+			})
 		})
 	}, done)
 }
@@ -200,6 +208,7 @@ func (a *App) removeRemote(name string, done func(error)) {
 						a.selectBuffer(nil, "")
 					}
 					a.mgr.Remove(n.Network)
+					a.forgetDrafts(name)
 					delete(a.wrap, n.Network)
 				}
 				done(err)
@@ -469,25 +478,6 @@ func (a *App) guestSend(n *network, target, text string, action bool, want relay
 		err := send()
 		a.update(func() { report(err) })
 	}()
-}
-
-// keepGuestDrafts puts what was being typed in a host network that goes away
-// into the input history of the relay, where Up finds it.
-func (a *App) keepGuestDrafts(n *network) {
-	if !n.Guest() || n.Parent == nil {
-		return
-	}
-	if a.sel.net == n {
-		n.view(a.sel.name).draft = a.input.Text()
-		a.input.SetText("")
-	}
-	kept := a.netOf(n.Parent).view("Server")
-	for _, v := range n.views {
-		if strings.TrimSpace(v.draft) != "" {
-			// Recalled here, a command must not run on this computer.
-			kept.history = append(kept.history, share.LiteralDraft(v.draft))
-		}
-	}
 }
 
 const newRelay = "Add new…"

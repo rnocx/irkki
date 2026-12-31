@@ -126,6 +126,11 @@ func (a *App) submit(text string) {
 		a.sendChat(text, false)
 		return
 	}
+	// Over an Irkki relay /otr is the host's.
+	if n, _ := a.currentBuffer(); n != nil && n.Guest() && inv.Name == "/otr" {
+		a.relayOTR(inv.Rest)
+		return
+	}
 	// On a WeeChat relay /otr is WeeChat's, even if a script registered it.
 	if a.weechatOTR(text, inv.Name) {
 		return
@@ -392,6 +397,7 @@ func (a *App) runCommand(inv command.Invocation) {
 			reason = strings.TrimSpace(strings.TrimPrefix(rest, fields[0]))
 		}
 		if n != nil && n.Guest() {
+			a.noteLeaving(n, channel)
 			a.guestDo(n, func() (func() error, error) { return n.GuestPart(channel, reason) })
 		} else {
 			a.do(n, func(c session.Client) error { return c.Part(channel, reason) })

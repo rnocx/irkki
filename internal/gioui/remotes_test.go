@@ -14,6 +14,7 @@ import (
 
 	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/credentials"
+	"github.com/rnocx/irkki/internal/otr"
 	"github.com/rnocx/irkki/internal/relayapi"
 	"github.com/rnocx/irkki/internal/remote"
 	"github.com/rnocx/irkki/internal/webbridge"
@@ -59,7 +60,7 @@ func relayApp(t *testing.T) (*App, relayTestHost, *relayapi.Server) {
 	h.Publish([]webbridge.Network{{ID: 1, Name: "alpha", Buffers: []webbridge.Buffer{
 		{ID: 2, Target: 4, Name: "#go", OwnNick: "me", Members: []webbridge.Member{{Nick: "ann"}}},
 	}}})
-	s, err := relayapi.Start(relayapi.Config{Address: "127.0.0.1:0", Queries: true, Access: relayapi.Access{Commands: true, Moderate: true},
+	s, err := relayapi.Start(relayapi.Config{Address: "127.0.0.1:0", Queries: true, Access: relayapi.Access{Commands: true, Moderate: true, OTR: true},
 		Verify: func(p string) bool { return p == relayTestPassword }}, h)
 	if err != nil {
 		t.Fatal(err)
@@ -371,7 +372,8 @@ func TestRelayRefusedPasteStaysText(t *testing.T) {
 	}
 }
 
-// What was being typed when the host restarted is in the relay's history.
+// A half-written message comes back to its chat after the host restarts, held
+// until a second Enter, and never lands in history.
 func TestRelayDraftSurvivesHostRestart(t *testing.T) {
 	a, h, s := relayApp(t)
 	alpha := openChannel(t, a, s.URL)
@@ -387,30 +389,52 @@ func TestRelayDraftSurvivesHostRestart(t *testing.T) {
 	t.Cleanup(next.Stop)
 	a.mgr.Lock()
 	a.submit("/remote connect home")
-	a.input.SetText("half a thought")
 	a.mgr.Unlock()
-	until(t, a, "the new run", func() bool {
-		owner := a.remoteNetwork("home")
-		return owner != nil && a.mgr.Network(alpha.ID) == nil
+	var fresh *network
+	until(t, a, "the draft back", func() bool {
+		for _, n := range a.networks() {
+			if n.Parent != nil && n.Network != alpha.Network && n.HasChat("#go") && n.view("#go").draft == "half a thought" {
+				fresh = n
+			}
+		}
+		return fresh != nil
 	})
 	a.mgr.Lock()
 	defer a.mgr.Unlock()
-	if kept := a.remoteNetwork("home").view("Server").history; !slices.Contains(kept, "half a thought") {
-		t.Fatal("draft lost", kept, a.input.Text())
+	if !fresh.view("#go").held || slices.Contains(a.remoteNetwork("home").view("Server").history, "half a thought") {
+		t.Fatal("not held, or in history")
 	}
 }
 
-// A draft from a network that goes away is text in the history, never a command.
-func TestRelayKeptDraftIsNotACommand(t *testing.T) {
-	a, _, s := relayApp(t)
+// A command whose chat went away comes back without running on the first
+// Enter, and one that two chats could take is dropped.
+func TestRelayCommandDraft(t *testing.T) {
+	a, h, s := relayApp(t)
 	alpha := openChannel(t, a, s.URL)
+	share := func(names ...string) {
+		var buffers []webbridge.Buffer
+		ids := map[string]uint64{"#go": 2, "#other": 3}
+		for _, name := range names {
+			buffers = append(buffers, webbridge.Buffer{ID: ids[name], Target: ids[name] + 2, Name: name, OwnNick: "me"})
+		}
+		h.Publish([]webbridge.Network{{ID: 1, Name: "alpha", Buffers: buffers}})
+	}
+	a.mgr.Lock()
+	a.input.SetText("/topic new")
+	a.mgr.Unlock()
+	share("#other")
+	until(t, a, "the loss", func() bool { return !alpha.HasChat("#go") })
+	a.mgr.Lock()
+	if a.input.Text() != "" || a.sel.name != "Server" {
+		t.Error("left behind", a.sel.name, a.input.Text())
+	}
+	a.mgr.Unlock()
+	share("#other", "#go")
+	until(t, a, "the return", func() bool { return a.sel.name == "#go" && a.input.Text() == "/topic new" })
 	a.mgr.Lock()
 	defer a.mgr.Unlock()
-	a.input.SetText("/connect home")
-	a.keepGuestDrafts(alpha)
-	kept := a.netOf(alpha.Parent).view("Server").history
-	if len(kept) == 0 || kept[len(kept)-1] != "//connect home" {
-		t.Fatalf("%q", kept)
+	if !a.holdRebound() || a.holdRebound() {
+		t.Error("the first Enter wasn't held")
 	}
 }
 
@@ -530,4 +554,109 @@ func TestRelayWhoisAndNickMenu(t *testing.T) {
 		t.Fatal("sent", got)
 	case <-time.After(200 * time.Millisecond):
 	}
+}
+
+// /otr in a relay buffer goes to the host, and a dialog opened for one chat
+// does nothing for another under its name.
+func TestRelayOTRRefusals(t *testing.T) {
+	a, h, s := relayApp(t)
+	alpha := openChannel(t, a, s.URL)
+	a.mgr.Lock()
+	a.submit("/otr start")
+	if a.verifyRelayPeer(alpha, "#go", 99, strings.Repeat("a", 40)) {
+		t.Error("verified a chat it wasn't opened for")
+	}
+	a.mgr.Unlock()
+	select {
+	case got := <-h.acts:
+		t.Fatal("sent from a channel", got)
+	case <-time.After(200 * time.Millisecond):
+	}
+}
+
+// In a private chat /otr start reaches the host, and a script can't take it.
+// Needs -tags libotr, as the host offers OTR only then.
+func TestRelayOTRStart(t *testing.T) {
+	if !otr.Available() {
+		t.Skip("built without libotr")
+	}
+	a, h, s := relayApp(t)
+	alpha := openChannel(t, a, s.URL)
+	h.Publish([]webbridge.Network{{ID: 1, Name: "alpha", Buffers: []webbridge.Buffer{
+		{ID: 2, Target: 4, Name: "#go", OwnNick: "me"},
+		{ID: 6, Target: 7, Name: "ann", Private: true, OwnNick: "me"},
+	}}})
+	until(t, a, "the chat", func() bool { return alpha.GuestOTR("ann") })
+	a.mgr.Lock()
+	a.selectBuffer(alpha, "ann")
+	a.submit("/otr start")
+	a.submit("/otr off")
+	a.mgr.Unlock()
+	select {
+	case got := <-h.acts:
+		if got.Kind != "otr" || got.Name != "start" || got.Target != 7 {
+			t.Fatalf("%+v", got)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("not sent")
+	}
+	select {
+	case got := <-h.acts:
+		t.Fatal("also sent", got)
+	case <-time.After(200 * time.Millisecond):
+	}
+}
+
+// A network the host drops must not leave an old command under the Enter that
+// was meant for a chat.
+func TestRelayDroppedNetworkHoldsOldCommand(t *testing.T) {
+	a, h, s := relayApp(t)
+	alpha := openChannel(t, a, s.URL)
+	a.mgr.Lock()
+	root := a.netOf(alpha.Parent)
+	a.selectBuffer(root, "Server")
+	a.input.SetText("/disconnect")
+	a.selectBuffer(alpha, "#go")
+	a.input.SetText("hello")
+	a.mgr.Unlock()
+	h.Publish([]webbridge.Network{{ID: 9, Name: "beta", Buffers: []webbridge.Buffer{{ID: 20, Target: 21, Name: "#x", OwnNick: "me"}}}})
+	until(t, a, "the drop", func() bool { return a.sel.net == root })
+	a.mgr.Lock()
+	defer a.mgr.Unlock()
+	if a.input.Text() != "/disconnect" || !a.holdRebound() {
+		t.Fatal("Enter would run it", a.input.Text())
+	}
+	if slices.ContainsFunc(root.view("Server").history, func(line string) bool { return strings.Contains(line, "hello") }) {
+		t.Fatal("draft in history")
+	}
+}
+
+// A draft follows its own network, not another the host calls by the same name,
+// and never a relay's new address.
+func TestRelayDraftStaysWithItsNetwork(t *testing.T) {
+	a, h, s := relayApp(t)
+	alpha := openChannel(t, a, s.URL)
+	network := func(id uint64) webbridge.Network {
+		return webbridge.Network{ID: id, Name: "alpha", Buffers: []webbridge.Buffer{{ID: id * 10, Target: id*10 + 1, Name: "#go", OwnNick: "me"}}}
+	}
+	h.Publish([]webbridge.Network{network(1)})
+	a.mgr.Lock()
+	a.input.SetText("for the first alpha")
+	a.mgr.Unlock()
+	h.Publish([]webbridge.Network{network(7)})
+	until(t, a, "the replacement", func() bool { return a.mgr.Network(alpha.ID) == nil })
+	a.mgr.Lock()
+	for _, child := range a.mgr.Children(alpha.Parent) {
+		if a.netOf(child).view("#go").draft != "" {
+			t.Error("crossed to another network")
+		}
+	}
+	if len(a.kept) != 1 {
+		t.Error("not kept", a.kept)
+	}
+	a.leaveOldHost("home", "http://127.0.0.1:1")
+	if len(a.kept) != 0 {
+		t.Error("kept for a new address")
+	}
+	a.mgr.Unlock()
 }
