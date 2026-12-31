@@ -57,6 +57,16 @@ All guests use the same password and permissions. Run `/relay networks` on the h
 
 Matches are exact and case-sensitive. Repeat a filter to allow several values. A buffer must match every supplied filter type. Omitted filters impose no restriction. Saving a new listener replaces all previous flags. Check `/relay list` before starting it.
 
+## Servers on the host
+
+A guest that may run commands can list, add, edit and remove the host's saved servers. Type `/server` in the host's `Irkki` window, or in your own with the input switched to the host, or use `/remote run NAME server list` from any buffer. The syntax is the [same as for your own](usage.md#classic-terminal-controls).
+
+A server a guest adds or moves has limits. It uses TLS, it's named by a public host name, and Irkki refuses to open the connection if that name resolves to a loopback, private, link-local, carrier-grade NAT or other local address. `-notls` isn't accepted, and a server reached through SSH can only be moved on the host.
+
+When a guest moves a server to another address, its account and saved password are removed unless the guest gives them again. You're never asked for your own password on behalf of an address a guest chose without being told so.
+
+Guests see each server's name and state, never its address or account. A password typed by a guest crosses the relay and is saved in the host's password store. It isn't sent over plain HTTP unless the host is this computer. Removing a server deletes its saved passwords. The relay password counts as the owner's, so anyone who has it can remove any of these servers.
+
 ## Server buffers
 
 The guest gets each network's server buffer by default, with the lines it already holds and new ones as they arrive. That covers the MOTD, server notices, numeric replies such as WHOIS, the server's closing error, and service notices that land there. CTCPs and notices from people are included when the listener shares private chats, so `-chat-only` and `-read-only` leave them out. It doesn't alert, and the guest can't write lines into it.

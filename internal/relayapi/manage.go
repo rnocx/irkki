@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -154,4 +155,63 @@ func (s *Server) networks(ctx context.Context, w http.ResponseWriter, r *http.Re
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(reply)
+}
+
+// servers adds, edits or removes one of the host's saved servers.
+func (s *Server) servers(ctx context.Context, w http.ResponseWriter, r *http.Request, verb string) {
+	control, ok := s.source.(webbridge.HostControl)
+	store, saves := s.source.(webbridge.HostServers)
+	// A listener limited to some networks has no say over a new one.
+	if !s.manages() || !ok || !saves || verb == "add" && len(s.access.Networks) > 0 {
+		w.WriteHeader(403)
+		return
+	}
+	var change HostServer
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10))
+	d.DisallowUnknownFields()
+	if d.Decode(&change) != nil || d.Decode(new(any)) != io.EOF || (verb == "add") != (change.ID == "") {
+		w.WriteHeader(400)
+		return
+	}
+	// Renaming would tell a filtered guest which names are taken elsewhere.
+	if verb == "edit" && change.Name != nil && len(s.access.Networks) > 0 {
+		w.WriteHeader(403)
+		return
+	}
+	// A password crosses the network only encrypted. Behind a trusted proxy,
+	// the proxy does that.
+	if change.Password != nil && r.TLS == nil && !s.trustProxy && !loopback(r.RemoteAddr) {
+		w.WriteHeader(400)
+		return
+	}
+	ctx, stop := context.WithTimeout(ctx, 11*time.Second)
+	defer stop()
+	id := ""
+	if verb != "add" {
+		_, profiles, err := s.hostNetworks(ctx, control)
+		if err != nil {
+			w.WriteHeader(503) // nothing was changed
+			return
+		}
+		var found bool
+		if id, found = profiles[change.ID]; !found {
+			w.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(w).Encode(HostChanged{Code: "unknown-network"})
+			return
+		}
+	}
+	code, err := store.HostServer(ctx, webbridge.ServerChange{Verb: verb, ProfileID: id, Name: change.Name, Address: change.Address,
+		Nick: change.Nick, Account: change.Account, Password: change.Password, Join: change.Join})
+	if err != nil {
+		refuse(w, codeUnknown)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(HostChanged{Code: code})
+}
+
+func loopback(address string) bool {
+	host, _, err := net.SplitHostPort(address)
+	ip := net.ParseIP(host)
+	return err == nil && ip != nil && ip.IsLoopback()
 }

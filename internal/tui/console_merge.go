@@ -210,6 +210,21 @@ func (a *app) targetLabel() string {
 	return "me ❯ "
 }
 
+// hostLines adds lines to a host's window. They stay on this computer, below
+// the host's own.
+func (a *app) hostLines(n *network, name string, lines ...string) {
+	if !n.isHostWindow(name) {
+		return
+	}
+	b := n.state.Buffer(name)
+	// Never above the host's lines, even when its clock runs ahead.
+	for _, line := range lines {
+		appendReply(b, line)
+	}
+	a.chatCache = nil
+	a.render()
+}
+
 // hostLine runs one line meant for a host. add writes to that host's window,
 // which the merged window shows too. strict refuses everything the host can't
 // be asked, where the separate window lets this computer's own commands through.
@@ -219,9 +234,9 @@ func (a *app) hostLine(n *network, name, text string, strict bool) bool {
 		a.input.SetText(text)
 		return true
 	}
-	usage := "Here: /relay " + strings.Join(relayapi.HostReports, "|") + ", /networks, /connect, /disconnect and /reconnect NETWORK, /join NETWORK #channel"
+	usage := "Here: /relay " + strings.Join(relayapi.HostReports, "|") + ", /networks, /connect, /disconnect and /reconnect NETWORK, /join NETWORK #channel, /server"
 	if strict {
-		usage = "Typing to " + n.profile.Name + " · /relay " + strings.Join(relayapi.HostReports, "|") + ", /networks, /connect, /disconnect, /reconnect, /join · Ctrl+T switches"
+		usage = "Typing to " + n.profile.Name + " · /relay " + strings.Join(relayapi.HostReports, "|") + ", /networks, /connect, /disconnect, /reconnect, /join, /server · Ctrl+T switches"
 	}
 	refuse := func() bool {
 		if strict {
@@ -249,7 +264,11 @@ func (a *app) hostLine(n *network, name, text string, strict bool) bool {
 			report = strings.ToLower(words[1])
 		}
 		verb, ok = report, len(words) <= 2 && slices.Contains(relayapi.HostReports, report)
-	case "/networks", "/connect", "/disconnect", "/reconnect", "/server", "/join":
+	case "/server":
+		// Always the host's servers here, never this computer's.
+		a.serverOnHost(n, words[1:], func(lines ...string) { a.hostLines(n, name, lines...) })
+		return true
+	case "/networks", "/connect", "/disconnect", "/reconnect", "/join":
 		// These mean the host's networks here, never this computer's.
 		verb, target, ok = hostRequest(append([]string{command[1:]}, words[1:]...))
 	case "/remote":
@@ -268,19 +287,7 @@ func (a *app) hostLine(n *network, name, text string, strict bool) bool {
 	if !ok {
 		return refuse()
 	}
-	// These lines stay on this computer, below the host's own.
-	add := func(lines ...string) {
-		if !n.isHostWindow(name) {
-			return
-		}
-		b := n.state.Buffer(name)
-		// Never above the host's lines, even when its clock runs ahead.
-		for _, line := range lines {
-			appendReply(b, line)
-		}
-		a.chatCache = nil
-		a.render()
-	}
+	add := func(lines ...string) { a.hostLines(n, name, lines...) }
 	add("> " + clean(strings.Join(words, " ")))
 	a.askHost(n, verb, target, func(title string, rows []string, err string) {
 		if err != "" {

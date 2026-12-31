@@ -1,8 +1,22 @@
 package tui
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/rnocx/irkki/internal/core"
+)
 
 // Access commands stay local even when a feature is excluded at build time.
+// localCommand is localAccess for the open buffer. In a WeeChat buffer /server
+// is WeeChat's own.
+func (a *app) localCommand(text string) (string, []string, bool) {
+	cmd, args, ok := localAccess(text)
+	if ok && cmd == "/server" && a.selected.n != nil && core.IsWeeChatBackend(a.selected.n.profile.Backend) {
+		return "", nil, false
+	}
+	return cmd, args, ok
+}
+
 func localAccess(text string) (string, []string, bool) {
 	if !strings.HasPrefix(text, "/") {
 		return "", nil, false
@@ -14,7 +28,7 @@ func localAccess(text string) (string, []string, bool) {
 	}
 	cmd := strings.ToLower(f[0])
 	switch cmd {
-	case "/web", "/relay", "/remote":
+	case "/web", "/relay", "/remote", "/server":
 		if strings.ContainsAny(text, "\r\n\x00") {
 			return cmd, []string{"help"}, true
 		}

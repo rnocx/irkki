@@ -378,6 +378,7 @@ func testRelayTerminals(t *testing.T, shared, reports bool) {
 			}
 			return false
 		})
+		testGuestServers(t, host, guest, hv)
 		var browser webbridge.HostReporter
 		host.ui.QueueUpdate(func() { browser = host.startWebView().(webbridge.HostReporter) })
 		if _, err := browser.HostList(t.Context()); err == nil {

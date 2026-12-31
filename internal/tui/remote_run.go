@@ -45,8 +45,9 @@ func (a *app) remoteRun(args []string) {
 		a.report(usage)
 		return
 	}
+	servers := strings.EqualFold(args[1], "server")
 	verb, target, ok := hostRequest(args[1:])
-	if !ok {
+	if !ok && !servers {
 		a.report(usage)
 		return
 	}
@@ -59,6 +60,10 @@ func (a *app) remoteRun(args []string) {
 	}
 	if n == nil {
 		a.report(name + " is not connected · /remote connect " + name)
+		return
+	}
+	if servers {
+		a.serverOnHost(n, args[2:], func(lines ...string) { a.showBlock(false, lines[0], lines[1:], strings.Join(lines, " · ")) })
 		return
 	}
 	a.askHost(n, verb, target, func(title string, rows []string, err string) {

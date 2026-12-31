@@ -93,6 +93,13 @@ func commandEcho(cmd string, args []string) string {
 	if len(args) == 0 {
 		return "> " + cmd
 	}
+	// Only the verb: what follows names servers and accounts.
+	if cmd == "/server" {
+		if verb := strings.ToLower(args[0]); verb == "list" || slices.Contains(relayapi.ServerVerbs, verb) {
+			return "> /server " + verb
+		}
+		return "> /server …"
+	}
 	verbs := map[string][]string{
 		"/relay":  {"add", "networks", "password", "start", "restart", "stop", "list", "status", "clients", "logins", "autostart", "disconnect", "remove", "help"},
 		"/web":    {"start", "stop", "status", "sessions", "history", "revoke", "password", "help"},

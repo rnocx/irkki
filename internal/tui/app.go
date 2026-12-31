@@ -194,6 +194,7 @@ type app struct {
 	targetHeld                     bool // hold one Enter after the target went away
 	homeUses                       int  // lines entered and targets picked in the Irkki window
 	heldByMove                     bool // the held Enter is only for an unasked move there
+	serverSaving                   bool // one change to the saved servers at a time
 	settingsChanged                func(string) // tells an open settings page what a command reported
 	scriptsCursor                  string
 	scriptCode                     *scripthost.Code // the code on screen in the Scripts buffer, when one is being read
@@ -985,7 +986,13 @@ func (a *app) send(text string) {
 	if a.mergedInput(text) || a.hostInput(text) {
 		return
 	}
-	if cmd, args, ok := localAccess(text); ok {
+	if cmd, args, ok := a.localCommand(text); ok {
+		if cmd == "/server" {
+			// Server names and addresses aren't for this computer's guests.
+			a.consoleWrite(false, []string{commandEcho(cmd, args)})
+			a.serverCommand(args)
+			return
+		}
 		a.consoleAdd(commandEcho(cmd, args))
 		switch cmd {
 		case "/web":
@@ -1005,7 +1012,7 @@ func (a *app) send(text string) {
 
 // dispatch runs a line as typed: command, literal or chat message.
 func (a *app) dispatch(text string) {
-	if cmd, _, ok := localAccess(text); ok {
+	if cmd, _, ok := a.localCommand(text); ok {
 		a.message("Enter " + cmd + " commands directly in the terminal")
 		return
 	}

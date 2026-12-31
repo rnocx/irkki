@@ -198,3 +198,39 @@ func TestHostNetworksKeepToTheFilter(t *testing.T) {
 		}
 	}
 }
+
+// A listener that may not change networks, or is limited to some, takes no
+// server changes, and a password is refused over an unencrypted connection.
+type serverSource struct{ fakeControl }
+
+func (f *serverSource) HostServer(context.Context, webbridge.ServerChange) (string, error) {
+	f.changed = append(f.changed, "server")
+	return "", nil
+}
+
+func TestServerChangesAreGated(t *testing.T) {
+	for _, tc := range []struct {
+		access     Access
+		verb, body string
+		remote     string
+		want       int
+	}{
+		{Access{}, "add", `{}`, "127.0.0.1:1", 403},
+		{Access{Commands: true, ReadOnly: true}, "add", `{}`, "127.0.0.1:1", 403},
+		{Access{Commands: true, Channels: []string{"#a"}}, "edit", `{}`, "127.0.0.1:1", 403},
+		{Access{Commands: true, Networks: []string{"a"}}, "add", `{}`, "127.0.0.1:1", 403},
+		{Access{Commands: true}, "add", `{"name":"n","password":"p"}`, "203.0.113.5:1", 400},
+		{Access{Commands: true}, "add", `{"id":"x"}`, "127.0.0.1:1", 400},
+		{Access{Commands: true}, "remove", `{}`, "127.0.0.1:1", 400},
+		{Access{Commands: true}, "add", `{"tls":false}`, "127.0.0.1:1", 400},
+	} {
+		s := &Server{access: tc.access, source: &serverSource{}}
+		r := httptest.NewRequest("POST", prefix+"host/server-"+tc.verb, strings.NewReader(tc.body))
+		r.RemoteAddr = tc.remote
+		w := httptest.NewRecorder()
+		s.servers(t.Context(), w, r, tc.verb)
+		if w.Code != tc.want {
+			t.Error(tc.access, tc.verb, tc.body, w.Code)
+		}
+	}
+}

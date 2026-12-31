@@ -43,6 +43,13 @@ func Transport(p Profile) (func(context.Context, string, string) (net.Conn, erro
 	if err := ValidateBind(p.BindAddress); err != nil {
 		return nil, nil, err
 	}
+	if p.PublicOnly {
+		// The name would be looked up at the far end of a tunnel.
+		if p.SSHHost != "" {
+			return nil, nil, errors.New("a server added by a relay guest can't be reached through SSH")
+		}
+		return publicDialer(p.BindAddress), tlsConfig, nil
+	}
 	if p.SSHHost == "" {
 		dial, err := BindDialer(p.BindAddress)
 		return dial, tlsConfig, err

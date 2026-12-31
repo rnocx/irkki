@@ -161,3 +161,30 @@ func onHost[T any](v *webView, ctx context.Context, act func(done func(T))) (T, 
 		return none, webbridge.ErrTarget
 	}
 }
+
+// HostServer adds, edits or removes a saved server for a guest and notes it in
+// the Irkki window.
+func (v *webView) HostServer(ctx context.Context, change webbridge.ServerChange) (string, error) {
+	return onHost(v, ctx, func(done func(string)) {
+		a := v.app
+		name := a.networkName(change.ProfileID)
+		if change.Verb == "add" && change.Name != nil {
+			name = clean(*change.Name)
+		}
+		// The guest can be removed, or the relay stopped, while the password
+		// store is being read.
+		valid := func() bool { return ctx.Err() == nil && v == a.nativeView && a.native.server.Running() }
+		a.changeServer(change, false, valid, func(code string) {
+			if code == "" || code == serverSecretLeft {
+				note := "A relay guest asked to " + change.Verb + " the server " + name
+				if change.Verb == "edit" && change.Address != nil {
+					note += ", which moves it to another address"
+				}
+				a.consoleAdd(note)
+				a.render()
+				a.message(note)
+			}
+			done(code)
+		})
+	})
+}

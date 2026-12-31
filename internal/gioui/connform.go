@@ -302,6 +302,8 @@ func (f *connForm) build(base core.Profile, taken func(name string) bool) (core.
 			add("ssh", tabSSH, "The saved SSH secret belongs to the old SSH settings. Enter it again to keep saving it.")
 		}
 	}
+	// An address typed here lifts the limit on one a relay guest chose.
+	p.PublicOnly = base.PublicOnly && p.Address == base.Address
 	return p, errs
 }
 
@@ -358,6 +360,7 @@ func copyEdited(dst *core.Profile, src core.Profile) {
 	dst.SSHHost, dst.SSHPort, dst.SSHKey, dst.SSHKnownHosts, dst.SSHAuth = src.SSHHost, src.SSHPort, src.SSHKey, src.SSHKnownHosts, src.SSHAuth
 	dst.SSHSecret, dst.RememberSSH = src.SSHSecret, src.RememberSSH
 	dst.CAFile, dst.TLSName, dst.BindAddress = src.CAFile, src.TLSName, src.BindAddress
+	dst.PublicOnly = src.PublicOnly
 }
 
 // profileHost is the host shown after a profile's nickname.

@@ -120,6 +120,23 @@ const (
 // connect or disconnect them. IDs are meaningful only to this listener.
 const netsVersion = "nets-v1"
 
+// The same guest may add, edit and remove saved servers.
+const serversVersion = "srv-v1"
+
+// ServerVerbs change the host's list of saved servers.
+var ServerVerbs = []string{"add", "edit", "remove"}
+
+// HostServer is a change to one saved server. A missing field is left alone.
+type HostServer struct {
+	ID       string    `json:"id,omitempty"`
+	Name     *string   `json:"name,omitempty"`
+	Address  *string   `json:"address,omitempty"`
+	Nick     *string   `json:"nick,omitempty"`
+	Account  *string   `json:"account,omitempty"`
+	Password *string   `json:"password,omitempty"`
+	Join     *[]string `json:"join,omitempty"`
+}
+
 // HostVerbs change one of the host's networks.
 var HostVerbs = []string{"connect", "disconnect", "reconnect", "join"}
 

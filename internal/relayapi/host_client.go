@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
+	"net/url"
 	"slices"
 )
 
@@ -72,4 +74,22 @@ func (c *Client) nets(method, path string, body, reply any) error {
 		return errors.New("invalid relay reply")
 	}
 	return nil
+}
+
+// ChangeServer adds, edits or removes one of the host's saved servers. It
+// returns the host's refusal code, empty when the change was saved.
+func (c *Client) ChangeServer(verb string, change HostServer) (string, error) {
+	if !slices.Contains(ServerVerbs, verb) {
+		return "", errors.New("unknown host command")
+	}
+	if !c.Supports(serversVersion) {
+		return "", errors.New("not available · update the host, or allow commands on it without a channel or server filter")
+	}
+	// Unencrypted is fine only when it never leaves this computer.
+	if u, err := url.Parse(c.base); change.Password != nil && (err != nil || u.Scheme != "https" && !net.ParseIP(u.Hostname()).IsLoopback()) {
+		return "", errors.New("a password isn't sent over an unencrypted relay")
+	}
+	var reply HostChanged
+	err := c.nets("POST", "host/server-"+verb, change, &reply)
+	return reply.Code, err
 }

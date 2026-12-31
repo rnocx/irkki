@@ -61,6 +61,8 @@ type Profile struct {
 	// ConnectOnStart makes the desktop client connect this profile when it
 	// starts. The terminal client ignores it.
 	ConnectOnStart bool `toml:"connect_on_start,omitempty" json:"ConnectOnStart,omitempty"`
+	// PublicOnly is set when a relay guest chose the address.
+	PublicOnly bool `toml:"public_only,omitempty" json:"PublicOnly,omitempty"`
 }
 
 func ProfilesPath() (string, error) {

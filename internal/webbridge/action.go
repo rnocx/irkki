@@ -36,6 +36,22 @@ type HostControl interface {
 	HostChange(ctx context.Context, verb, profileID, channel string) (string, error)
 }
 
+// ServerChange adds, edits or removes one of the host's saved servers. A nil
+// field is left as it is.
+type ServerChange struct {
+	// Verb is "add", "edit" or "remove". ProfileID names the server to edit or
+	// remove.
+	Verb, ProfileID                        string
+	Name, Address, Nick, Account, Password *string
+	Join                                   *[]string
+}
+
+// HostServers lets a relay guest manage the host's saved servers. It answers
+// with a fixed code, empty when the change was saved.
+type HostServers interface {
+	HostServer(context.Context, ServerChange) (string, error)
+}
+
 // HostReporter describes the relay listener to a guest.
 type HostReporter interface {
 	HostList(context.Context) ([]string, error)

@@ -21,6 +21,7 @@ func (a *app) connectionDialog() {
 	}
 	var p core.Profile
 	var original core.Profile
+	listed := core.CloneProfiles(a.profiles) // what the choices are labelled from
 	form := tview.NewForm()
 	names := []string{"New connection"}
 	for _, saved := range a.profiles {
@@ -83,7 +84,12 @@ func (a *app) connectionDialog() {
 			refreshCredentialHint()
 			return
 		}
-		p = a.profiles[i-1]
+		p = listed[i-1]
+		if current, found := a.savedProfile(p.ID); found {
+			p = current
+		} else {
+			a.message(clean(p.Name) + " is no longer saved")
+		}
 		account.SetText(p.AccountName)
 		original = p
 		name.SetText(p.Name)
@@ -230,6 +236,7 @@ func (a *app) connectionDialog() {
 		}
 		secret := password.GetText()
 		candidate := p
+		candidate.PublicOnly = publicAddressKept(original, candidate)
 		owner := a.pages.GetPage("dialog")
 		busy = true
 		for i := 0; i < form.GetButtonCount(); i++ {
@@ -242,6 +249,18 @@ func (a *app) connectionDialog() {
 			if err == nil {
 				saved := false
 				a.post(func() {
+					// A relay guest can change or remove a server while its
+					// form is open here.
+					if old.ID != "" {
+						current, found := a.savedProfile(old.ID)
+						if !found || !sameConnection(current, old) {
+							err = errors.New("this connection changed meanwhile · cancel and open Connections again")
+							return
+						}
+						// The form has no field for these, so they stay as they
+						// are now.
+						candidate.Channels, candidate.ClosedBuffers = current.Channels, current.ClosedBuffers
+					}
 					previous := core.CloneProfiles(a.profiles)
 					found := false
 					for i, existing := range a.profiles {
@@ -260,6 +279,9 @@ func (a *app) connectionDialog() {
 					}
 				})
 				if saved {
+					// What follows is measured against what was just written, even
+					// if the old password can't be cleared.
+					a.post(func() { original, p = candidate, candidate })
 					err = change.Commit()
 				} else {
 					err = errors.Join(err, change.Rollback())

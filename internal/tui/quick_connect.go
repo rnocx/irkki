@@ -127,18 +127,41 @@ func (a *app) connectWith(p core.Profile, secret string) {
 		a.connect(p, secret, "")
 		return
 	}
+	a.askPassword(p, "Connect", func(typed string) { a.connect(p, typed, "") })
+}
+
+// askPassword asks for the password a connection signs in with, and says where
+// it will be sent before it is typed.
+func (a *app) askPassword(p core.Profile, verb string, then func(string)) {
 	label := "Password"
 	if core.IsInjectedBackend(p.Backend) {
 		label = "API token"
 	}
+	secret := ""
 	form := tview.NewForm()
 	form.AddPasswordField(label, "", 32, '*', func(text string) { secret = text })
-	form.AddButton("Connect", func() {
+	// Each on a row of its own, so a long address can't push the warning away.
+	if p.PublicOnly {
+		form.AddTextView("", "A relay guest chose this address", 46, 1, false, false)
+	}
+	form.AddTextView("", "Sent to "+tview.Escape(shortAddress(p.Address, 38)), 46, 1, false, false)
+	form.AddButton(verb, func() {
 		if secret == "" {
 			return
 		}
 		a.dismiss()
-		a.connect(p, secret, "")
+		then(secret)
 	}).AddButton("Cancel", a.dismiss).SetCancelFunc(a.dismiss)
-	a.modal("Connect "+clean(p.Name), form)
+	a.modal(verb+" "+clean(p.Name), form)
+}
+
+// shortAddress cuts the middle out of a long address. The end names the domain
+// it belongs to, so most of that is kept.
+func shortAddress(address string, width int) string {
+	r := []rune(clean(address))
+	if len(r) <= width {
+		return string(r)
+	}
+	head := width / 4
+	return string(r[:head]) + "…" + string(r[len(r)-(width-head-1):])
 }

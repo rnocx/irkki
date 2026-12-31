@@ -63,6 +63,7 @@ On [WeeChat connections](connections.md#choosing-where-a-command-runs), `/wc com
 | `/unsplit` | close the secondary buffer pane | Terminal |
 | `/connect [profile name]` | connect to a saved profile, or open Connections (Ctrl+N) without a name | Both |
 | `/disconnect` | disconnect this network | Both |
+| `/server [list\|add NAME host[:port]\|edit NAME\|remove NAME] [-nick=NICK] [-join=#a,#b] [-account=NAME]` | add, edit or remove saved servers | Terminal |
 | `/netstatus` | inspect latency, IRCv3 capabilities, connection events, reports and recovery controls | Both |
 | `/reconnect` | reconnect this network | Both |
 | `/settings [appearance\|chat\|layout\|notifications\|keys\|connections\|sharing\|history\|relay\|access\|web\|weechat\|classic]` | open settings, or jump straight to a section | Both |

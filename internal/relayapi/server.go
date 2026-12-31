@@ -170,6 +170,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.networks(ctx, w, r, "")
 	case "POST " + prefix + "host/connect", "POST " + prefix + "host/disconnect", "POST " + prefix + "host/reconnect", "POST " + prefix + "host/join":
 		s.networks(ctx, w, r, strings.TrimPrefix(path, prefix+"host/"))
+	case "POST " + prefix + "host/server-add", "POST " + prefix + "host/server-edit", "POST " + prefix + "host/server-remove":
+		s.servers(ctx, w, r, strings.TrimPrefix(path, prefix+"host/server-"))
 	case "GET " + prefix + "state":
 		s.serveState(ctx, session, w, r)
 	case "GET " + prefix + "live":

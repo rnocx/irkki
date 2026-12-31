@@ -82,6 +82,17 @@ Use **Channels** to switch between all conversations, only selected channels or 
 
 **The Irkki window.** Output from `/relay`, `/web` and `/remote` is kept in the **Irkki** window, so a long list is still there after the status bar moves on. Relay sign-ins and remote connections land there too. It only marks itself unread and never takes you away from your chat. Plain text typed in it is not sent anywhere. The window empties when you quit. While a relay allows guests to run commands, without a network, server or channel filter, they can read it too, and its title says so. Turn off **Show Irkki window** in `/settings layout` to hide it.
 
+**Saved servers from the input line.** `/server` manages plain IRC servers without opening Connections:
+
+```
+/server list
+/server add libera irc.libera.chat -nick=alice -join=#go,#irkki
+/server edit libera -nick=bob
+/server remove libera
+```
+
+The port defaults to 6697 with TLS. Add `-notls` for an unencrypted server on 6667. `-account=NAME` asks for the password in a hidden box and saves it, so never type a password on the line. Changing a server's address or account drops the old saved password. `add` saves without connecting, so follow it with `/connect libera`. `remove` asks first, then disconnects the server and deletes it with its saved passwords. Bouncers and relays are still managed under Connections. In a WeeChat buffer, `/server` is WeeChat's own.
+
 **A remote's networks.** While the `Irkki` window is shown, a relay host's networks are listed beside your own, by their network names. The remote has no row or `Server` buffer of its own: connection notices go to the `Irkki` window, and so do replies to commands you run in a chat. If the link drops, its chats stay listed, marked offline, and a message typed in one is kept. Manage the remote with `/remote`. After `/remote disconnect`, `/close` on one of its chats clears it from the list. Hide the `Irkki` window and the remote's own row comes back.
 
 **One window for remotes too.** Turn on **Merge remote Irkki windows** in `/settings layout`, or set `merge_irkki = true`, to show each relay host's window in yours. Its lines carry the remote's name, and the `Irkki @ NAME` rows are hidden. Press `Ctrl+T` to move your input from this computer to a host and on to the next. The prompt shows `me ❯` or `@NAME ❯`. A host takes `/networks`, `/connect`, `/disconnect`, `/reconnect`, `/join` and the `/relay` reports. Everything else is refused and your line stays put. Input returns to this computer when you leave the window or the link drops, and the next `Enter` is held if you had a line typed. To page back through a host's older lines, turn the merge off and open its own row.

@@ -908,17 +908,7 @@ func (a *app) reconnect(n *network) {
 		return
 	}
 	prompt := func() {
-		form := tview.NewForm()
-		secret := ""
-		form.AddPasswordField("Password", "", 32, '*', func(text string) { secret = text })
-		form.AddButton("Reconnect", func() {
-			if secret == "" {
-				return
-			}
-			a.dismiss()
-			a.connect(n.profile, secret, "")
-		}).AddButton("Cancel", a.dismiss)
-		a.modal("Reconnect "+clean(n.profile.Name), form)
+		a.askPassword(n.profile, "Reconnect", func(secret string) { a.connect(n.profile, secret, "") })
 	}
 	if n.profile.Password != "" && !n.profile.RememberPassword {
 		a.connect(n.profile, n.profile.Password, "")
