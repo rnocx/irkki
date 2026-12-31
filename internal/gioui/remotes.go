@@ -1,0 +1,609 @@
+//go:build cgo && !ci
+
+package gioui
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"unicode"
+
+	"gioui.org/widget"
+
+	"github.com/rnocx/irkki/internal/command"
+	"github.com/rnocx/irkki/internal/core"
+	"github.com/rnocx/irkki/internal/credentials"
+	"github.com/rnocx/irkki/internal/relayapi"
+	"github.com/rnocx/irkki/internal/remote"
+	"github.com/rnocx/irkki/internal/session"
+	"github.com/rnocx/irkki/internal/share"
+	"github.com/rnocx/irkki/internal/webbridge"
+)
+
+// Saved relays ("remotes") are shared with the terminal client. They are not
+// profiles: one has a network here only once it has been connected.
+
+const remoteUsage = "/remote add NAME URL [-allow-plain] | list | status [name] | connect|reconnect|disconnect|remove NAME | autoconnect NAME on|off"
+
+// remoteNetwork is the network of a remote that has been connected, or nil.
+func (a *App) remoteNetwork(name string) *network {
+	if n := a.mgr.Network(remote.ID(name)); n != nil {
+		return a.netOf(n)
+	}
+	return nil
+}
+
+// withStore runs fn with the password store unlocked, on the UI goroutine under
+// the lock. fail hears why it couldn't.
+func (a *App) withStore(fn func(credentials.Store), fail func(error)) {
+	go func() {
+		store, vault, err := a.resolveStore()
+		a.update(func() {
+			if err == nil && store == nil {
+				err = errors.New("saved-password store is unavailable")
+			}
+			if err != nil {
+				fail(err)
+				return
+			}
+			a.unlockVault(vault, func(ok bool) {
+				if !ok {
+					fail(errors.New("saved passwords are locked"))
+					return
+				}
+				fn(store)
+			})
+		})
+	}()
+}
+
+// nextRemote makes anything still under way for a remote give up.
+func (a *App) nextRemote(name string) int {
+	if a.remoteGen == nil {
+		a.remoteGen = map[string]int{}
+	}
+	a.remoteGen[name]++
+	return a.remoteGen[name]
+}
+
+// openRemote connects a saved remote with the address and password it has now.
+// show switches to it.
+func (a *App) openRemote(name string, show bool) {
+	if a.demo {
+		a.localNotice("The demo does not connect to servers.")
+		return
+	}
+	gen := a.nextRemote(name)
+	fail := func(err error) {
+		if gen == a.remoteGen[name] {
+			a.localNotice("Cannot connect remote " + name + ": " + err.Error())
+		}
+	}
+	a.withStore(func(store credentials.Store) {
+		if gen != a.remoteGen[name] {
+			return
+		}
+		a.saves.add(func() {
+			login, err := remote.Load(store, name)
+			a.update(func() {
+				if gen != a.remoteGen[name] {
+					return
+				}
+				if err != nil {
+					fail(fmt.Errorf("it could not be read · /remote add %s URL saves it again", name))
+					return
+				}
+				p := remote.Profile(name, login)
+				if show {
+					a.connectProfile(p, login.Password)
+					return
+				}
+				a.netOf(a.mgr.Connect(p, login.Password, ""))
+			})
+		})
+	}, fail)
+}
+
+// startRemotes connects the remotes marked for the desktop client.
+func (a *App) startRemotes(cfg core.Config) int {
+	if cfg.Desktop == nil {
+		return 0
+	}
+	var names []string
+	for _, name := range remote.Names(cfg) {
+		if slices.Contains(cfg.Desktop.RemoteAutoconnect, name) {
+			names = append(names, name)
+		}
+	}
+	show := a.sel.net == nil
+	for i, name := range names {
+		a.openRemote(name, show && i == 0)
+	}
+	return len(names)
+}
+
+// profileNetworks are the networks that are connections of the configuration,
+// which relays and the networks under them are not.
+func (a *App) profileNetworks() []*network {
+	return slices.DeleteFunc(slices.Clone(a.networks()), func(n *network) bool { return n.Guest() })
+}
+
+// saveRemote asks for a remote's password and stores it with its address.
+func (a *App) saveRemote(name, address string, plain bool) {
+	u, err := relayapi.Endpoint(address, plain)
+	if err != nil {
+		a.localNotice(err.Error())
+		return
+	}
+	title := "Save " + name + " · " + core.ShortAddress(u.String(), 60)
+	if u.Scheme == "http" {
+		title += " · UNENCRYPTED"
+	}
+	field := newField("Relay password", "the password set with /relay password", true)
+	a.openPrompt(&promptState{title: title, action: "Save", text: "The password is kept with your saved passwords.",
+		fields: []*promptField{field},
+		submit: func(values []string) string {
+			if !remote.ValidPassword(values[0]) {
+				return "Use a relay password of 12–1024 bytes"
+			}
+			a.storeRemote(name, remote.Login{URL: u.String(), Password: values[0], AllowPlain: plain}, func(err error) {
+				if err != nil {
+					a.localNotice("Cannot save remote " + name + ": " + err.Error())
+					return
+				}
+				a.localNotice("Remote saved, password not checked yet · /remote connect " + name)
+			})
+			return ""
+		}})
+}
+
+// storeRemote saves a remote and reports on the UI goroutine under the lock.
+func (a *App) storeRemote(name string, login remote.Login, done func(error)) {
+	gen := a.nextRemote(name)
+	a.withStore(func(store credentials.Store) {
+		if gen != a.remoteGen[name] {
+			return
+		}
+		a.saves.add(func() {
+			err := remote.Save(store, name, login)
+			a.update(func() { done(err) })
+		})
+	}, done)
+}
+
+// disconnectRemote also stops a connection still being set up.
+func (a *App) disconnectRemote(name string) bool {
+	a.nextRemote(name)
+	n := a.remoteNetwork(name)
+	if n == nil || !n.Listed() {
+		return false
+	}
+	n.UserDisconnect()
+	return true
+}
+
+func (a *App) removeRemote(name string, done func(error)) {
+	a.disconnectRemote(name)
+	gen := a.remoteGen[name]
+	a.withStore(func(store credentials.Store) {
+		if gen != a.remoteGen[name] {
+			return
+		}
+		a.saves.add(func() {
+			err := remote.Remove(store, name)
+			a.update(func() {
+				// Its lines and counts go with it.
+				if n := a.remoteNetwork(name); err == nil && gen == a.remoteGen[name] && n != nil {
+					if a.sel.net == n || a.sel.net != nil && a.sel.net.Parent == n.Network {
+						a.selectBuffer(nil, "")
+					}
+					a.mgr.Remove(n.Network)
+					delete(a.wrap, n.Network)
+				}
+				done(err)
+			})
+		})
+	}, done)
+}
+
+// remoteState says how a connected remote is doing.
+func remoteState(n *network) string {
+	if n == nil {
+		return "not connected"
+	}
+	if !n.Ready {
+		return n.Status
+	}
+	if strings.HasPrefix(n.Profile.Address, "http://") {
+		return "connected · HTTP (unencrypted)"
+	}
+	return "connected · HTTPS"
+}
+
+func (a *App) remoteCommand(args []string) {
+	cfg, err := core.LoadConfig()
+	if err != nil && !core.MissingProfiles(err) {
+		a.localNotice("Cannot load remotes")
+		return
+	}
+	if len(args) == 0 || len(args) == 1 && strings.EqualFold(args[0], "list") {
+		var rows []string
+		for _, name := range remote.Names(cfg) {
+			row := name
+			if cfg.Desktop != nil && slices.Contains(cfg.Desktop.RemoteAutoconnect, name) {
+				row += " (auto)"
+			}
+			if n := a.remoteNetwork(name); n != nil && n.Listed() {
+				row += " " + remoteState(n)
+			}
+			rows = append(rows, row)
+		}
+		if len(rows) == 0 {
+			a.localNotice("No saved remotes · /remote add")
+			return
+		}
+		a.localNotice("Remotes · " + strings.Join(rows, " · "))
+		return
+	}
+	sub := strings.ToLower(args[0])
+	if (sub == "add" || sub == "remove" || sub == "autoconnect") && a.remotesFixed() {
+		return
+	}
+	if sub == "run" {
+		a.localNotice("/remote run is only in the terminal app for now.")
+		return
+	}
+	// In a relay buffer a bare status is about that relay.
+	if sub == "status" && len(args) == 1 {
+		if n, _ := a.currentBuffer(); n != nil && n.Guest() {
+			root := n
+			if n.Parent != nil {
+				root = a.netOf(n.Parent)
+			}
+			args = append(args, root.Profile.Name)
+		}
+	}
+	if len(args) < 2 || !remote.ValidName(args[1]) {
+		a.localNotice(remoteUsage)
+		return
+	}
+	name := strings.ToLower(args[1])
+	_, saved := cfg.RemoteAutoconnect[name]
+	report := func(what, ok string) func(error) {
+		return func(err error) {
+			if err != nil {
+				a.localNotice(what + " " + name + ": " + err.Error())
+				return
+			}
+			a.localNotice(ok)
+		}
+	}
+	switch {
+	case sub == "add" && (len(args) == 3 || len(args) == 4 && args[3] == "-allow-plain"):
+		a.saveRemote(name, args[2], len(args) == 4)
+	case sub == "autoconnect" && len(args) == 3 && (args[2] == "on" || args[2] == "off"):
+		if !saved {
+			a.localNotice("Save the remote with /remote add first")
+			return
+		}
+		on := args[2] == "on"
+		a.saves.add(func() {
+			err := remote.SetDesktopAutoconnect(name, on)
+			a.update(func() {
+				report("Cannot save autoconnect for", "Remote "+name+" autoconnect "+args[2]+" in the desktop app")(err)
+			})
+		})
+	case len(args) != 2:
+		a.localNotice(remoteUsage)
+	case sub == "status":
+		a.localNotice(name + " · " + remoteState(a.remoteNetwork(name)))
+	case sub == "connect" || sub == "reconnect":
+		a.openRemote(name, true)
+	case sub == "disconnect":
+		if !a.disconnectRemote(name) {
+			a.localNotice("Remote is not connected")
+		}
+	case sub == "remove":
+		a.removeRemote(name, report("Cannot remove remote", "Removed remote "+name))
+	default:
+		a.localNotice(remoteUsage)
+	}
+}
+
+// --- relay buffers --------------------------------------------------------
+
+// What a command typed in a relay buffer may do. Anything not named here is
+// refused, so that nothing typed there acts on this computer by accident.
+var (
+	guestLocalCommands = []string{"/help", "/go", "/mentions", "/find", "/search", "/catchup", "/saved", "/settings", "/theme", "/keybinds",
+		"/version", "/events", "/quiet", "/buffer", "/hide", "/mute", "/hideevents", "/notify", "/script", "/vault", "/config", "/typing",
+		"/history", "/paste", "/netstatus", "/connect", "/move", "/close", "/save", "/disconnect", "/reconnect", "/remote"}
+	guestHostCommands    = []string{"/me", "/msg", "/query", "/join", "/part", "/topic", "/nick", "/away"}
+	guestRefusedCommands = map[string]string{
+		"/relay":    "/relay is this computer's own relay. Run it from one of your own buffers.",
+		"/server":   "/server changes saved servers. Run it from one of your own buffers.",
+		"/web":      "/web is only in the terminal app.",
+		"/ignore":   "Relayed lines carry no sender to ignore.",
+		"/unignore": "Relayed lines carry no sender to ignore.",
+		"/clear":    "A relay buffer shows the host's lines, so it can't be cleared here.",
+	}
+)
+
+// refuseGuestCommand stops a command that may not run from a relay buffer and
+// says why.
+func (a *App) refuseGuestCommand(n *network, inv command.Invocation) bool {
+	if n == nil || !n.Guest() {
+		return false
+	}
+	if why, ok := guestRefusedCommands[inv.Name]; ok {
+		a.localNotice(why)
+		return true
+	}
+	if inv.Name == "/remote" && len(inv.Fields) > 0 {
+		switch strings.ToLower(inv.Fields[0]) {
+		case "add", "remove", "autoconnect":
+			a.localNotice("Change saved remotes from the Connections window or one of your own buffers.")
+			return true
+		}
+	}
+	if inv.Name == "/version" && inv.Rest != "" {
+		a.localNotice("/version -o isn't available in a relay buffer.")
+		return true
+	}
+	if slices.Contains(guestLocalCommands, inv.Name) || slices.Contains(guestHostCommands, inv.Name) {
+		return false
+	}
+	a.localNotice(inv.Name + " is not available in a relay buffer in the desktop app yet.")
+	return true
+}
+
+// guestSend sends a line typed in a relay buffer. It is bound to the chat it
+// was typed in before anything else happens.
+func (a *App) guestSend(n *network, target, text string, action bool) {
+	// keep puts back what was typed, unless something else is there by now.
+	// Put back as text: a message "/part" must not return as the command.
+	typed := share.LiteralDraft(text)
+	if action {
+		typed = "/me " + text
+	}
+	gen := n.Gen
+	keep := func() {
+		if a.sel.net == n && n.State.Roster.Same(a.sel.name, target) && a.input.Text() == "" {
+			a.input.SetText(typed)
+			a.input.SetCaret(len([]rune(typed)), len([]rune(typed)))
+			return
+		}
+		if v := n.view(target); v.draft == "" {
+			v.draft = typed
+		}
+	}
+	send, err := n.GuestSend(target, text, action)
+	if err != nil {
+		n.Notice(target, "Cannot send: "+err.Error())
+		keep()
+		return
+	}
+	var report func(error)
+	report = func(err error) {
+		if n.Gen != gen && err == nil {
+			return
+		}
+		var confirm *session.ConfirmError
+		switch {
+		case err == nil:
+		case errors.As(err, &confirm):
+			sent := false
+			a.openPrompt(&promptState{title: "Send a long message to " + target + "?", action: "Send",
+				text: "The host asks before sending a message this long.",
+				submit: func([]string) string {
+					sent = true
+					go func() {
+						err := confirm.Send()
+						a.update(func() { report(err) })
+					}()
+					return ""
+				},
+				cancelled: func() {
+					if !sent {
+						keep()
+					}
+				}})
+		case errors.Is(err, relayapi.ErrUncertain) || errors.Is(err, webbridge.ErrDelivery):
+			// Sending it again could say it twice, so it isn't put back.
+			n.Notice(target, "May have been sent · check before sending it again")
+		default:
+			n.Notice(target, "Cannot send: "+err.Error())
+			keep()
+		}
+	}
+	go func() {
+		err := send()
+		a.update(func() { report(err) })
+	}()
+}
+
+// keepGuestDrafts puts what was being typed in a host network that goes away
+// into the input history of the relay, where Up finds it.
+func (a *App) keepGuestDrafts(n *network) {
+	if !n.Guest() || n.Parent == nil {
+		return
+	}
+	if a.sel.net == n {
+		n.view(a.sel.name).draft = a.input.Text()
+		a.input.SetText("")
+	}
+	kept := a.netOf(n.Parent).view("Server")
+	for _, v := range n.views {
+		if strings.TrimSpace(v.draft) != "" {
+			kept.history = append(kept.history, v.draft)
+		}
+	}
+}
+
+const newRelay = "Add new…"
+
+// remotesFixed refuses to change saved relays where nothing may be saved.
+func (a *App) remotesFixed() bool {
+	if a.demo || !a.mgr.Persist {
+		a.localNotice("The demo doesn't change saved relays.")
+		return true
+	}
+	return false
+}
+
+// openRelays is the window of saved relays. chosen is the one shown, or "" for
+// the first.
+func (a *App) openRelays(chosen string) {
+	if a.remotesFixed() {
+		return
+	}
+	cfg, err := core.LoadConfig()
+	if err != nil && !core.MissingProfiles(err) {
+		a.showNotice("Irkki relays", "Cannot load saved relays: "+err.Error())
+		return
+	}
+	names := remote.Names(cfg)
+	choices := append(slices.Clone(names), newRelay)
+	sel := max(slices.Index(choices, chosen), 0)
+	adding := choices[sel] == newRelay
+	name := choices[sel]
+	auto := !adding && cfg.Desktop != nil && slices.Contains(cfg.Desktop.RemoteAutoconnect, name)
+
+	d := &dialogState{title: "Irkki relays", width: 640}
+	nameRow := textRow("Name", "home", false, "")
+	hint, passHint := "https://relay.example.org:9001", "the password set with /relay password"
+	if !adding {
+		hint, passHint = "to change it, enter the address and password", "both are needed, so a password never moves to a new address"
+	}
+	address := textRow("Address", hint, false, "")
+	password := textRow("Password", passHint, true, "")
+	plain := &dlgRow{check: new(widget.Bool), text: "Allow unencrypted HTTP"}
+	start := &dlgRow{check: &widget.Bool{Value: auto}, text: "Connect when the desktop app starts"}
+	d.rows = []*dlgRow{{label: "Relay", choices: choices, sel: sel, onPick: func(i int) { a.openRelays(choices[i]) }}}
+	if adding {
+		d.rows = append(d.rows, nameRow)
+		d.paras = []string{"Connect to another Irkki that runs /relay. Its passwords are kept with your saved passwords, and the terminal app sees the same relays."}
+	} else {
+		d.paras = []string{name + " · " + remoteState(a.remoteNetwork(name))}
+	}
+	d.rows = append(d.rows, address, password, plain, start)
+
+	// save stores what was typed, if anything, and then calls then.
+	save := func(then func(name string)) {
+		target := name
+		if adding {
+			target = strings.ToLower(strings.TrimSpace(nameRow.ed.Text()))
+			switch {
+			case !remote.ValidName(target):
+				d.err = "Name it with letters, digits, - or _, up to 48."
+				return
+			case slices.Contains(names, target):
+				d.err = "A relay is already saved under that name."
+				return
+			}
+		}
+		url, secret := strings.TrimSpace(address.ed.Text()), password.ed.Text()
+		wanted := start.check.Value
+		finish := func() {
+			a.saves.add(func() {
+				err := remote.SetDesktopAutoconnect(target, wanted)
+				a.update(func() {
+					if err != nil {
+						a.localNotice("Cannot save autoconnect for " + target + ": " + err.Error())
+					}
+					then(target)
+				})
+			})
+		}
+		if url == "" && secret == "" && !adding {
+			finish()
+			return
+		}
+		u, err := relayapi.Endpoint(url, plain.check.Value)
+		switch {
+		case url == "" || secret == "":
+			d.err = "Enter both the address and the password."
+			return
+		case err != nil:
+			d.err = err.Error()
+			return
+		case !remote.ValidPassword(secret):
+			d.err = "Use a relay password of 12–1024 bytes."
+			return
+		}
+		a.storeRemote(target, remote.Login{URL: u.String(), Password: secret, AllowPlain: plain.check.Value}, func(err error) {
+			if err != nil {
+				a.showNotice("Irkki relays", "Cannot save "+target+": "+err.Error())
+				return
+			}
+			finish()
+		})
+	}
+
+	d.actions = []*dlgAction{{label: "Close", run: a.closeDialog}}
+	if !adding {
+		remove := &dlgAction{label: "Remove"}
+		remove.run = func() {
+			if remove.label == "Remove" {
+				remove.label = "Remove " + name + "?"
+				return
+			}
+			a.closeDialog()
+			a.removeRemote(name, func(err error) {
+				if err != nil {
+					a.showNotice("Irkki relays", "Cannot remove "+name+": "+err.Error())
+					return
+				}
+				a.localNotice("Removed remote " + name)
+			})
+		}
+		d.actions = append(d.actions, remove)
+		if n := a.remoteNetwork(name); n != nil && n.Listed() {
+			d.actions = append(d.actions, &dlgAction{label: "Disconnect", run: func() {
+				a.disconnectRemote(name)
+				a.closeDialog()
+			}})
+		}
+		d.actions = append(d.actions, &dlgAction{label: "Save", run: func() {
+			d.err = ""
+			save(func(string) { a.localNotice("Saved relay " + name) })
+			if d.err == "" {
+				a.closeDialog()
+			}
+		}})
+	}
+	label := "Connect"
+	if adding {
+		label = "Save & connect"
+	}
+	d.actions = append(d.actions, &dlgAction{label: label, primary: true, run: func() {
+		d.err = ""
+		save(func(target string) { a.openRemote(target, true) })
+		if d.err == "" {
+			a.closeDialog()
+		}
+	}})
+	a.openDialog(d)
+}
+
+// relayName is the saved name of the relay a network comes from.
+func (a *App) relayName(n *network) string {
+	if n.Parent != nil {
+		n = a.netOf(n.Parent)
+	}
+	return n.Profile.Name
+}
+
+// relayLines turns tabs into spaces and reports whether every line can be sent
+// through a relay. A refused paste is returned as it was.
+func relayLines(lines []string) ([]string, bool) {
+	out := make([]string, len(lines))
+	for i, line := range lines {
+		out[i] = strings.ReplaceAll(line, "\t", "    ")
+		if strings.HasPrefix(strings.TrimSpace(out[i]), "/") || strings.ContainsFunc(out[i], unicode.IsControl) {
+			return lines, false
+		}
+	}
+	return out, true
+}

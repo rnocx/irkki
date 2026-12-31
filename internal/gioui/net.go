@@ -36,6 +36,12 @@ func (a *App) newManager() {
 	m.OnOwnJoin = func(sn *session.Network, channel string) {
 		n := a.netOf(sn)
 		wasServer := a.sel.net == n && a.sel.name == "Server"
+		// A relay's channel shows up when the host gets to it, by which time
+		// the user may be typing somewhere else.
+		if sn.Guest() && (a.sel != a.joinFrom || a.input.Text() != "") {
+			n.JoinFocus = ""
+			return
+		}
 		if (n.JoinFocus != "" && n.State.Roster.Same(n.JoinFocus, channel)) || wasServer {
 			n.JoinFocus = ""
 			a.selectBuffer(n, channel)
@@ -66,6 +72,7 @@ func (a *App) newManager() {
 	}
 	m.OnNetworkRemoved = func(sn *session.Network) {
 		n := a.netOf(sn)
+		a.keepGuestDrafts(n)
 		if a.sel.net == n {
 			if sn.Parent != nil {
 				a.selectBuffer(a.netOf(sn.Parent), "Server")
@@ -80,7 +87,7 @@ func (a *App) newManager() {
 // addSavedProfiles lists configured networks in the sidebar, offline.
 func (a *App) addSavedProfiles(profiles []core.Profile) {
 	for _, p := range profiles {
-		if p.ParentID != "" {
+		if p.ParentID != "" || p.Backend == "irkki" {
 			continue
 		}
 		n := a.netOf(a.mgr.Add(p))
@@ -122,6 +129,11 @@ func (a *App) connectSaved(n *network) {
 	// A WeeChat relay's group has no connection of its own: reconnect the relay.
 	if n.relayChild() {
 		n = a.netOf(n.Parent)
+	}
+	// A remote's address and password are read again, as either may have changed.
+	if n.Guest() {
+		a.openRemote(n.Profile.Name, true)
+		return
 	}
 	n.adoptSaved()
 	p, secret := n.Profile, n.Secret
@@ -193,6 +205,11 @@ func loadSecrets(store credentials.Store, p core.Profile) (password, ssh string,
 // disconnect closes the session but keeps the transcript. For a network of an
 // Injected account it asks Injected to disconnect that network instead.
 func (a *App) disconnect(n *network) {
+	// This also stops a connection still being set up.
+	if n.Guest() {
+		a.disconnectRemote(a.relayName(n))
+		return
+	}
 	if n.InjectedGroup() {
 		a.controlInjectedGroup(n, session.NetworkDisconnect)
 		return

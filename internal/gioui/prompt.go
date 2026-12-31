@@ -4,6 +4,7 @@ package gioui
 
 import (
 	"errors"
+	"slices"
 	"strings"
 
 	"gioui.org/layout"
@@ -33,6 +34,8 @@ type promptState struct {
 	submit func(values []string) string
 	// cancelled runs when the prompt is dismissed.
 	cancelled func()
+	// waiting hears how the unlock prompt ended.
+	waiting []func(ok bool)
 }
 
 func newField(label, hint string, secret bool) *promptField {
@@ -44,7 +47,13 @@ func newField(label, hint string, secret bool) *promptField {
 	return f
 }
 
+// openPrompt shows p, or queues it behind the one on screen: whatever waits for
+// an answer has to get one.
 func (a *App) openPrompt(p *promptState) {
+	if a.prompt != nil && a.prompt != p {
+		a.queued = append(a.queued, p)
+		return
+	}
 	a.prompt = p
 	if len(p.fields) > 0 {
 		a.focusTag = &p.fields[0].editor
@@ -57,6 +66,11 @@ func (a *App) closePrompt(cancelled bool) {
 	a.wantFocus = true
 	if cancelled && p != nil && p.cancelled != nil {
 		p.cancelled()
+	}
+	if a.prompt == nil && len(a.queued) > 0 {
+		next := a.queued[0]
+		a.queued = a.queued[1:]
+		a.openPrompt(next)
 	}
 }
 
@@ -140,6 +154,9 @@ func (a *App) layoutPrompt(gtx layout.Context) {
 // result is cached. A *credentials.Vault means the encrypted-file store is in
 // use and may need unlocking.
 func (a *App) resolveStore() (credentials.Store, *credentials.Vault, error) {
+	// Two callers must end up with one vault, or unlocking it opens only one.
+	a.storeOnce.Lock()
+	defer a.storeOnce.Unlock()
 	a.mgr.Lock()
 	store, vault, err := a.store, a.vault, a.storeErr
 	a.mgr.Unlock()
@@ -168,6 +185,11 @@ func (a *App) unlockVault(v *credentials.Vault, done func(ok bool)) {
 		done(true)
 		return
 	}
+	// Several connections starting together ask once.
+	if p := a.unlockPrompt; p != nil && (a.prompt == p || slices.Contains(a.queued, p)) {
+		p.waiting = append(p.waiting, done)
+		return
+	}
 	creating := !v.Exists()
 	p := &promptState{title: "Unlock saved passwords", action: "Unlock",
 		text:   "Your saved passwords are kept in an encrypted file. Enter its master password.",
@@ -177,13 +199,18 @@ func (a *App) unlockVault(v *credentials.Vault, done func(ok bool)) {
 		p.text = "Saved passwords are kept in an encrypted file. Choose a master password for it."
 		p.fields = append(p.fields, newField("Repeat password", "repeat password", true))
 	}
+	p.waiting = []func(bool){done}
 	finished := false
-	p.cancelled = func() {
-		if !finished {
-			finished = true
-			done(false)
+	finish := func(ok bool) {
+		if finished {
+			return
+		}
+		finished = true
+		for _, waiter := range p.waiting {
+			waiter(ok)
 		}
 	}
+	p.cancelled = func() { finish(false) }
 	p.submit = func(values []string) string {
 		if values[0] == "" || (creating && values[0] != values[1]) {
 			return errors.New("enter matching, nonempty master passwords").Error()
@@ -202,15 +229,15 @@ func (a *App) unlockVault(v *credentials.Vault, done func(ok bool)) {
 					p.err = err.Error()
 					return
 				}
-				finished = true
 				if a.prompt == p {
 					a.closePrompt(false)
 				}
-				done(true)
+				finish(true)
 			})
 		}()
 		return "Unlocking…"
 	}
+	a.unlockPrompt = p
 	a.openPrompt(p)
 }
 

@@ -125,7 +125,10 @@ func DesktopScrollback(d *DesktopSettings) int {
 // DesktopSettings holds what only the desktop client uses. It lives in its own
 // table so the terminal client, which rewrites [theme] wholesale, cannot drop it.
 type DesktopSettings struct {
-	Font string `toml:"font,omitempty"`
+	// RemoteAutoconnect names the saved remotes the desktop client connects
+	// when it starts. The terminal client has its own setting.
+	RemoteAutoconnect []string `toml:"remote_autoconnect,omitempty"`
+	Font              string   `toml:"font,omitempty"`
 	// FontFile is a TTF or OTF file chosen as the font; Font then holds its
 	// "Custom: name".
 	FontFile string `toml:"font_file,omitempty"`

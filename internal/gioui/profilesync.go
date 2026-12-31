@@ -83,12 +83,13 @@ func (a *App) syncProfiles() {
 func (a *App) applyProfiles(profiles []core.Profile) {
 	disk := map[string]core.Profile{}
 	for _, p := range profiles {
-		if p.ID != "" && p.ParentID == "" {
+		// A relay is not a profile, whatever a file says.
+		if p.ID != "" && p.ParentID == "" && p.Backend != "irkki" {
 			disk[p.ID] = p
 		}
 	}
 	c := &a.connect
-	for _, n := range a.networks() {
+	for _, n := range a.profileNetworks() {
 		if n.Parent != nil || n.ID == "" || a.saving[n.ID] > 0 {
 			continue
 		}

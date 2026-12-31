@@ -32,6 +32,10 @@ func (n *Network) TakeShift(buffer string) int {
 
 // CanLoadOlder reports whether scrolling to the top may fetch older lines.
 func (n *Network) CanLoadOlder(buffer string) bool {
+	if n.Profile.Backend == guestBackend {
+		c := n.chatFor(buffer)
+		return n.Ready && c != nil && c.more && !c.pending && len(n.State.Buffer(buffer).Entries) < n.State.Limit()
+	}
 	if buffer == "Server" || n.Client == nil || !n.Ready {
 		return false
 	}
@@ -44,6 +48,11 @@ func (n *Network) CanLoadOlder(buffer string) bool {
 // RequestHistory asks the server for the latest lines of a buffer, or for the
 // ones before the oldest line held when before is set.
 func (n *Network) RequestHistory(target string, before bool) {
+	// A guest pages its server buffers too.
+	if n.Profile.Backend == guestBackend {
+		n.guestOlder(target, before)
+		return
+	}
 	if n.Closed.Has(n.State.Roster, target) || target == "Server" {
 		return
 	}
@@ -224,6 +233,17 @@ func (n *Network) MarkRead(buffer string) {
 	if b.Unread > 0 || b.Highlights > 0 || last.After(b.ReadAt) {
 		b.MarkRead(last)
 	}
+	// Notices carry this computer's time, which may be ahead of a relay
+	// host's. The position stays at the host's newest line, or its next lines
+	// would arrive as read.
+	if n.Guest() {
+		for i := len(b.Entries) - 1; i >= 0; i-- {
+			if b.Entries[i].RelayCursor != 0 {
+				b.ReadAt = b.Entries[i].At
+				break
+			}
+		}
+	}
 	n.noteRead(b)
 }
 
@@ -267,6 +287,10 @@ func (n *Network) remoteRead(m irc.Message) {
 // syncRead writes the read boundary to the server, one write in flight per
 // conversation, backing off after a failure.
 func (n *Network) syncRead(b *core.Buffer) {
+	if n.Profile.Backend == guestBackend {
+		n.guestRead(b)
+		return
+	}
 	if core.IsWeeChatBackend(n.Profile.Backend) && n.Profile.WeeChat.LocalReads {
 		return
 	}
@@ -319,7 +343,8 @@ func (n *Network) syncRead(b *core.Buffer) {
 // saveLater writes layout, flags and read markers a moment from now, so a
 // burst of changes costs one file write.
 func (n *Network) saveLater() {
-	if !n.m.Persist {
+	// Nothing about a relay guest's buffers is written to the configuration.
+	if !n.m.Persist || n.Profile.Backend == guestBackend {
 		return
 	}
 	n.flags.dirty = true

@@ -93,6 +93,11 @@ func (a *App) connectEvents(gtx layout.Context) {
 			c.form.kind = i
 		}
 	}
+	if c.relayBtn.Clicked(gtx) {
+		a.closeConnect()
+		a.openRelays("")
+		return
+	}
 	if c.newBtn.Clicked(gtx) {
 		a.newConn()
 	}
@@ -220,6 +225,14 @@ func (a *App) connList(gtx layout.Context) layout.Dimensions {
 			})
 		}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return hline(gtx, a.col.Border) }),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return layout.Inset{Left: 14, Right: 14, Top: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return a.clickable(gtx, &c.relayBtn, 8, func(gtx layout.Context) layout.Dimensions {
+					gtx.Constraints.Min.X = gtx.Constraints.Max.X
+					return layout.Center.Layout(gtx, a.bold(13, a.col.Accent, "Irkki relays…").Layout)
+				})
+			})
+		}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return layout.Inset{Left: 14, Right: 14, Top: 12, Bottom: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				return a.clickable(gtx, &c.newBtn, 8, func(gtx layout.Context) layout.Dimensions {

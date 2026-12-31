@@ -21,6 +21,8 @@ import (
 )
 
 type Client struct {
+	// noHostWindow leaves the host's own window out of what it sends.
+	noHostWindow bool
 	capabilities []string
 	ctx          context.Context
 	cancel       context.CancelFunc
@@ -72,7 +74,7 @@ func Connect(parent context.Context, cfg relay.Config) (*Client, error) {
 		dial = (&net.Dialer{}).DialContext
 	}
 	ctx, cancel := context.WithCancel(parent)
-	c := &Client{
+	c := &Client{noHostWindow: cfg.NoHostWindow,
 		ctx: ctx, cancel: cancel, base: u.String() + prefix,
 		http: &http.Client{
 			Timeout:       12 * time.Second,
@@ -136,7 +138,9 @@ func Connect(parent context.Context, cfg relay.Config) (*Client, error) {
 	wc.Header.Set(pagesHeader, pagesVersion)
 	wc.Header.Set(updatesHeader, updatesVersion)
 	wc.Header.Set(statusHeader, statusVersion)
-	wc.Header.Set(hostHeader, hostVersion)
+	if !c.noHostWindow {
+		wc.Header.Set(hostHeader, hostVersion)
+	}
 	wc.Header.Set("Authorization", "Bearer "+c.token)
 	wait, stop := context.WithTimeout(ctx, 10*time.Second)
 	defer stop()
@@ -257,7 +261,10 @@ func (c *Client) Run(events chan<- relay.Event) {
 // ErrPassword is a refused sign-in.
 var ErrPassword error = &relay.AuthError{Reason: "relay refused the password"}
 
-func errDisconnected() error { return &relay.AuthError{Reason: "disconnected by Irkki relay host"} }
+// DisconnectedReason is the sign-in error of a guest the host turned away.
+const DisconnectedReason = "disconnected by Irkki relay host"
+
+func errDisconnected() error { return &relay.AuthError{Reason: DisconnectedReason} }
 func (c *Client) run(events chan<- relay.Event) error {
 	var last uint64
 	var previous State

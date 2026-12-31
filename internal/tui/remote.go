@@ -3,27 +3,18 @@ package tui
 import (
 	"encoding/json"
 	"fmt"
-	"maps"
-	"regexp"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/rivo/tview"
 	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/irc"
 	"github.com/rnocx/irkki/internal/relay"
 	"github.com/rnocx/irkki/internal/relayapi"
+	"github.com/rnocx/irkki/internal/remote"
 )
 
-var remoteAlias = regexp.MustCompile("^[A-Za-z0-9_-]{1,48}$")
-
-// Store the destination and secret as one credential so changing a URL
-// can never implicitly reuse the old host's password.
-type remoteLogin struct {
-	URL, Password string
-	AllowPlain    bool
-}
+var remoteAlias = remote.NamePattern
 
 func (a *app) relayStoreReady() bool {
 	if a.credentialStorePending || a.browser.storeFailed || a.keychain == nil {
@@ -48,8 +39,8 @@ func (a *app) startRemotes() {
 	if err != nil {
 		return
 	}
-	for _, name := range slices.Sorted(maps.Keys(cfg.RemoteAutoconnect)) {
-		if cfg.RemoteAutoconnect[name] && remoteAlias.MatchString(name) && a.remoteGeneration[name] == 0 {
+	for _, name := range remote.Names(cfg) {
+		if cfg.RemoteAutoconnect[name] && a.remoteGeneration[name] == 0 {
 			a.openRemote(name, false)
 		}
 	}
@@ -62,28 +53,24 @@ func (a *app) openRemote(name string, focus bool) {
 	a.remoteGeneration[name]++
 	generation, store := a.remoteGeneration[name], a.keychain
 	go func() {
-		data, err := store.Get("irkki:remote:v1:" + name)
-		var login remoteLogin
-		if err == nil {
-			err = json.Unmarshal([]byte(data), &login)
-		}
+		login, err := remote.Load(store, name)
 		// Older previews stored only the credential. Index it after the
 		// first explicit lookup so existing users need not re-enter it.
-		if focus && err == nil && login.Password != "" {
+		if focus && err == nil {
 			cfg, readErr := core.LoadConfig()
 			if _, known := cfg.RemoteAutoconnect[name]; !known && (readErr == nil || core.MissingProfiles(readErr)) {
-				err = saveRemoteIndex(name, false, false)
+				err = remote.SaveIndex(name, false, false)
 			}
 		}
 		a.post(func() {
 			if generation != a.remoteGeneration[name] || !a.relayStoreReady() {
 				return
 			}
-			if err != nil || login.Password == "" {
+			if err != nil {
 				a.message("Cannot load remote · /remote add " + name + " URL")
 				return
 			}
-			p := core.Profile{ID: "remote:" + name, Backend: "irkki", Name: name, Address: login.URL, DisableTLS: login.AllowPlain, Reconnect: true}
+			p := remote.Profile(name, login)
 			if focus {
 				a.connect(p, login.Password, "")
 			} else {
@@ -100,10 +87,7 @@ func (a *app) listRemotes() {
 		return
 	}
 	var rows []string
-	for _, name := range slices.Sorted(maps.Keys(cfg.RemoteAutoconnect)) {
-		if !remoteAlias.MatchString(name) {
-			continue
-		}
+	for _, name := range remote.Names(cfg) {
 		label := name
 		if cfg.RemoteAutoconnect[name] {
 			label += " (auto)"
@@ -120,20 +104,6 @@ func (a *app) listRemotes() {
 		return
 	}
 	a.reportBlock("Remotes", rows, "Remotes · "+strings.Join(rows, " · "))
-}
-
-func saveRemoteIndex(name string, auto, remove bool) error {
-	return core.UpdateConfig(func(cfg *core.Config) error {
-		if remove {
-			delete(cfg.RemoteAutoconnect, name)
-			return nil
-		}
-		if cfg.RemoteAutoconnect == nil {
-			cfg.RemoteAutoconnect = make(map[string]bool)
-		}
-		cfg.RemoteAutoconnect[name] = auto
-		return nil
-	})
 }
 
 func (a *app) beginRemoteSave(name string) {
@@ -165,8 +135,7 @@ func (a *app) remoteCommand(args []string) {
 		return
 	}
 	sub, name := strings.ToLower(args[0]), strings.ToLower(args[1])
-	key := "irkki:remote:v1:" + name
-	id := "remote:" + name
+	id := remote.ID(name)
 	if a.remoteSaving[name] && sub != "disconnect" {
 		a.report("Remote save in progress")
 		return
@@ -177,7 +146,7 @@ func (a *app) remoteCommand(args []string) {
 			a.report("Save the remote with /remote add first")
 			return
 		}
-		if saveRemoteIndex(name, args[2] == "on", false) != nil {
+		if remote.SaveIndex(name, args[2] == "on", false) != nil {
 			a.report("Cannot save autoconnect")
 			return
 		}
@@ -234,26 +203,15 @@ func (a *app) remoteCommand(args []string) {
 		var password string
 		form.AddPasswordField("Relay password", "", 32, '*', func(s string) { password = s })
 		form.AddButton("Save", func() {
-			if len(password) < 12 || len(password) > 1024 {
+			if !remote.ValidPassword(password) {
 				a.message("Use a relay password of 12–1024 bytes")
 				return
 			}
 			a.dismiss()
 			a.beginRemoteSave(name)
-			data, _ := json.Marshal(remoteLogin{u.String(), password, plain})
+			login := remote.Login{URL: u.String(), Password: password, AllowPlain: plain}
 			go func() {
-				cfg, err := core.LoadConfig()
-				previous, existed := cfg.RemoteAutoconnect[name]
-				if err == nil || core.MissingProfiles(err) {
-					// Disable automatic login before replacing the destination.
-					err = saveRemoteIndex(name, false, false)
-					if err == nil {
-						err = store.Set(key, string(data))
-						if err != nil {
-							_ = saveRemoteIndex(name, previous, !existed)
-						}
-					}
-				}
+				err := remote.Save(store, name, login)
 				a.post(func() {
 					delete(a.remoteSaving, name)
 					if err != nil {
@@ -292,10 +250,7 @@ func (a *app) remoteCommand(args []string) {
 			}
 		}
 		go func() {
-			err := store.Delete(key)
-			if err == nil {
-				err = saveRemoteIndex(name, false, true)
-			}
+			err := remote.Remove(store, name)
 			a.post(func() {
 				delete(a.remoteSaving, name)
 				if err != nil {
@@ -431,53 +386,30 @@ func (a *app) irkkiState(n *network, data []byte) {
 		buf := n.state.Buffer(name)
 		buf.Topic = clean(b.Topic)
 		old := n.remoteWindows[b.Binding()]
-		window := remoteWindow{more: b.HasOlder}
-		var prefix []core.Entry
-		if replay, disjoint := state.Replay[b.ID]; disjoint {
-			if replay == nil {
-				msg := "Relay gap in " + clean(b.Server) + " / " + clean(b.Name) + " · some live messages could not be recovered"
-				n.state.Buffer("Server").Append(msg)
-				// It names the host's channels, so this computer's guests
-				// don't get it.
-				if a.flat(n) {
-					a.consoleWrite(false, []string{"[" + n.profile.Name + "] " + msg})
-				}
-				a.message(msg)
-				b.ReadTarget = 0
-			} else {
-				prefix = buf.Entries
-				b.Lines = slices.Concat(replay, b.Lines)
-				window.expanded = true
-				window.more = old.more
+		replay, disjoint := state.Replay[b.ID]
+		merged := remote.Merge(buf, b, replay, disjoint, remote.Window{More: old.more, Expanded: old.expanded}, n.historyPending[n.state.Roster.Fold(name)])
+		window := remoteWindow{more: merged.More, expanded: merged.Expanded}
+		if merged.Gap {
+			msg := "Relay gap in " + clean(b.Server) + " / " + clean(b.Name) + " · some live messages could not be recovered"
+			n.state.Buffer("Server").Append(msg)
+			// It names the host's channels, so this computer's guests
+			// don't get it.
+			if a.flat(n) {
+				a.consoleWrite(false, []string{"[" + n.profile.Name + "] " + msg})
 			}
-		} else if b.HasOlder && len(b.Lines) > 0 && (old.expanded || n.historyPending[n.state.Roster.Fold(name)]) {
-			// Keep the older prefix only across an exact overlap in this binding.
-			cursor := b.Lines[0].Cursor
-			i := slices.IndexFunc(buf.Entries, func(e core.Entry) bool { return e.RelayCursor == cursor })
-			if cursor != 0 && i >= 0 {
-				prefix = buf.Entries[:i]
-				window = old
-			}
+			a.message(msg)
+			b.ReadTarget = 0
 		}
 		if b.Typing != "" {
 			n.remoteTyping[name] = clean(b.Typing)
 		}
-		var fresh *relayapi.Line
-		for i, line := range b.Lines {
-			n.remoteSeen = max(n.remoteSeen, line.Cursor)
-			// Lines the host first shares now can be old, such as a reopened chat.
-			if n.remoteAlerts && line.Cursor > seenBefore && line.Highlight && !line.Playback && time.Since(line.At) < 5*time.Minute {
-				fresh = &b.Lines[i]
-			}
+		// The first snapshot only sets the mark.
+		fresh, newest := remote.Fresh(b, replay, seenBefore)
+		n.remoteSeen = max(n.remoteSeen, newest)
+		if !n.remoteAlerts {
+			fresh = nil
 		}
-		entries := make([]core.Entry, len(prefix), len(prefix)+len(b.Lines))
-		copy(entries, prefix)
-		for _, line := range b.Lines {
-			entries = append(entries, remoteEntry(line, buf))
-		}
-		if b.Status || b.Private && secretChat(b.Name) {
-			entries = keepLocal(entries, buf.Entries)
-		}
+		entries := merged.Entries
 		// The first lines of a server buffer are history, not unread.
 		history := b.Status && buf.ReadAt.IsZero() && len(entries) > 0
 		buf.ReplaceRemoteWindow(entries)

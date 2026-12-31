@@ -197,7 +197,7 @@ func (a *App) openBufferContext(n *network, name string) {
 		}},
 		menuItem{label: "Manage buffers…", run: func() { a.openBufferManager(n) }},
 	)
-	if isChannel(name) {
+	if isChannel(name) && !n.Guest() {
 		items = append(items, menuItem{label: "Channel management…", run: func() { a.openMasks(n, name) }})
 	}
 	closeLabel := "Close conversation"
@@ -252,8 +252,12 @@ func (a *App) openNetworkContext(n *network) {
 	}
 	items = append(items,
 		menuItem{label: "Network status", rule: true, run: func() { a.selectBuffer(n, "Server"); a.runLine("/netstatus") }},
-		menuItem{label: "Connection settings…", run: func() { a.openConnect(n.Profile.ID) }},
 	)
+	if n.Guest() {
+		items = append(items, menuItem{label: "Irkki relays…", run: func() { a.openRelays(a.relayName(n)) }})
+	} else {
+		items = append(items, menuItem{label: "Connection settings…", run: func() { a.openConnect(n.Profile.ID) }})
+	}
 	a.openPopup(n.Label(), items)
 }
 

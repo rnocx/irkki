@@ -62,7 +62,7 @@ func (n *Network) Listed() bool {
 
 // Show brings back the group of an Injected network that CloseBuffer hid.
 func (n *Network) Show() {
-	if n.InjectedGroup() {
+	if n.InjectedGroup() || n.Guest() && n.Parent != nil {
 		n.userOff = false
 	}
 }

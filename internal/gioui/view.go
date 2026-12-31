@@ -675,6 +675,13 @@ func (a *App) layoutTranscript(gtx layout.Context) layout.Dimensions {
 			}
 			v.fits = fits
 			v.nearEnd = nearEnd(p, len(idx), gtx.Dp(followSlack))
+			// A relay is told what was read only while the bottom is in view.
+			if held := n.Guest() && !v.nearEnd; a.mgr.ViewingHeld != held {
+				a.mgr.ViewingHeld = held
+				if !held {
+					a.markSelectedRead()
+				}
+			}
 		}()
 		return material.List(a.th, &v.list).Layout(gtx, len(idx), func(gtx layout.Context, i int) layout.Dimensions {
 			e := b.Entries[idx[i]]

@@ -176,3 +176,58 @@ func TestPageLiveRevision(t *testing.T) {
 		t.Fatal("HTTP fallback", err)
 	}
 }
+
+// A guest that doesn't keep commands typed in the host's Irkki window on the
+// host must not be sent that window, over the live stream or a fetch.
+func TestNoHostWindow(t *testing.T) {
+	f := fixture{webbridge.NewFeed(), make(chan webbridge.Send, 1)}
+	defer f.Close()
+	f.Publish([]webbridge.Network{
+		{ID: 1, Buffers: []webbridge.Buffer{{ID: 2, Target: 4, Name: "#chat"}}},
+		{ID: 3, Buffers: []webbridge.Buffer{{ID: 5, Status: true, Host: true, Name: "Irkki"}}},
+	})
+	cfg := config()
+	cfg.Access.Commands = true
+	s, err := Start(cfg, f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Stop()
+	for _, without := range []bool{false, true} {
+		c, err := Connect(t.Context(), relay.Config{URL: s.URL, Password: password, NoHostWindow: without})
+		if err != nil {
+			t.Fatal(err)
+		}
+		hasHost := func(data []byte) bool {
+			var state State
+			if err := json.Unmarshal(data, &state); err != nil || len(state.Buffers) == 0 {
+				t.Fatal("no state", err)
+			}
+			for _, b := range state.Buffers {
+				if b.Host {
+					return true
+				}
+			}
+			return false
+		}
+		events := make(chan relay.Event, 1)
+		go c.Run(events)
+		select {
+		case ev := <-events:
+			if ev.Err != nil || hasHost(ev.Response.Body) == without {
+				t.Fatal("live stream", without, ev.Err)
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatal("no state on the live stream")
+		}
+		fetched, err := c.fetchState()
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, _ := json.Marshal(fetched)
+		if hasHost(data) == without {
+			t.Fatal("fetch", without)
+		}
+		c.Close()
+	}
+}

@@ -9,6 +9,8 @@ import (
 
 	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/irc"
+	"github.com/rnocx/irkki/internal/relay"
+	"github.com/rnocx/irkki/internal/relayapi"
 )
 
 // Connect starts, or restarts, the session of a profile. totp is a fresh
@@ -41,7 +43,15 @@ func (n *Network) connect(p core.Profile, password, totp string) {
 	gen := n.Gen
 	n.Status = "Connecting · " + n.Label()
 	n.Diag.Dial()
-	n.Notice("Server", "Connecting to "+p.Address+"…")
+	where := p.Address
+	if p.Backend == guestBackend {
+		where = n.Label() // a relay's address stays off the screen
+	}
+	n.Notice("Server", "Connecting to "+where+"…")
+	if p.Backend == guestBackend {
+		go n.dialGuest(ctx, gen, p, password)
+		return
+	}
 	if p.Backend == "weechat" || core.IsInjectedBackend(p.Backend) {
 		go n.dialRelay(ctx, gen, p, password, totp)
 		return
@@ -129,17 +139,25 @@ func (n *Network) lost(gen int, err error) {
 		return
 	}
 	n.Diag.End(n.IRC, err)
-	if n.Ready || n.Recovery.Active {
+	// A guest is sent the host's window again, so it has nothing to recover.
+	guest := n.Profile.Backend == guestBackend
+	if (n.Ready || n.Recovery.Active) && !guest {
 		n.beginRecovery() // before teardown drops the client
 	}
 	n.teardown()
 	n.emit("disconnect")
 	n.Notice("Server", "Connection lost: "+err.Error())
 	n.pauseChildren()
-	decision, delay := n.Retry.Next(err, n.Profile.Reconnect)
+	// A snapshot the host can't fit would be refused again.
+	decision, delay := n.Retry.Next(err, n.Profile.Reconnect && !errors.Is(err, relayapi.ErrSnapshotTooLarge))
 	switch decision {
 	case core.ReconnectDenied:
 		n.Status = "Authentication failed · reconnect stopped"
+		// The host turning a guest away says nothing about its password.
+		var auth *relay.AuthError
+		if guest && errors.As(err, &auth) && auth.Reason == relayapi.DisconnectedReason {
+			n.Status = "Offline · disconnected by the host"
+		}
 		return
 	case core.ReconnectOff:
 		n.Status = "Offline · connection lost"
@@ -231,7 +249,7 @@ func (n *Network) teardown() {
 	}
 	n.Client, n.IRC, n.Relay = nil, nil, nil
 	n.failRequests(errors.New("the connection to the bouncer closed"))
-	n.relayS = nil
+	n.relayS, n.guest = nil, nil
 	n.List = nil
 	n.Gen++
 	n.Ready = false
@@ -258,7 +276,7 @@ func (n *Network) pauseChildren() {
 		if c.relayChild() {
 			c.List = nil
 			c.Ready = false
-			c.Client = nil
+			c.Client, c.guest = nil, nil
 			c.Status = "Offline · waiting for " + n.Label()
 			continue
 		}

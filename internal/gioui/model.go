@@ -9,6 +9,7 @@ import (
 	"image"
 	"net/http"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -246,7 +247,18 @@ type App struct {
 	saveFailed map[string]bool
 	absent     map[string]time.Time // when a profile was first missing
 	// unwritten is what the file still holds after a save that failed.
-	unwritten    map[string]core.Profile
+	unwritten map[string]core.Profile
+	// remoteGen drops reads and saves of a remote that something newer has
+	// overtaken.
+	remoteGen map[string]int
+	// unlockPrompt asks for the master password.
+	unlockPrompt *promptState
+	// queued holds prompts waiting for the one on screen.
+	queued []*promptState
+	// storeOnce keeps the password store from being opened twice over.
+	storeOnce sync.Mutex
+	// joinFrom is where the user was when joining a relay's channel.
+	joinFrom     selection
 	cfgWatch     configWatch
 	reloads      int       // times config.toml was re-read after an edit
 	title        string    // the window title last set
@@ -401,6 +413,7 @@ func (a *App) selectBuffer(n *network, name string) {
 	a.input.SetText(v.draft)
 	a.input.SetCaret(len([]rune(v.draft)), len([]rune(v.draft)))
 	a.mgr.SetViewing(n.Network, name)
+	a.mgr.ViewingHeld = false
 	a.wantFocus = true
 	if n.RefreshWeeChatUnread(name, updateDivider) {
 		return
@@ -559,11 +572,15 @@ func (a *App) closeBuffer() {
 		return
 	}
 	name := a.sel.name
+	if n.Guest() && n.Parent == nil && name == "Server" {
+		a.disconnect(n)
+		return
+	}
 	n.CloseBuffer(name)
 	switch {
 	case name != "Server":
 		a.selectBuffer(n, "Server")
-	case n.InjectedGroup():
+	case n.InjectedGroup() || n.Guest() && n.Parent != nil:
 		a.selectBuffer(a.netOf(n.Parent), "Server")
 	}
 }

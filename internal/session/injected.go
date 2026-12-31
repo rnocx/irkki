@@ -398,6 +398,13 @@ func (n *Network) dropUnlisted(ids []string) {
 // in lower case. It is unknown for every other network, and while the account
 // is not connected, when Phase says what there is to say.
 func (n *Network) UpstreamStatus() (string, bool) {
+	// A guest is told only when the host has a network offline.
+	if n.Guest() {
+		if !n.Ready || n.UpstreamState == "" {
+			return "", false
+		}
+		return strings.ToLower(n.UpstreamState), true
+	}
 	rs := n.injectedState()
 	if rs == nil || rs.owner == n || !n.Ready || n.UpstreamState == "" {
 		return "", false
@@ -409,7 +416,11 @@ func (n *Network) UpstreamStatus() (string, bool) {
 // does not hold a connection for it.
 func (n *Network) StatusText() string {
 	if status, ok := n.UpstreamStatus(); ok && status != "connected" {
-		return strings.ToUpper(status[:1]) + status[1:] + " on Injected"
+		where := " on Injected"
+		if n.Guest() {
+			where = " on the host"
+		}
+		return strings.ToUpper(status[:1]) + status[1:] + where
 	}
 	return n.Status
 }

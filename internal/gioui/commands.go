@@ -33,7 +33,7 @@ func sortMentions(m []mentionLine) {
 // savedNetworks lists the networks that have a profile of their own, with the
 // names shown in Connections.
 func (a *App) savedNetworks() (nets []*network, names []string) {
-	for _, n := range a.networks() {
+	for _, n := range a.profileNetworks() {
 		if n.Parent == nil {
 			nets, names = append(nets, n), append(names, n.edited().Name)
 		}
@@ -197,6 +197,10 @@ func (a *App) sendTo(n *network, target, text string, action bool) {
 		n.Notice(target, "Not connected.")
 		return
 	}
+	if n.Guest() {
+		a.guestSend(n, target, text, action)
+		return
+	}
 	c, gen := n.Client, n.Gen
 	go func() {
 		echo, err := c.SendChat(target, text, action)
@@ -244,6 +248,9 @@ func (a *App) do(n *network, fn func(c session.Client) error) {
 
 func (a *App) runCommand(inv command.Invocation) {
 	n, _ := a.currentBuffer()
+	if a.refuseGuestCommand(n, inv) {
+		return
+	}
 	rest, fields := inv.Rest, inv.Fields
 	switch inv.Name {
 	case "/help":
@@ -282,6 +289,8 @@ func (a *App) runCommand(inv command.Invocation) {
 		default:
 			a.sendChat(info, false)
 		}
+	case "/remote":
+		a.remoteCommand(fields)
 	case "/connect":
 		if rest == "" {
 			a.openConnect("")
@@ -290,6 +299,9 @@ func (a *App) runCommand(inv command.Invocation) {
 		}
 	case "/disconnect":
 		if n != nil {
+			if n.Guest() {
+				a.localNotice("Disconnecting this computer. The host stays connected to its servers.")
+			}
 			a.disconnect(n)
 		}
 	case "/reconnect":
@@ -321,7 +333,17 @@ func (a *App) runCommand(inv command.Invocation) {
 				}
 			}
 		}
-		n.JoinFocus = channels[0]
+		// A relay's chats are all the host's, so one already shared is just shown.
+		if n.Guest() && len(channels) == 1 && n.HasChat(channels[0]) {
+			here = channels[0]
+			n.SetHidden(channels[0], false)
+		}
+		if n.Guest() {
+			a.joinFrom = a.sel
+			n.ExpectJoin(channels[0])
+		} else {
+			n.JoinFocus = channels[0]
+		}
 		a.do(n, func(c session.Client) error {
 			if err := c.JoinKey(fields[0], key); err != nil {
 				// No join to wait for, so a later one must not move the window.
@@ -356,6 +378,10 @@ func (a *App) runCommand(inv command.Invocation) {
 			return
 		}
 		target := fields[0]
+		if n.Guest() && isChannel(target) && !n.HasChat(target) {
+			a.localNotice("The host doesn't share " + target + ".")
+			return
+		}
 		n.Open(target)
 		a.selectBuffer(n, target)
 		if inv.Name == "/msg" {
@@ -377,6 +403,10 @@ func (a *App) runCommand(inv command.Invocation) {
 			return
 		}
 		channel := a.sel.name
+		if n.Guest() && rest == "" {
+			a.localNotice("Topic: " + n.State.Buffer(channel).Topic)
+			return
+		}
 		switch rest {
 		case "":
 			a.do(n, func(c session.Client) error { return c.Topic(channel) })
@@ -495,13 +525,22 @@ func (a *App) runCommand(inv command.Invocation) {
 		// Not in the shared registry: scripts may already define /away, and
 		// the registry reserves its names against them. submit has already
 		// given a script's /away its turn.
-		a.do(n, func(c session.Client) error { return c.Away(strings.TrimSpace(rest)) })
-		if n != nil && n.Client != nil && n.Ready {
-			if strings.TrimSpace(rest) == "" {
-				a.localNotice("You are no longer marked away.")
-			} else {
-				a.localNotice("Marked away: " + strings.TrimSpace(rest))
+		reason := strings.TrimSpace(rest)
+		done := "Marked away: " + reason
+		if reason == "" {
+			done = "You are no longer marked away."
+		}
+		// A relay can refuse, so it only says so once the host has taken it.
+		guest := n != nil && n.Guest()
+		a.do(n, func(c session.Client) error {
+			err := c.Away(reason)
+			if err == nil && guest {
+				a.update(func() { a.localNotice(done) })
 			}
+			return err
+		})
+		if n != nil && n.Client != nil && n.Ready && !guest {
+			a.localNotice(done)
 		}
 	case "/notify":
 		a.notifyCommand(fields)

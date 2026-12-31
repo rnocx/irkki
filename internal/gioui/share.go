@@ -272,6 +272,15 @@ func (a *App) spacing() time.Duration {
 }
 
 func (a *App) sendPaste(messages []string, t shareTarget) {
+	// A relay refuses some lines, so all are checked before the first goes.
+	if t.n.Guest() {
+		var ok bool
+		if messages, ok = relayLines(messages); !ok {
+			a.showNotice("Paste not sent", "A relay can't send a line that starts with a slash or holds colour or control codes. Nothing was sent.")
+			t.n.view(t.name).history = append(t.n.view(t.name).history, share.LiteralDraft(strings.Join(messages, "\n")))
+			return
+		}
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	job := &transferJob{cancel: cancel}
 	d := &dialogState{title: "Sending paste", showProgress: true, width: 440,
@@ -282,10 +291,21 @@ func (a *App) sendPaste(messages []string, t shareTarget) {
 	a.pasteJob = job
 	a.openDialog(d)
 	client, nick := t.n.Client, t.n.State.Nick
+	send := func(line string) (bool, error) { return client.SendChat(t.name, line, false) }
+	// A relay chat is fixed now: lines must not follow its name to another one.
+	if t.n.Guest() {
+		bound, err := t.n.GuestSender(t.name)
+		send = func(line string) (bool, error) {
+			if err != nil {
+				return true, err
+			}
+			return true, bound(line)
+		}
+	}
 	go func() {
 		err := core.Paste(ctx, func(f func()) { a.update(f) }, a.spacing(), messages,
 			func() bool { return a.pasteJob == job && a.canPost(t) },
-			func(line string) (bool, error) { return client.SendChat(t.name, line, false) },
+			send,
 			func(sent int, line string, echoed bool) {
 				a.update(func() {
 					if a.pasteJob != job {

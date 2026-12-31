@@ -106,7 +106,7 @@ func New(opts Options) (*App, error) {
 	// Profiles marked "Connect when Irkki starts" connect now. With none,
 	// the Connections window is the start screen.
 	a.mgr.Lock()
-	if a.startupConnections() == 0 {
+	if a.startupConnections()+a.startRemotes(cfg) == 0 {
 		a.openConnect("")
 	}
 	a.mgr.Unlock()

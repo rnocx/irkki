@@ -156,8 +156,11 @@ type Config struct {
 	OnDemand                    bool
 	URL, Password, TOTP, Origin string
 	AllowPlain                  bool
-	TLS                         *tls.Config
-	DialContext                 func(context.Context, string, string) (net.Conn, error)
+	// NoHostWindow asks an Irkki relay not to share its own Irkki window. A
+	// client that doesn't keep commands typed there on the host must set it.
+	NoHostWindow bool
+	TLS          *tls.Config
+	DialContext  func(context.Context, string, string) (net.Conn, error)
 }
 type request struct {
 	Request string `json:"request"`

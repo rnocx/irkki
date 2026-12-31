@@ -95,6 +95,17 @@ type Network struct {
 
 	cancel context.CancelFunc
 	relayS *relayState
+	// guest is set while connected to an Irkki relay, on the connection and the
+	// networks under it. The epoch and newest cursor outlast a reconnect.
+	guest       *guest
+	guestEpoch  string
+	guestSeen   uint64
+	guestAlerts bool
+	// guestKept holds the settings of host networks that went away, by name.
+	guestKept map[string]guestSettings
+	// opened holds the folded names of chats opened on a guest's network that
+	// the host doesn't share yet.
+	opened map[string]bool
 	// Diag records connection events and link statistics for /netstatus.
 	Diag core.Diagnostics
 	// List is the channel list being gathered by /list, or the last one.
@@ -200,7 +211,7 @@ func (n *Network) reset(p core.Profile) {
 			core.LogLine(id, roster, buffer, msgID, at, author, text, core.EventNone, highlight, action)
 		}
 	}
-	if p.Backend == "weechat" || core.IsInjectedBackend(p.Backend) {
+	if p.Backend == "weechat" || p.Backend == guestBackend || core.IsInjectedBackend(p.Backend) {
 		n.State.Roster.Apply(irc.Message{Command: "005", Params: []string{p.Nick, "PREFIX=(qaohv)~&@%+", "supported"}}, p.Nick)
 	}
 	for _, b := range n.State.Buffers {
@@ -213,7 +224,7 @@ func (n *Network) IsRelay() bool {
 	if n.Parent != nil && n.relayS == nil && strings.Contains(n.ID, "/relay/") {
 		return true
 	}
-	return n.Profile.Backend == "weechat" || core.IsInjectedBackend(n.Profile.Backend)
+	return n.Profile.Backend == "weechat" || n.Profile.Backend == guestBackend || core.IsInjectedBackend(n.Profile.Backend)
 }
 
 // Buffers lists the visible buffers in display order.
@@ -287,6 +298,20 @@ func (n *Network) Move(buffer string, pos int) {
 // takes its group out of the sidebar, until Show or the account reconnects:
 // closing a buffer must not disconnect anything for other clients.
 func (n *Network) CloseBuffer(name string) {
+	// Closing a chat closes it on the host, which leaves a channel. The server
+	// buffer only takes the network out of the window here.
+	if n.Guest() {
+		switch {
+		case name != "Server":
+			n.closeGuest(name)
+		case n.relayChild():
+			n.userOff = true
+			n.Parent.Notice("Server", n.Label()+" is hidden. /reconnect brings it back.")
+		default:
+			n.UserDisconnect()
+		}
+		return
+	}
 	if name == "Server" {
 		if n.InjectedGroup() {
 			n.userOff = true
@@ -327,6 +352,12 @@ func (n *Network) Reopen(name string) bool {
 // Open creates a conversation buffer (a query) and starts watching its peer.
 func (n *Network) Open(name string) {
 	n.Reopen(name)
+	// The host decides which chats exist. One it doesn't share yet appears
+	// when it does.
+	if n.Guest() {
+		n.openGuest(name)
+		return
+	}
 	n.State.Buffer(name)
 	n.applySavedRead(n.State.Buffer(name))
 	if !IsChannel(name) {

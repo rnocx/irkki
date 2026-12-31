@@ -4,6 +4,7 @@ package gioui
 
 import (
 	"image"
+	"slices"
 	"strings"
 
 	"gioui.org/layout"
@@ -146,6 +147,13 @@ func (a *App) openNickMenu(n *network, nick string) {
 			act := act
 			items = append(items, menuItem{label: strings.ToUpper(act[:1]) + act[1:] + " " + nick, rule: i == 0, run: func() { a.runLine("/" + act + " " + nick) }})
 		}
+	}
+	// A relay guest can't do these yet, and relayed lines carry no sender to
+	// ignore.
+	if n.Guest() {
+		items = slices.DeleteFunc(items, func(i menuItem) bool {
+			return i.label != "Message "+nick && i.label != "Mention" && i.label != "Copy nickname" && i.label != "Search messages from "+nick
+		})
 	}
 	a.openMenu(nick, items)
 }

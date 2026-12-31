@@ -191,6 +191,10 @@ func (a *App) flushForm(prompt bool, done func(ok bool)) {
 // to config.toml (and, for passwords, the credential store).
 // sig is the form's signature when p was built from it, or "" if it wasn't.
 func (a *App) commitProfile(old, p core.Profile, secret, sig string, heavy bool, store credentials.Store) {
+	// A saved relay is kept with its password, never as a profile.
+	if p.Backend == "irkki" {
+		return
+	}
 	c := &a.connect
 	// A password written in the file is for the old server and account. The
 	// form tidies some addresses, which alone doesn't make another server.

@@ -65,6 +65,9 @@ type Manager struct {
 	// Focused says whether the window has focus. Lines that arrive in the
 	// buffer on screen only count as read while it does.
 	Focused bool
+	// ViewingHeld is set by a frontend while the reader is scrolled up in the
+	// buffer on screen. A relay guest then doesn't report it as read.
+	ViewingHeld bool
 
 	// Notify asks the frontend for a new frame. It is called without the lock
 	// held, from any goroutine.

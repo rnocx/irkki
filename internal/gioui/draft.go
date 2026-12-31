@@ -75,6 +75,11 @@ func (a *App) holdOnSubmit(text string) bool {
 	if n == nil || a.sel.name == "Server" || !draftText(text) {
 		return false
 	}
+	if n.Guest() && n.connected() && !n.GuestWritable(a.sel.name) {
+		n.view(a.sel.name).held = true
+		a.setFlash("The host doesn't allow sending here right now · draft kept")
+		return true
+	}
 	v := n.view(a.sel.name)
 	switch {
 	case !n.connected():

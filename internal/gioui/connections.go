@@ -33,6 +33,7 @@ type connectDialog struct {
 	tabBtns                    [tabCount]widget.Clickable
 	rowBtns                    map[string]*widget.Clickable
 	newBtn, primary, secondary widget.Clickable
+	relayBtn                   widget.Clickable
 	extra, delBtn, advDel      widget.Clickable
 	delYes, delNo              widget.Clickable
 	unlockBtn                  widget.Clickable
@@ -162,7 +163,7 @@ func (a *App) connRows() (active, saved []connRow) {
 			saved = append(saved, r)
 		}
 	}
-	for _, n := range a.networks() {
+	for _, n := range a.profileNetworks() {
 		if n.Parent != nil || n.ID == "" {
 			continue
 		}
@@ -197,7 +198,7 @@ func (a *App) connVisible() []connRow {
 
 // connCounts are the numbers in the window subtitle.
 func (a *App) connCounts() (connected, saved int) {
-	for _, n := range a.networks() {
+	for _, n := range a.profileNetworks() {
 		if n.Parent != nil || n.ID == "" {
 			continue
 		}
@@ -215,7 +216,7 @@ func (a *App) connRow(id string) (connRow, bool) {
 	if c.draft != nil && c.draft.ID == id {
 		return connRow{id: id, p: *c.draft}, true
 	}
-	if n := a.netOf(a.mgr.Network(id)); n != nil && n.Parent == nil {
+	if n := a.netOf(a.mgr.Network(id)); n != nil && n.Parent == nil && !n.Guest() {
 		return connRow{id: id, p: n.edited(), n: n, phase: n.Phase(), paused: n.Phase() == session.PhaseOffline && n.RetryPaused()}, true
 	}
 	return connRow{}, false
@@ -340,7 +341,7 @@ func (a *App) uniqueName(base string) string {
 
 // nameTaken reports whether another profile (not exceptID) has this name.
 func (a *App) nameTaken(name, exceptID string) bool {
-	for _, n := range a.networks() {
+	for _, n := range a.profileNetworks() {
 		if n.Parent == nil && n.ID != exceptID && strings.EqualFold(n.edited().Name, name) {
 			return true
 		}
@@ -626,7 +627,7 @@ func (a *App) connectEscape() {
 func (a *App) startupConnections() int {
 	var first *network
 	started := 0
-	for _, n := range a.networks() {
+	for _, n := range a.profileNetworks() {
 		if n.Parent == nil && n.Profile.ConnectOnStart {
 			a.connectSaved(n)
 			if first == nil {

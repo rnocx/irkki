@@ -1,0 +1,391 @@
+//go:build cgo && !ci && !noweb
+
+package gioui
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/rnocx/irkki/internal/core"
+	"github.com/rnocx/irkki/internal/credentials"
+	"github.com/rnocx/irkki/internal/relayapi"
+	"github.com/rnocx/irkki/internal/remote"
+	"github.com/rnocx/irkki/internal/webbridge"
+)
+
+const relayTestPassword = "fixture password"
+
+type relayTestHost struct {
+	*webbridge.Feed
+	sent chan webbridge.Send
+}
+
+func (h relayTestHost) Send(_ context.Context, s webbridge.Send) error {
+	if s.Text == "long" && !s.Confirmed {
+		return webbridge.ErrConfirm
+	}
+	h.sent <- s
+	return nil
+}
+
+// relayApp is an app with an open password file and a relay sharing #go.
+func relayApp(t *testing.T) (*App, relayTestHost, *relayapi.Server) {
+	t.Helper()
+	a, _ := clockApp(t)
+	v := credentials.NewVault(filepath.Join(t.TempDir(), "credentials.enc"))
+	v.SetKDF(credentials.KDF{Time: 1, Memory: 8, Threads: 1})
+	if err := v.Create("a long master password"); err != nil {
+		t.Fatal(err)
+	}
+	a.store, a.vault = v, v
+	h := relayTestHost{webbridge.NewFeed(), make(chan webbridge.Send, 16)}
+	t.Cleanup(h.Close)
+	h.Publish([]webbridge.Network{{ID: 1, Name: "alpha", Buffers: []webbridge.Buffer{
+		{ID: 2, Target: 4, Name: "#go", OwnNick: "me", Members: []webbridge.Member{{Nick: "ann"}}},
+	}}})
+	s, err := relayapi.Start(relayapi.Config{Address: "127.0.0.1:0", Queries: true, Access: relayapi.Access{Commands: true},
+		Verify: func(p string) bool { return p == relayTestPassword }}, h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Stop)
+	t.Cleanup(a.mgr.Shutdown)
+	return a, h, s
+}
+
+func until(t *testing.T, a *App, what string, done func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		a.mgr.Lock()
+		ok := done()
+		a.mgr.Unlock()
+		if ok {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("timed out waiting for", what)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// openChannel saves the relay, connects it and selects #go.
+func openChannel(t *testing.T, a *App, url string) *network {
+	t.Helper()
+	if err := remote.Save(a.store, "home", remote.Login{URL: url, Password: relayTestPassword, AllowPlain: true}); err != nil {
+		t.Fatal(err)
+	}
+	a.mgr.Lock()
+	a.submit("/remote connect home")
+	a.mgr.Unlock()
+	var alpha *network
+	until(t, a, "the channel", func() bool {
+		for _, n := range a.networks() {
+			if n.Parent != nil && n.HasChat("#go") {
+				alpha = n
+			}
+		}
+		return alpha != nil
+	})
+	a.mgr.Lock()
+	a.selectBuffer(alpha, "#go")
+	a.mgr.Unlock()
+	return alpha
+}
+
+func sent(t *testing.T, h relayTestHost) webbridge.Send {
+	t.Helper()
+	select {
+	case s := <-h.sent:
+		return s
+	case <-time.After(3 * time.Second):
+		t.Fatal("nothing sent")
+		return webbridge.Send{}
+	}
+}
+
+func TestRelayBufferCommands(t *testing.T) {
+	a, h, s := relayApp(t)
+	alpha := openChannel(t, a, s.URL)
+	before, err := os.ReadFile(configPath(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.mgr.Lock()
+	connections := len(a.mgr.Nets)
+	for _, line := range []string{"/server add x irc.example.org", "/relay start", "/remote add other https://x.example", "/remote remove home",
+		"/remote autoconnect home on", "/ignore ann", "/op ann", "/list", "/whois ann", "/web start", "/share x", "/raw QUIT", "/nonsense"} {
+		a.submit(line)
+	}
+	if len(a.mgr.Nets) != connections || a.prompt != nil {
+		t.Error("a refused command did something")
+	}
+	a.submit("hello there")
+	a.mgr.Unlock()
+	a.saves.wait()
+	if got := sent(t, h); got.Target != 4 || got.Text != "hello there" {
+		t.Fatal(got)
+	}
+	select {
+	case got := <-h.sent:
+		t.Fatal("also sent", got)
+	default:
+	}
+	if after, _ := os.ReadFile(configPath(t)); string(after) != string(before) {
+		t.Fatalf("configuration changed:\n%s", after)
+	}
+	_ = alpha
+}
+
+func configPath(t *testing.T) string {
+	t.Helper()
+	path, err := core.ConfigPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestRelayConfirm(t *testing.T) {
+	a, h, s := relayApp(t)
+	openChannel(t, a, s.URL)
+	a.mgr.Lock()
+	a.submit("long")
+	a.mgr.Unlock()
+	until(t, a, "the question", func() bool { return a.prompt != nil })
+	a.mgr.Lock()
+	a.closePrompt(true)
+	if a.input.Text() != "long" {
+		t.Error("cancelled text lost", a.input.Text())
+	}
+	a.input.SetText("")
+	a.submit("long")
+	a.mgr.Unlock()
+	until(t, a, "the question", func() bool { return a.prompt != nil })
+	a.mgr.Lock()
+	a.submitPrompt()
+	a.mgr.Unlock()
+	if got := sent(t, h); got.Text != "long" || !got.Confirmed {
+		t.Fatal(got)
+	}
+}
+
+// A relay is never written to the configuration as a connection, and only the
+// desktop's own list connects it at start.
+func TestRelayIsNotAProfile(t *testing.T) {
+	a, _, s := relayApp(t)
+	openChannel(t, a, s.URL)
+	a.mgr.Lock()
+	a.openConnect("remote:home")
+	if _, listed := a.connRow("remote:home"); listed {
+		t.Error("relay listed as a connection")
+	}
+	a.commitProfile(core.Profile{}, remote.Profile("home", remote.Login{URL: s.URL, Password: relayTestPassword}), "", "", false, nil)
+	a.closeConnect()
+	a.mgr.Unlock()
+	syncNow(a)
+	if profiles := savedProfiles(t, a); len(profiles) != 0 {
+		t.Fatal("saved", profiles)
+	}
+	data, _ := os.ReadFile(configPath(t))
+	if strings.Contains(string(data), relayTestPassword) || strings.Contains(string(data), s.URL) {
+		t.Fatalf("relay login in the configuration:\n%s", data)
+	}
+	a.mgr.Lock()
+	a.submit("/remote disconnect home")
+	a.mgr.Unlock()
+	cfg, _ := core.LoadConfig()
+	cfg.RemoteAutoconnect["home"] = true // the terminal client's own setting
+	a.mgr.Lock()
+	if a.startRemotes(cfg) != 0 {
+		t.Error("connected on the terminal's setting")
+	}
+	a.mgr.Unlock()
+}
+
+func TestRelayWindow(t *testing.T) {
+	a, _, s := relayApp(t)
+	a.mgr.Lock()
+	a.openRelays("")
+	fields := a.dlg.rows
+	fields[1].ed.SetText("Home")
+	fields[2].ed.SetText(s.URL)
+	fields[3].ed.SetText(relayTestPassword)
+	fields[4].check.Value = true
+	fields[5].check.Value = true
+	save := a.dlg.actions[len(a.dlg.actions)-1]
+	save.run()
+	if a.dlg != nil {
+		t.Error("window still open")
+	}
+	a.mgr.Unlock()
+	until(t, a, "the connection", func() bool {
+		return slices.ContainsFunc(a.networks(), func(n *network) bool { return n.Parent != nil && n.HasChat("#go") })
+	})
+	a.saves.wait()
+	cfg, err := core.LoadConfig()
+	if err != nil && !core.MissingProfiles(err) {
+		t.Fatal(err)
+	}
+	if cfg.Desktop == nil || !slices.Equal(cfg.Desktop.RemoteAutoconnect, []string{"home"}) || cfg.RemoteAutoconnect["home"] {
+		t.Fatal("autoconnect", cfg.RemoteAutoconnect, cfg.Desktop)
+	}
+	// Removing takes the password with it.
+	done := make(chan error, 1)
+	a.mgr.Lock()
+	a.removeRemote("home", func(err error) { done <- err })
+	a.mgr.Unlock()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("not removed")
+	}
+	if _, err := a.store.Get(remote.Key("home")); !errors.Is(err, credentials.ErrNotFound) {
+		t.Fatal("password left", err)
+	}
+}
+
+// A message refused for starting with a slash must not come back as a command,
+// and /disconnect must win over a connection still being set up.
+func TestRelayRefusedTextAndDisconnect(t *testing.T) {
+	a, h, s := relayApp(t)
+	alpha := openChannel(t, a, s.URL)
+	a.mgr.Lock()
+	a.submit("//disconnect")
+	if a.input.Text() != "//disconnect" {
+		t.Error("put back as", a.input.Text())
+	}
+	a.input.SetText("")
+	a.submit("/reconnect")
+	a.submit("/disconnect")
+	a.mgr.Unlock()
+	a.saves.wait()
+	time.Sleep(300 * time.Millisecond)
+	a.mgr.Lock()
+	if owner := a.remoteNetwork("home"); owner.Listed() {
+		t.Error("connected again", owner.Status)
+	}
+	a.mgr.Unlock()
+	select {
+	case got := <-h.sent:
+		t.Fatal("sent", got)
+	default:
+	}
+	_ = alpha
+	// Removing the relay takes its networks and their counts with it.
+	done := make(chan error, 1)
+	a.mgr.Lock()
+	a.removeRemote("home", func(err error) { done <- err })
+	a.mgr.Unlock()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	a.mgr.Lock()
+	if len(a.mgr.Nets) != 0 {
+		t.Error("networks left", len(a.mgr.Nets))
+	}
+	a.mgr.Unlock()
+}
+
+// Everything that waits for the password file hears the outcome, and a second
+// prompt waits its turn.
+func TestPromptsWaitTheirTurn(t *testing.T) {
+	a, _ := clockApp(t)
+	v := credentials.NewVault(filepath.Join(t.TempDir(), "credentials.enc"))
+	v.SetKDF(credentials.KDF{Time: 1, Memory: 8, Threads: 1})
+	if err := v.Create("a long master password"); err != nil {
+		t.Fatal(err)
+	}
+	v.Lock()
+	var heard []bool
+	cancelled := false
+	a.mgr.Lock()
+	defer a.mgr.Unlock()
+	a.unlockVault(v, func(ok bool) { heard = append(heard, ok) })
+	a.unlockVault(v, func(ok bool) { heard = append(heard, ok) })
+	a.openPrompt(&promptState{title: "other", cancelled: func() { cancelled = true }})
+	if a.prompt == nil || a.prompt.title == "other" {
+		t.Fatal("the unlock prompt was replaced")
+	}
+	a.closePrompt(true)
+	if !slices.Equal(heard, []bool{false, false}) || a.prompt == nil || a.prompt.title != "other" {
+		t.Fatal(heard, a.prompt)
+	}
+	a.closePrompt(true)
+	if !cancelled || a.prompt != nil {
+		t.Fatal("second prompt")
+	}
+}
+
+func TestRelayPasteLines(t *testing.T) {
+	if got, ok := relayLines([]string{"a\tb"}); !ok || got[0] != "a    b" {
+		t.Fatal(got, ok)
+	}
+	for _, line := range []string{"/quit", "  /part", "\x02bold"} {
+		if _, ok := relayLines([]string{"fine", line}); ok {
+			t.Fatalf("%q accepted", line)
+		}
+	}
+}
+
+// A refused paste recalled from history is text, not the command it looks like.
+func TestRelayRefusedPasteStaysText(t *testing.T) {
+	a, h, s := relayApp(t)
+	alpha := openChannel(t, a, s.URL)
+	a.mgr.Lock()
+	a.sendPaste([]string{"/part", "foo"}, shareTarget{n: alpha, name: "#go"})
+	history := alpha.view("#go").history
+	recalled := history[len(history)-1]
+	a.submit(strings.ReplaceAll(recalled, "\n", " "))
+	a.mgr.Unlock()
+	time.Sleep(200 * time.Millisecond)
+	select {
+	case got := <-h.sent:
+		t.Fatal("sent", got)
+	default:
+	}
+	a.mgr.Lock()
+	defer a.mgr.Unlock()
+	if !strings.HasPrefix(recalled, "//") || !alpha.HasChat("#go") {
+		t.Fatalf("recalled %q", recalled)
+	}
+}
+
+// What was being typed when the host restarted is in the relay's history.
+func TestRelayDraftSurvivesHostRestart(t *testing.T) {
+	a, h, s := relayApp(t)
+	alpha := openChannel(t, a, s.URL)
+	a.mgr.Lock()
+	a.input.SetText("half a thought")
+	a.mgr.Unlock()
+	address := strings.TrimPrefix(s.URL, "http://")
+	s.Stop()
+	next, err := relayapi.Start(relayapi.Config{Address: address, Verify: func(p string) bool { return p == relayTestPassword }}, h)
+	if err != nil {
+		t.Skip("the address was not free again:", err)
+	}
+	t.Cleanup(next.Stop)
+	a.mgr.Lock()
+	a.submit("/remote connect home")
+	a.input.SetText("half a thought")
+	a.mgr.Unlock()
+	until(t, a, "the new run", func() bool {
+		owner := a.remoteNetwork("home")
+		return owner != nil && a.mgr.Network(alpha.ID) == nil
+	})
+	a.mgr.Lock()
+	defer a.mgr.Unlock()
+	if kept := a.remoteNetwork("home").view("Server").history; !slices.Contains(kept, "half a thought") {
+		t.Fatal("draft lost", kept, a.input.Text())
+	}
+}

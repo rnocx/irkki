@@ -172,7 +172,7 @@ func TestTabOrderInTheConnectionsWindow(t *testing.T) {
 	p, s, e := actionsFor(row.phase, row.paused, row.n == nil)
 	tabs := a.visibleTabs()
 	a.mgr.Unlock()
-	want := []any{&c.filter, &c.newBtn}
+	want := []any{&c.filter, &c.relayBtn, &c.newBtn}
 	if e != actNone {
 		want = append(want, &c.extra)
 	}

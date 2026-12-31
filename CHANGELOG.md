@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Desktop
+
+- The desktop app can be a guest of an Irkki relay. Add one with `/remote add` or from **Irkki relays…** in the Connections window, then read and chat in the host's channels and private chats. It has its own autoconnect setting. Managing the host is still only in the terminal.
+
 ### Terminal
 
 - A new **Irkki** window at the top of the buffer list keeps the output of `/relay`, `/web` and `/remote`, along with sign-ins and remote connections. New output only marks it unread. It takes buffer number 1, so the buffers below move down by one. You can hide it in `/settings layout`.

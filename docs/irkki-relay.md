@@ -230,6 +230,16 @@ The guest opens each channel with up to 100 recent lines. Scroll to the top with
 
 The guest can page through up to 1,000 lines retained in the host terminal. It cannot retrieve messages from the host’s database or ask an upstream server for more. A new connection starts with the latest window again. If the channel reconnects or its oldest messages expire during a request, the guest discards the stale page.
 
+## The desktop app as a guest
+
+The desktop app can be a guest too. It can't host a relay. Open the Connections window and choose **Irkki relays…**, or type `/remote add home https://irc.example.com:9000` and enter the password when asked. Saved relays are shared with the terminal app. Each app has its own autoconnect setting, so two that are open don't both join unless you ask them to.
+
+The host's networks appear as `home / NETWORK`. You can read and send in channels and private chats, read the server buffers, load older lines, join and leave, change your nickname and mark yourself away. Unread marks and alerts work as they do in the terminal.
+
+Commands that act on this computer are refused in a relay buffer: `/server`, `/relay` and `/remote add`, `remove` or `autoconnect`. Closing a channel or private chat closes it on the host, as `/close` does in the terminal, so a channel is left and the chat goes away for every guest. The host needs `-commands` for channels and `-queries` for private chats. **Hide from the list** takes a buffer out of your sidebar only. Closing a network's server buffer hides that network here.
+
+These are not in the desktop app yet: the host's `Irkki` window, the host's saved servers and networks, WHOIS, nickname actions, moderation, OTR, typing notices, `/remote run` and keeping drafts across a restart of the desktop app.
+
 ## Manage remote connections
 
 Run `/remote list` to see saved aliases and their connection status. Use `/remote status home` for the transport, permissions advertised by the host, or the latest connection error and retry countdown. Omit the alias in a remote buffer. Older hosts may report unknown capabilities. The guest disables new command formats in that case. The configuration stores only alias names and autoconnect preferences. The URL and password stay together in the credential store. If an alias predates the list, connect by name once to register it.

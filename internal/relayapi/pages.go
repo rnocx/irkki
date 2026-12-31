@@ -59,7 +59,9 @@ func (c *Client) fetchState() (State, error) {
 		req, _ := http.NewRequestWithContext(c.ctx, "GET", c.base+"state", nil)
 		req.Header.Set(pagesHeader, pagesVersion)
 		req.Header.Set(statusHeader, statusVersion)
-		req.Header.Set(hostHeader, hostVersion)
+		if !c.noHostWindow {
+			req.Header.Set(hostHeader, hostVersion)
+		}
 		if token != "" {
 			req.Header.Set(nextHeader, token)
 		}

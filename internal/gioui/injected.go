@@ -106,6 +106,9 @@ func disconnectLabel(n *network) string {
 	case n == nil:
 	case n.InjectedGroup():
 		return "Disconnect " + n.InjectedGroupName() + " on Injected"
+	case n.Guest():
+		// The host's own connections stay up.
+		return "Disconnect the relay"
 	case n.Parent == nil && injectedProfile(n.Profile):
 		return "Disconnect from Injected"
 	}
