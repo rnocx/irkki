@@ -78,8 +78,8 @@ func testRelayTerminals(t *testing.T, shared bool) {
 	host.ui.QueueUpdate(func() { host.native = relayControl{} })
 	send(host, "/relay list")
 	host.ui.QueueUpdate(func() {
-		if !strings.Contains(host.statusBase, fmt.Sprint(port)) || host.native.server.Running() {
-			t.Error(host.statusBase)
+		if !strings.Contains(consoleText(host), fmt.Sprint(port)) || host.native.server.Running() {
+			t.Error(consoleText(host))
 		}
 	})
 	send(host, "/relay start")
@@ -91,8 +91,8 @@ func testRelayTerminals(t *testing.T, shared bool) {
 	send(guest, "/remote autoconnect home on")
 	send(guest, "/remote list")
 	guest.ui.QueueUpdate(func() {
-		if !strings.Contains(guest.statusBase, "home (auto)") || len(guest.profiles) != 0 {
-			t.Error(guest.statusBase)
+		if !strings.Contains(consoleText(guest), "home (auto)") || len(guest.profiles) != 0 {
+			t.Error(consoleText(guest))
 		}
 		guest.persist = true
 		guest.remoteGeneration = nil // simulate a fresh process

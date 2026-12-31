@@ -332,7 +332,7 @@ func (c *Client) run(events chan<- relay.Event) error {
 			if _, ok := targets[b.Binding()]; ok {
 				return errors.New("duplicate relay binding")
 			}
-			targets[b.Binding()] = Message{Network: b.Network, Buffer: b.ID, Target: b.Target}
+			targets[b.Binding()] = Message{Network: b.Network, Buffer: b.ID, Target: b.Target, Close: b.Close}
 		}
 		c.mu.Lock()
 		c.epoch = state.Epoch

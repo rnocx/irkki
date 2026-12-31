@@ -43,40 +43,31 @@ func (a *app) webCommand(args []string) {
 	case "status":
 		switch {
 		case a.browser.starting:
-			a.message("Web access starting")
+			a.report("Web access starting")
 		case s.Running():
-			a.message(fmt.Sprintf("Web access at %s · %d sessions", s.Origin, len(s.Sessions())))
+			a.report(fmt.Sprintf("Web access at %s · %d sessions", s.Origin, len(s.Sessions())))
 		default:
-			a.message("Web access stopped · /web help")
+			a.report("Web access stopped · /web help")
 		}
 	case "stop":
 		a.stopWeb()
-		a.message("Web access stopped")
+		a.report("Web access stopped")
 	case "sessions", "logins", "revoke":
 		if !s.Running() {
-			a.message("Web access stopped")
+			a.report("Web access stopped")
 			return
 		}
 		if sub == "revoke" {
-			a.message(fmt.Sprintf("Revoked %d web sessions", s.Revoke(args[1])))
+			a.report(fmt.Sprintf("Revoked %d web sessions", s.Revoke(args[1])))
 			return
 		}
 		a.webAccessPage(sub == "logins", 0)
 	case "start", "restart", "password":
-		if a.browser.saving || a.browser.starting {
-			a.message("Web operation in progress")
-			return
-		}
 		if sub == "start" && s.Running() {
-			a.message("Web access already running at " + s.Origin)
+			a.report("Web access already running at " + s.Origin)
 			return
 		}
-		if a.credentialStorePending || a.browser.storeFailed || a.keychain == nil {
-			a.message("Web access requires available password storage")
-			return
-		}
-		if a.vault != nil && !a.vault.Unlocked() {
-			a.message("Unlock saved passwords with /vault unlock first")
+		if !a.webReady() {
 			return
 		}
 		if sub == "password" {
@@ -87,14 +78,29 @@ func (a *app) webCommand(args []string) {
 		a.startWeb()
 	default:
 		spec, _ := command.Lookup("/web")
-		a.message("/web " + spec.Usage)
+		a.report("/web " + spec.Usage)
 	}
+}
+
+// webReady reports whether the web password can be read or changed now.
+func (a *app) webReady() bool {
+	switch {
+	case a.browser.saving || a.browser.starting:
+		a.report("Web operation in progress")
+	case a.credentialStorePending || a.browser.storeFailed || a.keychain == nil:
+		a.report("Web access requires available password storage")
+	case a.vault != nil && !a.vault.Unlocked():
+		a.report("Unlock saved passwords with /vault unlock first")
+	default:
+		return true
+	}
+	return false
 }
 
 func (a *app) startWeb() {
 	a.browser.starting = true
 	generation, store := a.browser.generation, a.keychain
-	a.message("Starting web access…")
+	a.report("Starting web access…")
 	go func() {
 		settings := core.DefaultWebSettings()
 		cfg, err := core.LoadConfig()
@@ -118,21 +124,21 @@ func (a *app) startWeb() {
 			}
 			a.browser.starting = false
 			if errors.Is(err, credentials.ErrNotFound) {
-				a.message("Set a password with /web password first")
+				a.report("Set a password with /web password first")
 				return
 			}
 			if err != nil {
-				a.message("Cannot load web configuration or password")
+				a.report("Cannot load web configuration or password")
 				return
 			}
 			server, err := web.Start(settings, v, a.startWebView())
 			if err != nil {
 				a.stopWebView()
-				a.message("Cannot start web access: " + clean(err.Error()))
+				a.report("Cannot start web access: " + clean(err.Error()))
 				return
 			}
 			a.browser.server = server
-			a.message("Web sign-in at " + server.Origin)
+			a.report("Web sign-in at " + server.Origin)
 		})
 	}()
 }
@@ -151,8 +157,8 @@ func (a *app) webPasswordDialog() {
 			a.message("Use a web password of 12 to 1024 bytes")
 			return
 		}
-		a.dismiss()
 		a.stopWeb()
+		a.dismiss()
 		a.browser.saving = true
 		store := a.keychain
 		go func(secret string) {
@@ -163,10 +169,10 @@ func (a *app) webPasswordDialog() {
 			a.post(func() {
 				a.browser.saving = false
 				if err != nil {
-					a.message("Cannot save web password · web access stopped")
+					a.report("Cannot save web password · web access stopped")
 					return
 				}
-				a.message("Web password saved · use /web start")
+				a.report("Web password saved · use /web start")
 			})
 		}(password)
 	}).AddButton("Cancel", a.dismiss).SetCancelFunc(a.dismiss)
@@ -178,7 +184,7 @@ func (v *webView) WebLogin(event web.Access) {
 	a := v.app
 	a.post(func() {
 		if a.web == v {
-			a.message(fmt.Sprintf("Web login %s · %s · %s · %s", event.At.Local().Format("15:04:05"), event.Client, event.Source, event.ID))
+			a.report(fmt.Sprintf("Web login %s · %s · %s · %s", event.At.Local().Format("15:04:05"), event.Client, event.Source, event.ID))
 		}
 	})
 }

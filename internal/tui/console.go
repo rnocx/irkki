@@ -1,0 +1,179 @@
+package tui
+
+import (
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/rivo/tview"
+
+	"github.com/rnocx/irkki/internal/core"
+	"github.com/rnocx/irkki/internal/relayapi"
+)
+
+// The Irkki window is a local buffer for output about the program itself, such
+// as /relay list. Its network is kept out of a.networks, so scripts, search and
+// relay guests never see what is in it.
+const (
+	consoleName     = "Irkki"
+	globalConsoleID = "__irkki_console__"
+	consoleLines    = 1000
+)
+
+func isConsole(s selection) bool { return s.n != nil && s.n.profile.ID == globalConsoleID }
+
+func (a *app) consoleSelection() selection { return selection{a.consoleNet, consoleName} }
+
+func (a *app) consoleShown() bool { return !a.visual.HideIrkki }
+
+func (a *app) consoleUnread() int { return a.consoleNet.state.Buffer(consoleName).Unread }
+
+// consoleAdd appends lines to the window and marks it unread. The caller
+// renders.
+func (a *app) consoleAdd(lines ...string) {
+	if !a.consoleShown() {
+		return
+	}
+	b := a.consoleNet.state.Buffer(consoleName)
+	for _, line := range lines {
+		b.Add(core.Entry{Text: clean(line), At: time.Now(), Unread: true, Live: true})
+	}
+	if drop := len(b.Entries) - consoleLines; drop > 0 {
+		b.Entries = slices.Delete(b.Entries, 0, drop)
+		a.chatCache = nil
+	}
+}
+
+// report answers a command: in the status bar, and in the window to read later.
+func (a *app) report(text string) {
+	a.consoleAdd(text)
+	a.render()
+	a.message(text)
+	if a.settingsChanged != nil {
+		a.settingsChanged(text)
+	}
+}
+
+// reportBlock is report for output with several rows. The status bar names it
+// instead of repeating it, unless the window is hidden.
+func (a *app) reportBlock(title string, rows []string, fallback string) {
+	if !a.consoleShown() {
+		a.message(fallback)
+		return
+	}
+	a.consoleAdd(append([]string{title}, rows...)...)
+	a.render()
+	if a.selected != a.consoleSelection() {
+		a.message(title + " · in the Irkki window")
+	}
+}
+
+// commandEcho records which command the following output answers. Only parts
+// known to hold no secret are repeated, so a password typed by mistake is not
+// kept on screen.
+func commandEcho(cmd string, args []string) string {
+	if len(args) == 0 {
+		return "> " + cmd
+	}
+	verbs := map[string][]string{
+		"/relay":  {"add", "networks", "password", "start", "restart", "stop", "list", "status", "clients", "logins", "autostart", "disconnect", "remove", "help"},
+		"/web":    {"start", "stop", "status", "sessions", "history", "revoke", "password", "help"},
+		"/remote": {"add", "connect", "reconnect", "disconnect", "remove", "status", "list", "autoconnect"},
+	}
+	verb := strings.ToLower(args[0])
+	if !slices.Contains(verbs[cmd], verb) {
+		return "> " + cmd + " …"
+	}
+	shown, rest := []string{"> " + cmd, verb}, args[1:]
+	complete := len(rest) == 0
+	switch {
+	case cmd == "/relay" && verb == "add":
+		if relayArgsValid(rest) {
+			shown, complete = append(shown, rest...), true
+		}
+	case cmd == "/relay" && verb == "disconnect" && len(rest) == 1 && strings.Trim(rest[0], "0123456789") == "":
+		shown, complete = append(shown, rest[0]), true
+	case cmd == "/relay" && verb == "autostart" && len(rest) == 1 && (rest[0] == "on" || rest[0] == "off"):
+		shown, complete = append(shown, rest[0]), true
+	case cmd == "/remote" && len(rest) > 0 && remoteAlias.MatchString(rest[0]):
+		shown = append(shown, rest[0])
+		tail := rest[1:]
+		complete = len(tail) == 0
+		if verb == "add" && len(tail) > 0 {
+			plain := len(tail) == 2 && tail[1] == "-allow-plain"
+			if u, err := relayapi.Endpoint(tail[0], plain); err == nil && (len(tail) == 1 || plain) {
+				shown, complete = append(shown, u.String()), true
+				if plain {
+					shown = append(shown, "-allow-plain")
+				}
+			}
+		}
+		if verb == "autoconnect" && len(tail) == 1 && (tail[0] == "on" || tail[0] == "off") {
+			shown, complete = append(shown, tail[0]), true
+		}
+	}
+	if !complete {
+		shown = append(shown, "…")
+	}
+	return strings.Join(shown, " ")
+}
+
+// noteRemotes records when a relay host connects, drops or gives a new reason
+// for staying down.
+func (a *app) noteRemotes() {
+	for _, n := range a.networks {
+		if n.profile.Backend != "irkki" {
+			continue
+		}
+		line := ""
+		switch {
+		case n.status == "connected":
+			line = "connected"
+		case n.connectionError != "":
+			line = clean(n.connectionError)
+		case n.noted == "connected":
+			line = "disconnected"
+		}
+		if line != "" && line != n.noted {
+			n.noted = line
+			a.consoleAdd("[" + n.profile.Name + "] " + line)
+		}
+	}
+}
+
+func (a *app) renderConsole() {
+	b := a.consoleNet.state.Buffer(consoleName)
+	v := a.view(a.selected)
+	a.chat.SetTitle(" " + consoleName + " · this computer only ")
+	if a.rendered == a.selected {
+		v.Row, v.Column = a.chat.GetScrollOffset()
+	}
+	transcript := a.transcriptText(b, v)
+	if len(b.Entries) == 0 {
+		transcript = tview.Escape("Output from /relay, /web and /remote is kept here until you quit.")
+	}
+	if a.chatSelection == nil {
+		if a.chat.GetText(false) != transcript {
+			a.chat.SetText(transcript)
+		}
+		if v.Hold {
+			a.chat.ScrollTo(v.Row, v.Column)
+		} else {
+			a.chat.ScrollToEnd()
+		}
+	}
+	a.nicks.SetText("")
+	a.rendered = a.selected
+}
+
+// consoleRefuses reports whether a line would send something from the window,
+// which has nowhere to send it.
+func consoleRefuses(text string) bool {
+	if !strings.HasPrefix(text, "/") || strings.HasPrefix(text, "//") {
+		return true
+	}
+	name, _, _ := strings.Cut(text, " ")
+	return slices.Contains([]string{"/me", "/part", "/topic", "/move", "/history", "/paste", "/upload", "/share", "/disconnect", "/query", "/msg"}, strings.ToLower(name))
+}
+
+const consoleChat = "Nothing is sent from this window · type a /command or pick a channel"

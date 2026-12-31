@@ -60,6 +60,7 @@ func clickEverywhere(t *testing.T, a *app, open func()) {
 
 func TestEscapeClosesSettingsAfterAnyClick(t *testing.T) {
 	a := renderFixture(t)
+	a.keychain = nil // Start and Stop would otherwise read the real one
 	for _, page := range (&settingsScreen{a: a}).definitions() {
 		t.Run(page.name, func(t *testing.T) {
 			clickEverywhere(t, a, func() { a.settingsScreen(page.name).enter() })

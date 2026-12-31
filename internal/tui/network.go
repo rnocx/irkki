@@ -11,6 +11,7 @@ import (
 	"github.com/rnocx/irkki/internal/injected"
 	"github.com/rnocx/irkki/internal/irc"
 	"github.com/rnocx/irkki/internal/relay"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -380,8 +381,14 @@ func (a *app) closeRelayBuffer(n *network, b relay.Buffer) {
 			break
 		}
 	}
+	if a.splitSelection.n == n && a.splitSelection.name == name {
+		a.splitSelection.name = "Server"
+	}
+	// The composer goes with its buffer, not on to the server row.
 	if a.selected.n == n && a.selected.name == name {
+		a.view(a.selected).Draft = a.input.GetText()
 		a.selected.name = "Server"
+		a.input.SetText(a.view(a.selected).Draft)
 	}
 }
 
@@ -634,6 +641,12 @@ func (a *app) relayEvent(n *network, r relay.Response) {
 				entry.Lock = relayLock(n, line)
 				if core.IsWeeChatBackend(n.profile.Backend) {
 					entry.SuppressAlert = n.profile.WeeChat.Silences(line)
+				}
+				// A new message from the other person brings back a closed chat.
+				// It goes first, so the line can raise its alert.
+				if core.IsWeeChatBackend(n.profile.Backend) && line.Displayed && (r.Event == "" || r.Event == "buffer_line_added") &&
+					n.metadata[target].Local["type"] == "private" && slices.Contains(line.Tags, "notify_private") && !slices.Contains(line.Tags, "self_msg") {
+					a.reopenClosedBuffer(n, target)
 				}
 				buf := n.state.Buffer(target)
 				if !buf.ApplyRelayEdit(r.Event, line.Displayed, entry) && line.Displayed {

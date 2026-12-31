@@ -26,7 +26,7 @@
 | `Up/Down` | Recall the last 100 inputs in this buffer |
 | `Tab` | Complete nicks, channels, commands and emoji. `Shift+Tab` cycles backward |
 
-Buffers are numbered in the order the buffer list shows them, with every network's Server and Mentions rows included. Folding a network never renumbers anything. Classic always shows numbers. In the bordered layout, turn on **Number buffers** in `/settings layout` or run `/numbers on`. The `Alt+number` keys work either way. Past 10, use `/go N`, `Alt+Left/Right` or `Ctrl+P`.
+Buffers are numbered in the order the buffer list shows them, with the Irkki, Mentions and network Server rows included. Folding a network never renumbers anything. Classic always shows numbers. In the bordered layout, turn on **Number buffers** in `/settings layout` or run `/numbers on`. The `Alt+number` keys work either way. Past 10, use `/go N`, `Alt+Left/Right` or `Ctrl+P`.
 
 Drafts survive buffer switches but live in memory only, as does input history. Closing a channel parts it, and it stays closed across reconnects until you `/join` or `/query` it again. `/move 1` puts the current buffer first, and the order is saved per network.
 
@@ -78,6 +78,8 @@ Use **Channels** to switch between all conversations, only selected channels or 
 [![Find in the Classic layout, listing the two #irkki lines that contain "lunch"](screenshots/tui-find.png)](screenshots/tui-find.png)
 
 **Read and quote.** Click a message or press Page Up to pause at a message. Use ↑ and ↓ or `k` and `j` to move, `g` to reach the oldest loaded line and `/` to find text. Press `q` or click **Quote** to put the message before your draft. Review it before pressing Enter. Press `G`, Escape or Ctrl+End to follow live chat again. Scrolling to the bottom does the same, and so does moving down past the last message. The scrollback controls share the status bar and disappear when you return live. Drag to select text for copying as usual.
+
+**The Irkki window.** Output from `/relay`, `/web` and `/remote` is kept in the **Irkki** window, so a long list is still there after the status bar moves on. Relay sign-ins and remote connections land there too. It only marks itself unread and never takes you away from your chat. Plain text typed in it is not sent anywhere. The window is local to this computer and empties when you quit. Turn off **Show Irkki window** in `/settings layout` to hide it.
 
 **Catch up across networks.** This feature is off by default. Turn on **Enable Catch up** in `/settings layout`. Click **Catch up** in the status bar or run `/catchup`. **Unread** shows one row per unread buffer, with highlights first. Each row previews the first available unread line. Muted buffers appear only for highlights. **Mentions** lists loaded highlights and private messages, newest first. **Saved** lists your bookmarks. The existing `/mentions` command still jumps to the next mention.
 

@@ -120,6 +120,15 @@ func (a *app) pasteText(text string) {
 		return
 	}
 	text = normalized
+	if isConsole(a.selected) {
+		// A command may be pasted, but nothing that would be shared or sent.
+		if strings.Contains(text, "\n") {
+			a.message(consoleChat)
+			return
+		}
+		a.input.insert(text)
+		return
+	}
 	if path, ok := pastedImagePath(text); ok {
 		a.uploadDialog(path)
 		return
@@ -273,6 +282,10 @@ func (a *app) reviewPaste(text string) {
 	}
 }
 func (a *app) uploadDialog(path string) {
+	if isConsole(a.selected) {
+		a.message(consoleChat)
+		return
+	}
 	destination := a.selected
 	generation := 0
 	if destination.n != nil {

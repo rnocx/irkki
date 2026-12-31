@@ -31,7 +31,7 @@ type settingsSection struct {
 func openOnScreen(name string) func(*app) { return func(a *app) { _ = a.settingsScreen(name) } }
 
 func settingsSections() []settingsSection {
-	return []settingsSection{
+	return append([]settingsSection{
 		{"appearance", []string{"theme", "colors", "colours"}, "Appearance", func(a *app) string { return "theme: " + a.visual.Theme }, openOnScreen("appearance"), (*app).appearanceDialog},
 		{"chat", []string{"messages", "typing", "highlights", "nicks"}, "Chat", func(a *app) string { return "nick colors, typing, highlight words" }, openOnScreen("chat"), nil},
 		{"layout", []string{"width", "sidebars", "panels"}, "Layout", func(a *app) string {
@@ -42,7 +42,7 @@ func settingsSections() []settingsSection {
 		{"connections", []string{"connect", "networks", "servers"}, "Connections", func(a *app) string { return fmt.Sprintf("%d open · Ctrl+N", len(a.networks)) }, (*app).connectionDialog, (*app).connectionDialog},
 		{"sharing", []string{"share", "upload", "uploads", "privatebin", "paste"}, "File sharing", (*app).sharingHint, openOnScreen("sharing"), (*app).sharingDialog},
 		{"history", []string{"logs", "search"}, "History", func(a *app) string { return "saved chat for /search" }, openOnScreen("history"), nil},
-	}
+	}, relaySections()...)
 }
 
 func findSettingsSection(name string) (settingsSection, bool) {

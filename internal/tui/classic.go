@@ -440,6 +440,8 @@ func (a *app) drawClassicRow(screen tcell.Screen, node *tview.TreeNode, y, numbe
 		if isMentions(sel) {
 			unread = a.unreadMentions()
 			highlights = unread
+		} else if isConsole(sel) {
+			unread = a.consoleUnread()
 		} else if !isVirtual(sel) {
 			b := sel.n.state.Buffer(sel.name)
 			if a.badgeShown(sel.n, b) {

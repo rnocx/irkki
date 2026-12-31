@@ -81,6 +81,7 @@ func (a *app) keepDrafts(n *network, present map[string]bool) {
 	// The remote now points at another address, so these belong to another host.
 	if n.forgetDrafts {
 		n.forgetDrafts = false
+		a.leavePanes(n, present)
 		return
 	}
 	count := make(map[chatKey]int, len(n.shown))
@@ -116,14 +117,24 @@ func (a *app) keepDrafts(n *network, present map[string]bool) {
 		key := n.chatKey(b)
 		n.kept[name] = keptDraft{key: key, text: v.Draft, held: v.heldDraft, rebound: v.rebound, ambiguous: count[key] > 1, selected: selected, split: split, at: time.Now()}
 	}
+	a.leavePanes(n, present)
 }
 
-// leftDrafts runs once the user has been moved off the buffers being dropped.
-// The split moves here, since moving it first would make that move swap panes.
-func (a *app) leftDrafts(n *network, present map[string]bool) {
+// leavePanes moves both panes off buffers about to be dropped. It runs while
+// they all still exist, since a render in between would close a split that
+// points at a buffer already gone. The selection moves first, so that moving it
+// can't swap the panes.
+func (a *app) leavePanes(n *network, present map[string]bool) {
+	if a.selected.n == n && !present[a.selected.name] {
+		a.selectBuffer(selection{n, "Server"})
+	}
 	if a.splitSelection.n == n && !present[a.splitSelection.name] {
 		a.splitSelection.name = "Server"
 	}
+}
+
+// leftDrafts runs once the user has been moved off the buffers being dropped.
+func (a *app) leftDrafts(n *network) {
 	for name, d := range n.kept {
 		if d.settled {
 			continue

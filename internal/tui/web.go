@@ -37,6 +37,7 @@ type webView struct {
 	app          *app
 	lookups      map[*webLookup]bool
 	targets      map[*core.Buffer]webTarget
+	closers      map[*core.Buffer]webTarget // for buffers with no write target
 	routes       map[*network]webRoute
 	reads        map[*core.Buffer]webRead
 	queries      map[*core.Buffer]webQuery
@@ -104,6 +105,7 @@ func (v *webView) publish() {
 	reads := make(map[*core.Buffer]webRead)
 	queries := make(map[*core.Buffer]webQuery)
 	targets := make(map[*core.Buffer]webTarget)
+	closers := make(map[*core.Buffer]webTarget)
 	networks := make(map[*network]uint64)
 	buffers := make(map[*core.Buffer]uint64)
 	result := make([]webbridge.Network, 0, len(a.networks))
@@ -208,6 +210,13 @@ func (v *webView) publish() {
 				}
 				targets[b] = webTarget{binding: binding, id: item.Target}
 			}
+			if a.nativeView == v && !status && item.Target == 0 && row.Connected {
+				target := webTarget{binding: closeBinding(n, b), id: v.closers[b].id}
+				if v.closers[b].binding != target.binding {
+					target.id = v.id(0)
+				}
+				item.Close, closers[b] = target.id, target
+			}
 			if a.nativeView == v {
 				for i := max(0, len(b.Entries)-webbridge.MaxLines); i < len(b.Entries); i++ {
 					if b.Entries[i].RelayCursor == 0 {
@@ -275,7 +284,7 @@ func (v *webView) publish() {
 	}
 	v.groups = groups
 	v.routes, v.reads, v.queries = routes, reads, queries
-	v.networks, v.buffers, v.targets = networks, buffers, targets
+	v.networks, v.buffers, v.targets, v.closers = networks, buffers, targets, closers
 	if v.palette != a.palette || v.previous == nil || !slices.EqualFunc(v.previous, result, sameWebNetwork) {
 		v.previous = result
 		v.palette = a.palette
@@ -350,7 +359,7 @@ func sameWebNetwork(a, b webbridge.Network) bool {
 	return slices.EqualFunc(a.Buffers, b.Buffers, func(x, y webbridge.Buffer) bool {
 		return x.Typing == y.Typing && x.Group == y.Group && x.HistoryProfile == y.HistoryProfile && x.HistoryKey == y.HistoryKey &&
 			x.OwnNick == y.OwnNick && x.Label == y.Label && x.Server == y.Server && x.Muted == y.Muted &&
-			x.Private == y.Private && x.Status == y.Status && x.ReadTarget == y.ReadTarget && x.ID == y.ID && x.Target == y.Target && x.Name == y.Name && x.Topic == y.Topic &&
+			x.Private == y.Private && x.Status == y.Status && x.ReadTarget == y.ReadTarget && x.ID == y.ID && x.Target == y.Target && x.Close == y.Close && x.Name == y.Name && x.Topic == y.Topic &&
 			x.Unread == y.Unread && x.Highlights == y.Highlights && x.ReadAt == y.ReadAt &&
 			slices.Equal(x.Lines, y.Lines) && slices.Equal(x.Members, y.Members)
 	})

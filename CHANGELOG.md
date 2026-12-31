@@ -4,6 +4,12 @@
 
 ### Terminal
 
+- A new **Irkki** window at the top of the buffer list keeps the output of `/relay`, `/web` and `/remote`, along with sign-ins and remote connections. New output only marks it unread. It takes buffer number 1, so the buffers below move down by one. You can hide it in `/settings layout`.
+- `/settings` has three new sections: **Relay**, **Relay access** and **Web access**.
+- `/relay clients` also shows when each guest connected.
+- In Classic, a guest keeps its split view when the relay restarts.
+- On WeeChat, a private chat you closed now comes back when that person writes again. It used to stay hidden, with no alert.
+- `/close` on a relay guest now closes the channel or private chat on the host, so it goes away for every guest. It used to fail. Channels need `-commands` and private chats need `-queries`, and both ends need this version.
 - Relay guests now see each network's server buffer, with its earlier lines. It used to be empty. Saved listeners start sharing it at their next start, and it can show your IP address or hostmask and account name. Add `-no-status` to keep it on the host.
 - Relay guests also get CTCPs and what services such as NickServ say to you. What you type to a service stays on the host.
 - A guest on a slow connection can now receive a large state. The host waits longer for bigger updates, and the guest only gives up when nothing arrives for 45 seconds.

@@ -65,7 +65,7 @@ On [WeeChat connections](connections.md#choosing-where-a-command-runs), `/wc com
 | `/disconnect` | disconnect this network | Both |
 | `/netstatus` | inspect latency, IRCv3 capabilities, connection events, reports and recovery controls | Both |
 | `/reconnect` | reconnect this network | Both |
-| `/settings [appearance\|chat\|layout\|notifications\|keys\|connections\|sharing\|history\|weechat\|classic]` | open settings, or jump straight to a section | Both |
+| `/settings [appearance\|chat\|layout\|notifications\|keys\|connections\|sharing\|history\|relay\|access\|web\|weechat\|classic]` | open settings, or jump straight to a section | Both |
 | `/save` | save profiles, layout, theme, and other configuration | Both |
 | `/theme` | shortcut for /settings appearance | Both |
 | `/config [path]` | open config.toml in your editor, or print its path | Desktop |

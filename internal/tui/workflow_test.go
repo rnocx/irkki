@@ -16,6 +16,9 @@ func workflowFixture(t *testing.T) (*app, *network) {
 	t.Helper()
 	a := newApp()
 	a.visual.ThemeBackground = false
+	// console_test.go covers the Irkki window. Elsewhere it would only shift
+	// the buffer numbers these tests are written against.
+	a.visual.HideIrkki = true
 	a.setClassic(false)
 	t.Cleanup(a.cancel)
 	n := &network{profile: core.Profile{ID: "n", Name: "Network"}, state: core.NewState("me"), closed: map[string]bool{}}

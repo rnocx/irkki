@@ -4,6 +4,7 @@
 package relayapi
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/tls"
@@ -12,6 +13,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -165,6 +167,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "GET " + prefix + "live":
 		websocket.Handler(func(ws *websocket.Conn) {
 			s.mu.Lock()
+			if session.streams == 0 {
+				session.since = time.Now()
+			}
 			session.streams++
 			s.mu.Unlock()
 			defer func() {
@@ -185,7 +190,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		"POST " + prefix + "voice", "POST " + prefix + "devoice", "POST " + prefix + "kick",
 		"POST " + prefix + "away", "POST " + prefix + "invite", "POST " + prefix + "mode",
 		"POST " + prefix + "notice", "POST " + prefix + "ban", "POST " + prefix + "unban",
-		"POST " + prefix + "ctcp", "POST " + prefix + "otr", "POST " + prefix + "service":
+		"POST " + prefix + "ctcp", "POST " + prefix + "otr", "POST " + prefix + "service", "POST " + prefix + "close":
 		s.action(ctx, w, r)
 	case "POST " + prefix + "send":
 		var m Message
@@ -303,6 +308,7 @@ type session struct {
 	cancel   context.CancelFunc
 	id, host string
 	streams  int
+	since    time.Time // when the first of those streams opened
 	pages    *transfer
 }
 
@@ -329,6 +335,31 @@ func (s *Server) Clients() []string {
 	}
 	sort.Strings(names)
 	return names
+}
+
+// ClientInfo describes a connected guest. ID is what Disconnect takes.
+type ClientInfo struct {
+	ID, Address string
+	Since       time.Time
+}
+
+// ClientDetails lists the connected guests in the order they signed in.
+func (s *Server) ClientDetails() []ClientInfo {
+	if !s.Running() {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var clients []ClientInfo
+	for _, c := range s.tokens {
+		if c.streams > 0 && c.ctx.Err() == nil {
+			clients = append(clients, ClientInfo{c.id, c.host, c.since})
+		}
+	}
+	slices.SortFunc(clients, func(x, y ClientInfo) int {
+		return cmp.Or(cmp.Compare(len(x.ID), len(y.ID)), strings.Compare(x.ID, y.ID))
+	})
+	return clients
 }
 
 func (s *Server) Disconnect(id string) bool {
@@ -437,9 +468,9 @@ func (host *Server) project(s webbridge.Snapshot, status bool) State {
 			if !host.visible(n, b) || b.Status && !status {
 				continue
 			}
-			row := Buffer{Private: b.Private, Status: b.Status, HasOlder: !b.Private && b.HasOlder, Network: n.ID, Group: b.Group, ID: b.ID, Target: b.Target, Server: n.Name, Name: b.Label, Nick: b.OwnNick, Topic: b.Topic, Typing: b.Typing}
+			row := Buffer{Private: b.Private, Status: b.Status, HasOlder: !b.Private && b.HasOlder, Network: n.ID, Group: b.Group, ID: b.ID, Target: b.Target, Close: b.Close, Server: n.Name, Name: b.Label, Nick: b.OwnNick, Topic: b.Topic, Typing: b.Typing}
 			if host.access.ReadOnly {
-				row.Target = 0
+				row.Target, row.Close = 0, 0
 			} else if host.syncReads && !b.Private {
 				row.ReadTarget = b.ReadTarget
 			}

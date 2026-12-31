@@ -10,7 +10,7 @@ import (
 func TestRelayAddNamesTheMistake(t *testing.T) {
 	for args, want := range map[string]string{
 		"api 9000 -readonly":               "did you mean -read-only?",
-		"api 9000 -bogus":                  "unknown option -bogus",
+		"api 9000 -bogus":                  "unknown option · see /relay help",
 		"api 9000 -channel":                "needs a value",
 		"api 9000 -channel #go":            "needs a value",
 		"api 9000 -read-only=yes":          "takes no value",

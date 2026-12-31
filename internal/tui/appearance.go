@@ -33,6 +33,7 @@ type visualSettings struct {
 	HideEvents             bool // hide join/part/quit lines
 	HideMentions           bool // hide the virtual Mentions window
 	HideScripts            bool // hide the virtual Scripts buffer from the buffer list
+	HideIrkki              bool // hide the virtual Irkki window
 	ShowNumbers            bool // number the rows of the buffer list
 	ShowTyping, SendTyping bool // show who is typing; tell others when we are (off by default)
 	SplitHorizontal        bool // stack split panes top-to-bottom instead of side-by-side
@@ -85,6 +86,7 @@ func (a *app) loadVisual() {
 		a.visual.ExpandEvents = t.ExpandEvents
 		a.visual.HideMentions = t.HideMentions
 		a.visual.HideScripts = t.HideScripts
+		a.visual.HideIrkki = t.HideIrkki
 		a.visual.ShowNumbers = t.ShowNumbers
 		a.visual.ShowTyping = t.ShowTyping
 		a.visual.SendTyping = t.SendTyping
@@ -179,7 +181,7 @@ func (a *app) saveVisual() {
 			ColorNicks: a.visual.ColorNicks, ColorChat: a.visual.ColorChat,
 			HideBuffers: a.visual.HideBuffers, HideNicks: a.visual.HideNicks,
 			CatchUp: a.visual.CatchUp, CatchUpMode: a.visual.CatchUpMode, CatchUpChannels: a.visual.CatchUpChannels,
-			StatusFields: a.visual.StatusFields, DisableStatusSwitcher: a.visual.DisableStatusSwitcher, ExpandEvents: a.visual.ExpandEvents, HideEvents: a.visual.HideEvents, HideMentions: a.visual.HideMentions, HideScripts: a.visual.HideScripts,
+			StatusFields: a.visual.StatusFields, DisableStatusSwitcher: a.visual.DisableStatusSwitcher, ExpandEvents: a.visual.ExpandEvents, HideEvents: a.visual.HideEvents, HideMentions: a.visual.HideMentions, HideScripts: a.visual.HideScripts, HideIrkki: a.visual.HideIrkki,
 			ShowNumbers: a.visual.ShowNumbers, ShowTyping: a.visual.ShowTyping,
 			SendTyping: a.visual.SendTyping, Notify: a.visual.Notify, NickPrefix: a.visual.NickPrefix, NickSuffix: a.visual.NickSuffix, ShowModes: a.visual.ShowModes, SplitHorizontal: a.visual.SplitHorizontal,
 			SplitRatio: a.visual.SplitRatio, SplitActivePane: a.visual.SplitActivePane, ClassicLayout: a.visual.ClassicLayout,
@@ -212,9 +214,10 @@ func (a *app) appearanceDialog() {
 	events := tview.NewCheckbox().SetLabel("Show join/part/quit lines ").SetChecked(!a.visual.HideEvents)
 	mentions := tview.NewCheckbox().SetLabel("Show Mentions window ").SetChecked(!a.visual.HideMentions)
 	scripts := tview.NewCheckbox().SetLabel("Show Scripts buffer ").SetChecked(!a.visual.HideScripts)
+	console := tview.NewCheckbox().SetLabel("Show Irkki window ").SetChecked(!a.visual.HideIrkki)
 	modes := tview.NewCheckbox().SetLabel("Show status symbol before nicks (~ @ % +) ").SetChecked(a.visual.ShowModes)
 	classic := tview.NewCheckbox().SetLabel("Classic WeeChat/irssi look ").SetChecked(a.visual.ClassicLayout)
-	for _, item := range []tview.FormItem{theme, classic, nicks, chat, modes, events, mentions, scripts, background, path} {
+	for _, item := range []tview.FormItem{theme, classic, nicks, chat, modes, events, mentions, scripts, console, background, path} {
 		form.AddFormItem(item)
 	}
 	form.AddButton("Apply", func() {
@@ -225,6 +228,7 @@ func (a *app) appearanceDialog() {
 		a.visual.HideEvents = !events.IsChecked()
 		a.setHideMentions(!mentions.IsChecked())
 		a.setHideScripts(!scripts.IsChecked())
+		a.setHideIrkki(!console.IsChecked())
 		a.visual.ThemeBackground = !background.IsChecked()
 		a.dismiss()
 		a.setClassic(classic.IsChecked())
@@ -474,6 +478,23 @@ func (a *app) setHideMentions(hide bool) {
 	a.visual.HideMentions = hide
 	if hide && isMentions(a.selected) && len(a.networks) > 0 {
 		a.selected = selection{a.networks[0], "Server"}
+	}
+}
+
+// setHideIrkki shows or hides the Irkki window, moving off it first if open.
+func (a *app) setHideIrkki(hide bool) {
+	a.visual.HideIrkki = hide
+	if !hide {
+		return
+	}
+	if isConsole(a.splitSelection) {
+		a.splitSelection, a.splitActive = selection{}, false
+		a.relayout()
+	}
+	if isConsole(a.selected) && len(a.networks) > 0 {
+		a.view(a.selected).Draft = a.input.GetText()
+		a.selected = selection{a.networks[0], "Server"}
+		a.input.SetText(a.view(a.selected).Draft)
 	}
 }
 

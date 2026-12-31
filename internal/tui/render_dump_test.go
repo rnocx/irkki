@@ -19,6 +19,7 @@ import (
 func renderFixture(t *testing.T) *app {
 	t.Helper()
 	a := newApp()
+	a.visual.HideIrkki = true // console_test.go covers the Irkki window
 	t.Cleanup(a.cancel)
 	day := func(d, h, m, s int) time.Time { return time.Date(2026, 11, d, h, m, s, 0, time.UTC) }
 	mk := func(id, name string) *network {

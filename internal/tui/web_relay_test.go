@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/rnocx/irkki/internal/core"
+	"github.com/rnocx/irkki/internal/irc"
 	"github.com/rnocx/irkki/internal/webbridge"
 )
 
@@ -105,6 +106,90 @@ func TestRelayCommandsDirectIRC(t *testing.T) {
 			t.Fatal("browser ran", tc.kind, err)
 		}
 	}
+
+	// A guest can't be told apart from the browser by the action alone.
+	m := bind(browser)
+	m.Kind = "close"
+	if err := browser.Act(t.Context(), m); !errors.Is(err, webbridge.ErrText) {
+		t.Fatal("browser closed", err)
+	}
+	// Closing leaves the channel and doesn't move the host's selection.
+	if err := native.Act(t.Context(), webbridge.Action{Kind: "part", Network: bound.Network, Buffer: bound.Buffer, Target: bound.Target, Args: "brb"}); err != nil {
+		t.Fatal("part", err)
+	}
+	<-wire
+	a.ui.QueueUpdateDraw(func() {
+		parted := a.networks[len(a.networks)-1]
+		m, _ := irc.Parse(":me PART #go :brb")
+		a.ircMessage(parted, m)
+		a.render()
+	})
+	var host *network
+	a.ui.QueueUpdateDraw(func() {
+		host = a.networks[len(a.networks)-1]
+		a.selectBuffer(selection{host, "Server"})
+	})
+	// A second channel to reopen the first from.
+	a.ui.QueueUpdateDraw(func() {
+		parted := a.networks[len(a.networks)-1]
+		for _, line := range []string{":me JOIN #two", ":s 353 me = #two :me", ":s 366 me #two :end"} {
+			m, _ := irc.Parse(line)
+			a.ircMessage(parted, m)
+		}
+		a.render()
+	})
+	// The parted channel has no write target left, only a close target.
+	waitSim(t, a, func() bool {
+		for _, n := range native.previous {
+			for _, b := range n.Buffers {
+				if b.ID == bound.Buffer && b.Target == 0 && b.Close != 0 {
+					bound.Target = b.Close
+					return true
+				}
+			}
+		}
+		return false
+	})
+	m = bound
+	m.Kind = "close"
+	if err := native.Act(t.Context(), m); err != nil {
+		t.Fatal("close", err)
+	}
+	a.ui.QueueUpdate(func() {
+		if !host.closed.Has(host.state.Roster, "#go") || a.selected != (selection{host, "Server"}) {
+			t.Error("closed", host.closed, "selected", a.selected.name)
+		}
+		for _, b := range host.state.Buffers {
+			if b.Name == "#go" {
+				t.Error("#go is still open")
+			}
+		}
+	})
+	var two webbridge.Action
+	waitSim(t, a, func() bool {
+		for _, n := range native.previous {
+			for _, b := range n.Buffers {
+				if b.Name == "#two" && b.Target != 0 {
+					two = webbridge.Action{Kind: "join", Network: n.ID, Buffer: b.ID, Target: b.Target, Name: "#go"}
+					return true
+				}
+			}
+		}
+		return false
+	})
+	if err := native.Act(t.Context(), two); err != nil {
+		t.Fatal("join after close", err)
+	}
+	waitSim(t, a, func() bool {
+		for _, n := range native.previous {
+			for _, b := range n.Buffers {
+				if b.Name == "#go" && b.Target != 0 {
+					return true
+				}
+			}
+		}
+		return false
+	})
 }
 
 func TestBrowserCannotRunOTR(t *testing.T) {

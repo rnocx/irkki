@@ -57,9 +57,10 @@ func unknownOption(arg string) error {
 		} else if name == known {
 			return fmt.Errorf("%s takes no value", known)
 		}
-		return fmt.Errorf("unknown option %s · did you mean %s?", clean(arg), known)
+		return fmt.Errorf("unknown option %s · did you mean %s?", clean(name), known)
 	}
-	return fmt.Errorf("unknown option %s · see /relay help", clean(arg))
+	// It may be a password, and this message is kept in the Irkki window.
+	return errors.New("unknown option · see /relay help")
 }
 
 func relayConfig(args []string) (relayapi.Config, error) {
@@ -170,6 +171,11 @@ func relayConfig(args []string) (relayapi.Config, error) {
 	return c, c.ValidateAccess()
 }
 
+func relayArgsValid(args []string) bool {
+	_, err := relayConfig(args)
+	return err == nil
+}
+
 func relayOptions(c relayapi.Config) string {
 	var options string
 	if c.ReadOnly {
@@ -216,12 +222,12 @@ func (a *app) relayCommand(args []string) {
 	sub := strings.ToLower(args[0])
 	if sub == "add" {
 		if r.server.Running() || r.starting {
-			a.message("Stop the relay before reconfiguring")
+			a.report("Stop the relay before reconfiguring")
 			return
 		}
 		cfg, err := relayConfig(args[1:])
 		if err != nil {
-			a.message(err.Error())
+			a.report(err.Error())
 			return
 		}
 		saved := append([]string(nil), args[1:]...)
@@ -229,7 +235,7 @@ func (a *app) relayCommand(args []string) {
 			saved[2], saved[3] = cfg.Cert, cfg.Key
 		}
 		if err := core.UpdateConfig(func(c *core.Config) error { c.RelayListener = saved; return nil }); err != nil {
-			a.message("Cannot save relay listener")
+			a.report("Cannot save relay listener")
 			return
 		}
 		r.config = cfg
@@ -237,24 +243,24 @@ func (a *app) relayCommand(args []string) {
 		if cfg.AllowPlain {
 			msg += " · WARNING: unencrypted credentials and chat"
 		}
-		a.message(msg + relayOptions(cfg))
+		a.report(msg + relayOptions(cfg))
 		return
 	}
 	if sub == "disconnect" && len(args) == 2 {
 		if r.server.Disconnect(args[1]) {
-			a.message("Relay client disconnected · it can sign in again until you change the password")
+			a.report("Relay client disconnected · it can sign in again until you change the password")
 		} else {
-			a.message("No such relay client")
+			a.report("No such relay client")
 		}
 		return
 	}
 	if sub == "autostart" && len(args) == 2 && (args[1] == "on" || args[1] == "off") {
 		on := args[1] == "on"
 		if err := core.UpdateConfig(func(c *core.Config) error { c.RelayAutostart = on; return nil }); err != nil {
-			a.message("Cannot save relay autostart")
+			a.report("Cannot save relay autostart")
 			return
 		}
-		a.message("Relay autostart " + args[1])
+		a.report("Relay autostart " + args[1])
 		return
 	}
 	if len(args) != 1 {
@@ -264,16 +270,28 @@ func (a *app) relayCommand(args []string) {
 		a.removeRelay()
 		return
 	}
+	// A saved listener that can't be read must not leave an older, possibly
+	// wider one to be started in its place.
+	if sub == "start" || sub == "restart" || sub == "list" && !r.server.Running() {
+		saved, ok, _, err := savedRelay()
+		if err != nil {
+			a.report(err.Error())
+			return
+		}
+		if ok && !r.server.Running() && !r.starting {
+			r.config = saved
+		}
+	}
 	if (sub == "list" || sub == "start" || sub == "restart") && r.config.Address == "" {
 		settings, err := core.LoadConfig()
 		if err != nil && !core.MissingProfiles(err) {
-			a.message("Cannot load relay settings")
+			a.report("Cannot load relay settings")
 			return
 		}
 		if len(settings.RelayListener) != 0 {
 			cfg, err := relayConfig(settings.RelayListener)
 			if err != nil {
-				a.message("Invalid saved relay listener · /relay add")
+				a.report("Invalid saved relay listener · /relay add")
 				return
 			}
 			r.config = cfg
@@ -288,30 +306,39 @@ func (a *app) relayCommand(args []string) {
 			}
 		}
 		if len(names) == 0 {
-			a.message("No upstream profile IDs available")
+			a.report("No upstream profile IDs available")
 			return
 		}
-		a.message(strings.Join(names, " · "))
+		a.reportBlock("Relay networks", names, strings.Join(names, " · "))
 	case "logins":
 		var rows []string
 		for _, l := range r.server.Logins() {
 			rows = append(rows, l.At.Format("15:04:05")+" "+clean(l.Source)+" "+l.Result)
 		}
 		if len(rows) == 0 {
-			a.message("No relay sign-ins since the listener started")
+			a.report("No relay sign-ins since the listener started")
 			return
 		}
-		a.systemLines(rows)
+		if a.consoleShown() {
+			a.reportBlock("Relay sign-ins", rows, "")
+		} else {
+			a.systemLines(rows)
+		}
 	case "clients":
 		clients := r.server.Clients()
 		if len(clients) == 0 {
-			a.message("No connected relay clients")
+			a.report("No connected relay clients")
 			return
 		}
-		a.message("Relay clients · " + strings.Join(clients, " · "))
+		rows := []string{fmt.Sprintf("%-3s %-22s %s", "ID", "Address", "Connected since")}
+		for _, c := range r.server.ClientDetails() {
+			rows = append(rows, fmt.Sprintf("%-3s %-22s %s", c.ID, clean(c.Address), c.Since.Format("15:04:05")))
+		}
+		rows = append(rows, "/relay disconnect ID drops one. It can sign in again.")
+		a.reportBlock("Relay clients", rows, "Relay clients · "+strings.Join(clients, " · "))
 	case "list":
 		if r.config.Address == "" {
-			a.message("No listener configured · /relay add")
+			a.report("No listener configured · /relay add")
 			return
 		}
 		mode := "HTTP (unencrypted)"
@@ -322,23 +349,25 @@ func (a *app) relayCommand(args []string) {
 		if r.server.Running() {
 			status = "running"
 		}
-		a.message("Relay " + mode + " · " + r.config.Address + " · " + status + relayOptions(r.config))
+		settings, _ := core.LoadConfig()
+		a.reportBlock("Relay list", relayRows(r.config, mode, status, settings.RelayAutostart),
+			"Relay "+mode+" · "+r.config.Address+" · "+status+relayOptions(r.config))
 	case "stop":
 		a.relayAutoDone = true
 		a.stopRelay()
-		a.message("Relay stopped")
+		a.report("Relay stopped")
 	case "status":
 		switch {
 		case r.server.Running():
-			a.message("Relay running at " + r.server.URL + relayOptions(r.config))
+			a.report("Relay running at " + r.server.URL + relayOptions(r.config))
 		case r.starting:
-			a.message("Relay starting")
+			a.report("Relay starting")
 		default:
-			a.message("Relay stopped · /relay help")
+			a.report("Relay stopped · /relay help")
 		}
 	case "password", "start", "restart":
 		if r.starting || r.saving {
-			a.message("Relay operation in progress")
+			a.report("Relay operation in progress")
 			return
 		}
 		if !a.relayStoreReady() {
@@ -352,11 +381,15 @@ func (a *app) relayCommand(args []string) {
 			a.stopRelay()
 		}
 		if r.server.Running() {
-			a.message("Relay already running at " + r.server.URL)
+			a.report("Relay already running at " + r.server.URL)
 			return
 		}
+		// A restart has only now stopped the old listener.
+		if saved, ok, _, _ := savedRelay(); ok {
+			r.config = saved
+		}
 		if r.config.Address == "" {
-			a.message("Configure a listener first · /relay add api 9000")
+			a.report("Configure a listener first · /relay add api 9000")
 			return
 		}
 		r.starting = true
@@ -368,9 +401,10 @@ func (a *app) relayCommand(args []string) {
 				if generation != r.generation {
 					return
 				}
-				defer func() { r.starting = false }()
+				// Cleared before reporting, so an open settings page sees it.
+				r.starting = false
 				if err != nil || parseErr != nil {
-					a.message("Cannot load relay password · /relay password")
+					a.report("Cannot load relay password · /relay password")
 					return
 				}
 				cfg.Verify = v.Matches
@@ -400,15 +434,24 @@ func (a *app) relayCommand(args []string) {
 				server, err := relayapi.Start(cfg, a.nativeView)
 				if err != nil {
 					a.stopRelay()
-					a.message("Cannot start relay: " + clean(err.Error()))
+					a.report("Cannot start relay: " + clean(err.Error()))
 					return
 				}
 				r.server = server
-				a.message("Relay running at " + server.URL + " · sharing eligible channels" + relayOptions(cfg))
+				a.report("Relay running at " + server.URL + " · sharing eligible channels" + relayOptions(cfg))
 			})
 		}()
 	default:
-		a.message("/relay add api PORT [IP] [-allow-plain] | add tls.api PORT CERT KEY [IP] (options -network=ID -server=NAME -channel=#NAME -read-only -chat-only -no-status -commands -moderate -queries -sync-reads -otr -trust-proxy) | networks | password | start | restart | stop | list | status | clients | logins | autostart on|off | disconnect ID | remove")
+		a.reportBlock("Relay commands", []string{
+			"add api PORT [IP] [-allow-plain]",
+			"add tls.api PORT CERT KEY [IP]",
+			"filters  -network=ID -server=NAME -channel=#NAME",
+			"access   -read-only -chat-only -no-status -commands",
+			"access   -moderate -queries -sync-reads -otr -trust-proxy",
+			"networks | password | start | restart | stop",
+			"list | status | clients | logins",
+			"autostart on|off | disconnect ID | remove",
+		}, "/relay add api PORT [IP] [-allow-plain] | add tls.api PORT CERT KEY [IP] (options -network=ID -server=NAME -channel=#NAME -read-only -chat-only -no-status -commands -moderate -queries -sync-reads -otr -trust-proxy) | networks | password | start | restart | stop | list | status | clients | logins | autostart on|off | disconnect ID | remove")
 	}
 }
 
@@ -416,18 +459,18 @@ func (a *app) relayCommand(args []string) {
 func (a *app) removeRelay() {
 	r := &a.native
 	if r.starting || r.saving {
-		a.message("Relay operation in progress")
+		a.report("Relay operation in progress")
 		return
 	}
 	a.stopRelay()
 	if err := core.UpdateConfig(func(c *core.Config) error { c.RelayListener, c.RelayAutostart = nil, false; return nil }); err != nil {
-		a.message("Cannot remove relay listener")
+		a.report("Cannot remove relay listener")
 		return
 	}
 	r.config = relayapi.Config{}
 	store := a.keychain
 	if store == nil || a.vault != nil && !a.vault.Unlocked() {
-		a.message("Relay removed · its password stays saved until you /vault unlock and run /relay remove again")
+		a.report("Relay removed · its password stays saved until you /vault unlock and run /relay remove again")
 		return
 	}
 	r.saving = true
@@ -436,10 +479,10 @@ func (a *app) removeRelay() {
 		a.post(func() {
 			r.saving = false
 			if err != nil && !errors.Is(err, credentials.ErrNotFound) {
-				a.message("Relay removed, but its saved password could not be deleted")
+				a.report("Relay removed, but its saved password could not be deleted")
 				return
 			}
-			a.message("Relay removed")
+			a.report("Relay removed")
 		})
 	}()
 }
@@ -457,16 +500,66 @@ func (a *app) autostartRelay() {
 	}
 }
 
-// systemLines puts notices in the status bar and keeps them in the current
-// network's Server buffer.
+// relayRows lays out /relay list, one fact to a row.
+func relayRows(c relayapi.Config, mode, status string, autostart bool) []string {
+	guests := []string{"read history"}
+	if !c.ReadOnly {
+		guests = append(guests, "send to channels")
+		if c.Queries {
+			guests = append(guests, "use private chats")
+		}
+		if c.Commands {
+			guests = append(guests, "run commands")
+		}
+		if c.Moderate {
+			guests = append(guests, "moderate")
+		}
+	}
+	var sharing []string
+	for _, f := range []struct {
+		name   string
+		values []string
+	}{{"networks", c.Networks}, {"servers", c.Servers}, {"channels", c.Channels}} {
+		if len(f.values) > 0 {
+			sharing = append(sharing, f.name+" "+strings.Join(f.values, ","))
+		}
+	}
+	if len(sharing) == 0 {
+		sharing = []string{"all networks and channels"}
+	}
+	if !c.NoStatus && len(c.Channels) == 0 {
+		sharing = append(sharing, "server buffers")
+	}
+	if c.OTR {
+		sharing = append(sharing, "OTR conversations")
+	}
+	on := map[bool]string{true: "on", false: "off"}
+	options := []string{"autostart " + on[autostart], "trust-proxy " + on[c.TrustProxy], "sync-reads " + on[c.SyncReads]}
+	row := func(label, value string) string { return fmt.Sprintf("%-11s %s", label, clean(value)) }
+	return []string{
+		row("Listener", c.Address+" · "+mode+" · "+status),
+		row("Guests can", strings.Join(guests, ", ")),
+		row("Sharing", strings.Join(sharing, ", ")),
+		row("Options", strings.Join(options, ", ")),
+	}
+}
+
+// systemLines puts notices in the status bar and keeps them in the Irkki
+// window, or in the current network's Server buffer when that is hidden.
 func (a *app) systemLines(lines []string) {
+	if a.consoleShown() {
+		a.consoleAdd(lines...)
+		a.render()
+		a.message(strings.Join(lines, " · "))
+		return
+	}
 	if n := a.selected.n; n != nil && n.state != nil && !isVirtual(a.selected) {
 		for _, line := range lines {
 			n.state.Buffer("Server").Append(line)
 		}
 		a.render()
 	}
-	a.message(strings.Join(lines, " · "))
+	a.report(strings.Join(lines, " · "))
 }
 
 func (a *app) relayPassword() {
@@ -479,8 +572,8 @@ func (a *app) relayPassword() {
 			a.message("Enter the same relay password twice (12–1024 bytes)")
 			return
 		}
-		a.dismiss()
 		a.stopRelay()
+		a.dismiss()
 		a.native.saving = true
 		store := a.keychain
 		go func(secret string) {

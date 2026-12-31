@@ -56,6 +56,10 @@ func (c *Client) InputConfirmed(id relay.ID, text string) ([]string, error) {
 
 func (c *Client) input(id relay.ID, text string, confirmed bool) ([]string, error) {
 	m, err := c.writable(id)
+	// A parted channel can't be written to, but it can still be closed.
+	if strings.EqualFold(strings.TrimSpace(text), "/close") && m.Target == 0 && m.Close != 0 && !c.Supports("read-only") {
+		m.Target, err = m.Close, nil
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -89,7 +93,7 @@ func (c *Client) input(id relay.ID, text string, confirmed bool) ([]string, erro
 				return nil, errors.New("use /msg NICK TEXT")
 			}
 		case "part", "join", "query", "topic", "nick", "op", "deop", "voice", "devoice", "kick",
-			"away", "invite", "mode", "notice", "ban", "unban", "ctcp", "otr":
+			"away", "invite", "mode", "notice", "ban", "unban", "ctcp", "otr", "close":
 			op, err := parseOperation(command, args)
 			if err != nil {
 				return nil, err
@@ -154,6 +158,8 @@ func parseOperation(command, args string) (operation, error) {
 		if command == "ctcp" {
 			op.Args = strings.ToUpper(rest)
 		}
+	case "close":
+		ok = args == ""
 	case "part":
 		if first != "" && strings.ContainsAny(first[:1], "#&") {
 			op.Name, op.Args = first, rest

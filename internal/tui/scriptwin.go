@@ -35,6 +35,9 @@ func (a *app) renderWindow() {
 	n := a.selected.n
 	b := n.state.Buffer(a.selected.name)
 	v := a.view(a.selected)
+	if a.rendered == a.selected {
+		v.Row, v.Column = a.chat.GetScrollOffset()
+	}
 	a.chat.SetTitle(" Irkki / " + tview.Escape(clean(b.Name)) + " · read-only ")
 	transcript := a.transcriptText(b, v)
 	if a.chatSelection == nil {

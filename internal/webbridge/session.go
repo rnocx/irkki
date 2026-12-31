@@ -67,6 +67,7 @@ type Buffer struct {
 	UnreadDepth            int // Lines from the oldest retained unread entry through the tail.
 	ID                     uint64
 	Target                 uint64
+	Close                  uint64 `json:"-"` // lets a guest close a buffer it can't write to
 	HasOlder               bool
 	Name, Topic            string
 	Members                []Member

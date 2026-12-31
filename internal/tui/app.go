@@ -33,6 +33,7 @@ import (
 )
 
 type network struct {
+	noted             string // the last relay state written to the Irkki window
 	whois             map[string]*irc.Roster
 	masks             *core.MaskList
 	maskServer        string
@@ -181,6 +182,8 @@ type app struct {
 	scriptsNet                     *network
 	help                           helpBuffer
 	windowsNet                     *network // hidden home of script windows
+	consoleNet                     *network // home of the Irkki window
+	settingsChanged                func(string) // tells an open settings page what a command reported
 	scriptsCursor                  string
 	scriptCode                     *scripthost.Code // the code on screen in the Scripts buffer, when one is being read
 	scriptCodeTop, scriptCodeLeft  int
@@ -245,6 +248,7 @@ func newApp() *app {
 	a.scriptsNet = &network{profile: core.Profile{ID: globalScriptsID, Name: scriptsName}, state: core.NewState("")}
 	a.help.net = &network{profile: core.Profile{ID: globalHelpID, Name: helpName}, state: core.NewState("")}
 	a.windowsNet = &network{profile: core.Profile{ID: globalWindowsID, Name: "Windows"}, state: core.NewState(""), views: map[string]*bufferView{}}
+	a.consoleNet = &network{profile: core.Profile{ID: globalConsoleID, Name: consoleName}, state: core.NewState(""), views: map[string]*bufferView{}}
 	if os.Getenv("IRKKI_DEBUG") == "1" {
 		core.DebugEnable()
 	}
@@ -638,6 +642,7 @@ func (a *app) render() {
 		a.splitActive = false
 		a.relayout()
 	}
+	a.noteRemotes()
 	a.refreshConnectionBanner()
 	a.refreshScriptContextOnRender()
 	a.syncMonitors()
@@ -672,6 +677,17 @@ func (a *app) render() {
 			}
 			return true
 		})
+	}
+	if a.consoleShown() {
+		if isConsole(a.selected) && a.chatSelection == nil && !a.view(a.selected).Hold {
+			a.consoleNet.state.Buffer(consoleName).MarkRead(time.Now())
+		}
+		count := a.consoleUnread()
+		label := consoleName
+		if !a.classic() {
+			label += badge(count, 0)
+		}
+		root.AddChild(a.styleNode(tview.NewTreeNode(label).SetReference(a.consoleSelection())))
 	}
 	if a.mentionsWindowFor() {
 		if isMentions(a.selected) && a.chatSelection == nil {
@@ -766,6 +782,10 @@ func (a *app) render() {
 	}
 	if isHelp(a.selected) {
 		a.renderHelp()
+		return
+	}
+	if isConsole(a.selected) {
+		a.renderConsole()
 		return
 	}
 	if a.selected.n == nil {
@@ -926,6 +946,7 @@ func (a *app) settingsHub() { _ = a.settingsScreen("") }
 // input handlers first; everything else is dispatched at once.
 func (a *app) send(text string) {
 	if cmd, args, ok := localAccess(text); ok {
+		a.consoleAdd(commandEcho(cmd, args))
 		switch cmd {
 		case "/web":
 			a.webCommand(args)
@@ -946,6 +967,11 @@ func (a *app) send(text string) {
 func (a *app) dispatch(text string) {
 	if cmd, _, ok := localAccess(text); ok {
 		a.message("Enter " + cmd + " commands directly in the terminal")
+		return
+	}
+	if isConsole(a.selected) && strings.TrimSpace(text) != "" && consoleRefuses(text) {
+		a.message(consoleChat)
+		a.input.SetText(text)
 		return
 	}
 	if path, ok := pastedImagePath(text); ok {

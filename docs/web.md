@@ -159,6 +159,8 @@ For a joined direct IRC channel with a saved profile, the same control can then 
 
 ## Web settings
 
+In the terminal, `/settings web` edits these and has Start, Stop and Password buttons. Stop and start web access to apply a change.
+
 Select the **sliders** beside the session ID at the bottom of the buffer list. On a phone, open the network drawer first.
 
 | Setting | What changes |

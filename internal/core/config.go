@@ -87,6 +87,7 @@ type ThemeSettings struct {
 	StatusFields    string           `toml:"status_fields,omitempty"`
 	ExpandEvents    bool             `toml:"expand_events,omitempty"`
 	HideMentions    bool             `toml:"hide_mentions"`
+	HideIrkki       bool             `toml:"hide_irkki"`
 	HideScripts     bool             `toml:"hide_scripts"`
 	ShowNumbers     bool             `toml:"show_numbers"`
 	ShowTyping      bool             `toml:"show_typing"`

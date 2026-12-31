@@ -15,6 +15,12 @@ import (
 	"github.com/rnocx/irkki/internal/webbridge"
 )
 
+// ValidateSettings reports why Start would refuse these settings.
+func ValidateSettings(c core.WebSettings) error {
+	_, _, err := endpoint(c)
+	return err
+}
+
 func endpoint(c core.WebSettings) (address, origin string, err error) {
 	ip, err := netip.ParseAddr(c.Listen)
 	if err != nil || !ip.IsLoopback() || ip.Zone() != "" || c.Port < 1 || c.Port > 65535 {

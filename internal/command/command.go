@@ -92,7 +92,7 @@ var allCommands = []Spec{
 	{Name: "/disconnect", Summary: "disconnect this network", Where: Both, Args: args(0, 0)},
 	{Name: "/netstatus", Summary: "inspect latency, IRCv3 capabilities, connection events, reports and recovery controls", Where: Both, Args: args(0, 0)},
 	{Name: "/reconnect", Summary: "reconnect this network", Where: Both, Args: args(0, 0)},
-	{Name: "/settings", Usage: "[appearance|chat|layout|notifications|keys|connections|sharing|history|weechat|classic]", Summary: "open settings, or jump straight to a section", Where: Both, Args: args(0, 1)},
+	{Name: "/settings", Usage: "[appearance|chat|layout|notifications|keys|connections|sharing|history|relay|access|web|weechat|classic]", Summary: "open settings, or jump straight to a section", Where: Both, Args: args(0, 1)},
 	{Name: "/save", Summary: "save profiles, layout, theme, and other configuration", Where: Both, Args: args(0, 0)},
 	{Name: "/theme", Summary: "shortcut for /settings appearance", Where: Both, Args: args(0, 0)},
 	{Name: "/config", Usage: "[path]", Summary: "open config.toml in your editor, or print its path", Where: GUI, Args: args(0, 1)},

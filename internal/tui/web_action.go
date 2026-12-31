@@ -44,6 +44,12 @@ func webDirect(n *network) bool {
 		(n.profile.Bouncer == "" || n.profile.NetworkID != "")
 }
 
+// closeBinding identifies a buffer for closing. Membership is left out, so a
+// channel we parted or were kicked from can still be closed.
+func closeBinding(n *network, b *core.Buffer) webBinding {
+	return webBinding{generation: n.generation, name: b.Name, remote: n.remote[b.Name]}
+}
+
 // Approval belongs to one connection generation and private buffer.
 func (v *webView) private(n *network, b *core.Buffer) bool {
 	q, ok := v.queries[b]
@@ -145,8 +151,12 @@ func (v *webView) act(ctx context.Context, m webbridge.Action, lookup *webLookup
 					result <- nil
 					return
 				}
-				if !webChannel(n, b) && m.Kind != "whois" && m.Kind != "nick" && (v != a.nativeView || !slices.Contains([]string{"join", "away", "invite", "mode", "notice", "ctcp", "otr", "service"}, m.Kind)) {
+				if !webChannel(n, b) && m.Kind != "whois" && m.Kind != "nick" && (v != a.nativeView || !slices.Contains([]string{"join", "away", "invite", "mode", "notice", "ctcp", "otr", "service", "close"}, m.Kind)) {
 					break
+				}
+				if closer := v.closers[b]; m.Kind == "close" && closer.id == m.Target && closer.binding == closeBinding(n, b) && ctx.Err() == nil {
+					a.closeConversation(n, b.Name, true, func(err error) { result <- err })
+					return
 				}
 				members := webMembers(n, b)
 				dest, ok := v.webBinding(n, b, members)
@@ -155,6 +165,10 @@ func (v *webView) act(ctx context.Context, m webbridge.Action, lookup *webLookup
 				}
 				if dest.remote > 0 && !webbridge.CommandSafe(m.Name+m.Args) {
 					result <- webbridge.ErrText
+					return
+				}
+				if m.Kind == "close" {
+					a.closeConversation(n, b.Name, true, func(err error) { result <- err })
 					return
 				}
 				if m.Extended() {
@@ -271,9 +285,11 @@ func (v *webView) act(ctx context.Context, m webbridge.Action, lookup *webLookup
 
 func (v *webView) openQuery(n *network, nick string, members []webbridge.Member) error {
 	roster := n.state.Roster
-	if !webDirect(n) || !queryMember(n, n.state.Nick, nick, members) || n.closed.Has(roster, nick) {
+	// A relay guest can reopen a chat that was closed, as /query does here.
+	if !webDirect(n) || !queryMember(n, n.state.Nick, nick, members) || v != v.app.nativeView && n.closed.Has(roster, nick) {
 		return webbridge.ErrTarget
 	}
+	v.app.reopenClosedBuffer(n, nick)
 	for _, b := range n.state.Buffers {
 		if roster.Same(b.Name, nick) {
 			if v.private(n, b) {

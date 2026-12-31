@@ -22,7 +22,9 @@ func isScripts(s selection) bool {
 
 // isVirtual reports a buffer that belongs to Irkki, not to a network: scripts
 // must not see it as a place to send to or read from.
-func isVirtual(s selection) bool { return isMentions(s) || isScripts(s) || isWindow(s) || isHelp(s) }
+func isVirtual(s selection) bool {
+	return isMentions(s) || isScripts(s) || isWindow(s) || isHelp(s) || isConsole(s)
+}
 
 func (a *app) scriptsSelection() selection { return selection{a.scriptsNet, scriptsName} }
 

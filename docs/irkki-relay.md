@@ -30,6 +30,10 @@ In a second terminal, save a connection called `home`. Enter the relay password 
 
 Choose a channel in the buffer list. Send a normal line of text. The send endpoint rejects multiline input, and slash commands go through separate routes. The guest saves the address and password together in its OS keychain or encrypted vault. Use `/vault unlock` first if needed.
 
+## Change the listener in settings
+
+`/settings relay` holds the address, port, TLS files, **Start with Irkki** and the Start, Stop and Password buttons. `/settings access` holds what guests can see and do. A change is saved once the listener is valid. A running relay keeps its old settings until you restart it, and restarting disconnects everyone.
+
 ## Start the listener automatically
 
 Run `/relay autostart on` once you're happy with the saved listener. Irkki then starts it at launch, or after your first vault unlock if you use the encrypted vault. Irkki still has to be running, and nothing unlocks the vault for you. `/relay stop` keeps the listener down for the rest of the session. `/relay autostart off` turns this off.
@@ -119,6 +123,10 @@ A half-written message stays with its channel when the channel drops out and com
 When the host uses the Classic layout and shares server buffers, sending to a directly connected IRC network it has lost tells you so. With the Bordered layout, or with a WeeChat or Injected host, the channel may disappear until the network is back.
 
 A guest can't `/ignore` anyone on relayed chats yet.
+
+## Closing channels and chats
+
+`/close` on a guest does what `/close` does when typed on the host, and the buffer leaves every guest. On direct IRC it parts the channel. On a WeeChat host it closes the buffer in Irkki and keeps WeeChat's own buffer open. A closed private chat comes back when that person writes again. `/join` in any open channel brings back a channel you closed. Channels need `-commands` and private chats need `-queries`, so **anyone with the relay password can close your chats**.
 
 ## Commands from a network row
 

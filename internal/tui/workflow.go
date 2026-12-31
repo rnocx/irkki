@@ -5,6 +5,7 @@ import (
 	"github.com/rivo/tview"
 	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/relay"
+	"github.com/rnocx/irkki/internal/webbridge"
 	"sort"
 	"strconv"
 	"strings"
@@ -238,6 +239,10 @@ func (a *app) switcher() {
 		current         bool
 	}
 	var rows []row
+	if a.consoleShown() {
+		s := a.consoleSelection()
+		rows = append(rows, row{s: s, label: consoleName, detail: "output from Irkki itself", unread: a.consoleUnread(), current: s == a.selected})
+	}
 	if a.mentionsWindowFor() {
 		s := a.mentionsSelection()
 		detail := "all your highlights"
@@ -477,6 +482,10 @@ func (a *app) closeBuffer() {
 		a.closeHelp()
 		return
 	}
+	if isConsole(a.selected) {
+		a.message("Hide the Irkki window under /settings · Layout")
+		return
+	}
 	if isMentions(a.selected) {
 		a.message("Mentions is a read-only virtual buffer")
 		return
@@ -493,6 +502,53 @@ func (a *app) closeBuffer() {
 		a.closeNetwork(n)
 		return
 	}
+	if n.profile.Backend == "irkki" {
+		a.closeOnHost(n, name)
+		return
+	}
+	a.closeConversation(n, name, false, func(err error) {
+		if err != nil {
+			a.message(err.Error())
+		}
+	})
+}
+
+// closeOnHost asks the relay host to close a buffer. The host's next window
+// drops it here and on every other guest.
+func (a *app) closeOnHost(n *network, name string) {
+	if n.isRelayStatus(name) {
+		a.message("The host's networks can't be closed from here")
+		return
+	}
+	client, id := n.relay, n.remote[name]
+	if client == nil || id <= 0 {
+		a.message("Not connected to the host · nothing closed")
+		return
+	}
+	if checker, ok := client.(interface{ Supports(string) bool }); ok && !checker.Supports("close") {
+		a.message("This relay can't close buffers · update the host, or allow commands or private chats on it")
+		return
+	}
+	generation := n.generation
+	go func() {
+		err := client.Input(id, "/close")
+		a.post(func() {
+			if generation == n.generation && err != nil {
+				a.message(err.Error())
+			}
+		})
+	}()
+}
+
+// closeConversation leaves and closes a channel or private chat, as /close
+// does. It moves the selection only when the closed buffer is the one on
+// screen, and for a guest's request it leaves focus, dialogs and panels alone.
+// done runs on the UI loop once the buffer is closed or could not be.
+func (a *app) closeConversation(n *network, name string, guest bool, done func(error)) {
+	if a.job != nil && a.job.n == n && a.job.target == name {
+		a.cancelShare()
+	}
+	here := selection{n, name}
 	if core.IsWeeChatBackend(n.profile.Backend) {
 		// Keep the remote binding and transcript for /join and /query.
 		n.closed = n.closed.Close(n.state.Roster, name)
@@ -510,7 +566,20 @@ func (a *app) closeBuffer() {
 		if next == "Server" && name != "core.weechat" && n.remote["core.weechat"] > 0 {
 			next = "core.weechat"
 		}
-		a.selectBuffer(selection{n, next})
+		switch {
+		case a.selected != here:
+		case guest:
+			a.view(here).Draft = a.input.GetText()
+			a.selected = selection{n, next}
+			a.input.SetText(a.view(a.selected).Draft)
+		default:
+			a.selectBuffer(selection{n, next})
+		}
+		if a.splitSelection == here {
+			a.splitSelection.name = next
+		}
+		a.render()
+		done(nil)
 		return
 	}
 	// Injected says when a channel has been left, which can be before the
@@ -535,12 +604,20 @@ func (a *app) closeBuffer() {
 				break
 			}
 		}
-		delete(n.views, n.state.Roster.Fold(name))
+		if a.splitSelection.n == n && n.state.Roster.Same(a.splitSelection.name, name) {
+			a.splitSelection.name = "Server"
+		}
 		if a.selected.n == n && n.state.Roster.Same(a.selected.name, name) {
+			a.view(a.selected).Draft = a.input.GetText()
 			a.selected = selection{n, "Server"}
 			a.input.SetText(a.view(a.selected).Draft)
 		}
+		// A half-written message outlives the buffer, in case it is reopened.
+		if key := n.state.Roster.Fold(name); n.views[key] != nil && n.views[key].Draft == "" {
+			delete(n.views, key)
+		}
 		a.render()
+		done(nil)
 	}
 	if n.relay != nil {
 		client := n.relay
@@ -549,12 +626,12 @@ func (a *app) closeBuffer() {
 		go func() {
 			err := client.Input(id, "/buffer close")
 			a.post(func() {
-				if generation != n.generation {
-					return
-				}
-				if err != nil {
-					a.message(err.Error())
-				} else {
+				switch {
+				case generation != n.generation:
+					done(webbridge.ErrTarget)
+				case err != nil:
+					done(err)
+				default:
 					remove()
 				}
 			})
@@ -567,12 +644,12 @@ func (a *app) closeBuffer() {
 		go func() {
 			err := client.Part(name, "")
 			a.post(func() {
-				if generation != n.generation {
-					return
-				}
-				if err != nil {
-					a.message(err.Error())
-				} else {
+				switch {
+				case generation != n.generation:
+					done(webbridge.ErrTarget)
+				case err != nil:
+					done(err)
+				default:
 					remove()
 				}
 			})

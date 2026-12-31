@@ -77,7 +77,7 @@ var (
 // The browser client is limited to Valid.
 func (m Action) Extended() bool {
 	switch m.Kind {
-	case "away", "invite", "mode", "notice", "ban", "unban", "ctcp", "otr", "service":
+	case "away", "invite", "mode", "notice", "ban", "unban", "ctcp", "otr", "service", "close":
 		return true
 	case "join", "kick":
 		return m.Args != ""
@@ -102,6 +102,8 @@ func (m Action) ValidRelayCommand() bool {
 		return m.Name == "" || channel
 	case "kick":
 		return nick
+	case "close":
+		return m.Name == "" && m.Args == ""
 	case "away":
 		return m.Name == ""
 	case "service":

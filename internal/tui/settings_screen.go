@@ -43,6 +43,19 @@ type settingsScreen struct {
 	commits  []func() // one per form item, nil where there is nothing to commit
 	note     string   // the last result, shown in place of the hint
 	lastItem int
+	state    func() string // the line under a page that runs something
+	problem  string        // why the last change was not saved, until one is
+}
+
+func (s *settingsScreen) refresh() {
+	if s.extra == nil || s.state == nil {
+		return
+	}
+	text := s.state()
+	if s.problem != "" {
+		text = s.problem + "\n" + text
+	}
+	s.extra.SetText(text)
 }
 
 // settingsScreen opens the screen on the named section, or on the first one.
@@ -110,6 +123,11 @@ func (s *settingsScreen) show(i int) {
 	s.form.SetBorderPadding(0, 0, 1, 1)
 	s.hints, s.buttons, s.commits = nil, nil, nil
 	s.extra, s.extraH, s.note, s.lastItem = nil, 0, "", -1
+	s.state, s.problem = nil, ""
+	s.a.settingsChanged = func(text string) {
+		s.note = text
+		s.refresh()
+	}
 	s.pages[i].build(s)
 	s.form.SetInputCapture(s.formKey)
 	s.pane.Clear()
@@ -147,6 +165,7 @@ func (s *settingsScreen) leave() {
 
 // close writes what changed to the config file and closes the screen.
 func (s *settingsScreen) close() {
+	s.a.settingsChanged = nil
 	s.a.saveLayout()
 	s.a.dismiss()
 }
@@ -262,7 +281,7 @@ func (s *settingsScreen) info(text string, rows int) {
 }
 
 func (s *settingsScreen) definitions() []settingsPage {
-	return []settingsPage{
+	return append([]settingsPage{
 		{"appearance", "Appearance", "Pick a theme and decide how Irkki looks. Font and opacity belong to your terminal.", (*settingsScreen).appearance},
 		{"chat", "Chat", "How messages and people appear, and what counts as a mention.", (*settingsScreen).chat},
 		{"layout", "Layout", "Which panels show and how wide they are.", (*settingsScreen).layout},
@@ -271,7 +290,7 @@ func (s *settingsScreen) definitions() []settingsPage {
 		{"connections", "Connections", "Add, edit and connect to networks.", (*settingsScreen).connections},
 		{"sharing", "File sharing", "Where uploads and encrypted pastes go by default.", (*settingsScreen).sharing},
 		{"history", "History", "Irkki can keep what you read so /search can find it later.", (*settingsScreen).history},
-	}
+	}, relayPages()...)
 }
 
 func (s *settingsScreen) appearance() {
@@ -390,6 +409,8 @@ func (s *settingsScreen) layout() {
 	}
 	s.toggle("Show Mentions window", "A buffer that gathers every mention from all networks.",
 		func() bool { return !a.visual.HideMentions }, func(on bool) { a.setHideMentions(!on); a.applyVisual() })
+	s.toggle("Show Irkki window", "A local buffer for output from /relay, /web and /remote.",
+		func() bool { return !a.visual.HideIrkki }, func(on bool) { a.setHideIrkki(!on); a.applyVisual() })
 	s.toggle("Show Scripts buffer", "The buffer where Lua scripts are listed and managed.",
 		func() bool { return !a.visual.HideScripts }, func(on bool) { a.setHideScripts(!on); a.applyVisual() })
 	s.toggle("Make active split pane larger", "In a split view, give the pane you are typing in more room.",

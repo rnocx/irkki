@@ -12,7 +12,7 @@ type webControl struct{ storeFailed bool }
 type webView struct{ typing bool }
 
 func (a *app) webCommand([]string) {
-	a.message("Web access is disabled in this build. Rebuild without -tags noweb to enable it.")
+	a.report("Web access is disabled in this build. Rebuild without -tags noweb to enable it.")
 }
 
 func (*app) stopWeb()                                                 {}
@@ -27,7 +27,12 @@ type relayControl struct{}
 
 func (*app) stopRelay() {}
 func (a *app) relayCommand([]string) {
-	a.message("Relay hosting is disabled in this build. Rebuild without -tags noweb.")
+	a.report("Relay hosting is disabled in this build. Rebuild without -tags noweb.")
 }
 
 func (*app) autostartRelay() {}
+
+func relayArgsValid([]string) bool { return false }
+
+func relayPages() []settingsPage       { return nil }
+func relaySections() []settingsSection { return nil }

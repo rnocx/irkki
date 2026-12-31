@@ -77,6 +77,10 @@ func (s *Server) capabilities() []string {
 	if s.queries && len(s.access.Channels) == 0 {
 		caps = append(caps, "service")
 	}
+	// Closing needs -commands for a channel and -queries for a private chat.
+	if s.access.Commands || s.queries {
+		caps = append(caps, "close")
+	}
 	if s.syncReads {
 		caps = append(caps, "read")
 	}
@@ -128,7 +132,7 @@ func (s *Server) inScope(m webbridge.Action, b webbridge.Buffer) bool {
 // outsideChannel reports whether a command can run from a private conversation.
 func outsideChannel(m webbridge.Action) bool {
 	switch m.Kind {
-	case "join", "nick", "away", "notice", "ctcp", "otr", "service":
+	case "join", "nick", "away", "notice", "ctcp", "otr", "service", "close":
 		return true
 	case "invite":
 		return m.Args != ""
@@ -202,8 +206,15 @@ func (s *Server) action(ctx context.Context, w http.ResponseWriter, r *http.Requ
 	if kind == "read" {
 		target = b.ReadTarget
 	}
+	if kind == "close" && target == 0 {
+		target = b.Close
+	}
 	if err != nil || !found || b.Status || b.Private && !outsideChannel(m) || !b.Private && kind == "otr" || target != op.Target {
 		refuse(w, codeStale)
+		return
+	}
+	if kind == "close" && (b.Private && !s.queries || !b.Private && !s.access.Commands) {
+		w.WriteHeader(403)
 		return
 	}
 	if !s.inScope(m, b) {

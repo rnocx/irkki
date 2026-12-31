@@ -57,6 +57,7 @@ type Buffer struct {
 	Group      uint64   `json:"group"`
 	ID         uint64   `json:"id"`
 	Target     uint64   `json:"target"`
+	Close      uint64   `json:"close,omitempty"` // for /close where Target is 0
 	Server     string   `json:"server"`
 	Name       string   `json:"name"`
 	Nick       string   `json:"nick"`
@@ -86,7 +87,8 @@ type Message struct {
 	Text    string `json:"text"`
 	// Confirmed approves a long message. Older hosts reject the field, so it
 	// is sent only after a codeConfirm refusal.
-	Confirmed bool `json:"confirmed,omitempty"`
+	Confirmed bool   `json:"confirmed,omitempty"`
+	Close     uint64 `json:"-"`
 }
 
 // failure says why a send or command got a 409. Older hosts leave the body

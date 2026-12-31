@@ -130,7 +130,7 @@ func TestRelayCommandPermissions(t *testing.T) {
 	extended := []string{
 		`join "name":"#go","args":"key"`, `part "name":"#go"`, `away "args":"lunch"`, `invite "name":"bob"`,
 		`mode "args":"+m"`, `notice "name":"ann","args":"hi"`, `ban "name":"*!*@host"`, `unban "name":"*!*@host"`,
-		`ctcp "name":"ann","args":"VERSION"`, `kick "name":"ann","args":"bye"`,
+		`ctcp "name":"ann","args":"VERSION"`, `kick "name":"ann","args":"bye"`, `close "args":""`,
 	}
 	allowed := func(access Access, queries bool, channel bool) map[string]int {
 		f := &controlFixture{Feed: webbridge.NewFeed()}

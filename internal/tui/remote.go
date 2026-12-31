@@ -96,7 +96,7 @@ func (a *app) openRemote(name string, focus bool) {
 func (a *app) listRemotes() {
 	cfg, err := core.LoadConfig()
 	if err != nil && !core.MissingProfiles(err) {
-		a.message("Cannot load remotes")
+		a.report("Cannot load remotes")
 		return
 	}
 	var rows []string
@@ -116,10 +116,10 @@ func (a *app) listRemotes() {
 		rows = append(rows, label)
 	}
 	if len(rows) == 0 {
-		a.message("No saved remotes · /remote add")
+		a.report("No saved remotes · /remote add")
 		return
 	}
-	a.message("Remotes · " + strings.Join(rows, " · "))
+	a.reportBlock("Remotes", rows, "Remotes · "+strings.Join(rows, " · "))
 }
 
 func saveRemoteIndex(name string, auto, remove bool) error {
@@ -157,41 +157,41 @@ func (a *app) remoteCommand(args []string) {
 		args = append(args, a.selected.n.profile.Name)
 	}
 	if len(args) < 2 || !remoteAlias.MatchString(args[1]) {
-		a.message(usage)
+		a.report(usage)
 		return
 	}
 	sub, name := strings.ToLower(args[0]), strings.ToLower(args[1])
 	key := "irkki:remote:v1:" + name
 	id := "remote:" + name
 	if a.remoteSaving[name] && sub != "disconnect" {
-		a.message("Remote save in progress")
+		a.report("Remote save in progress")
 		return
 	}
 	if sub == "autoconnect" && len(args) == 3 && (args[2] == "on" || args[2] == "off") {
 		cfg, err := core.LoadConfig()
 		if _, ok := cfg.RemoteAutoconnect[name]; err != nil || !ok {
-			a.message("Save the remote with /remote add first")
+			a.report("Save the remote with /remote add first")
 			return
 		}
 		if saveRemoteIndex(name, args[2] == "on", false) != nil {
-			a.message("Cannot save autoconnect")
+			a.report("Cannot save autoconnect")
 			return
 		}
-		a.message("Remote " + name + " autoconnect " + args[2])
+		a.report("Remote " + name + " autoconnect " + args[2])
 		return
 	}
 	if sub != "add" && len(args) != 2 {
-		a.message(usage)
+		a.report(usage)
 		return
 	}
 	if sub == "status" {
 		for _, n := range a.networks {
 			if n.profile.Backend == "irkki" && n.profile.ID == id {
-				a.message(name + " · " + remoteStatus(n, true))
+				a.report(name + " · " + remoteStatus(n, true))
 				return
 			}
 		}
-		a.message("No active session · /remote connect " + name)
+		a.report("No active session · /remote connect " + name)
 		return
 	}
 	if sub == "disconnect" || sub == "remove" {
@@ -207,7 +207,7 @@ func (a *app) remoteCommand(args []string) {
 				return
 			}
 		}
-		a.message("Remote is not connected")
+		a.report("Remote is not connected")
 		return
 	}
 	if !a.relayStoreReady() {
@@ -218,12 +218,12 @@ func (a *app) remoteCommand(args []string) {
 	case "add":
 		plain := len(args) == 4 && args[3] == "-allow-plain"
 		if len(args) != 3 && !plain {
-			a.message(usage)
+			a.report(usage)
 			return
 		}
 		u, err := relayapi.Endpoint(args[2], plain)
 		if err != nil {
-			a.message(err.Error())
+			a.report(err.Error())
 			return
 		}
 		form := tview.NewForm()
@@ -253,10 +253,10 @@ func (a *app) remoteCommand(args []string) {
 				a.post(func() {
 					delete(a.remoteSaving, name)
 					if err != nil {
-						a.message("Cannot save remote")
+						a.report("Cannot save remote")
 						return
 					}
-					a.message("Remote saved, password not checked yet · /remote connect " + name)
+					a.report("Remote saved, password not checked yet · /remote connect " + name)
 				})
 			}()
 		}).AddButton("Cancel", a.dismiss).SetCancelFunc(a.dismiss)
@@ -282,14 +282,14 @@ func (a *app) remoteCommand(args []string) {
 			a.post(func() {
 				delete(a.remoteSaving, name)
 				if err != nil {
-					a.message("Cannot remove remote")
+					a.report("Cannot remove remote")
 					return
 				}
-				a.message("Removed remote " + name)
+				a.report("Removed remote " + name)
 			})
 		}()
 	default:
-		a.message(usage)
+		a.report(usage)
 	}
 }
 
@@ -366,7 +366,7 @@ func (a *app) irkkiState(n *network, data []byte) {
 	if a.selected.n == n && !present[a.selected.name] {
 		a.selectBuffer(selection{n, "Server"})
 	}
-	a.leftDrafts(n, present)
+	a.leftDrafts(n)
 	for name := range n.shown {
 		if !present[name] {
 			delete(n.shown, name)
@@ -539,7 +539,7 @@ func remoteStatus(n *network, details bool) string {
 	}
 	if details {
 		var caps []string
-		for _, cap := range []string{"send", "history", "me", "query", "msg", "read", "join", "part", "nick", "topic", "whois", "away", "invite", "notice", "ctcp", "op", "deop", "voice", "devoice", "kick", "ban", "unban", "mode", "otr", "service", "status-v1"} {
+		for _, cap := range []string{"send", "history", "me", "query", "msg", "read", "join", "part", "nick", "topic", "whois", "away", "invite", "notice", "ctcp", "op", "deop", "voice", "devoice", "kick", "ban", "unban", "mode", "close", "otr", "service", "status-v1"} {
 			if client.Supports(cap) {
 				caps = append(caps, cap)
 			}

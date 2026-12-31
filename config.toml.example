@@ -67,6 +67,7 @@ hide_events = false
 expand_events = false
 hide_mentions = false
 hide_scripts = false
+hide_irkki = false
 show_numbers = false
 show_typing = true
 send_typing = false
