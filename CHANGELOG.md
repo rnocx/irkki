@@ -8,6 +8,7 @@
 - From a relay guest, `/remote run NAME status|clients|logins|list` asks the host about its relay. Listeners that allow commands, which includes the default, now show guests who else is connected and recent sign-ins with their addresses.
 - A relay guest that may run commands now sees the host's `Irkki` window as `Irkki @ NAME`, and can ask the host from there. This includes the default listener. The window shows sign-ins and saved remote addresses.
 - A relay guest that may run commands can list, connect, disconnect and reconnect the host's saved networks. This includes the default listener, so anyone with the relay password can take your networks offline.
+- **Merge remote Irkki windows**, off by default, shows relay hosts' `Irkki` windows in yours. `Ctrl+T` moves your input between this computer and a host.
 - `/settings` has three new sections: **Relay**, **Relay access** and **Web access**.
 - `/relay clients` also shows when each guest connected.
 - In Classic, a guest keeps its split view when the relay restarts.

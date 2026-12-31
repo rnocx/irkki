@@ -265,6 +265,43 @@ func testRelayTerminals(t *testing.T, shared, reports bool) {
 		guest.ui.QueueUpdateDraw(func() { guest.selectBuffer(selection{remote, window}) })
 		send(guest, "/remote run home networks")
 		waitSim(t, guest, func() bool { return strings.Contains(consoleText(guest), "home · Host networks") && !remote.hostBusy })
+		// Merged, the host's lines are in the guest's own window and Ctrl+T
+		// types to the host, over the real connection.
+		press := func(key tcell.Key) {
+			guest.ui.QueueUpdateDraw(func() {
+				if e := guest.ui.GetInputCapture()(tcell.NewEventKey(key, 0, tcell.ModCtrl)); e != nil {
+					t.Error("key passed through")
+				}
+			})
+		}
+		guest.ui.QueueUpdateDraw(func() {
+			guest.visual.MergeIrkki = true
+			guest.input.SetText("")
+			guest.selectBuffer(guest.consoleSelection())
+		})
+		press(tcell.KeyCtrlT)
+		send(guest, "/relay status")
+		waitSim(t, guest, func() bool {
+			text := guest.chat.GetText(true)
+			return strings.Contains(text, "home  > /relay status") && strings.Contains(text, "home  home · Host status") && !remote.hostBusy
+		})
+		guest.ui.QueueUpdateDraw(func() {
+			guest.input.SetText("/relay stop")
+			guest.lost(remote, remote.generation, errors.New("link dropped"))
+		})
+		send(guest, "/relay stop")
+		guest.ui.QueueUpdate(func() {
+			if guest.relayAutoDone || guest.inputTarget() != nil || !strings.HasPrefix(guest.statusBase, "Your input is back") {
+				t.Error("ran on the guest after the drop", guest.statusBase)
+			}
+		})
+		waitSim(t, guest, func() bool { return remote.status == "connected" && remote.hostWindowName() != "" })
+		guest.ui.QueueUpdateDraw(func() {
+			guest.visual.MergeIrkki = false
+			guest.chatCache = nil
+			guest.input.SetText("")
+			guest.selectBuffer(selection{remote, remote.hostWindowName()})
+		})
 		var browser webbridge.HostReporter
 		host.ui.QueueUpdate(func() { browser = host.startWebView().(webbridge.HostReporter) })
 		if _, err := browser.HostList(t.Context()); err == nil {

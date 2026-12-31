@@ -107,7 +107,8 @@ func (a *app) activity() []activityItem {
 			continue
 		}
 		b := s.n.state.Buffer(s.name)
-		if a.badgeShown(s.n, b) {
+		// The remotes' lines count while the window shows them.
+		if isConsole(s) && a.merged() && a.consoleUnread() > 0 || a.badgeShown(s.n, b) {
 			items = append(items, activityItem{target: s, number: i + 1, highlight: b.Highlights > 0})
 		}
 	}

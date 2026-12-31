@@ -7,6 +7,7 @@
 | `Ctrl+P` | Open the buffer switcher |
 | `/layout` or `/split` | Open the Classic buffer layout manager |
 | `F4` or `/focus` | Switch to the other writable pane |
+| `Ctrl+T` | In a merged Irkki window, type to the next host |
 | `/unsplit` | Keep the active buffer and close the split |
 | `Ctrl+F`, `/find [words]` | Find messages in the current buffer in Classic or on desktop |
 | `Ctrl+N` | Open Connections in either client. On desktop `Ctrl+Shift+C` does the same |
@@ -80,6 +81,8 @@ Use **Channels** to switch between all conversations, only selected channels or 
 **Read and quote.** Click a message or press Page Up to pause at a message. Use ↑ and ↓ or `k` and `j` to move, `g` to reach the oldest loaded line and `/` to find text. Press `q` or click **Quote** to put the message before your draft. Review it before pressing Enter. Press `G`, Escape or Ctrl+End to follow live chat again. Scrolling to the bottom does the same, and so does moving down past the last message. The scrollback controls share the status bar and disappear when you return live. Drag to select text for copying as usual.
 
 **The Irkki window.** Output from `/relay`, `/web` and `/remote` is kept in the **Irkki** window, so a long list is still there after the status bar moves on. Relay sign-ins and remote connections land there too. It only marks itself unread and never takes you away from your chat. Plain text typed in it is not sent anywhere. The window empties when you quit. While a relay allows guests to run commands, without a network, server or channel filter, they can read it too, and its title says so. Turn off **Show Irkki window** in `/settings layout` to hide it.
+
+**One window for remotes too.** Turn on **Merge remote Irkki windows** in `/settings layout`, or set `merge_irkki = true`, to show each relay host's window in yours. Its lines carry the remote's name, and the `Irkki @ NAME` rows are hidden. Press `Ctrl+T` to move your input from this computer to a host and on to the next. The prompt shows `me ❯` or `@NAME ❯`. A host takes `/networks`, `/connect`, `/disconnect`, `/reconnect`, `/join` and the `/relay` reports. Everything else is refused and your line stays put. Input returns to this computer when you leave the window or the link drops, and the next `Enter` is held if you had a line typed. To page back through a host's older lines, turn the merge off and open its own row.
 
 **Catch up across networks.** This feature is off by default. Turn on **Enable Catch up** in `/settings layout`. Click **Catch up** in the status bar or run `/catchup`. **Unread** shows one row per unread buffer, with highlights first. Each row previews the first available unread line. Muted buffers appear only for highlights. **Mentions** lists loaded highlights and private messages, newest first. **Saved** lists your bookmarks. The existing `/mentions` command still jumps to the next mention.
 

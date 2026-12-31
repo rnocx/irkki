@@ -43,7 +43,7 @@ type keyLabel struct{ action, label string }
 var terminalKeys = []keyLabel{
 	{"switcher", "Switch buffer"}, {"unread", "Next unread buffer"}, {"mentions", "Next unread mention"},
 	{"previous", "Previous buffer"}, {"next", "Next buffer"}, {"last", "Back to the last buffer"},
-	{"close", "Close buffer"}, {"find", "Find in buffer"}, {"focus_split", "Switch between split buffers"},
+	{"close", "Close buffer"}, {"find", "Find in buffer"}, {"focus_split", "Switch between split buffers"}, {"switch_target", "Type to the next host from a merged Irkki window"},
 	{"nick_actions", "Nickname actions"}, {"buffers", "Show or hide the buffer list"},
 	{"nicks", "Show or hide the nicklist"}, {"connections", "Connections"}, {"settings", "Settings"}, {"quit", "Quit Irkki"},
 }

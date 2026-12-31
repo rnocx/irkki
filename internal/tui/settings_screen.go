@@ -411,6 +411,8 @@ func (s *settingsScreen) layout() {
 		func() bool { return !a.visual.HideMentions }, func(on bool) { a.setHideMentions(!on); a.applyVisual() })
 	s.toggle("Show Irkki window", "A local buffer for output from /relay, /web and /remote.",
 		func() bool { return !a.visual.HideIrkki }, func(on bool) { a.setHideIrkki(!on); a.applyVisual() })
+	s.toggle("Merge remote Irkki windows", "Show each relay host's Irkki window in yours. Ctrl+T moves the input between this computer and a host.",
+		func() bool { return a.visual.MergeIrkki }, func(on bool) { a.visual.MergeIrkki = on; a.chatCache = nil; a.applyVisual() })
 	s.toggle("Show Scripts buffer", "The buffer where Lua scripts are listed and managed.",
 		func() bool { return !a.visual.HideScripts }, func(on bool) { a.setHideScripts(!on); a.applyVisual() })
 	s.toggle("Make active split pane larger", "In a split view, give the pane you are typing in more room.",

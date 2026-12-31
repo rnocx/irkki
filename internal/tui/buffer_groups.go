@@ -99,6 +99,9 @@ func (n *network) bufferPath(name string) string {
 // badgeShown reports whether a buffer's unread count is visible: server
 // buffers never show one, and neither does the buffer being read right now.
 func (a *app) badgeShown(n *network, b *core.Buffer) bool {
+	if n.hides(b.Name) {
+		return false
+	}
 	unread, _ := a.badgeCounts(n, b)
 	// The host's Irkki window is the exception: it shows that an answer came.
 	server := n.metadata[b.Name].Local["type"] == "server" && !n.isHostWindow(b.Name)
@@ -315,6 +318,9 @@ func (n *network) skipWeeChatBuffer(name string) bool {
 
 func (n *network) sidebarBuffers() []*core.Buffer {
 	buffers := n.state.Buffers
+	if n.hideHost {
+		buffers = slices.DeleteFunc(slices.Clone(buffers), func(b *core.Buffer) bool { return n.hides(b.Name) })
+	}
 	if core.IsWeeChatBackend(n.profile.Backend) && n.profile.WeeChat.FollowOrder {
 		buffers = slices.Clone(buffers)
 		slices.SortStableFunc(buffers, func(a, b *core.Buffer) int { return cmp.Compare(n.metadata[a.Name].Number, n.metadata[b.Name].Number) })

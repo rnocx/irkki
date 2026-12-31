@@ -111,39 +111,41 @@ func DefaultsForOS(terminal bool, goos string) Bindings {
 	if terminal {
 		if mac {
 			return Bindings{
-				"quit":         {"Ctrl+Q"},
-				"connections":  {"Ctrl+N"},
-				"buffers":      {"Ctrl+B", "Cmd+B"},
-				"nicks":        {"Ctrl+U", "Cmd+U"},
-				"find":         {"Ctrl+F"},
-				"focus_split":  {"F4"},
-				"switcher":     {"Ctrl+P", "Cmd+P"},
-				"close":        {"Ctrl+W"},
-				"unread":       {"Ctrl+G", "Option+A", "Cmd+G"},
-				"mentions":     {"Ctrl+Y", "Cmd+Y"},
-				"previous":     {"Option+Left", "Option+B", "F5"},
-				"next":         {"Option+Right", "Option+F", "F6"},
-				"last":         {"Option+/", "Option+L"},
-				"nick_actions": {"Option+N"},
-				"settings":     {"F2"},
+				"quit":          {"Ctrl+Q"},
+				"connections":   {"Ctrl+N"},
+				"buffers":       {"Ctrl+B", "Cmd+B"},
+				"nicks":         {"Ctrl+U", "Cmd+U"},
+				"find":          {"Ctrl+F"},
+				"focus_split":   {"F4"},
+				"switch_target": {"Ctrl+T"},
+				"switcher":      {"Ctrl+P", "Cmd+P"},
+				"close":         {"Ctrl+W"},
+				"unread":        {"Ctrl+G", "Option+A", "Cmd+G"},
+				"mentions":      {"Ctrl+Y", "Cmd+Y"},
+				"previous":      {"Option+Left", "Option+B", "F5"},
+				"next":          {"Option+Right", "Option+F", "F6"},
+				"last":          {"Option+/", "Option+L"},
+				"nick_actions":  {"Option+N"},
+				"settings":      {"F2"},
 			}
 		}
 		return Bindings{
-			"quit":         {"Ctrl+Q"},
-			"connections":  {"Ctrl+N"},
-			"buffers":      {"Ctrl+B", "Alt+B"},
-			"nicks":        {"Ctrl+U"},
-			"find":         {"Ctrl+F"},
-			"focus_split":  {"F4"},
-			"switcher":     {"Ctrl+P"},
-			"close":        {"Ctrl+W"},
-			"unread":       {"Ctrl+G", "Alt+A"},
-			"mentions":     {"Ctrl+Y"},
-			"previous":     {"Alt+Left", "F5"},
-			"next":         {"Alt+Right", "F6"},
-			"last":         {"Alt+/", "Alt+L"},
-			"nick_actions": {"Alt+N"},
-			"settings":     {"F2"},
+			"quit":          {"Ctrl+Q"},
+			"connections":   {"Ctrl+N"},
+			"buffers":       {"Ctrl+B", "Alt+B"},
+			"nicks":         {"Ctrl+U"},
+			"find":          {"Ctrl+F"},
+			"focus_split":   {"F4"},
+			"switch_target": {"Ctrl+T"},
+			"switcher":      {"Ctrl+P"},
+			"close":         {"Ctrl+W"},
+			"unread":        {"Ctrl+G", "Alt+A"},
+			"mentions":      {"Ctrl+Y"},
+			"previous":      {"Alt+Left", "F5"},
+			"next":          {"Alt+Right", "F6"},
+			"last":          {"Alt+/", "Alt+L"},
+			"nick_actions":  {"Alt+N"},
+			"settings":      {"F2"},
 		}
 	}
 	var b Bindings
@@ -230,12 +232,16 @@ func Decode(data []byte, terminal bool) (Bindings, error) {
 		if err := json.Unmarshal(data, &overrides); err != nil {
 			return nil, err
 		}
-		// Do not invalidate an older custom keymap that already used F4.
-		if _, configured := overrides["focus_split"]; terminal && !configured {
-			for _, keys := range overrides {
-				for _, key := range keys {
-					if strings.EqualFold(strings.TrimSpace(key), "F4") {
-						b["focus_split"] = nil
+		// Do not invalidate an older custom keymap that already used a key
+		// which has since become a default.
+		for action, added := range map[string]string{"focus_split": "F4", "switch_target": "Ctrl+T"} {
+			taken, _ := Parse(added)
+			if _, configured := overrides[action]; terminal && !configured {
+				for _, keys := range overrides {
+					for _, key := range keys {
+						if stroke, err := Parse(key); err == nil && stroke == taken {
+							b[action] = nil
+						}
 					}
 				}
 			}

@@ -41,13 +41,17 @@ func (a *app) scrollIndicatorDetails() (scrollIndicator, string, tcell.Color, bo
 	}
 	v := a.view(a.selected)
 	b := a.selected.n.state.Buffer(a.selected.name)
-	state := scrollIndicatorFor(v.Hold, b.Unread, b.Highlights)
+	unread := b.Unread
+	if isConsole(a.selected) {
+		unread = a.consoleUnread()
+	}
+	state := scrollIndicatorFor(v.Hold, unread, b.Highlights)
 	if state == scrollAtBottom {
 		return state, "", tcell.ColorDefault, false
 	}
 	label := "↓"
 	if state == scrollUnread || state == scrollHighlight {
-		label += " " + strconv.Itoa(b.Unread)
+		label += " " + strconv.Itoa(unread)
 	}
 	if state == scrollHighlight {
 		label += "!"

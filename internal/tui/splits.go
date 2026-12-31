@@ -137,6 +137,7 @@ func (a *app) focusSplit() {
 		a.jumpTo(a.splitSelection)
 		return
 	}
+	a.dropTarget() // while the composer still holds the line
 	current := a.selected
 	currentView := a.view(current)
 	currentView.Draft = a.input.GetText()
@@ -170,7 +171,7 @@ func (a *app) findSplitSelection(name string) (selection, bool) {
 	}
 	for _, n := range a.networks {
 		for _, b := range n.state.Buffers {
-			if b.Name == name || n.bufferPath(b.Name) == name {
+			if !n.hides(b.Name) && (b.Name == name || n.bufferPath(b.Name) == name) {
 				return selection{n, b.Name}, true
 			}
 		}
@@ -185,7 +186,7 @@ func (a *app) nextSplitSelection() (selection, bool) {
 	for _, n := range a.networks {
 		for _, b := range n.state.Buffers {
 			candidate := selection{n, b.Name}
-			if candidate != a.selected {
+			if candidate != a.selected && !n.hides(b.Name) {
 				return candidate, true
 			}
 		}
@@ -220,6 +221,9 @@ func (a *app) renderSplit() {
 		return
 	}
 	b := n.state.Buffer(a.splitSelection.name)
+	if isConsole(a.splitSelection) {
+		b = a.consoleTranscript()
+	}
 	a.nickCtx = a.splitSelection
 	a.prepareRows(b.Entries, a.splitChat)
 	lines := make([]string, 0, len(b.Entries))

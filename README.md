@@ -150,6 +150,7 @@ Press `Ctrl+N`, type a server such as `irc.libera.chat:6697` and a nickname, the
 | `Ctrl+C` / `Ctrl+Shift+L` | Desktop: copy the selected lines / copy the whole buffer |
 | `F2`, `Ctrl+,` / `Cmd+,` (desktop) | Settings |
 | `F4` | Switch split panes in the terminal |
+| `Ctrl+T` | In a merged Irkki window, type to the next relay host |
 | `Ctrl+Q` | Quit |
 
 On desktop, click a timestamp to bookmark a line or a nickname for its menu (message, whois, search by author). Open `/saved` to revisit bookmarks. Use `/catchup filter` to enable [Catch up and channel filters](docs/usage.md#desktop-chat-and-search). The desktop sidebar lists the networks you are connected to; saved profiles that are offline are in the Connections window (`Ctrl+N`), which opens when Irkki starts unless a profile has **Connect when Irkki starts** on. Right-click a network, buffer, nickname or chat line for its menu. The desktop client has no menu bar: everything is on a key, a slash command, **Settings** (`F2`) or a right-click menu.

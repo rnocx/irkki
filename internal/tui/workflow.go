@@ -53,6 +53,14 @@ func (a *app) selectBuffer(s selection) {
 		a.chrome.panel = classicPanel{}
 		a.relayout()
 	}
+	if s.n != nil && s.n.hides(s.name) {
+		s = a.consoleSelection()
+	}
+	// Leaving the window returns its input to this computer, before the draft
+	// is put away.
+	if !isConsole(s) {
+		a.dropTarget()
+	}
 	a.clearChatSelection()
 	// Keep each pane in place when a jump targets the visible split.
 	if a.classic() && s.n != nil && s == a.splitSelection && s != a.selected && !isMentions(s) {
@@ -159,6 +167,11 @@ func (a *app) recall(up bool) {
 	a.input.SetText(v.Inputs[v.Index])
 }
 func (a *app) nextUnread(mentions bool) {
+	// The merged window comes first: what is unread in it has no row of its own.
+	if !mentions && a.merged() && !isConsole(a.selected) && a.consoleUnread() > a.consoleNet.state.Buffer(consoleName).Unread {
+		a.selectBuffer(a.consoleSelection())
+		return
+	}
 	all := []selection{}
 	for _, n := range a.networks {
 		for _, b := range n.sidebarBuffers() {
@@ -253,7 +266,7 @@ func (a *app) switcher() {
 	}
 	for _, n := range a.networks {
 		for _, b := range n.state.Buffers {
-			if n.closed.Has(n.state.Roster, b.Name) {
+			if n.closed.Has(n.state.Roster, b.Name) || n.hides(b.Name) {
 				continue
 			}
 			s := selection{n, b.Name}

@@ -251,72 +251,7 @@ func (n *network) isHostWindow(name string) bool {
 // there. It reports whether the line was dealt with.
 func (a *app) hostInput(text string) bool {
 	n, name := a.selected.n, a.selected.name
-	if !n.isHostWindow(name) {
-		return false
-	}
-	keep := func(message string) bool {
-		a.message(message)
-		a.input.SetText(text)
-		return true
-	}
-	usage := "Here: /relay " + strings.Join(relayapi.HostReports, "|") + ", /networks, /connect, /disconnect and /reconnect NETWORK, /join NETWORK #channel"
-	if strings.TrimSpace(text) == "" {
-		return true
-	}
-	if !strings.HasPrefix(text, "/") || strings.HasPrefix(text, "//") || strings.ContainsAny(text, "\r\n\x00") {
-		return keep(usage)
-	}
-	words := strings.Fields(text)
-	if len(words) > 1 && strings.EqualFold(words[0], "/irkki") {
-		words = words[1:]
-	}
-	command := "/" + strings.ToLower(strings.TrimPrefix(words[0], "/"))
-	var verb, target string
-	var ok bool
-	switch command {
-	case "/remote", "/web":
-		if command == "/remote" {
-			return false
-		}
-		return keep("Run that on the host · " + usage)
-	case "/relay":
-		report := "status"
-		if len(words) > 1 {
-			report = strings.ToLower(words[1])
-		}
-		verb, ok = report, len(words) <= 2 && slices.Contains(relayapi.HostReports, report)
-	case "/networks", "/connect", "/disconnect", "/reconnect", "/server", "/join":
-		// These mean the host's networks here, never this computer's.
-		verb, target, ok = hostRequest(append([]string{command[1:]}, words[1:]...))
-	default:
-		return false
-	}
-	if !ok {
-		return keep("Run that on the host · " + usage)
-	}
-	// These lines stay on this computer, below the host's own.
-	add := func(lines ...string) {
-		if !n.isHostWindow(name) {
-			return
-		}
-		b := n.state.Buffer(name)
-		// Never above the host's lines, even when its clock runs ahead.
-		for _, line := range lines {
-			appendReply(b, line)
-		}
-		a.chatCache = nil
-		a.render()
-	}
-	add("> " + clean(strings.Join(words, " ")))
-	a.askHost(n, verb, target, func(title string, rows []string, err string) {
-		if err != "" {
-			add(err)
-			a.message(err)
-			return
-		}
-		add(append([]string{title}, rows...)...)
-	})
-	return true
+	return n.isHostWindow(name) && a.hostLine(n, name, text, false)
 }
 
 // hostRows lays a report out in this computer's time zone. A row starts with

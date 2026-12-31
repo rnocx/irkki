@@ -208,7 +208,7 @@ func TestSettingsScreenHasNoBlackGap(t *testing.T) {
 	for y, row := range rows {
 		if x := strings.Index(row, "Notifications"); x >= 0 {
 			want := bgOf(cells[y*100+x+18])
-			for yy := y + 10; yy < y+14; yy++ {
+			for yy := y + 11; yy < y+15; yy++ {
 				if got := bgOf(cells[yy*100+x+30]); got != want {
 					t.Fatalf("row %d background %v differs from dialog %v", yy, got, want)
 				}

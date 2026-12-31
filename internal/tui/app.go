@@ -36,6 +36,7 @@ type network struct {
 	hostBusy          bool // a host report is on its way
 	unattended        bool // connected from elsewhere
 	usedCode          bool // signed in with a one-time code
+	hideHost          bool // its host window is shown in the merged Irkki window
 	noted             string // the last relay state written to the Irkki window
 	whois             map[string]*irc.Roster
 	masks             *core.MaskList
@@ -188,6 +189,9 @@ type app struct {
 	help                           helpBuffer
 	windowsNet                     *network // hidden home of script windows
 	consoleNet                     *network // home of the Irkki window
+	consoleTarget                  *network // the remote the merged window types to
+	targetGeneration               int
+	targetHeld                     bool // hold one Enter after the target went away
 	settingsChanged                func(string) // tells an open settings page what a command reported
 	scriptsCursor                  string
 	scriptCode                     *scripthost.Code // the code on screen in the Scripts buffer, when one is being read
@@ -394,6 +398,12 @@ func newApp() *app {
 		case "focus_split":
 			if a.splitSelection.n != nil {
 				a.focusSplit()
+				return nil
+			}
+			return e
+		case "switch_target":
+			if isConsole(a.selected) && a.merged() {
+				a.switchTarget()
 				return nil
 			}
 			return e
@@ -648,6 +658,9 @@ func (a *app) render() {
 		a.relayout()
 	}
 	a.noteRemotes()
+	if a.syncMerged() {
+		return
+	}
 	a.refreshConnectionBanner()
 	a.refreshScriptContextOnRender()
 	a.syncMonitors()
@@ -685,7 +698,7 @@ func (a *app) render() {
 	}
 	if a.consoleShown() {
 		if isConsole(a.selected) && a.chatSelection == nil && !a.view(a.selected).Hold {
-			a.consoleNet.state.Buffer(consoleName).MarkRead(time.Now())
+			a.markConsoleRead()
 		}
 		count := a.consoleUnread()
 		label := consoleName
@@ -950,7 +963,7 @@ func (a *app) settingsHub() { _ = a.settingsScreen("") }
 // send takes a line the user entered. Plain chat goes through the scripts'
 // input handlers first; everything else is dispatched at once.
 func (a *app) send(text string) {
-	if a.hostInput(text) {
+	if a.mergedInput(text) || a.hostInput(text) {
 		return
 	}
 	if cmd, args, ok := localAccess(text); ok {

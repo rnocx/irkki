@@ -37,6 +37,10 @@ func (a *app) updatePrompt() {
 		a.input.SetLabel("Filter ❯ ")
 		return
 	}
+	if isConsole(a.selected) && a.merged() {
+		a.input.SetLabel(a.targetLabel())
+		return
+	}
 	if isVirtual(a.selected) {
 		a.input.SetLabel("> ")
 		return

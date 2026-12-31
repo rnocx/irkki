@@ -26,7 +26,17 @@ func (a *app) consoleSelection() selection { return selection{a.consoleNet, cons
 
 func (a *app) consoleShown() bool { return !a.visual.HideIrkki }
 
-func (a *app) consoleUnread() int { return a.consoleNet.state.Buffer(consoleName).Unread }
+func (a *app) consoleUnread() int {
+	unread := a.consoleNet.state.Buffer(consoleName).Unread
+	if a.merged() {
+		for _, n := range a.networks {
+			if name := n.hostWindowName(); name != "" {
+				unread += n.state.Buffer(name).Unread
+			}
+		}
+	}
+	return unread
+}
 
 // consoleAdd appends lines to the window and marks it unread. The caller
 // renders. A relay host shares them with guests it allows to run commands.
@@ -161,13 +171,20 @@ func (a *app) noteRemotes() {
 }
 
 func (a *app) renderConsole() {
-	b := a.consoleNet.state.Buffer(consoleName)
+	b := a.consoleTranscript()
 	v := a.view(a.selected)
 	audience := "this computer only"
 	if a.windowShared() {
 		audience = "shared with relay guests"
 	}
-	a.chat.SetTitle(" " + consoleName + " · " + audience + " ")
+	title := consoleName
+	if a.merged() {
+		title += " · typing to this computer"
+		if n := a.inputTarget(); n != nil {
+			title = consoleName + " · typing to " + clean(n.profile.Name)
+		}
+	}
+	a.chat.SetTitle(" " + tview.Escape(title) + " · " + audience + " ")
 	if a.rendered == a.selected {
 		v.Row, v.Column = a.chat.GetScrollOffset()
 	}

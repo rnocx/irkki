@@ -34,6 +34,7 @@ type visualSettings struct {
 	HideMentions           bool // hide the virtual Mentions window
 	HideScripts            bool // hide the virtual Scripts buffer from the buffer list
 	HideIrkki              bool // hide the virtual Irkki window
+	MergeIrkki             bool // show remote Irkki windows in this one
 	ShowNumbers            bool // number the rows of the buffer list
 	ShowTyping, SendTyping bool // show who is typing; tell others when we are (off by default)
 	SplitHorizontal        bool // stack split panes top-to-bottom instead of side-by-side
@@ -87,6 +88,7 @@ func (a *app) loadVisual() {
 		a.visual.HideMentions = t.HideMentions
 		a.visual.HideScripts = t.HideScripts
 		a.visual.HideIrkki = t.HideIrkki
+		a.visual.MergeIrkki = t.MergeIrkki
 		a.visual.ShowNumbers = t.ShowNumbers
 		a.visual.ShowTyping = t.ShowTyping
 		a.visual.SendTyping = t.SendTyping
@@ -181,7 +183,7 @@ func (a *app) saveVisual() {
 			ColorNicks: a.visual.ColorNicks, ColorChat: a.visual.ColorChat,
 			HideBuffers: a.visual.HideBuffers, HideNicks: a.visual.HideNicks,
 			CatchUp: a.visual.CatchUp, CatchUpMode: a.visual.CatchUpMode, CatchUpChannels: a.visual.CatchUpChannels,
-			StatusFields: a.visual.StatusFields, DisableStatusSwitcher: a.visual.DisableStatusSwitcher, ExpandEvents: a.visual.ExpandEvents, HideEvents: a.visual.HideEvents, HideMentions: a.visual.HideMentions, HideScripts: a.visual.HideScripts, HideIrkki: a.visual.HideIrkki,
+			StatusFields: a.visual.StatusFields, DisableStatusSwitcher: a.visual.DisableStatusSwitcher, ExpandEvents: a.visual.ExpandEvents, HideEvents: a.visual.HideEvents, HideMentions: a.visual.HideMentions, HideScripts: a.visual.HideScripts, HideIrkki: a.visual.HideIrkki, MergeIrkki: a.visual.MergeIrkki,
 			ShowNumbers: a.visual.ShowNumbers, ShowTyping: a.visual.ShowTyping,
 			SendTyping: a.visual.SendTyping, Notify: a.visual.Notify, NickPrefix: a.visual.NickPrefix, NickSuffix: a.visual.NickSuffix, ShowModes: a.visual.ShowModes, SplitHorizontal: a.visual.SplitHorizontal,
 			SplitRatio: a.visual.SplitRatio, SplitActivePane: a.visual.SplitActivePane, ClassicLayout: a.visual.ClassicLayout,
@@ -483,6 +485,9 @@ func (a *app) setHideMentions(hide bool) {
 
 // setHideIrkki shows or hides the Irkki window, moving off it first if open.
 func (a *app) setHideIrkki(hide bool) {
+	if hide {
+		a.dropTarget()
+	}
 	a.visual.HideIrkki = hide
 	if !hide {
 		return

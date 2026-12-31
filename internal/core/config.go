@@ -88,6 +88,7 @@ type ThemeSettings struct {
 	ExpandEvents    bool             `toml:"expand_events,omitempty"`
 	HideMentions    bool             `toml:"hide_mentions"`
 	HideIrkki       bool             `toml:"hide_irkki"`
+	MergeIrkki      bool             `toml:"merge_irkki"`
 	HideScripts     bool             `toml:"hide_scripts"`
 	ShowNumbers     bool             `toml:"show_numbers"`
 	ShowTyping      bool             `toml:"show_typing"`
