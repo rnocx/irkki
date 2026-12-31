@@ -117,3 +117,14 @@ func TestConsoleRecordsRemoteState(t *testing.T) {
 		t.Fatalf("%q", got)
 	}
 }
+
+func TestEchoLeavesOutCertificatePaths(t *testing.T) {
+	args := []string{"add", "tls.api", "9000", "/home/x/cert.pem", "/home/x/key.pem"}
+	if !relayArgsValid(args[1:]) {
+		t.Skip("built without relay hosting")
+	}
+	got := commandEcho("/relay", args)
+	if got != "> /relay add tls.api 9000 …" {
+		t.Error(got)
+	}
+}

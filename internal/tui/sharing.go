@@ -282,7 +282,7 @@ func (a *app) reviewPaste(text string) {
 	}
 }
 func (a *app) uploadDialog(path string) {
-	if isConsole(a.selected) {
+	if isConsole(a.selected) || a.selected.n.isHostWindow(a.selected.name) {
 		a.message(consoleChat)
 		return
 	}

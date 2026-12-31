@@ -38,6 +38,7 @@ type webView struct {
 	lookups      map[*webLookup]bool
 	targets      map[*core.Buffer]webTarget
 	closers      map[*core.Buffer]webTarget // for buffers with no write target
+	hostRow      uint64                     // the Irkki window's network
 	routes       map[*network]webRoute
 	reads        map[*core.Buffer]webRead
 	queries      map[*core.Buffer]webQuery
@@ -282,7 +283,13 @@ func (v *webView) publish() {
 		}
 		result = append(result, row)
 	}
+	if a.nativeView == v && a.consoleShown() {
+		result = append(result, v.hostWindow(buffers, previousLines))
+	}
 	v.groups = groups
+	if v.hostRow != 0 {
+		networks[a.consoleNet] = v.hostRow
+	}
 	v.routes, v.reads, v.queries = routes, reads, queries
 	v.networks, v.buffers, v.targets, v.closers = networks, buffers, targets, closers
 	if v.palette != a.palette || v.previous == nil || !slices.EqualFunc(v.previous, result, sameWebNetwork) {
@@ -290,6 +297,25 @@ func (v *webView) publish() {
 		v.palette = a.palette
 		v.PublishTheme(result, a.palette)
 	}
+}
+
+// hostWindow publishes the Irkki window as a server buffer of its own. The
+// relay decides which guests may see it, and the browser never does.
+func (v *webView) hostWindow(buffers map[*core.Buffer]uint64, previous map[uint64][]webbridge.Line) webbridge.Network {
+	a := v.app
+	b := a.consoleNet.state.Buffer(consoleName)
+	buffers[b] = v.id(v.buffers[b])
+	for i := max(0, len(b.Entries)-webbridge.MaxLines); i < len(b.Entries); i++ {
+		if b.Entries[i].RelayCursor == 0 {
+			b.Entries[i].RelayCursor = relayLineSequence.Add(1)
+		}
+	}
+	id := v.id(v.networks[a.consoleNet])
+	v.hostRow = id
+	return webbridge.Network{ID: id, Name: consoleName, Connected: true, Buffers: []webbridge.Buffer{{
+		ID: buffers[b], Name: consoleName, Label: consoleName, Server: consoleName, Status: true, Host: true,
+		Lines: webLines(b.Entries, previous[buffers[b]], true, false),
+	}}}
 }
 
 // Recognize the direct/Injected "nick sets mode" and WeeChat
@@ -359,7 +385,7 @@ func sameWebNetwork(a, b webbridge.Network) bool {
 	return slices.EqualFunc(a.Buffers, b.Buffers, func(x, y webbridge.Buffer) bool {
 		return x.Typing == y.Typing && x.Group == y.Group && x.HistoryProfile == y.HistoryProfile && x.HistoryKey == y.HistoryKey &&
 			x.OwnNick == y.OwnNick && x.Label == y.Label && x.Server == y.Server && x.Muted == y.Muted &&
-			x.Private == y.Private && x.Status == y.Status && x.ReadTarget == y.ReadTarget && x.ID == y.ID && x.Target == y.Target && x.Close == y.Close && x.Name == y.Name && x.Topic == y.Topic &&
+			x.Private == y.Private && x.Status == y.Status && x.Host == y.Host && x.ReadTarget == y.ReadTarget && x.ID == y.ID && x.Target == y.Target && x.Close == y.Close && x.Name == y.Name && x.Topic == y.Topic &&
 			x.Unread == y.Unread && x.Highlights == y.Highlights && x.ReadAt == y.ReadAt &&
 			slices.Equal(x.Lines, y.Lines) && slices.Equal(x.Members, y.Members)
 	})

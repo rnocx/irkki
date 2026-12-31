@@ -128,6 +128,18 @@ A guest can't `/ignore` anyone on relayed chats yet.
 
 `/close` on a guest does what `/close` does when typed on the host, and the buffer leaves every guest. On direct IRC it parts the channel. On a WeeChat host it closes the buffer in Irkki and keeps WeeChat's own buffer open. A closed private chat comes back when that person writes again. `/join` in any open channel brings back a channel you closed. Channels need `-commands` and private chats need `-queries`, so **anyone with the relay password can close your chats**.
 
+## Ask the host about itself
+
+From a guest, `/remote run NAME status` shows the host's version, how long the relay has been up and how many are connected. `clients` lists who is connected, `logins` lists recent sign-ins and `list` shows the listener's settings. The answers appear in your own `Irkki` window.
+
+This needs `-commands` and no `-channel` or `-server` filter, and both ends need this version. The default listener has it, so **anyone with the relay password can see who else connects and from which address**.
+
+## The host's window
+
+A guest that may run commands also gets the host's `Irkki` window, listed with that connection as `Irkki @ NAME`. It shows what the host shows there, including relay and web sign-ins, saved remote addresses and errors. Typing `/relay status`, `clients`, `logins` or `list` in it asks the host and adds the answer below. Other `/relay` and `/web` commands are refused there, so none of them acts on the wrong computer.
+
+The window needs `-commands` and no `-network`, `-server` or `-channel` filter. Hiding the `Irkki` window on the host stops sharing it. The browser client never receives it, and neither does a guest running an older version.
+
 ## Commands from a network row
 
 Click a network's name under the remote to open its [server buffer](#server-buffers). You can run `/join`, `/nick`, `/away`, `/msg`, `/notice`, `/ctcp`, `/query` and `/whois` there, plus `/part`, `/mode` and `/invite` when you name the channel. The remote's own row works the same way when the host shares one network. Server replies appear in the buffer you typed in.
@@ -266,6 +278,8 @@ Bind only to the host's tunnel IP. Restrict access to trusted devices in the tun
 - The guest retries interrupted connections and stops on a rejected password. It never automatically resends a chat message. If a send fails, check the channel before trying again.
 
 ## API v1
+
+`GET host/status`, `host/clients`, `host/logins` and `host/list` answer with a title and rows. A host offers them as the `host-v1` capability.
 
 The API uses JSON at the root of the configured origin. Pass the session token in the `Authorization: Bearer TOKEN` header. Tokens expire after 12 hours or when the listener stops. A native incremental session also releases its token when its last socket closes. Keep tokens out of URLs. Browser cookies are rejected.
 

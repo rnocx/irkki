@@ -33,6 +33,7 @@ import (
 )
 
 type network struct {
+	hostBusy          bool   // a host report is on its way
 	noted             string // the last relay state written to the Irkki window
 	whois             map[string]*irc.Roster
 	masks             *core.MaskList
@@ -945,6 +946,9 @@ func (a *app) settingsHub() { _ = a.settingsScreen("") }
 // send takes a line the user entered. Plain chat goes through the scripts'
 // input handlers first; everything else is dispatched at once.
 func (a *app) send(text string) {
+	if a.hostInput(text) {
+		return
+	}
 	if cmd, args, ok := localAccess(text); ok {
 		a.consoleAdd(commandEcho(cmd, args))
 		switch cmd {

@@ -33,6 +33,7 @@ func (a *app) relayCommand([]string) {
 func (*app) autostartRelay() {}
 
 func relayArgsValid([]string) bool { return false }
+func (*app) windowShared() bool    { return false }
 
 func relayPages() []settingsPage       { return nil }
 func relaySections() []settingsSection { return nil }

@@ -38,7 +38,8 @@ func remoteEntry(line relayapi.Line, b *core.Buffer) core.Entry {
 
 // The guest's own lines in a status buffer, such as command replies, have no
 // cursor. A new window from the host must not erase them.
-const maxLocalLines = 100
+// A full sign-in report from the host is just over a hundred lines.
+const maxLocalLines = 300
 
 // keepLocal carries local lines into a new window, each between the host lines
 // it was between before. The two machines' clocks can differ, and buffers sort

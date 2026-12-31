@@ -4,6 +4,7 @@ package tui
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"slices"
@@ -17,13 +18,15 @@ import (
 	"github.com/rnocx/irkki/internal/irc"
 	"github.com/rnocx/irkki/internal/relay"
 	"github.com/rnocx/irkki/internal/relayapi"
+	"github.com/rnocx/irkki/internal/webbridge"
 )
 
 func TestIrkkiRelayTerminals(t *testing.T) {
-	t.Run("default", func(t *testing.T) { testRelayTerminals(t, false) })
-	t.Run("queries-and-reads", func(t *testing.T) { testRelayTerminals(t, true) })
+	t.Run("default", func(t *testing.T) { testRelayTerminals(t, false, false) })
+	t.Run("host-reports", func(t *testing.T) { testRelayTerminals(t, false, true) })
+	t.Run("queries-and-reads", func(t *testing.T) { testRelayTerminals(t, true, false) })
 }
-func testRelayTerminals(t *testing.T, shared bool) {
+func testRelayTerminals(t *testing.T, shared, reports bool) {
 	dir := t.TempDir()
 	for _, key := range []string{"HOME", "XDG_CONFIG_HOME", "AppData"} {
 		t.Setenv(key, dir)
@@ -67,6 +70,9 @@ func testRelayTerminals(t *testing.T, shared bool) {
 	port := l.Addr().(*net.TCPAddr).Port
 	l.Close()
 	options := " -chat-only"
+	if reports {
+		options = "" // commands, which the reports need
+	}
 	if shared {
 		options = " -sync-reads -all -network=test -server=network"
 	}
@@ -121,6 +127,104 @@ func testRelayTerminals(t *testing.T, shared bool) {
 		}
 		guest.selectBuffer(selection{remote, name})
 	})
+	if reports {
+		// Every report the host offers, and what the guest must not learn from it.
+		for _, report := range [][2]string{{"status", "Running since"}, {"clients", "this connection"}, {"logins", "127.0.0.1"}, {"list", "Guests can"}} {
+			send(guest, "/remote run home "+report[0])
+			waitSim(t, guest, func() bool { return strings.Contains(consoleText(guest), report[1]) && !remote.hostBusy })
+		}
+		guest.ui.QueueUpdate(func() {
+			got := consoleText(guest)
+			if strings.Contains(got, "temporary password") || !strings.Contains(got, "> /remote run home list") || strings.Contains(got, "/relay disconnect") {
+				t.Error(got)
+			}
+		})
+		// The host's window is a buffer of the remote, and typing there asks
+		// the host without touching this computer's relay.
+		var window string
+		waitSim(t, guest, func() bool {
+			for key := range remote.metadata {
+				if remote.isHostWindow(key) {
+					window = key
+				}
+			}
+			return window != "" && strings.Contains(entryText(remote.state.Buffer(window)), "> /relay add")
+		})
+		guest.ui.QueueUpdateDraw(func() {
+			guest.selectBuffer(selection{remote, window})
+			if label := remote.bufferLabel(window); label != "Irkki @ home" {
+				t.Error("label", label)
+			}
+		})
+		send(guest, "/relay stop")
+		send(guest, "hello host")
+		send(guest, "/relay logins")
+		waitSim(t, guest, func() bool {
+			return strings.Contains(entryText(remote.state.Buffer(window)), "Host relay sign-ins") && !remote.hostBusy
+		})
+		host.ui.QueueUpdateDraw(func() {
+			if !host.native.server.Running() {
+				t.Error("the guest stopped the host's relay")
+			}
+			host.report("after logins")
+		})
+		waitSim(t, guest, func() bool {
+			text := entryText(remote.state.Buffer(window))
+			return strings.Contains(text, "after logins") && strings.Contains(text, "> /relay logins")
+		})
+		guest.ui.QueueUpdate(func() {
+			if strings.Contains(entryText(remote.state.Buffer(window)), "temporary password") || strings.Contains(consoleText(guest), "> /relay stop") {
+				t.Error(entryText(remote.state.Buffer(window)))
+			}
+		})
+		var browser webbridge.HostReporter
+		host.ui.QueueUpdate(func() { browser = host.startWebView().(webbridge.HostReporter) })
+		if _, err := browser.HostList(t.Context()); err == nil {
+			t.Error("the browser's view listed the relay")
+		}
+		var reporter webbridge.HostReporter
+		host.ui.QueueUpdate(func() {
+			host.native.config.Networks = []string{"test"}
+			reporter = host.startWebView().(webbridge.HostReporter)
+			host.nativeView = reporter.(*webView)
+		})
+		rows, err := reporter.HostList(t.Context())
+		if got := strings.Join(rows, "\n"); err != nil || !strings.Contains(got, "Libera") || strings.Contains(got, "test") {
+			t.Error("filter names", err, got)
+		}
+		host.ui.QueueUpdate(func() { host.native.config.Networks = nil })
+		guest.ui.QueueUpdateDraw(func() {
+			guest.visual.HideIrkki = true
+			guest.selectBuffer(selection{remote, "Server"})
+		})
+		send(guest, "/remote run home status")
+		waitSim(t, guest, func() bool { return strings.Contains(guest.statusBase, "Running since") && !remote.hostBusy })
+		// A real dropped link must not turn the window into an ordinary
+		// buffer, in either layout or before the next snapshot.
+		for _, classic := range []bool{true, false} {
+			waitSim(t, guest, func() bool { return remote.status == "connected" && remote.metadata[window].Local["host"] == "1" })
+			guest.ui.QueueUpdateDraw(func() {
+				guest.setClassic(classic)
+				guest.selectBuffer(selection{remote, window})
+				guest.lost(remote, remote.generation, errors.New("link dropped"))
+				if !classic {
+					guest.restoreConnectionBuffers(remote)
+					guest.selectBuffer(selection{remote, window})
+				}
+				for _, line := range []string{"/relay stop", "/web stop", "/relay remove"} {
+					guest.input.SetText(line)
+					guest.send(line)
+					if guest.selected.name != window || guest.relayAutoDone || !strings.HasPrefix(guest.statusBase, "Run that on the host") || strings.Contains(consoleText(guest), "> "+line) {
+						t.Error(classic, line, "ran on the guest", guest.selected.name, guest.statusBase)
+					}
+				}
+				if !classic {
+					remote.offlineBuffers = nil
+				}
+			})
+		}
+		return
+	}
 	host.ui.QueueUpdateDraw(func() { n.state.Buffer(channel).Append("<ann> second"); host.render() })
 	waitSim(t, guest, func() bool { return len(remote.state.Buffer(name).Entries) == 2 })
 	send(guest, "hello")
@@ -456,4 +560,12 @@ func TestRemoteRosterRevisions(t *testing.T) {
 	update("rebind")
 	b.Members = nil
 	update("last member left")
+}
+
+func entryText(b *core.Buffer) string {
+	var out strings.Builder
+	for _, e := range b.Entries {
+		out.WriteString(e.Text + "\n")
+	}
+	return out.String()
 }

@@ -136,6 +136,7 @@ func Connect(parent context.Context, cfg relay.Config) (*Client, error) {
 	wc.Header.Set(pagesHeader, pagesVersion)
 	wc.Header.Set(updatesHeader, updatesVersion)
 	wc.Header.Set(statusHeader, statusVersion)
+	wc.Header.Set(hostHeader, hostVersion)
 	wc.Header.Set("Authorization", "Bearer "+c.token)
 	wait, stop := context.WithTimeout(ctx, 10*time.Second)
 	defer stop()

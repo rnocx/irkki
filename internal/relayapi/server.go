@@ -54,6 +54,7 @@ type Server struct {
 	tokens             map[string]*session
 	transfers          int
 	nextID             uint64
+	started            time.Time
 	// writeRate is in bytes per second.
 	writeRate         int
 	requests, streams chan struct{}
@@ -88,7 +89,7 @@ func Start(c Config, source webbridge.Session) (*Server, error) {
 		l = tls.NewListener(l, tc)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &Server{
+	s := &Server{started: time.Now(),
 		epoch: rand.Text(), URL: scheme + "://" + l.Addr().String(), ctx: ctx, cancel: cancel,
 		access: c.Access, queries: c.Queries, syncReads: c.SyncReads, source: source, verify: c.Verify, tokens: make(map[string]*session),
 		writeRate: 128 << 10, trustProxy: c.TrustProxy, onLogin: c.OnLogin, failures: make(map[string]failures),
@@ -162,6 +163,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer stop()
 	defer cancel()
 	switch r.Method + " " + path {
+	case "GET " + prefix + "host/status", "GET " + prefix + "host/clients", "GET " + prefix + "host/logins", "GET " + prefix + "host/list":
+		s.host(ctx, session, w, r)
 	case "GET " + prefix + "state":
 		s.serveState(ctx, session, w, r)
 	case "GET " + prefix + "live":
@@ -180,7 +183,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				}
 				s.mu.Unlock()
 			}()
-			s.stream(ctx, ws, session, incremental, r.Header.Get(pagesHeader) == pagesVersion, r.Header.Get(statusHeader) == statusVersion)
+			s.stream(ctx, ws, session, incremental, r.Header.Get(pagesHeader) == pagesVersion, r.Header.Get(statusHeader) == statusVersion, r.Header.Get(hostHeader) == hostVersion)
 		}).ServeHTTP(w, r)
 	case "POST " + prefix + "history":
 		s.history(ctx, w, r)
@@ -379,7 +382,7 @@ func (s *Server) Disconnect(id string) bool {
 	return false
 }
 
-func (s *Server) stream(ctx context.Context, ws *websocket.Conn, client *session, incremental, paging, status bool) {
+func (s *Server) stream(ctx context.Context, ws *websocket.Conn, client *session, incremental, paging, status, window bool) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	// A revoked guest that has stopped reading must not hold its stream slot
@@ -420,7 +423,7 @@ func (s *Server) stream(ctx context.Context, ws *websocket.Conn, client *session
 			if err != nil {
 				return
 			}
-			next := s.project(snap, status)
+			next := s.project(forGuest(snap, window), status)
 			next.Epoch = s.epoch
 			event.Revision = next.Revision
 			if last == 0 {
@@ -468,7 +471,7 @@ func (host *Server) project(s webbridge.Snapshot, status bool) State {
 			if !host.visible(n, b) || b.Status && !status {
 				continue
 			}
-			row := Buffer{Private: b.Private, Status: b.Status, HasOlder: !b.Private && b.HasOlder, Network: n.ID, Group: b.Group, ID: b.ID, Target: b.Target, Close: b.Close, Server: n.Name, Name: b.Label, Nick: b.OwnNick, Topic: b.Topic, Typing: b.Typing}
+			row := Buffer{Private: b.Private, Status: b.Status, Host: b.Host, HasOlder: !b.Private && b.HasOlder, Network: n.ID, Group: b.Group, ID: b.ID, Target: b.Target, Close: b.Close, Server: n.Name, Name: b.Label, Nick: b.OwnNick, Topic: b.Topic, Typing: b.Typing}
 			if host.access.ReadOnly {
 				row.Target, row.Close = 0, 0
 			} else if host.syncReads && !b.Private {

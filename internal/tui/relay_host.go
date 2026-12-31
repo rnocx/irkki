@@ -171,6 +171,12 @@ func relayConfig(args []string) (relayapi.Config, error) {
 	return c, c.ValidateAccess()
 }
 
+// windowShared reports whether the running relay shows guests the Irkki window.
+func (a *app) windowShared() bool {
+	c := a.native.config
+	return a.native.server.Running() && c.Commands && !c.ReadOnly && len(c.Channels)+len(c.Servers)+len(c.Networks) == 0
+}
+
 func relayArgsValid(args []string) bool {
 	_, err := relayConfig(args)
 	return err == nil
@@ -309,7 +315,8 @@ func (a *app) relayCommand(args []string) {
 			a.report("No upstream profile IDs available")
 			return
 		}
-		a.reportBlock("Relay networks", names, strings.Join(names, " · "))
+		// Profile IDs stay on this computer.
+		a.showBlock(false, "Relay networks", names, strings.Join(names, " · "))
 	case "logins":
 		var rows []string
 		for _, l := range r.server.Logins() {

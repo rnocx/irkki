@@ -148,9 +148,13 @@ func (a *app) beginRemoteSave(name string) {
 }
 
 func (a *app) remoteCommand(args []string) {
-	const usage = "/remote add NAME URL [-allow-plain] | connect|reconnect|disconnect|remove|status NAME | list | autoconnect NAME on|off"
+	const usage = "/remote add NAME URL [-allow-plain] | connect|reconnect|disconnect|remove|status NAME | list | autoconnect NAME on|off | run NAME status|clients|logins|list"
 	if len(args) == 0 || len(args) == 1 && strings.EqualFold(args[0], "list") {
 		a.listRemotes()
+		return
+	}
+	if len(args) > 0 && strings.EqualFold(args[0], "run") {
+		a.remoteRun(args[1:])
 		return
 	}
 	if len(args) == 1 && strings.EqualFold(args[0], "status") && a.selected.n != nil && a.selected.n.profile.Backend == "irkki" {
@@ -390,6 +394,10 @@ func (a *app) irkkiState(n *network, data []byte) {
 			meta.Local["type"], meta.Local["channel"] = "server", clean(b.Server)
 			meta.ShortName = clean(b.Server)
 		}
+		if b.Host {
+			label := consoleName + " @ " + n.profile.Name
+			meta.Local["host"], meta.Local["server"], meta.Local["channel"], meta.ShortName = "1", label, label, label
+		}
 		// Line-only revisions carry the full member list. Leave Root empty
 		// to preserve the installed roster, but explicitly install empty
 		// membership when the last person leaves or a binding changes.
@@ -539,7 +547,7 @@ func remoteStatus(n *network, details bool) string {
 	}
 	if details {
 		var caps []string
-		for _, cap := range []string{"send", "history", "me", "query", "msg", "read", "join", "part", "nick", "topic", "whois", "away", "invite", "notice", "ctcp", "op", "deop", "voice", "devoice", "kick", "ban", "unban", "mode", "close", "otr", "service", "status-v1"} {
+		for _, cap := range []string{"send", "history", "me", "query", "msg", "read", "join", "part", "nick", "topic", "whois", "away", "invite", "notice", "ctcp", "op", "deop", "voice", "devoice", "kick", "ban", "unban", "mode", "close", "otr", "service", "status-v1", "host-v1"} {
 			if client.Supports(cap) {
 				caps = append(caps, cap)
 			}

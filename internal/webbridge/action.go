@@ -23,6 +23,11 @@ type WhoisProvider interface {
 	Whois(context.Context, Action) ([]string, error)
 }
 
+// HostReporter describes the relay listener to a guest.
+type HostReporter interface {
+	HostList(context.Context) ([]string, error)
+}
+
 type Controller interface {
 	Act(context.Context, Action) error
 }

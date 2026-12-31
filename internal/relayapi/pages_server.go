@@ -92,7 +92,7 @@ func (s *Server) serveState(ctx context.Context, c *session, w http.ResponseWrit
 			w.WriteHeader(503)
 			return
 		}
-		state := s.project(snap, r.Header.Get(statusHeader) == statusVersion)
+		state := s.project(forGuest(snap, r.Header.Get(hostHeader) == hostVersion), r.Header.Get(statusHeader) == statusVersion)
 		state.Epoch = s.epoch
 		data, err = json.Marshal(state)
 		if err != nil || (!paging && len(data) > maxState) {

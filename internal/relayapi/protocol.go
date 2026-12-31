@@ -13,9 +13,12 @@ const (
 	// them as channels.
 	statusHeader  = "X-Irkki-Status"
 	statusVersion = "status-v1"
-	prefix        = "/api/v1/"
-	origin        = "https://relay.irkki.invalid"
-	maxState      = 8 << 20
+	// A guest sends hostHeader to get the host's Irkki window. One that only
+	// knows server buffers would run /relay typed there on its own computer.
+	hostHeader = "X-Irkki-Host"
+	prefix     = "/api/v1/"
+	origin     = "https://relay.irkki.invalid"
+	maxState   = 8 << 20
 )
 
 type Member struct {
@@ -51,6 +54,7 @@ type operation struct {
 type Buffer struct {
 	Private    bool     `json:"private,omitempty"`
 	Status     bool     `json:"status,omitempty"`
+	Host       bool     `json:"host,omitempty"` // the host's Irkki window
 	ReadTarget uint64   `json:"read_target,omitempty"`
 	HasOlder   bool     `json:"has_older,omitempty"`
 	Network    uint64   `json:"network"`
@@ -103,3 +107,24 @@ const (
 	codeConfirm = "confirm"
 	codeUnknown = "delivery_unknown"
 )
+
+// Host reports let a guest ask about the host's relay. The capability is named
+// briefly because older guests cap the login reply.
+const (
+	hostVersion = "host-v1"
+	maxHostRows = 128
+	maxHostRow  = 256
+)
+
+// HostReports are the reports a guest can ask for.
+var HostReports = []string{"status", "clients", "logins", "list"}
+
+type HostRow struct {
+	At   time.Time `json:"at,omitzero"`
+	Text string    `json:"text"`
+}
+
+type HostReply struct {
+	Title string    `json:"title"`
+	Rows  []HostRow `json:"rows"`
+}

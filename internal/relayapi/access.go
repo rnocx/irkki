@@ -77,6 +77,9 @@ func (s *Server) capabilities() []string {
 	if s.queries && len(s.access.Channels) == 0 {
 		caps = append(caps, "service")
 	}
+	if s.manages() {
+		caps = append(caps, hostVersion)
+	}
 	// Closing needs -commands for a channel and -queries for a private chat.
 	if s.access.Commands || s.queries {
 		caps = append(caps, "close")
@@ -103,6 +106,16 @@ func (s *Server) capabilities() []string {
 		caps = append(caps, "op", "deop", "voice", "devoice", "kick", "ban", "unban", "mode")
 	}
 	return caps
+}
+
+// forGuest leaves the host's Irkki window out for a guest that didn't ask.
+func forGuest(snap webbridge.Snapshot, window bool) webbridge.Snapshot {
+	if !window {
+		snap.Networks = slices.DeleteFunc(slices.Clone(snap.Networks), func(n webbridge.Network) bool {
+			return slices.ContainsFunc(n.Buffers, func(b webbridge.Buffer) bool { return b.Host })
+		})
+	}
+	return snap
 }
 
 // Server buffers name channels, so a channel filter withholds them.
@@ -145,6 +158,10 @@ func outsideChannel(m webbridge.Action) bool {
 func (s *Server) visible(n webbridge.Network, b webbridge.Buffer) bool {
 	if b.Private && (!s.queries || s.access.ReadOnly) {
 		return false
+	}
+	// The window names every network, so any filter withholds it.
+	if b.Host {
+		return s.manages() && len(s.access.Networks) == 0
 	}
 	if b.Status {
 		return s.sharesStatus() && s.access.Allows(n.ProfileID, b.Server, "", true)

@@ -63,6 +63,7 @@ type Buffer struct {
 	Muted                  bool
 	Private                bool
 	Status                 bool `json:"-"` // a network's server buffer, read-only
+	Host                   bool `json:"-"` // the host's Irkki window, itself a Status buffer
 	ReadTarget             uint64
 	UnreadDepth            int // Lines from the oldest retained unread entry through the tail.
 	ID                     uint64

@@ -12,8 +12,8 @@ import (
 )
 
 // The Irkki window is a local buffer for output about the program itself, such
-// as /relay list. Its network is kept out of a.networks, so scripts, search and
-// relay guests never see what is in it.
+// as /relay list. Its network is kept out of a.networks, so scripts and search
+// never see it. A relay host shares it with guests allowed to run commands.
 const (
 	consoleName     = "Irkki"
 	globalConsoleID = "__irkki_console__"
@@ -29,14 +29,18 @@ func (a *app) consoleShown() bool { return !a.visual.HideIrkki }
 func (a *app) consoleUnread() int { return a.consoleNet.state.Buffer(consoleName).Unread }
 
 // consoleAdd appends lines to the window and marks it unread. The caller
-// renders.
-func (a *app) consoleAdd(lines ...string) {
+// renders. A relay host shares them with guests it allows to run commands.
+func (a *app) consoleAdd(lines ...string) { a.consoleWrite(true, lines) }
+
+// consoleWrite is consoleAdd. What another host told this computer is not
+// shared onward.
+func (a *app) consoleWrite(share bool, lines []string) {
 	if !a.consoleShown() {
 		return
 	}
 	b := a.consoleNet.state.Buffer(consoleName)
 	for _, line := range lines {
-		b.Add(core.Entry{Text: clean(line), At: time.Now(), Unread: true, Live: true})
+		b.Add(core.Entry{Text: clean(line), At: time.Now(), Unread: true, Live: true, Upstream: share})
 	}
 	if drop := len(b.Entries) - consoleLines; drop > 0 {
 		b.Entries = slices.Delete(b.Entries, 0, drop)
@@ -57,11 +61,15 @@ func (a *app) report(text string) {
 // reportBlock is report for output with several rows. The status bar names it
 // instead of repeating it, unless the window is hidden.
 func (a *app) reportBlock(title string, rows []string, fallback string) {
+	a.showBlock(true, title, rows, fallback)
+}
+
+func (a *app) showBlock(share bool, title string, rows []string, fallback string) {
 	if !a.consoleShown() {
 		a.message(fallback)
 		return
 	}
-	a.consoleAdd(append([]string{title}, rows...)...)
+	a.consoleWrite(share, append([]string{title}, rows...))
 	a.render()
 	if a.selected != a.consoleSelection() {
 		a.message(title + " · in the Irkki window")
@@ -78,7 +86,7 @@ func commandEcho(cmd string, args []string) string {
 	verbs := map[string][]string{
 		"/relay":  {"add", "networks", "password", "start", "restart", "stop", "list", "status", "clients", "logins", "autostart", "disconnect", "remove", "help"},
 		"/web":    {"start", "stop", "status", "sessions", "history", "revoke", "password", "help"},
-		"/remote": {"add", "connect", "reconnect", "disconnect", "remove", "status", "list", "autoconnect"},
+		"/remote": {"add", "connect", "reconnect", "disconnect", "remove", "status", "list", "autoconnect", "run"},
 	}
 	verb := strings.ToLower(args[0])
 	if !slices.Contains(verbs[cmd], verb) {
@@ -90,11 +98,19 @@ func commandEcho(cmd string, args []string) string {
 	case cmd == "/relay" && verb == "add":
 		if relayArgsValid(rest) {
 			shown, complete = append(shown, rest...), true
+			// Certificate and key paths stay out of the window guests see.
+			if rest[0] == "tls.api" {
+				shown, complete = append(shown[:2], rest[0], rest[1]), false
+			}
 		}
 	case cmd == "/relay" && verb == "disconnect" && len(rest) == 1 && strings.Trim(rest[0], "0123456789") == "":
 		shown, complete = append(shown, rest[0]), true
 	case cmd == "/relay" && verb == "autostart" && len(rest) == 1 && (rest[0] == "on" || rest[0] == "off"):
 		shown, complete = append(shown, rest[0]), true
+	case cmd == "/remote" && verb == "run":
+		if len(rest) == 2 && remoteAlias.MatchString(rest[0]) && slices.Contains(relayapi.HostReports, rest[1]) {
+			shown, complete = append(shown, rest...), true
+		}
 	case cmd == "/remote" && len(rest) > 0 && remoteAlias.MatchString(rest[0]):
 		shown = append(shown, rest[0])
 		tail := rest[1:]
@@ -144,7 +160,11 @@ func (a *app) noteRemotes() {
 func (a *app) renderConsole() {
 	b := a.consoleNet.state.Buffer(consoleName)
 	v := a.view(a.selected)
-	a.chat.SetTitle(" " + consoleName + " · this computer only ")
+	audience := "this computer only"
+	if a.windowShared() {
+		audience = "shared with relay guests"
+	}
+	a.chat.SetTitle(" " + consoleName + " · " + audience + " ")
 	if a.rendered == a.selected {
 		v.Row, v.Column = a.chat.GetScrollOffset()
 	}

@@ -73,7 +73,7 @@ func (n *network) described(name string) (relay.Buffer, bool) {
 
 func (n *network) bufferLabel(name string) string {
 	if b, ok := n.described(name); ok && n.grouped() {
-		if b.Local["type"] == "server" {
+		if b.Local["type"] == "server" && b.Local["host"] == "" {
 			return "Server"
 		}
 		if label := b.Local["channel"]; label != "" {
@@ -86,8 +86,12 @@ func (n *network) bufferLabel(name string) string {
 	return name
 }
 func (n *network) bufferPath(name string) string {
-	if b, ok := n.described(name); ok && n.grouped() && serverOf(b) != "" {
+	// The host's window is a group of its own, so its name alone places it.
+	if b, ok := n.described(name); ok && n.grouped() && serverOf(b) != "" && b.Local["host"] == "" {
 		return b.Local["server"] + " / " + n.bufferLabel(name)
+	}
+	if n.isHostWindow(name) {
+		return n.bufferLabel(name)
 	}
 	return name
 }
@@ -96,7 +100,9 @@ func (n *network) bufferPath(name string) string {
 // buffers never show one, and neither does the buffer being read right now.
 func (a *app) badgeShown(n *network, b *core.Buffer) bool {
 	unread, _ := a.badgeCounts(n, b)
-	return b.Name != "Server" && n.metadata[b.Name].Local["type"] != "server" && unread > 0 && (a.selected.n != n || a.selected.name != b.Name || a.view(a.selected).Hold)
+	// The host's Irkki window is the exception: it shows that an answer came.
+	server := n.metadata[b.Name].Local["type"] == "server" && !n.isHostWindow(b.Name)
+	return b.Name != "Server" && !server && unread > 0 && (a.selected.n != n || a.selected.name != b.Name || a.view(a.selected).Hold)
 }
 
 // badgeCounts is what a buffer's badge counts. A muted buffer counts only its
@@ -174,6 +180,11 @@ func (a *app) networkBuffers(n *network, node *tview.TreeNode, expanded map[any]
 		meta, known := n.metadata[b.Name]
 		// The network row itself opens the status window, so it has no child row.
 		if b.Name == "Server" {
+			continue
+		}
+		// The host's window is a buffer of its own, with its own unread count.
+		if n.isHostWindow(b.Name) {
+			node.AddChild(a.bufferNode(n, b))
 			continue
 		}
 		if n.grouped() && meta.Local["type"] == "server" && serverOf(meta) != "" {

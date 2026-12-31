@@ -26,7 +26,7 @@ type lineEdit struct {
 }
 
 func sameMetadata(a, b Buffer) bool {
-	return a.Private == b.Private && a.Status == b.Status && a.Network == b.Network && a.Group == b.Group && a.ID == b.ID && a.Target == b.Target && a.Close == b.Close &&
+	return a.Private == b.Private && a.Status == b.Status && a.Host == b.Host && a.Network == b.Network && a.Group == b.Group && a.ID == b.ID && a.Target == b.Target && a.Close == b.Close &&
 		a.HasOlder == b.HasOlder && a.Server == b.Server && a.Name == b.Name && a.Nick == b.Nick && a.Topic == b.Topic && slices.Equal(a.Members, b.Members)
 }
 
