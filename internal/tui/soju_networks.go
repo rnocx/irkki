@@ -114,6 +114,10 @@ func (a *app) sojuNetworkEditor(parent *network, existing core.DiscoveredNetwork
 	for _, item := range []tview.FormItem{name, host, port, nick, user, pass, tls} {
 		form.AddFormItem(item)
 	}
+	if parent.profile.PublicOnly {
+		form.AddTextView("", "A relay guest chose this address", 58, 1, false, false)
+		form.AddTextView("", "Sent to "+tview.Escape(shortAddress(parent.profile.Address, 50)), 58, 1, false, false)
+	}
 	form.AddButton("Save", func() {
 		portNumber, err := strconv.Atoi(strings.TrimSpace(port.GetText()))
 		if err != nil {

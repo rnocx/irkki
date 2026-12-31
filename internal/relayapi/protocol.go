@@ -123,12 +123,16 @@ const netsVersion = "nets-v1"
 // The same guest may add, edit and remove saved servers.
 const serversVersion = "srv-v1"
 
+// Hosts that name this also add bouncer, WeeChat and Injected servers.
+const serverTypesVersion = "srv-v2"
+
 // ServerVerbs change the host's list of saved servers.
 var ServerVerbs = []string{"add", "edit", "remove"}
 
 // HostServer is a change to one saved server. A missing field is left alone.
 type HostServer struct {
 	ID       string    `json:"id,omitempty"`
+	Type     string    `json:"type,omitempty"`
 	Name     *string   `json:"name,omitempty"`
 	Address  *string   `json:"address,omitempty"`
 	Nick     *string   `json:"nick,omitempty"`

@@ -187,6 +187,10 @@ func (a *app) connectNetwork(p core.Profile, password, totp string, focus bool) 
 						}).AddButton("Cancel", func() { cancel(); a.dismiss() })
 						n.status = "needs TOTP"
 						a.render()
+						if p.PublicOnly {
+							form.AddTextView("", "A relay guest chose this address", 46, 1, false, false)
+							form.AddTextView("", "Sent to "+tview.Escape(shortAddress(p.Address, 38)), 46, 1, false, false)
+						}
 						a.modal("WeeChat authentication", form)
 					} else {
 						a.lost(n, generation, e)

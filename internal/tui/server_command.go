@@ -13,12 +13,13 @@ import (
 	"github.com/rnocx/irkki/internal/webbridge"
 )
 
-const serverUsage = "/server list | add NAME host[:port] [-nick=NICK] [-join=#a,#b] [-account=NAME] [-notls] | edit NAME [-name=NEW] [-address=host[:port]] [-nick=NICK] [-join=#a,#b] [-account=NAME] | remove NAME"
+const serverUsage = "/server list | add NAME ADDRESS [-type=soju|znc|weechat|injected] [-nick=NICK] [-join=#a,#b] [-account=NAME] [-notls] | edit NAME [-name=NEW] [-address=ADDRESS] [-nick=NICK] [-join=#a,#b] [-account=NAME] [-password] | remove NAME"
 
 type serverRequest struct {
 	verb, target string // target is the server to edit or remove
 	change       webbridge.ServerChange
 	plain        bool
+	password     bool // ask for a new one
 }
 
 // parseServer reads the words after /server. No error repeats what was typed,
@@ -43,12 +44,23 @@ func parseServer(words []string) (serverRequest, string) {
 		case key == "-notls" && !has:
 			r.plain = true
 			continue
+		case key == "-password" && !has && r.verb == "edit":
+			r.password, flagged = true, true
+			continue
 		case !has:
 			return r, serverUsage
 		case key == "-name" && r.verb == "edit":
 			r.change.Name = &value
 		case key == "-address" && r.verb == "edit":
 			r.change.Address = &value
+		case key == "-type" && r.verb == "add":
+			switch kind := strings.ToLower(value); kind {
+			case "irc":
+			case "soju", "znc", "weechat", "injected":
+				r.change.Type = kind
+			default:
+				return r, "Types are irc, soju, znc, weechat and injected"
+			}
 		case key == "-nick":
 			r.change.Nick = &value
 		case key == "-account":
@@ -70,6 +82,8 @@ func parseServer(words []string) (serverRequest, string) {
 	case r.verb == "list" && len(names) == 0 && !flagged && !r.plain:
 	case r.verb == "add" && len(names) == 2:
 		r.change.Name, r.change.Address = &names[0], &names[1]
+	case r.verb == "add" && len(names) == 1 && r.change.Type == "injected":
+		r.change.Name = &names[0]
 	case r.verb == "edit" && len(names) > 0 && flagged && !r.plain:
 		r.target = strings.Join(names, " ")
 	case r.verb == "remove" && len(names) > 0 && !flagged && !r.plain:
@@ -126,7 +140,7 @@ func (a *app) runServer(p serverPlace, words []string) {
 				if r.change.Name != nil {
 					current = *r.change.Name
 				}
-				when = "with /reconnect " + current
+				when = "with /reconnect " + current + ", or on " + p.name + " for a bouncer with networks open"
 			}
 			text := map[string]string{"add": "Saved " + name + " on " + p.where() + " · /connect " + name + " connects it",
 				"edit": "Saved " + name + " on " + p.where() + " · a new address, nickname or account applies " + when, "remove": "Removed " + name + " from " + p.where()}[r.verb]
@@ -146,7 +160,7 @@ func (a *app) runServer(p serverPlace, words []string) {
 		switch {
 		case r.verb == "remove":
 			form := tview.NewForm()
-			form.AddTextView("", clean("Disconnect "+name+" and delete it and its saved passwords from "+p.where()+"?"), 58, 3, false, false)
+			form.AddTextView("", clean("Disconnect "+name+" and delete it, any networks inside it and its saved passwords from "+p.where()+"?"), 58, 3, false, false)
 			form.AddButton("Cancel", a.dismiss).AddButton("Remove", func() {
 				a.dismiss()
 				apply(name)
@@ -154,20 +168,23 @@ func (a *app) runServer(p serverPlace, words []string) {
 			form.SetCancelFunc(a.dismiss)
 			form.SetFocus(form.GetFormItemCount())
 			a.modal(tview.Escape(clean("Remove "+name+" · "+p.where())), form)
-		case r.change.Account != nil && *r.change.Account != "":
-			password := ""
+		case r.password || r.change.Account != nil && *r.change.Account != "" || r.verb == "add" && r.change.Type != "":
+			password, label := "", "Password"
+			if r.change.Type == "injected" {
+				label = "API token"
+			}
 			form := tview.NewForm()
-			form.AddPasswordField("Password ", "", 32, '*', func(text string) { password = text })
+			form.AddPasswordField(label+" ", "", 32, '*', func(text string) { password = text })
 			form.AddButton("Save", func() {
 				if password == "" {
-					a.message("Enter the password for " + clean(*r.change.Account))
+					a.message("Enter the " + strings.ToLower(label))
 					return
 				}
 				r.change.Password = &password
 				a.dismiss()
 				apply(name)
 			}).AddButton("Cancel", a.dismiss).SetCancelFunc(a.dismiss)
-			a.modal(tview.Escape(clean("Password for "+name+" · saved on "+p.where())), form)
+			a.modal(tview.Escape(clean(label+" for "+name+" · saved on "+p.where())), form)
 		default:
 			apply(name)
 		}
@@ -226,14 +243,15 @@ func (a *app) serverCommand(words []string) {
 			}
 			var entries []serverEntry
 			for _, p := range a.profiles {
-				if !directIRC(p) {
+				kind := serverType(p)
+				if kind == "" {
 					continue
 				}
 				state := "disconnected"
 				if n := a.openNetwork(p.ID); n != nil && n.status != "" {
 					state = n.status
 				}
-				entries = append(entries, serverEntry{p.ID, p.Name, clean(p.Address) + "  " + state})
+				entries = append(entries, serverEntry{p.ID, p.Name, fmt.Sprintf("%-8s %s  %s", kind, clean(p.Address), state)})
 			}
 			done(entries, "")
 		},
@@ -324,7 +342,7 @@ func (a *app) serverOnHost(n *network, words []string, say func(...string)) {
 			}
 			n.hostBusy = true
 			go func() {
-				code, err := c.ChangeServer(r.verb, relayapi.HostServer{ID: r.change.ProfileID, Name: r.change.Name, Address: r.change.Address,
+				code, err := c.ChangeServer(r.verb, relayapi.HostServer{ID: r.change.ProfileID, Type: r.change.Type, Name: r.change.Name, Address: r.change.Address,
 					Nick: r.change.Nick, Account: r.change.Account, Password: r.change.Password, Join: r.change.Join})
 				a.post(func() {
 					n.hostBusy = false
@@ -356,12 +374,18 @@ func serverRefusal(code, where string) string {
 		hostHasChild:      "That is a bouncer with networks open · do it under Connections",
 		serverNameTaken:   "A server with that name exists on " + where,
 		serverBadName:     "Use a name of up to 40 characters that doesn't start with - or /",
-		serverBadAddress:  "Use host[:port] · a host's server needs a public host name, not an IP address",
+		serverBadAddress:  "That address can't be used · WeeChat takes wss://host:port/api, others host[:port], and a host's server needs a public host name",
 		serverBadNick:     "That nickname can't be used",
 		serverBadJoin:     "List channels as -join=#one,#two",
-		serverBadAccount:  "That account name or password can't be used",
+		serverBadAccount:  "That account name or password can't be used · bouncers need -account, and a guest gives it with its password",
 		serverNoNick:      "Add -nick=NICK",
-		serverUnsupported: "Only plain IRC servers can be changed this way · use Connections on that computer",
+		serverUnsupported: "Relays of your own are managed with /remote, and a network inside another goes with it",
+		serverBadType:     "A server keeps the type it was added with",
+		serverNeedsSecret: "That needs its password again · add -password, and -account=NAME for a bouncer",
+		serverNeedsTLS:    "Injected needs TLS · leave out -notls",
+		serverNoAccount:   "That type has no account · leave out -account",
+		serverNoChannels:  "Only plain IRC servers take -join",
+		serverNoNickname:  "A WeeChat relay has its own nickname · leave out -nick",
 		serverTunnelled:   "That server is reached through SSH · change its address on " + where,
 		serverSaveFailed:  "The settings file on " + where + " couldn't be written · nothing was changed",
 		serverSecretLeft:  "The change was made, but an old saved password couldn't be deleted on " + where,

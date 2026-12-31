@@ -170,6 +170,9 @@ func (v *webView) HostServer(ctx context.Context, change webbridge.ServerChange)
 		name := a.networkName(change.ProfileID)
 		if change.Verb == "add" && change.Name != nil {
 			name = clean(*change.Name)
+			if change.Type != "" {
+				name += " (" + clean(change.Type) + ")"
+			}
 		}
 		// The guest can be removed, or the relay stopped, while the password
 		// store is being read.

@@ -63,6 +63,8 @@ A guest that may run commands can list, add, edit and remove the host's saved se
 
 A server a guest adds or moves has limits. It uses TLS, it's named by a public host name, and Irkki refuses to open the connection if that name resolves to a loopback, private, link-local, carrier-grade NAT or other local address. `-notls` isn't accepted, and a server reached through SSH can only be moved on the host.
 
+These limits cover every [type of server](usage.md#classic-terminal-controls). For a bouncer, WeeChat or Injected server, a guest has to send the password or token when adding it or changing its address or account, with `-password` on `edit`. A bouncer also needs `-account` again. A host running an older Irkki takes plain IRC servers only.
+
 When a guest moves a server to another address, its account and saved password are removed unless the guest gives them again. You're never asked for your own password on behalf of an address a guest chose without being told so.
 
 Guests see each server's name and state, never its address or account. A password typed by a guest crosses the relay and is saved in the host's password store. It isn't sent over plain HTTP unless the host is this computer. Removing a server deletes its saved passwords. The relay password counts as the owner's, so anyone who has it can remove any of these servers.

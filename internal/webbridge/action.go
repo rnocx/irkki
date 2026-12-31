@@ -41,7 +41,10 @@ type HostControl interface {
 type ServerChange struct {
 	// Verb is "add", "edit" or "remove". ProfileID names the server to edit or
 	// remove.
-	Verb, ProfileID                        string
+	Verb, ProfileID string
+	// Type is the kind of server to add: "" for IRC, soju, znc, weechat or
+	// injected. A server keeps the type it was added with.
+	Type                                   string
 	Name, Address, Nick, Account, Password *string
 	Join                                   *[]string
 }

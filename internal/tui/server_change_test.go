@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"context"
+	"net"
 	"slices"
 	"strings"
 	"testing"
@@ -8,8 +10,10 @@ import (
 
 	"github.com/rivo/tview"
 
+	"github.com/rnocx/irkki/internal/backend"
 	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/credentials"
+	"github.com/rnocx/irkki/internal/irc"
 	"github.com/rnocx/irkki/internal/relay"
 	"github.com/rnocx/irkki/internal/relayapi"
 	"github.com/rnocx/irkki/internal/webbridge"
@@ -92,7 +96,7 @@ func TestEditedServer(t *testing.T) {
 	if _, code := editedServer(tunnelled, change(word("irc.example.org"), nil, nil), false, true); code != serverTunnelled {
 		t.Error("tunnelled", code)
 	}
-	for _, kind := range []core.Profile{{ID: "w", Backend: "weechat"}, {ID: "b", Bouncer: "soju"}, {ID: "r", Backend: "irkki"}} {
+	for _, kind := range []core.Profile{{ID: "r", Backend: "irkki"}, {ID: "c", ParentID: "b", Bouncer: "soju"}} {
 		if _, code := editedServer(kind, nick, false, true); code != serverUnsupported {
 			t.Error("edited", kind.ID, code)
 		}
@@ -245,6 +249,34 @@ func testGuestServers(t *testing.T, host, guest *app, vault *credentials.Vault) 
 		}
 		host.disconnectNetwork(n)
 	})
+
+	// The other types travel too, each with its password.
+	send("add team relay.example.net -type=weechat")
+	press("Save", "relay-password")
+	waitSim(t, host, func() bool {
+		return !host.serverSaving && len(host.profiles) > 0 && host.profiles[len(host.profiles)-1].Backend == "weechat"
+	})
+	idle()
+	send("add bnc bouncer.example.net -type=soju -account=bob")
+	press("Save", "bouncer-password")
+	waitSim(t, host, func() bool { return !host.serverSaving && host.profiles[len(host.profiles)-1].Bouncer == "soju" })
+	idle()
+	send("edit team -address=other.example.net")
+	said("That needs its password again")
+	idle()
+	send("edit team -address=other.example.net -password")
+	press("Save", "relay-password-2")
+	waitSim(t, host, func() bool {
+		q := host.profiles[len(host.profiles)-2]
+		return !host.serverSaving && q.Address == "wss://other.example.net:9001/api" && q.RememberPassword
+	})
+	idle()
+	for _, name := range []string{"team", "bnc"} {
+		send("remove " + name)
+		press("Remove", "")
+		waitSim(t, host, func() bool { return !host.serverSaving && !host.nameTaken(name, "") })
+		idle()
+	}
 
 	// Cancelling a removal removes nothing.
 	send("remove other")
@@ -574,5 +606,184 @@ func TestPasswordPromptShowsWhereItGoes(t *testing.T) {
 	screen := strings.Join(rows, "\n")
 	if !strings.Contains(screen, "A relay guest chose this address") || !strings.Contains(screen, "attacker.example:6697") {
 		t.Fatal(screen)
+	}
+}
+
+// Each type through add, rename, a guest's move and the refusals.
+func TestEditedServerTypes(t *testing.T) {
+	word := func(s string) *string { return &s }
+	channels := []string{"#a"}
+	for _, tc := range []struct{ kind, address, account, stored, moved string }{
+		{"soju", "bouncer.example.org", "me", "bouncer.example.org:6697", "other.example.org:6697"},
+		{"znc", "bouncer.example.org", "me", "bouncer.example.org:6697", "other.example.org:6697"},
+		{"weechat", "relay.example.org", "", "wss://relay.example.org:9001/api", "wss://other.example.org:9001/api"},
+		{"injected", "team.example.org", "", "team.example.org:443", "other.example.org:443"},
+	} {
+		var account *string
+		if tc.account != "" {
+			account = &tc.account
+		}
+		add := webbridge.ServerChange{Verb: "add", Type: tc.kind, Name: word("x"), Address: word(tc.address), Account: account}
+		if _, code := editedServer(core.Profile{}, add, false, true); code != serverNeedsSecret && code != serverBadAccount {
+			t.Fatal(tc.kind, "added without a password", code)
+		}
+		add.Password = word("secret")
+		p, code := editedServer(core.Profile{}, add, false, true)
+		if code != "" || p.Address != tc.stored || !p.RememberPassword || !p.PublicOnly || p.DisableTLS || serverType(p) != tc.kind || p.SASLUser != tc.account {
+			t.Fatal(tc.kind, code, p)
+		}
+		renamed, code := editedServer(p, webbridge.ServerChange{Verb: "edit", Name: word("y")}, false, true)
+		if code != "" || !renamed.RememberPassword || renamed.SASLUser != tc.account {
+			t.Fatal(tc.kind, "rename lost the password", code, renamed)
+		}
+		move := webbridge.ServerChange{Verb: "edit", Address: word(tc.moved)}
+		if _, code := editedServer(p, move, false, true); code != serverNeedsSecret {
+			t.Fatal(tc.kind, "moved without a password", code)
+		}
+		move.Account, move.Password = account, word("new")
+		if moved, code := editedServer(p, move, false, true); code != "" || moved.Address != tc.moved || !moved.RememberPassword {
+			t.Fatal(tc.kind, "move", code, moved)
+		}
+		// Here it can move without one, and the old password goes.
+		move.Account, move.Password = nil, nil
+		if moved, code := editedServer(p, move, false, false); code != "" || moved.RememberPassword || moved.PublicOnly {
+			t.Fatal(tc.kind, "local move", code, moved)
+		}
+		for _, local := range []string{"127.0.0.1", "relay.local", "wss://10.0.0.1/api", "ws://relay.example.org/api"} {
+			bad := add
+			bad.Address = word(local)
+			if _, code := editedServer(core.Profile{}, bad, false, true); code != serverBadAddress {
+				t.Fatal(tc.kind, "guest address accepted", local, code)
+			}
+		}
+		if _, code := editedServer(p, webbridge.ServerChange{Verb: "edit", Join: &channels}, false, false); code != serverNoChannels && code != serverNoAccount {
+			t.Fatal(tc.kind, "join", code)
+		}
+		if _, code := editedServer(p, webbridge.ServerChange{Verb: "edit", Type: "irc"}, false, false); code != serverBadType {
+			t.Fatal(tc.kind, "type changed", code)
+		}
+	}
+	// A relay of your own, and a network inside another, are left alone.
+	for _, p := range []core.Profile{{ID: "a", Backend: "irkki"}, {ID: "b", ParentID: "a"}} {
+		if serverType(p) != "" {
+			t.Fatal("manageable", p)
+		}
+	}
+}
+
+func TestWeeChatAddresses(t *testing.T) {
+	for _, tc := range []struct {
+		text            string
+		plain, wasPlain bool
+		want            string
+	}{
+		{"relay.example.org", false, false, "wss://relay.example.org:9001/api"},
+		{"relay.example.org:9002/api", false, false, "wss://relay.example.org:9002/api"},
+		{"relay.example.org/api", false, false, "wss://relay.example.org:9001/api"},
+		{"relay.example.org", false, true, "ws://relay.example.org:9001/api"},
+		{"wss://relay.example.org:9001/api", false, true, "wss://relay.example.org:9001/api"},
+		{"wss://relay.example.org:9001/api", true, false, ""},
+		{"relay.example.org?x=1", false, false, ""},
+		{"me@relay.example.org", false, false, ""},
+	} {
+		if got, _, _ := weechatAddress(tc.text, tc.plain, tc.wasPlain, false); got != tc.want {
+			t.Error(tc.text, got, "want", tc.want)
+		}
+	}
+	// A path can't pass itself off as the host in a password prompt.
+	if got := shortAddress("wss://evil.example.org/x/irc.owner.example.com:9001/api", 38); got != "wss://evil.example.org" {
+		t.Error(got)
+	}
+}
+
+// Whatever the type, a guest's server can't reach this computer.
+func TestGuestServersNeverReachThisComputer(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	reached := make(chan struct{}, 8)
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			reached <- struct{}{}
+			conn.Close()
+		}
+	}()
+	_, port, _ := net.SplitHostPort(listener.Addr().String())
+	for _, p := range []core.Profile{
+		{Backend: "weechat", Address: "wss://localhost:" + port + "/api"},
+		{Backend: "injected-api", Address: "localhost:" + port},
+		{Bouncer: "soju", Address: "localhost:" + port},
+	} {
+		p.PublicOnly = true
+		dial, tlsConfig, err := core.Transport(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, stop := context.WithTimeout(context.Background(), 3*time.Second)
+		if p.Backend != "" {
+			_, err = backend.Connect(ctx, p.Backend, relay.Config{URL: p.Address, Password: "0123456789abcdef", TLS: tlsConfig, DialContext: dial})
+		} else {
+			_, err = irc.Connect(ctx, irc.Config{Address: p.Address, Nick: "me", User: "me", TLSConfig: tlsConfig, DialContext: dial})
+		}
+		stop()
+		if err == nil {
+			t.Fatal(p.Backend, p.Bouncer, "connected")
+		}
+	}
+	select {
+	case <-reached:
+		t.Fatal("reached this computer")
+	case <-time.After(200 * time.Millisecond):
+	}
+}
+
+// Removing a bouncer takes its networks, even the one being typed in.
+func TestRemoveBouncerWithNetworksOpen(t *testing.T) {
+	a, _ := vaultApp(t)
+	t.Cleanup(a.cancel)
+	open := func(p core.Profile) *network {
+		n := &network{profile: p, state: core.NewState("me"), status: "disconnected", views: map[string]*bufferView{}}
+		n.state.Buffer("Server")
+		n.state.Buffer("#c")
+		return n
+	}
+	bouncer := core.Profile{ID: "b", Name: "soju", Address: "bouncer.example.org:6697", Bouncer: "soju", SASLUser: "me"}
+	parent, child := open(bouncer), open(core.ChildProfile(bouncer, core.SojuChildID("b", "1"), "1", "libera"))
+	a.networks = []*network{parent, child}
+	a.profiles = []core.Profile{bouncer}
+	a.render()
+	a.selectBuffer(selection{child, "#c"})
+	a.input.SetText("half written")
+	a.splitSelection, a.splitActive = selection{child, "Server"}, true
+	a.dropServer(parent)
+	if len(a.networks) != 0 || a.selected.n != nil && a.selected.n != a.consoleNet || a.splitActive {
+		t.Fatal(a.networks, a.selected.name, a.splitActive)
+	}
+}
+
+// Removing a server the split pane isn't showing leaves the split alone.
+func TestDropServerKeepsTheSplit(t *testing.T) {
+	a, _ := vaultApp(t)
+	t.Cleanup(a.cancel)
+	server := func(id string) *network {
+		n := &network{profile: core.Profile{ID: id, Name: id}, state: core.NewState("me"), status: "disconnected", views: map[string]*bufferView{}}
+		n.state.Buffer("Server")
+		n.state.Buffer("#c")
+		return n
+	}
+	one, two, three := server("one"), server("two"), server("three")
+	a.networks = []*network{one, two, three}
+	a.render()
+	a.selectBuffer(selection{two, "#c"})
+	a.splitSelection, a.splitActive = selection{one, "Server"}, true
+	a.dropServer(three)
+	if a.splitSelection != (selection{one, "Server"}) || !a.splitActive || a.selected != (selection{two, "#c"}) {
+		t.Fatal(a.splitSelection.name, a.splitActive, a.selected.name)
 	}
 }

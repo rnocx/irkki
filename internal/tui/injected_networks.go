@@ -278,6 +278,10 @@ func (a *app) injectedNetworkEditor(root *network, manager injected.NetworkManag
 	if existing != nil {
 		form.AddTextView("", injected.DestinationWarning, 58, 3, false, false)
 	}
+	if root.profile.PublicOnly {
+		form.AddTextView("", "A relay guest chose this address", 58, 1, false, false)
+		form.AddTextView("", "Sent to "+tview.Escape(shortAddress(root.profile.Address, 50)), 58, 1, false, false)
+	}
 	var open func() bool
 	form.AddButton("Save", func() {
 		portNumber, err := strconv.Atoi(strings.TrimSpace(port.GetText()))

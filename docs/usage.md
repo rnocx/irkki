@@ -82,16 +82,28 @@ Use **Channels** to switch between all conversations, only selected channels or 
 
 **The Irkki window.** Output from `/relay`, `/web` and `/remote` is kept in the **Irkki** window, so a long list is still there after the status bar moves on. Relay sign-ins and remote connections land there too. It only marks itself unread and never takes you away from your chat. Plain text typed in it is not sent anywhere. The window empties when you quit. While a relay allows guests to run commands, without a network, server or channel filter, they can read it too, and its title says so. Turn off **Show Irkki window** in `/settings layout` to hide it.
 
-**Saved servers from the input line.** `/server` manages plain IRC servers without opening Connections:
+**Saved servers from the input line.** `/server` manages saved servers without opening Connections:
 
 ```
 /server list
 /server add libera irc.libera.chat -nick=alice -join=#go,#irkki
+/server add home bouncer.example.org -type=soju -account=alice
+/server add wc wss://relay.example.org:9001/api -type=weechat
+/server add team -type=injected
 /server edit libera -nick=bob
 /server remove libera
 ```
 
-The port defaults to 6697 with TLS. Add `-notls` for an unencrypted server on 6667. `-account=NAME` asks for the password in a hidden box and saves it, so never type a password on the line. Changing a server's address or account drops the old saved password. `add` saves without connecting, so follow it with `/connect libera`. `remove` asks first, then disconnects the server and deletes it with its saved passwords. Bouncers and relays are still managed under Connections. In a WeeChat buffer, `/server` is WeeChat's own.
+| `-type` | Address | Signs in with |
+|---|---|---|
+| `irc` (default) | `host[:port]`, port 6697 | Optional `-account` |
+| `soju`, `znc` | `host[:port]`, port 6697 | `-account` and its password |
+| `weechat` | `wss://host:port/api`, or `host[:port]` with port 9001 | Relay password |
+| `injected` | `host[:port]` or the API URL, `injected-irc.com:443` if left out | API token |
+
+`-notls` turns TLS off for IRC, bouncers and WeeChat. Passwords and tokens are asked for in a hidden box, so never type one on the line. `-account=NAME` opens that box, as does `add` for every type but plain IRC, and `edit NAME -password` replaces a saved one. Changing a server's address or account drops the old password. `-join` is for plain IRC only, and a WeeChat relay takes no `-nick`. A server keeps the type it was added with.
+
+`add` saves without connecting, so follow it with `/connect NAME`. `remove` asks first, then disconnects the server and deletes it with any networks inside it and its saved passwords. Relays of your own are managed with `/remote`. In a WeeChat buffer, `/server` is WeeChat's own.
 
 **A remote's networks.** While the `Irkki` window is shown, a relay host's networks are listed beside your own, by their network names. The remote has no row or `Server` buffer of its own: connection notices go to the `Irkki` window, and so do replies to commands you run in a chat. If the link drops, its chats stay listed, marked offline, and a message typed in one is kept. Manage the remote with `/remote`. After `/remote disconnect`, `/close` on one of its chats clears it from the list. Hide the `Irkki` window and the remote's own row comes back.
 

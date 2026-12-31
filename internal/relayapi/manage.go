@@ -200,7 +200,7 @@ func (s *Server) servers(ctx context.Context, w http.ResponseWriter, r *http.Req
 			return
 		}
 	}
-	code, err := store.HostServer(ctx, webbridge.ServerChange{Verb: verb, ProfileID: id, Name: change.Name, Address: change.Address,
+	code, err := store.HostServer(ctx, webbridge.ServerChange{Verb: verb, ProfileID: id, Type: change.Type, Name: change.Name, Address: change.Address,
 		Nick: change.Nick, Account: change.Account, Password: change.Password, Join: change.Join})
 	if err != nil {
 		refuse(w, codeUnknown)

@@ -85,6 +85,9 @@ func (c *Client) ChangeServer(verb string, change HostServer) (string, error) {
 	if !c.Supports(serversVersion) {
 		return "", errors.New("not available · update the host, or allow commands on it without a channel or server filter")
 	}
+	if change.Type != "" && !c.Supports(serverTypesVersion) {
+		return "", errors.New("the host needs a newer Irkki to add that type of server")
+	}
 	// Unencrypted is fine only when it never leaves this computer.
 	if u, err := url.Parse(c.base); change.Password != nil && (err != nil || u.Scheme != "https" && !net.ParseIP(u.Hostname()).IsLoopback()) {
 		return "", errors.New("a password isn't sent over an unencrypted relay")

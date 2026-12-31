@@ -234,3 +234,11 @@ func TestServerChangesAreGated(t *testing.T) {
 		}
 	}
 }
+
+// A host that only knows plain IRC is never asked for another type.
+func TestServerTypeNeedsANewerHost(t *testing.T) {
+	c := &Client{base: "https://host.example/", capabilities: []string{serversVersion}}
+	if _, err := c.ChangeServer("add", HostServer{Type: "soju"}); err == nil || !strings.Contains(err.Error(), "newer") {
+		t.Fatal(err)
+	}
+}
