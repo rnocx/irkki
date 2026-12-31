@@ -265,7 +265,7 @@ func TestWebModeEvents(t *testing.T) {
 		{Kind: core.EventMode, Text: "* ann sets mode -o+k joe secret"},
 		{Kind: core.EventMode, Text: "unrecognized key secret"},
 	}
-	lines := webLines(entries, nil)
+	lines := webLines(entries, nil, false, false)
 	if len(lines) != 4 {
 		t.Fatal(lines)
 	}

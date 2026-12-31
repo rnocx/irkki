@@ -18,6 +18,14 @@ func (n *network) isRelayStatus(name string) bool {
 	return n.profile.Backend == "irkki" && (name == "Server" || n.metadata[name].Local["type"] == "server")
 }
 
+func isService(nick string) bool { return strings.HasSuffix(strings.ToLower(nick), "serv") }
+
+// isServiceChat reports whether name is a guest's private chat with a service.
+// The host sends only the service's lines, so the guest keeps its own notes.
+func (n *network) isServiceChat(name string) bool {
+	return n.profile.Backend == "irkki" && n.metadata[name].Local["type"] == "private" && isService(n.bufferLabel(name))
+}
+
 // statusRoute picks the buffer that carries a command from a status buffer.
 func (n *network) statusRoute(status, text string) (relay.ID, error) {
 	fields := strings.Fields(text)

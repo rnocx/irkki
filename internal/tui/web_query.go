@@ -177,8 +177,8 @@ func (v *webView) relayQuery(ctx context.Context, n *network, source *core.Buffe
 }
 
 // shareChat approves an open private chat for relay guests, history included,
-// so they don't have to open it first. Services are left out because the host's
-// own passwords are typed there.
+// so they don't have to open it first. In a chat with a service, publish sends
+// guests only what the service said.
 func (v *webView) shareChat(n *network, b *core.Buffer) {
 	if !v.chats || n.profile.Backend == "irkki" || len(b.Entries) == 0 {
 		return
@@ -195,10 +195,30 @@ func (v *webView) shareChat(n *network, b *core.Buffer) {
 	} else if (selection{n, b.Name}).isChannel() {
 		return
 	}
-	if !otr.Peer(peer) || strings.HasSuffix(strings.ToLower(peer), "serv") || q.remote != 0 && !q.relayAvailable(n) {
+	if !otr.Peer(peer) || q.remote != 0 && !q.relayAvailable(n) {
 		return
 	}
 	v.queries[b] = q
+}
+
+// fromService drops everything but the service's own lines, because the host's
+// passwords are typed into these chats.
+func fromService(entries []core.Entry, peer string) []core.Entry {
+	var out []core.Entry
+	for _, e := range entries {
+		if strings.EqualFold(e.Author, peer) {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// peerName is who the chat is with. A direct chat is named after them.
+func (q webQuery) peerName() string {
+	if q.remote != 0 {
+		return q.peer
+	}
+	return q.name
 }
 
 // fromPeer reports whether a transcript line was written by peer.

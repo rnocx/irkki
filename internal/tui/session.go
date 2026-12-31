@@ -63,7 +63,10 @@ func (a *app) lost(n *network, generation int, err error) {
 	}
 	a.suspendConnectionBuffers(n)
 	a.pauseChildren(n)
-	n.state.Buffer("Server").Append("Connection lost: " + err.Error())
+	// Other errors can name local addresses or proxies. Only the server's own
+	// closing message is shared with relay guests.
+	n.state.Buffer("Server").Add(core.Entry{Text: "Connection lost: " + err.Error(), Unread: true,
+		Upstream: strings.HasPrefix(err.Error(), "server closed the connection")})
 	n.status = "disconnected"
 	a.emit("disconnect", map[string]any{"network": n.profile.Name})
 	oversized := n.profile.Backend == "irkki" && errors.Is(err, relayapi.ErrSnapshotTooLarge)
@@ -592,7 +595,19 @@ func relayEntryWithHighlights(line relay.Line, live bool, nick string, words []s
 		}
 	}
 	highlight = highlight && !own && kind == core.EventNone
-	return core.Entry{ID: "relay:" + line.ID.String(), Text: text, MOTD: motd, At: at, Unread: live && !own && kind == core.EventNone, Highlight: highlight, Kind: kind, Live: live}
+	// A line in our own name is ours even without self_msg.
+	author := ""
+	for _, tag := range line.Tags {
+		if who, ok := strings.CutPrefix(tag, "nick_"); ok && !own && !strings.EqualFold(who, nick) {
+			author = who
+		} else if ok {
+			author = ""
+		}
+	}
+	upstream, personal := core.RelayUpstream(line.Tags, line.Prefix, line.Message)
+	mine := own || slices.ContainsFunc(line.Tags, func(tag string) bool { return nick != "" && strings.EqualFold(tag, "nick_"+nick) })
+	upstream = upstream && !mine
+	return core.Entry{ID: "relay:" + line.ID.String(), Text: text, MOTD: motd, At: at, Unread: live && !own && kind == core.EventNone, Highlight: highlight, Kind: kind, Live: live, Upstream: upstream, Personal: personal, Author: author}
 }
 
 func (a *app) historyShift(b *core.Buffer, anchor string) int {

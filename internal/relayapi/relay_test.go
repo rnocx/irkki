@@ -484,7 +484,7 @@ func TestRelayOptionalActions(t *testing.T) {
 			check("query", `{"network":1,"buffer":2,"target":4,"name":"ann"}`, q)
 			check("read", `{"network":1,"buffer":2,"target":6}`, r)
 			snap, err := f.Snapshot(t.Context(), 0)
-			rows := s.project(snap).Buffers
+			rows := s.project(snap, false).Buffers
 			if err != nil || (len(rows) == 2) != queries || (rows[0].ReadTarget == 6) != reads || queries && (!rows[1].Private || rows[1].ReadTarget != 0) {
 				t.Fatal(rows, err)
 			}

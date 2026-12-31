@@ -287,6 +287,9 @@ func (c *Client) openEventStream(req *http.Request) (*http.Response, error) {
 	}
 }
 
+// noticeTag marks the client's own words, apart from the server's.
+const noticeTag = "irkki_notice"
+
 // notice writes a client status line to one network's status buffer, or to all
 // of them when server is empty. The caller holds c.mu.
 func (c *Client) notice(server, text string) {
@@ -305,7 +308,9 @@ func (c *Client) notice(server, text string) {
 		// A local note is not network activity: it must not move read markers
 		// or the point history is backfilled from.
 		latest := b.latest
-		c.eventLine(b, "irc_notice", text, nil)
+		// Not an irc_ tag: these are the client's own words, which relay guests
+		// don't get.
+		c.eventLine(b, noticeTag, text, nil)
 		b.latest = latest
 	}
 }

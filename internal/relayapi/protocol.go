@@ -9,9 +9,13 @@ const (
 	repliesHeader  = "X-Irkki-Replies"
 	repliesVersion = "v1"
 	maxReplies     = 100
-	prefix         = "/api/v1/"
-	origin         = "https://relay.irkki.invalid"
-	maxState       = 8 << 20
+	// A guest sends statusHeader to get server buffers. Older guests would show
+	// them as channels.
+	statusHeader  = "X-Irkki-Status"
+	statusVersion = "status-v1"
+	prefix        = "/api/v1/"
+	origin        = "https://relay.irkki.invalid"
+	maxState      = 8 << 20
 )
 
 type Member struct {
@@ -46,6 +50,7 @@ type operation struct {
 }
 type Buffer struct {
 	Private    bool     `json:"private,omitempty"`
+	Status     bool     `json:"status,omitempty"`
 	ReadTarget uint64   `json:"read_target,omitempty"`
 	HasOlder   bool     `json:"has_older,omitempty"`
 	Network    uint64   `json:"network"`
@@ -70,6 +75,7 @@ type Line struct {
 	Unread     bool      `json:"unread,omitempty"`
 	Mode       bool      `json:"mode,omitempty"`
 	Membership bool      `json:"membership,omitempty"`
+	MOTD       bool      `json:"motd,omitempty"`
 }
 type Message struct {
 	Peer    string `json:"peer,omitempty"`

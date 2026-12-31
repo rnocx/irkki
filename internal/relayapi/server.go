@@ -173,7 +173,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				}
 				s.mu.Unlock()
 			}()
-			s.stream(ctx, ws, session, incremental, r.Header.Get(pagesHeader) == pagesVersion)
+			s.stream(ctx, ws, session, incremental, r.Header.Get(pagesHeader) == pagesVersion, r.Header.Get(statusHeader) == statusVersion)
 		}).ServeHTTP(w, r)
 	case "POST " + prefix + "history":
 		s.history(ctx, w, r)
@@ -206,7 +206,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		defer stop()
 		snap, err := s.source.View(ctx, m.Network, m.Buffer, 1)
 		b, found := s.lookup(snap, m.Network, m.Buffer)
-		if err != nil || !found || (b.Private && m.Peer != "") || b.Target != m.Target {
+		if err != nil || !found || (b.Private && m.Peer != "") || b.Status || b.Target != m.Target {
 			w.WriteHeader(409)
 			return
 		}
@@ -320,7 +320,7 @@ func (s *Server) Disconnect(id string) bool {
 	return false
 }
 
-func (s *Server) stream(ctx context.Context, ws *websocket.Conn, client *session, incremental, paging bool) {
+func (s *Server) stream(ctx context.Context, ws *websocket.Conn, client *session, incremental, paging, status bool) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	stop := context.AfterFunc(ctx, func() { ws.SetReadDeadline(time.Now()) })
@@ -356,7 +356,7 @@ func (s *Server) stream(ctx context.Context, ws *websocket.Conn, client *session
 			if err != nil {
 				return
 			}
-			next := s.project(snap)
+			next := s.project(snap, status)
 			next.Epoch = s.epoch
 			event.Revision = next.Revision
 			if last == 0 {
@@ -398,14 +398,14 @@ func (m Message) send() webbridge.Send {
 	return webbridge.Send{Network: m.Network, Buffer: m.Buffer, Target: m.Target, Text: m.Text, Peer: m.Peer, Action: m.Action}
 }
 
-func (host *Server) project(s webbridge.Snapshot) State {
+func (host *Server) project(s webbridge.Snapshot, status bool) State {
 	result := State{Revision: s.Revision, Buffers: []Buffer{}}
 	for _, n := range s.Networks {
 		for _, b := range n.Buffers {
-			if !host.visible(n, b) {
+			if !host.visible(n, b) || b.Status && !status {
 				continue
 			}
-			row := Buffer{Private: b.Private, HasOlder: !b.Private && b.HasOlder, Network: n.ID, Group: b.Group, ID: b.ID, Target: b.Target, Server: n.Name, Name: b.Label, Nick: b.OwnNick, Topic: b.Topic, Typing: b.Typing}
+			row := Buffer{Private: b.Private, Status: b.Status, HasOlder: !b.Private && b.HasOlder, Network: n.ID, Group: b.Group, ID: b.ID, Target: b.Target, Server: n.Name, Name: b.Label, Nick: b.OwnNick, Topic: b.Topic, Typing: b.Typing}
 			if host.access.ReadOnly {
 				row.Target = 0
 			} else if host.syncReads && !b.Private {

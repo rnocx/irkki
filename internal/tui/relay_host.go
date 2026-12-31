@@ -92,6 +92,8 @@ func relayConfig(args []string) (relayapi.Config, error) {
 		switch arg {
 		case "-read-only":
 			c.ReadOnly = true
+		case "-no-status":
+			c.NoStatus = true
 		case "-all":
 			c.Commands, c.Moderate, c.Queries = true, true, true
 			chosen = true
@@ -140,6 +142,9 @@ func relayOptions(c relayapi.Config) string {
 	var options string
 	if c.ReadOnly {
 		options += " · read-only"
+	}
+	if c.NoStatus {
+		options += " · server buffers not shared"
 	}
 	if c.Commands {
 		options += " · commands"
@@ -342,6 +347,7 @@ func (a *app) relayCommand(args []string) {
 				// Private chats are outside a channel filter, so a filtered
 				// listener shares only the ones a guest opens.
 				a.nativeView.chats = cfg.Queries && len(cfg.Channels) == 0
+				a.nativeView.status = !cfg.NoStatus && len(cfg.Channels) == 0
 				a.nativeView.publish()
 				var told map[string]time.Time
 				cfg.OnLogin = func(l relayapi.Login) {
@@ -370,7 +376,7 @@ func (a *app) relayCommand(args []string) {
 			})
 		}()
 	default:
-		a.message("/relay add api PORT [IP] [-allow-plain] | add tls.api PORT CERT KEY [IP] (options -network=ID -server=NAME -channel=#NAME -read-only -chat-only -commands -moderate -queries -sync-reads -otr -trust-proxy) | networks | password | start | restart | stop | list | status | clients | logins | autostart on|off | disconnect ID | remove")
+		a.message("/relay add api PORT [IP] [-allow-plain] | add tls.api PORT CERT KEY [IP] (options -network=ID -server=NAME -channel=#NAME -read-only -chat-only -no-status -commands -moderate -queries -sync-reads -otr -trust-proxy) | networks | password | start | restart | stop | list | status | clients | logins | autostart on|off | disconnect ID | remove")
 	}
 }
 

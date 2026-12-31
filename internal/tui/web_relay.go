@@ -34,7 +34,8 @@ func (v *webView) relayExtended(n *network, dest webBinding, m webbridge.Action,
 		// No local echo: the argument is often a password.
 		direct = func() error { return client.Privmsg(m.Name, m.Args) }
 	case "otr":
-		if relayed || inChannel || !v.otr {
+		// Requiring OTR from a service would block plain messages to it.
+		if relayed || inChannel || !v.otr || isService(channel) {
 			result <- webbridge.ErrTarget
 			return
 		}

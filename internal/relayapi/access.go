@@ -21,7 +21,9 @@ import (
 type Access struct {
 	ReadOnly, Commands, Moderate bool
 	// OTR shares decrypted OTR conversations and lets guests verify them.
-	OTR                         bool
+	OTR bool
+	// NoStatus keeps server buffers to the host.
+	NoStatus                    bool
 	Networks, Servers, Channels []string
 }
 
@@ -61,6 +63,9 @@ func (c Config) ValidateAccess() error {
 
 func (s *Server) capabilities() []string {
 	caps := []string{"history", pagesVersion}
+	if s.sharesStatus() {
+		caps = append(caps, statusVersion)
+	}
 	if s.access.ReadOnly {
 		return append(caps, "read-only")
 	}
@@ -94,6 +99,11 @@ func (s *Server) capabilities() []string {
 		caps = append(caps, "op", "deop", "voice", "devoice", "kick", "ban", "unban", "mode")
 	}
 	return caps
+}
+
+// Server buffers name channels, so a channel filter withholds them.
+func (s *Server) sharesStatus() bool {
+	return !s.access.NoStatus && len(s.access.Channels) == 0
 }
 
 // inScope applies the channel filter to targets named in a command's arguments.
@@ -131,6 +141,9 @@ func outsideChannel(m webbridge.Action) bool {
 func (s *Server) visible(n webbridge.Network, b webbridge.Buffer) bool {
 	if b.Private && (!s.queries || s.access.ReadOnly) {
 		return false
+	}
+	if b.Status {
+		return s.sharesStatus() && s.access.Allows(n.ProfileID, b.Server, "", true)
 	}
 	name := b.Label
 	if name == "" {
@@ -189,7 +202,7 @@ func (s *Server) action(ctx context.Context, w http.ResponseWriter, r *http.Requ
 	if kind == "read" {
 		target = b.ReadTarget
 	}
-	if err != nil || !found || b.Private && !outsideChannel(m) || !b.Private && kind == "otr" || target != op.Target {
+	if err != nil || !found || b.Status || b.Private && !outsideChannel(m) || !b.Private && kind == "otr" || target != op.Target {
 		w.WriteHeader(409)
 		return
 	}

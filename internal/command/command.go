@@ -40,7 +40,7 @@ var allCommands = []Spec{
 	{Name: "/query", Usage: "nick", Summary: "open a private conversation", Where: Both, Args: args(1, 1)},
 	{Name: "/msg", Usage: "nick message", Summary: "send a private message", Where: Both, Args: args(2, -1)},
 	{Name: "/me", Usage: "action", Summary: "send an action to this conversation", Where: Both, Args: args(1, -1)},
-	{Name: "/relay", Usage: "[add api|tls.api … [-network=ID] [-server=NAME] [-channel=#NAME] [-read-only] [-chat-only] [-commands] [-moderate] [-queries] [-sync-reads] [-otr] [-trust-proxy]|networks|password|start|stop|restart|status|list|clients|logins|autostart on|off|disconnect <id>|remove]", Summary: "host an Irkki relay", Where: TUI},
+	{Name: "/relay", Usage: "[add api|tls.api … [-network=ID] [-server=NAME] [-channel=#NAME] [-read-only] [-chat-only] [-no-status] [-commands] [-moderate] [-queries] [-sync-reads] [-otr] [-trust-proxy]|networks|password|start|stop|restart|status|list|clients|logins|autostart on|off|disconnect <id>|remove]", Summary: "host an Irkki relay", Where: TUI},
 	{Name: "/remote", Usage: "add <name> <url> [-allow-plain] | list | status [name] | connect|reconnect|disconnect|remove <name> | autoconnect <name> on|off", Summary: "manage an Irkki relay connection", Where: TUI},
 	{Name: "/web", Usage: "[start|stop|restart|status|password|sessions|logins|revoke <id|all>|help]", Summary: "manage local browser access", Where: TUI},
 	{Name: "/vault", Usage: "[lock|unlock|passwd]", Summary: "lock or unlock the encrypted password file, or change its master password (passwd is terminal only)", Where: Both, Args: args(0, 1)},

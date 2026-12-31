@@ -4,7 +4,7 @@
 
 Connect a second Irkki terminal to a running terminal. Only the host needs an upstream IRC, bouncer, Injected API or WeeChat connection. The guest can follow channels, send messages and run IRC commands as the host. By default, reading messages on the guest leaves the host’s unread counts alone. Each terminal keeps its own selection.
 
-**By default, the listener shares all eligible channels and allows every [guest command](#guest-commands-and-nickname-actions).** Anyone with the relay password can read recent messages, topics and nicklists, send as you, moderate where you are an operator, talk to services such as NickServ and read your [open private chats](#private-messages-and-read-markers), earlier lines included. Terminal status, remote Irkki sessions, scripts and on-disk history are excluded. You can [restrict access](#restrict-access) to specific networks and channels or make the whole listener read-only. Use a separate password and share it only with someone who should have that access.
+**By default, the listener shares all eligible channels and allows every [guest command](#guest-commands-and-nickname-actions).** Anyone with the relay password can read recent messages, topics and nicklists, send as you, moderate where you are an operator, talk to services such as NickServ and read your [open private chats](#private-messages-and-read-markers), earlier lines included. They can also read each network's [server buffer](#server-buffers). Remote Irkki sessions, scripts and on-disk history are excluded. You can [restrict access](#restrict-access) to specific networks and channels or make the whole listener read-only. Use a separate password and share it only with someone who should have that access.
 
 Manage the listener with `/relay` and guests with `/remote`. Relay aliases are separate from saved network profiles and never appear in the connection manager. The relay starts disabled. The host needs a regular build. A `noweb` build can be a guest. This is Irkki's own API, separate from the [web client](web.md) and WeeChat's API.
 
@@ -48,9 +48,26 @@ All guests use the same password and permissions. Run `/relay networks` on the h
 - `-network=ID` matches a profile ID, even when two profiles have the same display name.
 - `-server=NAME` matches a server within a grouped connection such as WeeChat. Combine it with a profile ID to distinguish servers with the same name.
 - `-channel=#NAME` matches the channel label on the selected networks. It also limits which channels a guest can join.
+- `-no-status` keeps [server buffers](#server-buffers) on the host.
 - `-read-only` allows viewing shared channels and paging through their retained history. It cannot be combined with commands, moderation, queries or read synchronization.
 
 Matches are exact and case-sensitive. Repeat a filter to allow several values. A buffer must match every supplied filter type. Omitted filters impose no restriction. Saving a new listener replaces all previous flags. Check `/relay list` before starting it.
+
+## Server buffers
+
+The guest gets each network's server buffer by default, with the lines it already holds and new ones as they arrive. That covers the MOTD, server notices, numeric replies such as WHOIS, the server's closing error, and service notices that land there. CTCPs and notices from people are included when the listener shares private chats, so `-chat-only` and `-read-only` leave them out. It doesn't alert, and the guest can't write lines into it.
+
+**Server lines can show your IP address or hostmask, your services account name and channels you're in.** Add `-no-status` to keep them on the host. A listener with a `-channel` filter shares no server buffers, since their lines name other channels. `-network` and `-server` filters apply to them as they do to channels.
+
+These stay on the host:
+
+- relay sign-in notices and script output
+- notices from the terminal itself, including bouncer setup messages
+- on WeeChat and Injected hosts, anything not tagged as server traffic, such as the relay client's own messages and `/notify` alerts
+- what you typed, and OTR messages and notices
+- channel keys reported by the server
+
+Saved listeners start sharing server buffers at their next `/relay start`. Both host and guest need this version. An older guest connected to a newer host sees no server buffers, and a newer guest on an older host gets an empty one for typing commands.
 
 ## Guest commands and nickname actions
 
@@ -77,7 +94,7 @@ A listener saved with no command flags allows all of them, the same as `-command
 
 Click a nickname or run `/nickmenu` to see the actions available for the current buffer, which also depend on your operator status. WHOIS results open on the requesting guest.
 
-On a direct IRC host, the guest also sees what the server says back to mode, moderation, invite, CTCP and service commands. The host collects replies for three seconds and prints them in the guest's status bar and Server buffer, so a slower answer is only on the host. A matching reply to something the host did in those seconds can be included. WeeChat and Injected hosts don't report replies.
+On a direct IRC host, the guest also sees what the server says back to mode, moderation, invite, CTCP and service commands. The host collects replies for three seconds and prints them in the guest's status bar and Server buffer, so a slower answer doesn't get a reply line. The server's own line still shows in the [server buffer](#server-buffers) when the host shares it, so an answer can appear there twice. A matching reply to something the host did in those seconds can be included. WeeChat and Injected hosts don't report replies.
 
 **Service commands act on your services account.** Anyone with the relay password can identify, change settings or change the account password. ChanServ commands work too, so leaving out `-moderate` doesn't stop a guest from moderating through it. Irkki doesn't echo the command into a host buffer. Use `-chat-only` if guests shouldn't have that access.
 
@@ -89,9 +106,9 @@ The host accepts only the commands listed here. `/quit`, `/vault`, `/script`, `/
 
 ## Commands from a network row
 
-Click a network's name under the remote to open its status buffer. You can run `/join`, `/nick`, `/away`, `/msg`, `/notice`, `/ctcp`, `/query` and `/whois` there, plus `/part`, `/mode` and `/invite` when you name the channel. The remote's own row works the same way when the host shares one network. Server replies appear in the buffer you typed in.
+Click a network's name under the remote to open its [server buffer](#server-buffers). You can run `/join`, `/nick`, `/away`, `/msg`, `/notice`, `/ctcp`, `/query` and `/whois` there, plus `/part`, `/mode` and `/invite` when you name the channel. The remote's own row works the same way when the host shares one network. Server replies appear in the buffer you typed in.
 
-Each command travels through one of the network's shared channels, so the host's flags and filters still apply. `/msg`, `/query` and `/whois` need the person to be in one of those channels, except for services. A host that shares nothing on a network gives it no row, so there's nothing to type into until it shares a channel.
+Each command travels through one of the network's shared channels, so the host's flags and filters still apply. `/msg`, `/query` and `/whois` need the person to be in one of those channels, except for services. Typing a command needs at least one shared channel on that network to carry it.
 
 ## Private messages and read markers
 
@@ -107,7 +124,7 @@ With `-queries`, select a writable channel on the guest and enter `/query ann`, 
 
 You don't need to open anything. Every private chat that is open on the host appears on every guest with its last 100 lines, and new ones appear as they arrive. **That includes what was said before `/relay start`, and anything you typed to a bot.** Closing a chat on the host keeps it there until a new message reopens it, and then its retained lines are shared. Use `-chat-only` to keep every private chat off the relay. A listener with a `-channel` filter shares none of them, because private chats fall outside the filter.
 
-Chats with nicknames ending in `serv` are never shared, since your own passwords are typed there. A bot or gateway with another kind of name is an ordinary chat. Encrypted conversations are excluded too, unless you add [`-otr`](#otr-conversations). Private buffers have no history paging. Messages already delivered to guests cannot be recalled.
+In chats with nicknames ending in `serv`, such as NickServ, guests see only what the service says. What you type there stays on the host, since it includes your passwords, and a guest sees only a note that its own line was sent. Some services repeat a password in their reply, which guests do see. A bot or gateway with another kind of name is an ordinary chat. Encrypted conversations are excluded too, unless you add [`-otr`](#otr-conversations). Private buffers have no history paging. Messages already delivered to guests cannot be recalled.
 
 With `-sync-reads`, reaching the bottom of a channel on the guest marks the channel read on the host. This can also update the upstream read marker according to the host’s settings. The host rejects a read if a newer message has arrived. Private reads stay local.
 
@@ -231,7 +248,7 @@ The API uses JSON at the root of the configured origin. Pass the session token i
 | Request | Purpose |
 | --- | --- |
 | `POST /api/v1/login` | HTTP Basic authentication with username `irkki` and the relay password. Returns a JSON `token` and a list of `capabilities`. Failed attempts are delayed as described under [sign-ins](#sign-ins). |
-| `GET /api/v1/state` | Returns `epoch`, `revision` and `buffers`. Each buffer includes network and group IDs, ID, send target, server, name, topic, own nick, members, typing text and up to 100 lines. Each response is limited to 8 MiB. |
+| `GET /api/v1/state` | Returns `epoch`, `revision` and `buffers`. Each buffer includes network and group IDs, ID, send target, server, name, topic, own nick, members, typing text and up to 100 lines. A server buffer has `status` set and a zero target, and its MOTD lines have `motd` set. The host includes these buffers only when the request carries `X-Irkki-Status: status-v1`, and advertises the `status-v1` capability. Each response is limited to 8 MiB. |
 | `GET /api/v1/live` | Upgrade to WebSocket with the bearer header and `Origin: https://relay.irkki.invalid`. The server sends JSON revision notices, including an initial notice and idle heartbeats. Fetch state on a newer revision. |
 | `POST /api/v1/history` | Retrieve up to 100 retained lines immediately before a displayed line. See [History pages](#history-pages). |
 | `POST /api/v1/otr` | With `-otr`, send the private conversation’s identifiers with `name` set to `status`, `start` or `verify`, and the fingerprint in `args`. |
@@ -266,7 +283,7 @@ Send `args` only to a host that lists the route's capability. A join key, a part
 
 ### Incremental WebSocket updates
 
-Current Irkki guests request `X-Irkki-Updates: delta-v1` during the WebSocket upgrade. Forward this header through a proxy to enable incremental updates. A client without the header gets revision notices. A new guest connected to an older host falls back to fetching state on each newer notice.
+Current Irkki guests request `X-Irkki-Updates: delta-v1` during the WebSocket upgrade. Forward this header through a proxy to enable incremental updates, and `X-Irkki-Status` to get server buffers. A client without the header gets revision notices. A new guest connected to an older host falls back to fetching state on each newer notice.
 
 For snapshots that fit in one frame, the first incremental frame contains `revision` and an `initial` snapshot. Subsequent frames contain `revision` and a `delta` relative to the last delivered revision. The host can combine several updates. A normal new message transfers just the changed line and window position. No additional HTTP request is needed.
 

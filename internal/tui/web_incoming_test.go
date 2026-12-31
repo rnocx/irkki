@@ -75,7 +75,7 @@ func TestRelayIncomingAndReplies(t *testing.T) {
 	a.ui.QueueUpdateDraw(func() {
 		a.nativeView = a.newWebView()
 		native = a.nativeView
-		native.chats = true
+		native.chats, native.status = true, true
 		a.startWebView()
 		browser = a.web
 	})
@@ -94,6 +94,7 @@ func TestRelayIncomingAndReplies(t *testing.T) {
 		})
 		return lines
 	}
+	say(":s 372 me :- message of the day")
 	say(":old!u@h PRIVMSG me :a new message")
 	say(":fresh!u@h PRIVMSG me :first contact")
 	say(":NickServ!s@services NOTICE me :register please")
@@ -107,10 +108,12 @@ func TestRelayIncomingAndReplies(t *testing.T) {
 	if got := private(native, "quiet"); len(got) != 1 {
 		t.Fatal("earlier chat", got)
 	}
-	for _, name := range []string{"NickServ"} {
-		if got := private(native, name); got != nil {
-			t.Fatal("shared", name, got)
-		}
+	// A service's notices are shared. What the host typed to it is not.
+	a.ui.QueueUpdateDraw(func() {
+		n.state.Buffer("NickServ").Add(core.Entry{Text: "<me> hostsecret", At: time.Now()})
+	})
+	if got := private(native, "NickServ"); len(got) != 1 || got[0] != "<NickServ> register please" {
+		t.Fatal("service chat", got)
 	}
 	if got := private(browser, "fresh"); got != nil {
 		t.Fatal("browser saw a direct message", got)
@@ -195,6 +198,38 @@ func TestRelayIncomingAndReplies(t *testing.T) {
 		return status != ""
 	})
 	own := status
+	holds := func(text string) (found bool) {
+		guest.ui.QueueUpdate(func() {
+			found = slices.ContainsFunc(remote.state.Buffer(own).Entries, func(e core.Entry) bool { return strings.Contains(e.Text, text) })
+		})
+		return found
+	}
+	// Server lines from before the guest connected, and live ones after.
+	say(":s NOTICE me :a live server notice")
+	waitSim(t, guest, func() bool {
+		entries := remote.state.Buffer(own).Entries
+		return slices.ContainsFunc(entries, func(e core.Entry) bool { return strings.Contains(e.Text, "a live server notice") })
+	})
+	for _, want := range []string{"Welcome", "message of the day"} {
+		if !holds(want) {
+			t.Error("server buffer is missing", want)
+		}
+	}
+	for _, secret := range []string{"register please", "first contact"} {
+		if holds(secret) {
+			t.Error("server buffer shared", secret)
+		}
+	}
+	// The guest's own reply lines outlast later windows from the host.
+	guest.ui.QueueUpdate(func() { remote.state.Buffer(own).Append("[reply] kept") })
+	say(":s NOTICE me :another notice")
+	waitSim(t, guest, func() bool {
+		entries := remote.state.Buffer(own).Entries
+		return slices.ContainsFunc(entries, func(e core.Entry) bool { return strings.Contains(e.Text, "another notice") })
+	})
+	if !holds("[reply] kept") {
+		t.Error("a new window erased a local reply")
+	}
 	enter := func(text string) (notice string) {
 		guest.ui.QueueUpdateDraw(func() {
 			group := bufferGroup{remote, remote.metadata[status].Local["server_id"]}
@@ -219,7 +254,11 @@ func TestRelayIncomingAndReplies(t *testing.T) {
 			t.Fatal("no reply in the status buffer")
 		}
 		guest.ui.QueueUpdate(func() {
-			got = slices.ContainsFunc(remote.state.Buffer(status).Entries, func(e core.Entry) bool { return strings.Contains(e.Text, "not channel operator") })
+			// The server's own line arrives first. Wait for the reply, so that the
+			// request is over before the next one.
+			got = slices.ContainsFunc(remote.state.Buffer(status).Entries, func(e core.Entry) bool {
+				return strings.HasPrefix(e.Text, "[reply] ") && strings.Contains(e.Text, "not channel operator")
+			})
 		})
 	}
 	enter("/msg ann from the status buffer")
@@ -365,11 +404,16 @@ func TestRelayIncomingGrouped(t *testing.T) {
 				return "irc.net." + peer
 			}
 			add := func(name, id, text string, live bool) {
-				n.state.Buffer(name).Add(core.Entry{ID: id, Text: text, Live: live})
+				author, _, _ := strings.Cut(strings.TrimPrefix(text, "<"), ">")
+				if author == "me" {
+					author = ""
+				}
+				n.state.Buffer(name).Add(core.Entry{ID: id, Text: text, Live: live, Author: author})
 			}
 			ann, serv := dm(9, "ann"), dm(10, "NickServ")
 			add(ann, "relay:1", "<ann> before", false)
 			add(serv, "relay:4", "<NickServ> identify", true)
+			add(serv, "relay:7", "<me> hostsecret", true)
 			v := a.newWebView()
 			a.nativeView, v.chats = v, true
 			private := func() (lines []webbridge.Line) {
@@ -384,13 +428,13 @@ func TestRelayIncomingGrouped(t *testing.T) {
 				return lines
 			}
 			old := private()
-			if len(old) != 1 || old[0].Text != "<ann> before" || !old[0].Playback || old[0].Cursor == 0 {
+			if len(old) != 2 || old[0].Text != "<ann> before" || old[1].Text != "<NickServ> identify" || !old[0].Playback || old[0].Cursor == 0 {
 				t.Fatal("history", old)
 			}
 			add(ann, "relay:5", "<ann> hello", true)
 			add(ann, "relay:6", "<me> mine", true)
 			got := private()
-			if len(got) != 3 || got[0].Cursor != old[0].Cursor || got[1].Playback || !got[1].Highlight || got[2].Highlight {
+			if len(got) != 4 || got[0].Cursor != old[0].Cursor || got[1].Playback || !got[1].Highlight || got[2].Highlight {
 				t.Fatal(got)
 			}
 		})

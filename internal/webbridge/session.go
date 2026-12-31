@@ -62,6 +62,7 @@ type Buffer struct {
 	Server, Label, OwnNick string
 	Muted                  bool
 	Private                bool
+	Status                 bool `json:"-"` // a network's server buffer, read-only
 	ReadTarget             uint64
 	UnreadDepth            int // Lines from the oldest retained unread entry through the tail.
 	ID                     uint64
@@ -85,6 +86,7 @@ type Line struct {
 	Lock       string `json:",omitempty"`
 	Playback   bool   `json:"-"` // Restored history, which never alerts.
 	Mode       bool   `json:",omitempty"`
+	MOTD       bool   `json:"-"`
 	palette    *appearance.Palette
 	At         time.Time
 	Text       string

@@ -564,6 +564,14 @@ func (a *app) scriptRelayInput(n *network, buffer, text string) bool {
 		a.scriptReport("", err.Error())
 		return false
 	}
+	// A guest's server buffer is read-only, so a channel carries the command.
+	if n.isRelayStatus(buffer) && n.profile.Backend == "irkki" {
+		var err error
+		if id, err = n.statusRoute(buffer, text); err != nil {
+			a.scriptReport("", err.Error())
+			return false
+		}
+	}
 	c, gen := n.relay, n.generation
 	go func() {
 		if err := c.Input(id, text); err != nil {

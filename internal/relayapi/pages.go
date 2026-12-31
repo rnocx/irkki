@@ -58,6 +58,7 @@ func (c *Client) fetchState() (State, error) {
 	return collectPages(func(token string) ([]byte, error) {
 		req, _ := http.NewRequestWithContext(c.ctx, "GET", c.base+"state", nil)
 		req.Header.Set(pagesHeader, pagesVersion)
+		req.Header.Set(statusHeader, statusVersion)
 		if token != "" {
 			req.Header.Set(nextHeader, token)
 		}

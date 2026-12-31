@@ -15,7 +15,7 @@ func plainDraft(text string) bool {
 // Check before clearing the composer, recording input or invoking Lua filters.
 func (a *app) holdOfflineDraft(text string) bool {
 	s := a.selected
-	if s.n != nil && s.n.profile.Backend == "irkki" && s.n.status == "connected" && s.name != "Server" && (plainDraft(text) || strings.HasPrefix(strings.ToLower(text), "/msg ")) {
+	if s.n != nil && s.n.profile.Backend == "irkki" && s.n.status == "connected" && s.name != "Server" && !s.n.isRelayStatus(s.name) && (plainDraft(text) || strings.HasPrefix(strings.ToLower(text), "/msg ")) {
 		if w, ok := s.n.remoteWindows[s.n.remote[s.name]]; ok && !w.writable {
 			a.message("Read-only relay buffer · draft kept")
 			return true

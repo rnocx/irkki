@@ -13,6 +13,7 @@ import (
 	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/history"
 	"github.com/rnocx/irkki/internal/otr"
+	"github.com/rnocx/irkki/internal/relay"
 	"github.com/rnocx/irkki/internal/webbridge"
 )
 
@@ -27,6 +28,8 @@ type webView struct {
 	otr bool
 	// chats shares every open private chat with relay guests.
 	chats bool
+	// status shares each network's server buffer with relay guests.
+	status bool
 	*webbridge.Feed
 	typing       bool
 	palette      appearance.Palette
@@ -140,7 +143,8 @@ func (v *webView) publish() {
 			if private {
 				queries[b] = v.queries[b]
 			}
-			if !private && !webChannel(n, b) {
+			status := !private && v.status && webStatus(n, b)
+			if !private && !status && !webChannel(n, b) {
 				continue
 			}
 			item := webbridge.Buffer{
@@ -148,7 +152,7 @@ func (v *webView) publish() {
 				Unread: b.Unread, Highlights: b.Highlights, ReadAt: b.ReadAt,
 			}
 			buffers[b] = item.ID
-			item.Private = private
+			item.Private, item.Status = private, status
 			item.Label = n.bufferLabel(b.Name)
 			item.Muted = n.profile.BufferFlag(n.state.Roster, b.Name, core.FlagMute)
 			if meta := n.metadata[b.Name]; n.grouped() && serverOf(meta) != "" {
@@ -162,7 +166,7 @@ func (v *webView) publish() {
 					item.Server = n.displayName()
 				}
 			}
-			if cursor, ok := webTail(n, b); ok && (v != a.nativeView || webVisibleLine(cursor.last)) {
+			if cursor, ok := webTail(n, b); ok && !status && (v != a.nativeView || webVisibleLine(cursor.last)) {
 				previous := v.reads[b]
 				if previous.cursor == cursor {
 					item.ReadTarget = previous.id
@@ -178,8 +182,10 @@ func (v *webView) publish() {
 					a.typingWatch.Store(true)
 				}
 			}
-			item.Members = webMembers(n, b)
-			if binding, ok := v.webBinding(n, b, item.Members); ok {
+			if !status {
+				item.Members = webMembers(n, b)
+			}
+			if binding, ok := v.webBinding(n, b, item.Members); ok && !status {
 				previous := v.targets[b]
 				if previous.binding == binding {
 					item.Target = previous.id
@@ -203,6 +209,9 @@ func (v *webView) publish() {
 			entries := b.Entries
 			if private {
 				entries = queries[b].visible(entries)
+				if peer := queries[b].peerName(); a.nativeView == v && isService(peer) {
+					entries = fromService(entries, peer)
+				}
 				item.Topic = ""
 				item.Unread, item.Highlights = 0, 0
 				for _, e := range entries {
@@ -218,6 +227,18 @@ func (v *webView) publish() {
 					delete(reads, b)
 				}
 			}
+			if status {
+				item.OwnNick = n.ownNick(b.Name)
+				item.Topic = ""
+				if !row.Connected {
+					item.Topic = n.status
+				}
+				item.Unread, item.Highlights = 0, 0
+				// WeeChat loads a buffer's history only when something asks.
+				if id := n.remote[b.Name]; n.windows.Deferred(id) {
+					n.windows.Queue(id, relay.UnreadWindow)
+				}
+			}
 			if q := queries[b]; private && q.remote != 0 && q.history {
 				// Lines that arrived before now are history, which guests don't
 				// alert for.
@@ -226,7 +247,7 @@ func (v *webView) publish() {
 					entries[i].Playback = entries[i].Playback || !entries[i].Live
 				}
 			}
-			item.Lines = webLines(entries, previousLines[item.ID])
+			item.Lines = webLines(entries, previousLines[item.ID], status, v.chats)
 			// WeeChat and Injected don't highlight private messages, and the
 			// guest alerts on highlights.
 			if q := queries[b]; private && a.nativeView == v && q.remote != 0 {
@@ -270,15 +291,23 @@ func webVisibleLine(e core.Entry) bool {
 
 // Reuse unchanged transcripts across renders. Published slices belong to
 // readers too, so allocate a new backing array at the first changed line.
-func webLines(entries []core.Entry, previous []webbridge.Line) []webbridge.Line {
+// A status window holds only the lines the server sent. Their unread state is
+// fixed, so that reading on the host doesn't resend the window to guests.
+func webLines(entries []core.Entry, previous []webbridge.Line, status, personal bool) []webbridge.Line {
 	entries = entries[max(0, len(entries)-webbridge.MaxLines):]
 	var lines []webbridge.Line
 	matched := 0
 	for _, e := range entries {
-		if !webVisibleLine(e) {
+		if status {
+			if !e.Upstream || e.Personal && !personal || protectedLine(e) {
+				continue
+			}
+			e.Unread, e.Highlight = true, false
+		}
+		if !webVisibleLine(e) && !(status && e.MOTD) {
 			continue
 		}
-		line := webbridge.Line{Cursor: e.RelayCursor, Membership: e.Kind.Hideable(), At: e.At, Text: e.Text, Lock: string(e.Lock), Playback: e.Playback, Highlight: e.Highlight, Unread: e.Unread}
+		line := webbridge.Line{Cursor: e.RelayCursor, Membership: e.Kind.Hideable(), At: e.At, Text: e.Text, Lock: string(e.Lock), Playback: e.Playback, Highlight: e.Highlight, Unread: e.Unread, MOTD: e.MOTD}
 		if e.Kind == core.EventMode {
 			line.Mode = true
 			line.Text = core.EventBody(strings.TrimSpace(appearance.Plain(e.Text)))
@@ -309,10 +338,24 @@ func sameWebNetwork(a, b webbridge.Network) bool {
 	return slices.EqualFunc(a.Buffers, b.Buffers, func(x, y webbridge.Buffer) bool {
 		return x.Typing == y.Typing && x.Group == y.Group && x.HistoryProfile == y.HistoryProfile && x.HistoryKey == y.HistoryKey &&
 			x.OwnNick == y.OwnNick && x.Label == y.Label && x.Server == y.Server && x.Muted == y.Muted &&
-			x.Private == y.Private && x.ReadTarget == y.ReadTarget && x.ID == y.ID && x.Target == y.Target && x.Name == y.Name && x.Topic == y.Topic &&
+			x.Private == y.Private && x.Status == y.Status && x.ReadTarget == y.ReadTarget && x.ID == y.ID && x.Target == y.Target && x.Name == y.Name && x.Topic == y.Topic &&
 			x.Unread == y.Unread && x.Highlights == y.Highlights && x.ReadAt == y.ReadAt &&
 			slices.Equal(x.Lines, y.Lines) && slices.Equal(x.Members, y.Members)
 	})
+}
+
+// webStatus picks the one buffer per IRC network that holds what its server
+// said. Bouncer control logins and a relay client's own buffers don't count.
+func webStatus(n *network, b *core.Buffer) bool {
+	if !n.grouped() {
+		return (n.profile.Backend == "" || n.profile.Backend == "irc") && b.Name == "Server" &&
+			(n.profile.Bouncer == "" || n.profile.NetworkID != "")
+	}
+	meta, ok := n.metadata[b.Name]
+	if !ok || meta.Hidden || meta.Local["type"] != "server" || serverOf(meta) == "" {
+		return false
+	}
+	return !core.IsWeeChatBackend(n.profile.Backend) || meta.Local["plugin"] == "irc"
 }
 
 // Only explicitly identified channels may pass through the relay adapter.

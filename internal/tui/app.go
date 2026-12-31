@@ -791,7 +791,7 @@ func (a *app) render() {
 			title += " · " + state
 		}
 	}
-	if b.Topic != "" && a.channelSelected() {
+	if b.Topic != "" && (a.channelSelected() || n.isRelayStatus(b.Name)) {
 		if a.classic() && a.splitSelection.n == nil && !n.grouped() {
 			title = n.bufferLabel(b.Name) + "  " + appearance.Plain(b.Topic)
 		} else {
@@ -1363,7 +1363,7 @@ func (a *app) sendRelayInput(n *network, target, text string, explicit bool) {
 					if status {
 						where = target
 					}
-					n.state.Buffer(where).Append("[reply] " + replies[i])
+					appendReply(n.state.Buffer(where), "[reply] "+replies[i])
 				}
 				a.message(strings.Join(replies, " · "))
 				a.render()
@@ -1378,6 +1378,9 @@ func (a *app) sendRelayInput(n *network, target, text string, explicit bool) {
 			} else if n.profile.Backend == "irkki" && len(fields) >= 2 && (strings.EqualFold(fields[0], "/query") || strings.EqualFold(fields[0], "/msg") && !strings.HasSuffix(strings.ToLower(fields[1]), "serv")) && a.selected == destination && (status || n.remote[target] == id) {
 				a.showRelayQuery(n, serverOf(n.metadata[carrier]), fields[1])
 			} else if chat {
+				if n.isServiceChat(target) {
+					appendReply(n.state.Buffer(target), "Sent to "+n.bufferLabel(target)+" · the text isn't shown")
+				}
 				a.sentTo(destination, gen)
 			}
 		})

@@ -302,21 +302,39 @@ func (a *app) irkkiState(n *network, data []byte) {
 	}
 	// A restarted listener can reuse numeric IDs. Scope the UI selection
 	// and drafts to the specific listener that assigned them.
-	bufferName := func(b relayapi.Buffer) string { return fmt.Sprintf("irkki.%s.%d.%d", state.Epoch, b.Network, b.ID) }
+	statusName := func(b relayapi.Buffer) string {
+		return fmt.Sprintf("irkki.%s.%d.%d.status", state.Epoch, b.Network, b.Group)
+	}
+	bufferName := func(b relayapi.Buffer) string {
+		if b.Status {
+			return statusName(b)
+		}
+		return fmt.Sprintf("irkki.%s.%d.%d", state.Epoch, b.Network, b.ID)
+	}
 	present := map[string]bool{"Server": true}
 	seen := make(map[relay.ID]bool)
 	for _, b := range state.Buffers {
 		present[bufferName(b)] = true
 		seen[b.Binding()] = true
 	}
-	// One status buffer per network on the host, so its row can be opened.
+	// One status buffer per network on the host, so its row can be opened. An
+	// older host, or one that keeps server buffers, sends none: stand in an
+	// empty one.
 	statuses := make(map[string]relay.Buffer)
 	for _, b := range state.Buffers {
-		name := fmt.Sprintf("irkki.%s.%d.%d.status", state.Epoch, b.Network, b.Group)
+		name := statusName(b)
+		if b.Status {
+			continue
+		}
 		statuses[name] = relay.Buffer{Name: name, ShortName: clean(b.Server), LastRead: -1, Local: map[string]string{
 			"type": "server", "server": clean(b.Server), "server_id": fmt.Sprintf("%d.%d", b.Network, b.Group), "channel": clean(b.Server), "nick": clean(b.Nick),
 		}}
 		present[name] = true
+	}
+	for _, b := range state.Buffers {
+		if b.Status {
+			delete(statuses, statusName(b))
+		}
 	}
 	for name, meta := range n.metadata {
 		if meta.Local["type"] == "server" && !present[name] {
@@ -328,6 +346,9 @@ func (a *app) irkkiState(n *network, data []byte) {
 			n.state.Roster.ForgetRelayChannel(name)
 			if present[name] {
 				delete(n.ids, id)
+				if _, standIn := statuses[name]; standIn && n.remote[name] == id {
+					delete(n.remote, name)
+				}
 				if n.scriptIDs != nil {
 					n.scriptIDs.Delete(id)
 				}
@@ -358,14 +379,18 @@ func (a *app) irkkiState(n *network, data []byte) {
 		if b.Private {
 			meta.Local["type"] = "private"
 		}
+		if b.Status {
+			meta.Local["type"], meta.Local["channel"] = "server", clean(b.Server)
+			meta.ShortName = clean(b.Server)
+		}
 		// Line-only revisions carry the full member list. Leave Root empty
 		// to preserve the installed roster, but explicitly install empty
 		// membership when the last person leaves or a binding changes.
 		group := n.groups[name]
-		if n.ids[meta.ID] != name || group.ID == 0 || !n.state.Roster.Has(name) ||
+		if !b.Status && (n.ids[meta.ID] != name || group.ID == 0 || !n.state.Roster.Has(name) ||
 			!slices.EqualFunc(group.Nicks, b.Members, func(old relay.Nick, next relayapi.Member) bool {
 				return old.Name == next.Nick && old.Prefix == next.Prefix
-			}) {
+			})) {
 			meta.Root.ID = 1
 			meta.Root.Nicks = make([]relay.Nick, len(b.Members))
 			for i, m := range b.Members {
@@ -415,7 +440,15 @@ func (a *app) irkkiState(n *network, data []byte) {
 		for _, line := range b.Lines {
 			entries = append(entries, remoteEntry(line, buf))
 		}
+		if b.Status || b.Private && isService(b.Name) {
+			entries = keepLocal(entries, buf.Entries)
+		}
+		// The first lines of a server buffer are history, not unread.
+		history := b.Status && buf.ReadAt.IsZero() && len(entries) > 0
 		buf.ReplaceRemoteWindow(entries)
+		if history {
+			buf.MarkRead(entries[len(entries)-1].At)
+		}
 		if fresh != nil {
 			alerted := remoteEntry(*fresh, buf)
 			a.alert(n, name, alerted)
@@ -498,7 +531,7 @@ func remoteStatus(n *network, details bool) string {
 	}
 	if details {
 		var caps []string
-		for _, cap := range []string{"send", "history", "me", "query", "msg", "read", "join", "part", "nick", "topic", "whois", "away", "invite", "notice", "ctcp", "op", "deop", "voice", "devoice", "kick", "ban", "unban", "mode", "otr", "service"} {
+		for _, cap := range []string{"send", "history", "me", "query", "msg", "read", "join", "part", "nick", "topic", "whois", "away", "invite", "notice", "ctcp", "op", "deop", "voice", "devoice", "kick", "ban", "unban", "mode", "otr", "service", "status-v1"} {
 			if client.Supports(cap) {
 				caps = append(caps, cap)
 			}

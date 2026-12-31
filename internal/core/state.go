@@ -115,6 +115,9 @@ type Entry struct {
 	Kind              EventKind
 	Lock              otr.Lock // the padlock shown beside the nick
 	MOTD              bool     // preserve literal row boundaries and whitespace in server banners
+	Upstream          bool     // came from the IRC server, so relay guests may read it in a server buffer
+	Personal          bool     // a person wrote it, so it goes only to guests who get private chats
+	Author            string   // the sender of a received line, empty for our own and where unknown
 	// Live marks a line that just arrived (not replayed history). Its server
 	// timestamp may trail a read marker set from a skewed clock or a local echo,
 	// which must not turn a brand-new message into an already-read one.
@@ -455,21 +458,37 @@ func (s *State) addMessage(m irc.Message, history, playback bool) {
 	if id == "" && m.HasServerTime() {
 		id = fmt.Sprintf("%s:%s:%s", at.UTC().Format(time.RFC3339Nano), m.Prefix, strings.Join(m.Params, "|"))
 	}
+	// Our own lines, echoed back by the server, never carry an author and never
+	// go to a server buffer that guests read: services get passwords.
+	own := s.Roster.Same(m.Nick(), s.Nick)
+	author := m.Nick()
+	if own {
+		author = ""
+	}
+	// Server names have a dot, which a nick can't.
+	personal := !strings.Contains(m.Nick(), ".") && m.Nick() != "" && !serviceName(m.Nick())
 	if strings.HasPrefix(m.Params[1], "\x01") && !strings.HasPrefix(m.Params[1], "\x01ACTION ") {
 		kind := "request"
 		if m.Command == "NOTICE" {
 			kind = "reply"
 		}
-		s.Buffer("Server").Add(Entry{Text: m.Nick() + " CTCP " + kind + ": " + strings.Trim(m.Params[1], "\x01"), At: at})
+		s.Buffer("Server").Add(Entry{Text: m.Nick() + " CTCP " + kind + ": " + strings.Trim(m.Params[1], "\x01"), At: at, Author: author, Upstream: !own, Personal: personal})
 		return
 	}
 	text, body, action := ChatLine(m.Nick(), m.Params[1])
-	own := s.Roster.Same(m.Nick(), s.Nick)
 	highlight := !own && (s.Roster.Same(target, m.Nick()) || IsHighlight(s.Roster, s.Nick, m.Nick(), m.Params[1], s.HighlightWords))
 	if s.OnLine != nil && target != "Server" {
 		s.OnLine(target, m.Tags["msgid"], at, m.Nick(), body, highlight, action)
 	}
-	s.Buffer(target).Add(Entry{ID: id, Text: text, At: at, Playback: playback, Unread: !history && !own, Highlight: highlight, Lock: otr.ParseLock(m.Tags[otr.LockTag])})
+	// A person's message can only reach Server by using that name, so require a
+	// sender without a user@host.
+	upstream := target == "Server" && !strings.Contains(m.Prefix, "!") && !own
+	// A bouncer can replay our own notice, sent under an earlier nick, without a
+	// mask. A person's notice has to be addressed to us.
+	if personal && !s.Roster.Same(m.Params[0], s.Nick) && m.Params[0] != "*" {
+		upstream = false
+	}
+	s.Buffer(target).Add(Entry{ID: id, Text: text, At: at, Author: author, Upstream: upstream, Personal: upstream && personal, Playback: playback, Unread: !history && !own, Highlight: highlight, Lock: otr.ParseLock(m.Tags[otr.LockTag])})
 }
 func HighestPrefix(prefix string) string {
 	for _, mode := range "~&@%+" {
@@ -537,7 +556,7 @@ func (s *State) Apply(m irc.Message) {
 	}
 	if target, text, ok := StandardReply(m); ok {
 		// A failure in a channel is worth seeing there. A note can wait.
-		s.Buffer(target).Add(Entry{Text: text, At: time.Now(), Unread: target != "Server" && m.Command != "NOTE"})
+		s.Buffer(target).Add(Entry{Text: text, At: time.Now(), Unread: target != "Server" && m.Command != "NOTE", Upstream: target == "Server"})
 		return
 	}
 	if m.Command == "PING" || m.Command == "PONG" || m.Command == "CAP" || m.Command == "AUTHENTICATE" {
@@ -566,10 +585,10 @@ func (s *State) Apply(m irc.Message) {
 		return
 	}
 	if m.Command == "372" && len(m.Params) >= 2 {
-		s.Buffer("Server").Add(Entry{Text: strings.TrimPrefix(m.Params[len(m.Params)-1], "- "), MOTD: true, Unread: true})
+		s.Buffer("Server").Add(Entry{Text: strings.TrimPrefix(m.Params[len(m.Params)-1], "- "), MOTD: true, Unread: true, Upstream: true})
 		return
 	}
-	s.Buffer("Server").Append(m.Command + " " + strings.Join(m.Params, " "))
+	s.Buffer("Server").Add(Entry{Text: m.Command + " " + strings.Join(m.Params, " "), At: time.Now(), Unread: true, Upstream: upstreamReply(m)})
 }
 
 // ReplaceRemoteWindow installs an authoritative window without replaying

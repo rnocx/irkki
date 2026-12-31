@@ -348,7 +348,7 @@ func (c *Client) hotlist() {
 			t, _ := time.Parse(time.RFC3339Nano, line.Date)
 			own := false
 			for _, tag := range line.Tags {
-				if tag == "self_msg" || tag == "irkki_event" || tag == otrTag || strings.HasPrefix(tag, "irc_") {
+				if tag == "self_msg" || tag == "irkki_event" || tag == noticeTag || tag == otrTag || strings.HasPrefix(tag, "irc_") {
 					own = true // own lines and join/part/quit/mode never count as unread
 				}
 			}
@@ -756,7 +756,8 @@ func (c *Client) handle(name string, raw json.RawMessage) {
 				text = string(data)
 			}
 			if b := c.open(server, "@status"); b != nil {
-				c.eventLine(b, "irc_notice", str(v, "nick")+" "+text, v)
+				// ctcp, wallops or snotice. A CTCP is from a person.
+				c.eventLine(b, "irc_"+strings.TrimPrefix(name, "irc:event:"), str(v, "nick")+" "+text, v)
 			}
 		}
 

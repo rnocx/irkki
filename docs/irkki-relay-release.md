@@ -16,9 +16,10 @@ Run these checks on each backend and compare the host, guest and upstream result
 
 | Area | Expected result |
 | --- | --- |
+| Server buffers | MOTD, notices and numerics reach the guest, earlier ones included. Your own lines to a service, private chat messages and channel keys don't. Run `/notice NickServ test` on a WeeChat host and check that guests don't get it. Check this on WeeChat in particular, where the rules read line tags. |
 | Channels | Text and `/me` arrive once. Join, part, topic changes and nick changes reach the intended network. |
 | Nickname menu | WHOIS replies reach the requesting guest. Op, deop, voice, devoice and kick update the correct channel and roster. |
-| Private messages | With `-queries`, open a query and exchange replies. Have a second account message you without opening a query, and check that it arrives and alerts. Verify that earlier lines of open chats appear without alerting and that service chats stay hidden. |
+| Private messages | With `-queries`, open a query and exchange replies. Have a second account message you without opening a query, and check that it arrives and alerts. Verify that earlier lines of open chats appear without alerting and that service chats show what the service said and none of what you typed to it. |
 | Replies and services | `/mode`, `/ctcp` and `/msg NickServ` answers reach the guest on direct IRC. |
 | Alerts and typing | A mention alerts the guest once. Reconnecting and loading history alert nothing. Typing indicators appear and clear. |
 | History and reads | Page Up and mouse scrolling preserve the reading position. By default guest reads leave host markers alone. With `-sync-reads`, only displayed lines are marked read. |

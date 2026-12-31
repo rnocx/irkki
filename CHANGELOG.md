@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Terminal
+
+- Relay guests now see each network's server buffer, with its earlier lines. It used to be empty. Saved listeners start sharing it at their next start, and it can show your IP address or hostmask and account name. Add `-no-status` to keep it on the host.
+- Relay guests also get CTCPs and what services such as NickServ say to you. What you type to a service stays on the host.
+
 ## [0.4.1](https://github.com/rnocx/irkki/releases/tag/v0.4.1) · 2026-12-30
 
 ### Terminal and desktop
