@@ -61,6 +61,11 @@ func (a *app) ignoreCommand(text string) bool {
 		a.message("Usage: " + strings.ToLower(fields[0]) + " <nick or nick!user@host>")
 		return true
 	}
+	// Relayed lines don't say who wrote them, so a guest can't filter them.
+	if n := a.selected.n; !remove && n != nil && n.profile.Backend == "irkki" {
+		a.message("/ignore doesn't work on relayed chats yet · to add a rule for direct connections, use it there")
+		return true
+	}
 	if msg := a.editIgnore(fields[1], remove); msg != "" {
 		a.message(msg)
 		return true

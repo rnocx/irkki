@@ -93,10 +93,13 @@ func Connect(parent context.Context, cfg relay.Config) (*Client, error) {
 	req.SetBasicAuth("irkki", cfg.Password)
 	data, err := c.do(req, 200, 1024)
 	if err != nil {
+		var refused *relay.AuthError
 		var cert *tls.CertificateVerificationError
 		var dns *net.DNSError
 		var netErr net.Error
 		switch {
+		case errors.As(err, &refused):
+			return nil, ErrPassword
 		case errors.As(err, &cert):
 			return nil, errors.New("relay TLS certificate verification failed · check the host name and trusted CA")
 		case errors.As(err, &dns):
@@ -249,6 +252,10 @@ func (c *Client) Run(events chan<- relay.Event) {
 		}
 	}
 }
+
+// ErrPassword is a refused sign-in.
+var ErrPassword error = &relay.AuthError{Reason: "relay refused the password"}
+
 func errDisconnected() error { return &relay.AuthError{Reason: "disconnected by Irkki relay host"} }
 func (c *Client) run(events chan<- relay.Event) error {
 	var last uint64

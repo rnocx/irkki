@@ -61,8 +61,18 @@ func serverOf(b relay.Buffer) string {
 	return b.Local["server"]
 }
 
+// described is a buffer's display data. A guest remembers it while
+// reconnecting, so the internal name never shows.
+func (n *network) described(name string) (relay.Buffer, bool) {
+	b, ok := n.metadata[name]
+	if !ok {
+		b, ok = n.shown[name]
+	}
+	return b, ok
+}
+
 func (n *network) bufferLabel(name string) string {
-	if b, ok := n.metadata[name]; ok && n.grouped() {
+	if b, ok := n.described(name); ok && n.grouped() {
 		if b.Local["type"] == "server" {
 			return "Server"
 		}
@@ -76,7 +86,7 @@ func (n *network) bufferLabel(name string) string {
 	return name
 }
 func (n *network) bufferPath(name string) string {
-	if b, ok := n.metadata[name]; ok && n.grouped() && serverOf(b) != "" {
+	if b, ok := n.described(name); ok && n.grouped() && serverOf(b) != "" {
 		return b.Local["server"] + " / " + n.bufferLabel(name)
 	}
 	return name
@@ -200,6 +210,12 @@ func (n *network) rememberMetadata(b relay.Buffer) {
 		b.Lines = nil
 		b.Root = relay.Group{}
 		n.metadata[b.Name] = b
+		if n.profile.Backend == "irkki" {
+			if n.shown == nil {
+				n.shown = map[string]relay.Buffer{}
+			}
+			n.shown[b.Name] = b
+		}
 	}
 }
 func (n *network) displayName() string {

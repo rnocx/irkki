@@ -72,6 +72,10 @@ func (a *app) connectNetwork(p core.Profile, password, totp string, focus bool) 
 	n.recovery.RetryAt = time.Time{}
 	n.recovery.RetryPaused = false
 	a.suspendConnectionBuffers(n)
+	// Another address may be another host, so nothing carries over to it.
+	if n.profile.Address != p.Address {
+		n.kept, n.forgetDrafts = nil, n.shown != nil
+	}
 	n.profile = p
 	n.weeChatClock = ""
 	n.whois = nil

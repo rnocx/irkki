@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -36,6 +37,29 @@ func (a *app) stopRelay() {
 		a.nativeView.Close()
 		a.nativeView = nil
 	}
+}
+
+// relayOptionNames are the options /relay add takes.
+var relayOptionNames = []string{"-read-only", "-no-status", "-all", "-chat-only", "-commands", "-moderate", "-otr",
+	"-trust-proxy", "-queries", "-sync-reads", "-allow-plain", "-network", "-server", "-channel"}
+
+func unknownOption(arg string) error {
+	name, _, _ := strings.Cut(arg, "=")
+	plain := func(s string) string { return strings.ReplaceAll(strings.ToLower(s), "-", "") }
+	for _, known := range relayOptionNames {
+		if plain(known) != plain(name) {
+			continue
+		}
+		if known == "-network" || known == "-server" || known == "-channel" {
+			if name == known {
+				return fmt.Errorf("%s needs a value, as in %s=NAME", known, known)
+			}
+		} else if name == known {
+			return fmt.Errorf("%s takes no value", known)
+		}
+		return fmt.Errorf("unknown option %s · did you mean %s?", clean(arg), known)
+	}
+	return fmt.Errorf("unknown option %s · see /relay help", clean(arg))
 }
 
 func relayConfig(args []string) (relayapi.Config, error) {
@@ -84,7 +108,7 @@ func relayConfig(args []string) (relayapi.Config, error) {
 			case "-channel":
 				c.Channels = append(c.Channels, value)
 			default:
-				return c, usage
+				return c, unknownOption(arg)
 			}
 			rest = rest[:len(rest)-1]
 			continue
@@ -117,12 +141,20 @@ func relayConfig(args []string) (relayapi.Config, error) {
 			}
 			c.AllowPlain = true
 		default:
-			return c, usage
+			return c, unknownOption(arg)
 		}
 		rest = rest[:len(rest)-1]
 	}
 	if !chosen && !c.ReadOnly {
 		c.Commands, c.Moderate, c.Queries = true, true, true
+	}
+	for _, arg := range rest {
+		if arg == "-network" || arg == "-server" || arg == "-channel" {
+			return c, unknownOption(arg)
+		}
+	}
+	if slices.ContainsFunc(rest, func(arg string) bool { return strings.HasPrefix(arg, "-") }) {
+		return c, errors.New("put the address before the options, as in /relay add api 9000 100.64.1.2 -allow-plain")
 	}
 	ip := "127.0.0.1"
 	if len(rest) == 1 {
@@ -210,7 +242,7 @@ func (a *app) relayCommand(args []string) {
 	}
 	if sub == "disconnect" && len(args) == 2 {
 		if r.server.Disconnect(args[1]) {
-			a.message("Relay client disconnected")
+			a.message("Relay client disconnected · it can sign in again until you change the password")
 		} else {
 			a.message("No such relay client")
 		}
@@ -462,7 +494,7 @@ func (a *app) relayPassword() {
 					a.message("Cannot save relay password")
 					return
 				}
-				a.message("Relay password saved · /relay start")
+				a.message("Relay password saved · guests need the new one · /relay start")
 			})
 		}(password)
 	}).AddButton("Cancel", a.dismiss).SetCancelFunc(a.dismiss)

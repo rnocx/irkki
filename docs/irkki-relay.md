@@ -102,7 +102,7 @@ With a `-channel` filter, a channel named in a command has to be on the list. `/
 
 Each join takes one channel. Reasons, keys, away messages and mode arguments are limited to 350 bytes. On WeeChat and Injected hosts they can't contain semicolons, dollar signs or backslashes, and apart from mode changes they can't start with a dash.
 
-The host accepts only the commands listed here. `/quit`, `/vault`, `/script`, `/relay`, `/web` and raw IRC lines can't be sent to it, and `/masks` isn't available to guests. Commands such as `/help`, `/theme`, `/ignore` and `/split` run in the guest's own terminal.
+The host accepts only the commands listed here. `/quit`, `/vault`, `/script`, `/relay`, `/web` and raw IRC lines can't be sent to it, and `/masks` isn't available to guests. Commands such as `/help`, `/theme` and `/split` run in the guest's own terminal.
 
 ## Long messages and failed sends
 
@@ -111,6 +111,14 @@ A message that needs more than three IRC lines asks for confirmation on the gues
 A failed send says why. **"May have been sent" means the host or the connection gave up after the message was already on its way.** Check the channel before sending it again.
 
 A bouncer can replay what you sent under an earlier nickname, where it looks like someone else's message. The host remembers the nicknames you've used on each network in `relay-nicks.json`, and it doesn't share server lines or private chats signed with one. A nickname you used before this version, or while Irkki was closed or detached from the backend, isn't known. Someone who later takes one of yours is hidden from guests too.
+
+## Drafts and offline networks
+
+A half-written message stays with its channel when the channel drops out and comes back. Irkki matches it by network and channel name. After a listener restart it asks before sending or running it. If two buffers share that name, a message moves to the guest's Server buffer and a command is dropped with a note. Drafts are held in memory only.
+
+When the host uses the Classic layout and shares server buffers, sending to a directly connected IRC network it has lost tells you so. With the Bordered layout, or with a WeeChat or Injected host, the channel may disappear until the network is back.
+
+A guest can't `/ignore` anyone on relayed chats yet.
 
 ## Commands from a network row
 

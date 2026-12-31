@@ -15,9 +15,19 @@ func plainDraft(text string) bool {
 // Check before clearing the composer, recording input or invoking Lua filters.
 func (a *app) holdOfflineDraft(text string) bool {
 	s := a.selected
+	if s.n != nil && s.n.profile.Backend == "irkki" {
+		// A plain message gets the review dialog below. A command gets a second look.
+		if v := a.view(s); v.rebound {
+			v.rebound = false
+			if strings.HasPrefix(text, "/") && !plainDraft(text) {
+				a.message("Restored draft · press Enter again to run it in " + clean(s.n.bufferPath(s.name)))
+				return true
+			}
+		}
+	}
 	if s.n != nil && s.n.profile.Backend == "irkki" && s.n.status == "connected" && s.name != "Server" && !s.n.isRelayStatus(s.name) && (plainDraft(text) || strings.HasPrefix(strings.ToLower(text), "/msg ")) {
 		if w, ok := s.n.remoteWindows[s.n.remote[s.name]]; ok && !w.writable {
-			a.message("Read-only relay buffer · draft kept")
+			a.message(s.n.unwritable(s.name))
 			return true
 		}
 	}
@@ -39,7 +49,7 @@ func (a *app) holdOfflineDraft(text string) bool {
 		return false
 	}
 	generation := s.n.generation
-	form := tview.NewForm().AddTextView("", clean(s.n.displayName()+" / "+s.name)+"\n"+clean(text), 58, 4, false, true)
+	form := tview.NewForm().AddTextView("", clean(s.n.displayName()+" / "+s.n.bufferPath(s.name))+"\n"+clean(text), 58, 4, false, true)
 	form.AddButton("Keep editing", a.dismiss).AddButton("Send now", func() {
 		a.dismiss()
 		if a.selected != s || s.n.generation != generation || s.n.status != "connected" || a.input.GetText() != text {

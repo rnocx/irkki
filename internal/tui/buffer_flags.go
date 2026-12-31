@@ -56,6 +56,6 @@ func (a *app) bufferFlagCommand(text string) bool {
 		return true
 	}
 	a.setBufferFlag(n, name, flag, on)
-	a.message(label + " " + name + ": " + onOff(on))
+	a.message(label + " " + clean(n.bufferLabel(name)) + ": " + onOff(on))
 	return true
 }

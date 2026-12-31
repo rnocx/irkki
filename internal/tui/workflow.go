@@ -12,10 +12,12 @@ import (
 )
 
 type bufferView struct {
-	expanded                map[string]bool
-	visited                 uint64
-	LocallyRead             bool
-	heldDraft               bool
+	expanded    map[string]bool
+	visited     uint64
+	LocallyRead bool
+	heldDraft   bool
+	// rebound marks a relay guest's draft restored under a new name.
+	rebound                 bool
 	Read                    core.ReadSync
 	Draft, Scratch, Divider string
 	Inputs                  []string
@@ -462,6 +464,7 @@ func (a *app) orderBuffers(n *network) {
 	n.state.Buffers = arrange(n.state.Buffers, names)
 }
 func (a *app) closeBuffer() {
+	a.noteLeaving("/close") // a key or menu closes without typed text
 	if isWindow(a.selected) {
 		a.dropWindow(a.selected.name)
 		return

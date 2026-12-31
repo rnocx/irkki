@@ -51,6 +51,15 @@ type network struct {
 	connectionError   string
 	offlineBuffers    []*core.Buffer
 	resumeBuffer      string
+	// shown and kept serve a relay guest: labels and drafts that outlive a
+	// reconnect. See remote_drafts.go.
+	shown map[string]relay.Buffer
+	kept  map[string]keptDraft
+	// forgetDrafts is set when the remote's address changes. leaving is the
+	// buffer the user last closed, at leftAt.
+	forgetDrafts bool
+	leaving      string
+	leftAt       time.Time
 	resumeSplitBuffer string
 	views             map[string]*bufferView
 	closed            core.ClosedBuffers
@@ -256,6 +265,7 @@ func newApp() *app {
 	a.input.SetDoneFunc(func(key tcell.Key) {
 		if key == tcell.KeyEnter {
 			text := a.input.GetText()
+			a.noteLeaving(text)
 			if a.holdOfflineDraft(text) {
 				return
 			}

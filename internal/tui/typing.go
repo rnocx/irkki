@@ -161,6 +161,9 @@ func (a *app) typingChanged() {
 		return
 	}
 	if s := a.selected; s.n != nil && !isVirtual(s) && s.name != "Server" {
+		if a.input.GetText() == "" {
+			a.view(s).rebound = false
+		}
 		if s.n.recovery.Active {
 			a.view(s).heldDraft = plainDraft(a.input.GetText())
 		} else if a.input.GetText() == "" {
@@ -302,6 +305,9 @@ func (a *app) typingSupport() string {
 	case n.relay != nil:
 		if _, ok := n.relay.(relay.Typer); ok {
 			return " · this network: Injected typing on"
+		}
+		if n.profile.Backend == "irkki" {
+			return " · this network: not supported over the Irkki relay yet"
 		}
 		return " · this network: not supported over WeeChat Relay yet"
 	case n.irc == nil:

@@ -82,7 +82,15 @@ func (a *app) lost(n *network, generation int, err error) {
 	}
 	core.Debugf("reconnect: network=%q err=%q enabled=%t decision=%d delay=%s attempts=%d", n.profile.Name, err, n.profile.Reconnect, decision, delay, n.retry.Attempts)
 	if decision != core.ReconnectRetry {
-		a.message(err.Error())
+		if errors.Is(err, relayapi.ErrPassword) {
+			command := "/remote add " + n.displayName() + " " + clean(n.profile.Address)
+			if _, e := relayapi.Endpoint(n.profile.Address, false); e != nil {
+				command += " -allow-plain"
+			}
+			a.message(n.displayName() + " refused the relay password · " + command + " to enter it again, autoconnect turns off")
+		} else {
+			a.message(err.Error())
+		}
 		a.render()
 		return
 	}

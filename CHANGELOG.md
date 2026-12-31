@@ -13,6 +13,11 @@
 - What you type to QuakeNet's `Q` or Undernet's `X` stays on the host.
 - The host remembers your nicknames per network and keeps replayed lines signed with them to itself. They are saved in `relay-nicks.json` next to the config file.
 - On WeeChat hosts with a custom network prefix, notices from other people reach guests again.
+- A relay guest keeps your half-written message when an IRC network drops or the relay restarts. It comes back with its channel, and after a restart Irkki asks before sending or running it.
+- While a guest reconnects, channels keep their names.
+- A guest is told when the host has lost a directly connected IRC network, if the host uses the Classic layout and shares server buffers.
+- `/ignore` on a relayed chat now says it doesn't work there. It used to say the sender was ignored.
+- A refused relay password, a mistyped `/relay add` option and `/relay disconnect` now say what to do next.
 
 ## [0.4.1](https://github.com/rnocx/irkki/releases/tag/v0.4.1) · 2026-12-30
 

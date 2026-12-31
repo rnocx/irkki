@@ -29,6 +29,7 @@ Run these checks on each backend and compare the host, guest and upstream result
 ### 2. Verify recovery after interruptions
 
 - [ ] Drop the connection during startup and history paging. Check reconnect backoff, fresh state after a listener restart and rejection of stale pages, send targets and read markers.
+- [ ] Leave a half-written message on the guest, then drop an upstream network and restart the listener. Check that it returns to the same channel and that sending after the restart asks first.
 - [ ] Interrupt a send after the host accepts it but before the guest receives confirmation. Verify that reconnecting never resends it automatically.
 - [ ] Exercise session expiry, `/remote disconnect` and `/relay disconnect ID`. Check that explicit disconnects stop retries and that revoked or expired tokens cannot fetch state or write.
 

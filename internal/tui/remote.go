@@ -256,7 +256,7 @@ func (a *app) remoteCommand(args []string) {
 						a.message("Cannot save remote")
 						return
 					}
-					a.message("Remote saved · /remote connect " + name)
+					a.message("Remote saved, password not checked yet · /remote connect " + name)
 				})
 			}()
 		}).AddButton("Cancel", a.dismiss).SetCancelFunc(a.dismiss)
@@ -341,6 +341,7 @@ func (a *app) irkkiState(n *network, data []byte) {
 			delete(n.metadata, name)
 		}
 	}
+	a.keepDrafts(n, present)
 	for id, name := range n.ids {
 		if !seen[id] {
 			n.state.Roster.ForgetRelayChannel(name)
@@ -364,6 +365,12 @@ func (a *app) irkkiState(n *network, data []byte) {
 	// snapshot, when the current relay ID map is still empty.
 	if a.selected.n == n && !present[a.selected.name] {
 		a.selectBuffer(selection{n, "Server"})
+	}
+	a.leftDrafts(n, present)
+	for name := range n.shown {
+		if !present[name] {
+			delete(n.shown, name)
+		}
 	}
 	n.state.Buffers = slices.DeleteFunc(n.state.Buffers, func(b *core.Buffer) bool { return !present[b.Name] })
 	windows := make(map[relay.ID]remoteWindow, len(state.Buffers))
@@ -464,6 +471,7 @@ func (a *app) irkkiState(n *network, data []byte) {
 		n.state.Buffer(name)
 		n.rememberMetadata(meta)
 	}
+	a.returnDrafts(n)
 	n.remoteAlerts = true
 	a.refreshTyping()
 	a.chatCache = nil
