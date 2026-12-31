@@ -9,17 +9,20 @@ import (
 )
 
 // Suspend conversations without closing them on the server or losing drafts.
-// Classic keeps cached conversations visible during recovery.
+// Classic keeps cached conversations visible during recovery. A relay host's
+// networks listed beside this computer's own stay in the list too.
 func (a *app) suspendConnectionBuffers(n *network) {
 	if n.state == nil {
 		return
 	}
-	if a.classic() && n.recovery.Active {
+	if a.classic() && n.recovery.Active || a.flat(n) {
 		for _, b := range n.state.Buffers {
 			if b.Name == "Server" {
 				continue
 			}
-			n.recovery.Track(n.state.Roster.Fold(b.Name), b)
+			if n.recovery.Active {
+				n.recovery.Track(n.state.Roster.Fold(b.Name), b)
+			}
 			s := selection{n, b.Name}
 			v := a.view(s)
 			if a.selected == s {

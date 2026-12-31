@@ -155,7 +155,11 @@ func (a *app) reviewPaste(text string) {
 	preview := tview.NewTextArea().SetLabel("Review literal text ").SetSize(7, 55).SetText(normalized, false)
 	form.AddFormItem(preview)
 	summary := tview.NewTextView().SetWrap(true)
-	form.AddTextView("Destination ", pasteDestination(destination), 50, 2, false, false)
+	shown := pasteDestination(destination)
+	if destination.n != nil && a.flat(destination.n) {
+		shown = clean(a.place(destination))
+	}
+	form.AddTextView("Destination ", shown, 50, 2, false, false)
 	form.AddTextView("Review ", "", 50, 4, false, false)
 	summary = form.GetFormItem(form.GetFormItemCount() - 1).(*tview.TextView)
 	isInjected := destination.n != nil && core.IsInjectedBackend(destination.n.profile.Backend)

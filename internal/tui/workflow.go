@@ -53,7 +53,7 @@ func (a *app) selectBuffer(s selection) {
 		a.chrome.panel = classicPanel{}
 		a.relayout()
 	}
-	if s.n != nil && s.n.hides(s.name) {
+	if s.n != nil && a.hidden(s.n, s.name) {
 		s = a.consoleSelection()
 	}
 	// Leaving the window returns its input to this computer, before the draft
@@ -175,7 +175,8 @@ func (a *app) nextUnread(mentions bool) {
 	all := []selection{}
 	for _, n := range a.networks {
 		for _, b := range n.sidebarBuffers() {
-			if n.skipWeeChatBuffer(b.Name) {
+			// A hidden Server buffer is never read, so it would be found forever.
+			if n.skipWeeChatBuffer(b.Name) || a.hidden(n, b.Name) {
 				continue
 			}
 			all = append(all, selection{n, b.Name})
@@ -266,15 +267,16 @@ func (a *app) switcher() {
 	}
 	for _, n := range a.networks {
 		for _, b := range n.state.Buffers {
-			if n.closed.Has(n.state.Roster, b.Name) || n.hides(b.Name) {
+			if n.closed.Has(n.state.Roster, b.Name) || a.hidden(n, b.Name) {
 				continue
 			}
 			s := selection{n, b.Name}
 			detail := "channel"
+			meta, _ := n.described(b.Name)
 			switch {
-			case b.Name == "Server" || n.metadata[b.Name].Local["type"] == "server":
+			case b.Name == "Server" || meta.Local["type"] == "server":
 				detail = "server messages"
-			case !strings.HasPrefix(b.Name, "#") && !strings.HasPrefix(b.Name, "&") && n.metadata[b.Name].Local["type"] != "channel":
+			case !strings.HasPrefix(b.Name, "#") && !strings.HasPrefix(b.Name, "&") && meta.Local["type"] != "channel":
 				detail = "private conversation"
 			}
 			if b.Unread > 0 && (s != a.selected || a.view(s).Hold) {
@@ -286,7 +288,7 @@ func (a *app) switcher() {
 					}
 				}
 			}
-			rows = append(rows, row{s: s, label: n.displayName() + " / " + n.bufferPath(b.Name), detail: detail, unread: b.Unread, mention: b.Highlights, current: s == a.selected})
+			rows = append(rows, row{s: s, label: a.place(s), detail: detail, unread: b.Unread, mention: b.Highlights, current: s == a.selected})
 		}
 	}
 	if len(rows) == 0 {
@@ -516,6 +518,12 @@ func (a *app) closeBuffer() {
 		return
 	}
 	if n.profile.Backend == "irkki" {
+		// A remote disconnected on purpose has no row to close it from, so
+		// closing one of its chats takes it off the list.
+		if a.flat(n) && n.letGo() {
+			a.closeNetwork(n)
+			return
+		}
 		a.closeOnHost(n, name)
 		return
 	}
@@ -535,7 +543,11 @@ func (a *app) closeOnHost(n *network, name string) {
 	}
 	client, id := n.relay, n.remote[name]
 	if client == nil || id <= 0 {
-		a.message("Not connected to the host · nothing closed")
+		message := "Not connected to the host · nothing closed"
+		if a.flat(n) {
+			message += " · /remote disconnect " + n.profile.Name + ", then /close, removes it from the list"
+		}
+		a.message(message)
 		return
 	}
 	if checker, ok := client.(interface{ Supports(string) bool }); ok && !checker.Supports("close") {
@@ -694,6 +706,10 @@ func (a *app) closeNetwork(n *network) {
 			a.networks = append(a.networks[:i], a.networks[i+1:]...)
 			break
 		}
+	}
+	if a.splitSelection.n == n {
+		a.splitSelection, a.splitActive = selection{}, false
+		a.relayout()
 	}
 	a.selected = selection{}
 	a.input.SetText("")

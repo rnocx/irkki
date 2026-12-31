@@ -44,11 +44,11 @@ func (a *app) syncMerged() bool {
 	for _, n := range a.networks {
 		n.hideHost = merged && n.profile.Backend == "irkki"
 	}
-	if s := a.splitSelection; s.n != nil && s.n.hides(s.name) {
+	if s := a.splitSelection; s.n != nil && a.hidden(s.n, s.name) {
 		a.splitSelection, a.splitActive = selection{}, false
 		a.relayout()
 	}
-	if s := a.selected; s.n != nil && s.n.hides(s.name) {
+	if s := a.selected; s.n != nil && a.hidden(s.n, s.name) {
 		// Selecting takes the focus, which a dialog may be holding.
 		focus := a.ui.GetFocus()
 		a.selectBuffer(a.consoleSelection())
@@ -170,6 +170,7 @@ func (a *app) switchTarget() {
 	}
 	next := targets[(slices.Index(targets, current)+1)%len(targets)]
 	a.consoleTarget, a.targetHeld = next, false
+	a.homeUses++
 	if next == nil {
 		a.message("Typing to this computer")
 	} else {
@@ -190,8 +191,8 @@ func (a *app) mergedInput(text string) bool {
 	typed := a.consoleTarget != nil
 	n := a.inputTarget()
 	if a.targetHeld || typed && n == nil {
-		a.targetHeld = false
-		a.message("Your input is back on this computer · press Enter again to run it here")
+		a.targetHeld, a.heldByMove = false, false
+		a.message("This line is in the Irkki window now · press Enter again to run it on this computer")
 		a.input.SetText(text)
 		return true
 	}

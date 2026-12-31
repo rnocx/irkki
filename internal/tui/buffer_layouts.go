@@ -54,7 +54,12 @@ func (a *app) bufferLayoutDialog() {
 	var targets []selection
 	var labels []string
 	for _, s := range a.jumpList() {
-		if s.n == nil || isVirtual(s) || s.name == "Server" || s.n.metadata[s.name].Local["type"] == "server" || s.n.profile.Backend == "weechat" && isFSetBuffer(s.name) {
+		if s.n != nil {
+			if meta, _ := s.n.described(s.name); meta.Local["type"] == "server" {
+				continue
+			}
+		}
+		if s.n == nil || isVirtual(s) || s.name == "Server" || s.n.profile.Backend == "weechat" && isFSetBuffer(s.name) {
 			continue
 		}
 		targets = append(targets, s)

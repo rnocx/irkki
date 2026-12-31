@@ -3,6 +3,7 @@ package tui
 import (
 	"fmt"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -214,7 +215,9 @@ func (a *app) jumpNumber(n int) {
 
 // jumpRelative moves to the previous or next buffer, wrapping at the ends.
 func (a *app) jumpRelative(delta int) {
-	list := a.jumpList()
+	// The row of a remote with nothing to list opens the Irkki window, so
+	// stepping onto it would start again from the top.
+	list := slices.DeleteFunc(a.jumpList(), func(s selection) bool { return s.n != nil && a.hidden(s.n, s.name) })
 	if len(list) == 0 {
 		return
 	}
@@ -255,7 +258,7 @@ func (a *app) jumpLabel(s selection) string {
 	if isWindow(s) || isHelp(s) || isConsole(s) {
 		return s.name
 	}
-	return s.n.displayName() + " / " + s.n.bufferPath(s.name)
+	return a.place(s)
 }
 
 // jumpName jumps to the best fuzzy match for text.

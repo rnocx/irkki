@@ -291,7 +291,7 @@ func testRelayTerminals(t *testing.T, shared, reports bool) {
 		})
 		send(guest, "/relay stop")
 		guest.ui.QueueUpdate(func() {
-			if guest.relayAutoDone || guest.inputTarget() != nil || !strings.HasPrefix(guest.statusBase, "Your input is back") {
+			if guest.relayAutoDone || guest.inputTarget() != nil || !strings.HasPrefix(guest.statusBase, "This line is in the Irkki window") {
 				t.Error("ran on the guest after the drop", guest.statusBase)
 			}
 		})
@@ -301,6 +301,82 @@ func testRelayTerminals(t *testing.T, shared, reports bool) {
 			guest.chatCache = nil
 			guest.input.SetText("")
 			guest.selectBuffer(selection{remote, remote.hostWindowName()})
+		})
+		// Disconnecting and connecting again from a chat stays in the chat, and
+		// a chat of a remote that was let go takes it off the list.
+		var chat string
+		waitSim(t, guest, func() bool {
+			for name := range remote.remote {
+				if meta := remote.metadata[name]; meta.Local["type"] == "channel" {
+					chat = name
+				}
+			}
+			return chat != ""
+		})
+		guest.ui.QueueUpdateDraw(func() { guest.selectBuffer(selection{remote, chat}) })
+		send(guest, "/remote disconnect home")
+		waitSim(t, guest, func() bool { return remote.status == "disconnected" && guest.selected.name == chat })
+		// Elsewhere, with a line waiting in the Irkki window, connecting leaves
+		// the user where they are.
+		guest.ui.QueueUpdateDraw(func() {
+			guest.selectBuffer(guest.consoleSelection())
+			guest.input.SetText("/relay stop")
+			guest.selectBuffer(guest.mentionsSelection())
+		})
+		send(guest, "/remote connect home")
+		waitSim(t, guest, func() bool { return remote.status == "connected" && remote.remote[chat] > 0 })
+		guest.ui.QueueUpdate(func() {
+			if !isMentions(guest.selected) {
+				t.Error("moved while connecting", guest.selected.name)
+			}
+		})
+		send(guest, "/remote disconnect home")
+		waitSim(t, guest, func() bool { return remote.status == "disconnected" })
+		guest.ui.QueueUpdateDraw(func() {
+			guest.selectBuffer(guest.consoleSelection())
+			guest.input.SetText("")
+			guest.selectBuffer(selection{remote, chat})
+		})
+		send(guest, "/remote connect home")
+		waitSim(t, guest, func() bool { return remote.status == "connected" && remote.remote[chat] > 0 })
+		guest.ui.QueueUpdate(func() {
+			if guest.selected != (selection{remote, chat}) {
+				t.Error("left the chat on reconnect", guest.selected.name)
+			}
+		})
+		// A reply for a chat that closed meanwhile makes no row of its own.
+		guest.ui.QueueUpdateDraw(func() {
+			before := len(remote.state.Buffers)
+			guest.input.SetText("")
+			guest.sendRelayInput(remote, chat, "/mode #go +m", false)
+			delete(remote.metadata, chat)
+			remote.state.Buffers = slices.DeleteFunc(remote.state.Buffers, func(b *core.Buffer) bool { return b.Name == chat })
+			if len(remote.state.Buffers) != before-1 {
+				t.Error("chat not removed")
+			}
+		})
+		send(guest, "/remote disconnect home")
+		waitSim(t, guest, func() bool { return remote.status == "disconnected" })
+		send(guest, "/remote connect home")
+		waitSim(t, guest, func() bool { return remote.status == "connected" && remote.remote[chat] > 0 })
+		guest.ui.QueueUpdateDraw(func() { guest.selectBuffer(selection{remote, chat}) })
+		send(guest, "/remote disconnect home")
+		waitSim(t, guest, func() bool { return remote.status == "disconnected" })
+		guest.ui.QueueUpdateDraw(func() {
+			guest.closeBuffer()
+			if slices.Contains(guest.networks, remote) {
+				t.Error("still listed", guest.statusBase)
+			}
+		})
+		send(guest, "/remote connect home")
+		waitSim(t, guest, func() bool {
+			for _, n := range guest.networks {
+				if n.profile.Backend == "irkki" && n.status == "connected" && n.hostWindowName() != "" {
+					remote = n
+					return true
+				}
+			}
+			return false
 		})
 		var browser webbridge.HostReporter
 		host.ui.QueueUpdate(func() { browser = host.startWebView().(webbridge.HostReporter) })
@@ -475,7 +551,7 @@ func testRelayTerminals(t *testing.T, shared, reports bool) {
 			n.rememberMetadata(peer)
 			host.render()
 		})
-		waitSim(t, guest, func() bool { return len(remote.remote) == 1 && guest.selected.name == "Server" })
+		waitSim(t, guest, func() bool { return len(remote.remote) == 1 && isConsole(guest.selected) })
 		host.ui.QueueUpdate(func() { host.stopWebView() })
 		guest.ui.QueueUpdateDraw(func() { guest.selectBuffer(selection{remote, name}) })
 	}
@@ -546,7 +622,25 @@ func testRelayTerminals(t *testing.T, shared, reports bool) {
 	send(guest, "/remote disconnect home")
 	send(guest, "/remote reconnect home")
 	waitSim(t, guest, func() bool { return remote.status == "connected" && len(remote.remote) > 0 })
-	send(guest, "/remote remove home")
+	// A line typed in the Irkki window, left and then erased, must not come
+	// back when the remote goes.
+	guest.ui.QueueUpdateDraw(func() {
+		guest.visual.HideIrkki = false
+		guest.render()
+		guest.selectBuffer(guest.consoleSelection())
+		guest.input.SetText("/relay stop")
+		for name := range remote.remote {
+			guest.selectBuffer(selection{remote, name})
+			break
+		}
+		guest.selectBuffer(guest.consoleSelection())
+		guest.input.SetText("")
+		guest.input.done(tcell.KeyEnter)
+		guest.send("/remote remove home")
+		if slices.Contains(guest.networks, remote) || guest.input.GetText() != "" {
+			t.Error("old line came back", guest.input.GetText())
+		}
+	})
 	waitSim(t, guest, func() bool { return strings.Contains(guest.statusBase, "Removed remote") })
 	cfg, err = core.LoadConfig()
 	if err != nil || len(cfg.RemoteAutoconnect) != 0 {

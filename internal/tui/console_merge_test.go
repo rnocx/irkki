@@ -17,6 +17,8 @@ func mergeRemote(name string, at time.Time) *network {
 	window := "irkki." + name + ".status"
 	n.rememberMetadata(relay.Buffer{Name: window, Local: map[string]string{"type": "server", "host": "1", "server": "Irkki @ " + name}})
 	n.state.Buffer("Server")
+	n.rememberMetadata(relay.Buffer{Name: "irkki.#go", Local: map[string]string{"type": "channel", "server": "libera", "server_id": "1.0", "channel": "#go"}})
+	n.state.Buffer("irkki.#go")
 	// The same cursor on every host.
 	n.state.Buffer(window).Add(core.Entry{ID: "irkki:1", RelayCursor: 1, At: at, Text: "signed in at " + name, Unread: true, Live: true, Upstream: true})
 	return n
@@ -37,7 +39,7 @@ func TestMergedWindow(t *testing.T) {
 			t.Fatal(classic, "stayed on a hidden row", a.selected.name)
 		}
 		for _, s := range a.jumpList() {
-			if s.n == home && s.name != "Server" || s.n == lab && s.name != "Server" {
+			if s.n != nil && s.n.isHostWindow(s.name) {
 				t.Error(classic, "host row kept", s.name)
 			}
 		}
@@ -103,7 +105,7 @@ func TestMergedWindow(t *testing.T) {
 		a.input.SetText("")
 		a.consoleTarget, a.targetGeneration = lab, lab.generation
 		a.input.SetText("/relay stop")
-		a.selectBuffer(selection{lab, "Server"})
+		a.selectBuffer(selection{lab, "irkki.#go"})
 		a.selectBuffer(a.consoleSelection())
 		if a.inputTarget() != nil || !a.targetHeld {
 			t.Error(classic, "kept the target after leaving", a.input.GetText())
@@ -133,14 +135,14 @@ func TestMergedInputNeverRunsAHostLineHere(t *testing.T) {
 			a.render()
 		},
 		"split focus": func(a *app, n *network) {
-			a.splitSelection = selection{n, "Server"}
+			a.splitSelection = selection{n, "irkki.#go"}
 			a.relayout()
 			a.focusSplit()
 			a.selectBuffer(a.consoleSelection())
 		},
 		"window hidden": func(a *app, n *network) {
 			a.setHideIrkki(true)
-			a.selectBuffer(selection{n, "Server"})
+			a.selectBuffer(selection{n, "irkki.#go"})
 			a.setHideIrkki(false)
 			a.selectBuffer(a.consoleSelection())
 		},

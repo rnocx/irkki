@@ -31,6 +31,14 @@ func (a *app) holdOfflineDraft(text string) bool {
 			return true
 		}
 	}
+	// An offline chat listed beside this computer's own keeps what is typed in
+	// it, for review once the link is back.
+	if s.n != nil && s.n.profile.Backend == "irkki" && s.n.status != "connected" && s.name != "Server" && (plainDraft(text) || strings.HasPrefix(strings.ToLower(text), "/msg ")) {
+		v := a.view(s)
+		v.heldDraft, v.Draft = plainDraft(text), text
+		a.message("Draft kept · " + clean(s.n.profile.Name) + " is offline")
+		return true
+	}
 	if a.injectedReadOnly() && plainDraft(text) {
 		a.message("Read-only token: send access required")
 		return true
@@ -49,7 +57,7 @@ func (a *app) holdOfflineDraft(text string) bool {
 		return false
 	}
 	generation := s.n.generation
-	form := tview.NewForm().AddTextView("", clean(s.n.displayName()+" / "+s.n.bufferPath(s.name))+"\n"+clean(text), 58, 4, false, true)
+	form := tview.NewForm().AddTextView("", clean(a.place(s))+"\n"+clean(text), 58, 4, false, true)
 	form.AddButton("Keep editing", a.dismiss).AddButton("Send now", func() {
 		a.dismiss()
 		if a.selected != s || s.n.generation != generation || s.n.status != "connected" || a.input.GetText() != text {

@@ -103,7 +103,7 @@ func (a *app) mentionEntries() []core.Entry {
 // carries several IRC networks. Direct connections retain the shorter
 // network/channel form.
 func (a *app) mentionSource(n *network, bufferName string) string {
-	meta := n.metadata[bufferName]
+	meta, _ := n.described(bufferName)
 	relayName := n.displayName()
 	subnetwork := ""
 	if n.profile.ParentID != "" {
@@ -125,6 +125,9 @@ func (a *app) mentionSource(n *network, bufferName string) string {
 		}
 	}
 	channel := n.bufferLabel(bufferName)
+	if a.flat(n) && subnetwork != "" {
+		relayName, subnetwork = subnetwork, ""
+	}
 	parts := []string{relayName}
 	if subnetwork != "" && !strings.EqualFold(subnetwork, relayName) {
 		parts = append(parts, subnetwork)

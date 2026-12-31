@@ -273,9 +273,22 @@ func (a *app) remoteCommand(args []string) {
 		a.openRemote(name, true)
 	case "remove":
 		a.beginRemoteSave(name)
-		for _, n := range a.networks {
+		for _, n := range slices.Clone(a.networks) {
 			if n.profile.ID == id && n.profile.Backend == "irkki" {
 				a.disconnectNetwork(n)
+				if a.flat(n) {
+					back := a.selected
+					// Closing clears the composer, so keep what is in it.
+					if back.n == nil {
+						a.closeNetwork(n)
+						continue
+					}
+					a.view(back).Draft = a.input.GetText()
+					a.closeNetwork(n)
+					if back.n != n {
+						a.selectBuffer(back)
+					}
+				}
 			}
 		}
 		go func() {
@@ -360,6 +373,7 @@ func (a *app) irkkiState(n *network, data []byte) {
 			} else {
 				if a.selected == (selection{n, name}) {
 					a.selectBuffer(selection{n, "Server"})
+					a.movedHome()
 				}
 				a.closeRelayBuffer(n, relay.Buffer{ID: id})
 			}
@@ -369,6 +383,7 @@ func (a *app) irkkiState(n *network, data []byte) {
 	// snapshot, when the current relay ID map is still empty.
 	if a.selected.n == n && !present[a.selected.name] {
 		a.selectBuffer(selection{n, "Server"})
+		a.movedHome()
 	}
 	a.leftDrafts(n)
 	for name := range n.shown {
@@ -422,6 +437,11 @@ func (a *app) irkkiState(n *network, data []byte) {
 			if replay == nil {
 				msg := "Relay gap in " + clean(b.Server) + " / " + clean(b.Name) + " · some live messages could not be recovered"
 				n.state.Buffer("Server").Append(msg)
+				// It names the host's channels, so this computer's guests
+				// don't get it.
+				if a.flat(n) {
+					a.consoleWrite(false, []string{"[" + n.profile.Name + "] " + msg})
+				}
 				a.message(msg)
 				b.ReadTarget = 0
 			} else {

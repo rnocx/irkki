@@ -182,7 +182,7 @@ func TestRelayIncomingAndReplies(t *testing.T) {
 				t.Fatal("no reply to", tc.input)
 			}
 			guest.ui.QueueUpdate(func() {
-				got = slices.ContainsFunc(remote.state.Buffer("Server").Entries, func(e core.Entry) bool { return strings.Contains(e.Text, tc.want) })
+				got = slices.ContainsFunc(guest.consoleNet.state.Buffer(consoleName).Entries, func(e core.Entry) bool { return strings.Contains(e.Text, tc.want) })
 			})
 		}
 	}
@@ -265,8 +265,10 @@ func TestRelayIncomingAndReplies(t *testing.T) {
 	waitSim(t, a, func() bool {
 		return slices.ContainsFunc(n.state.Buffer("ann").Entries, func(e core.Entry) bool { return strings.Contains(e.Text, "from the status buffer") })
 	})
-	// The remote's own row works too while the host shares one network.
+	// The remote's own row works too while the host shares one network. The
+	// row is there while the Irkki window is hidden.
 	guest.ui.QueueUpdateDraw(func() {
+		guest.visual.HideIrkki = true
 		guest.selectBuffer(selection{remote, "Server"})
 		guest.input.SetText("/query ann")
 		guest.input.done(tcell.KeyEnter)

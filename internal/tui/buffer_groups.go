@@ -30,13 +30,16 @@ func rowLabel(open bool, text string) string {
 // statusBuffer is the buffer opened by clicking a server group's name: the
 // network's own status window (Injected's @status).
 func (g bufferGroup) statusBuffer() string {
-	for name, meta := range g.network.metadata {
-		id := meta.Local["server_id"]
-		if id == "" {
-			id = meta.Local["server"]
-		}
-		if id == g.id && meta.Local["type"] == "server" {
-			return name
+	// A guest keeps what it was shown while the link is down.
+	for _, known := range []map[string]relay.Buffer{g.network.metadata, g.network.shown} {
+		for name, meta := range known {
+			id := meta.Local["server_id"]
+			if id == "" {
+				id = meta.Local["server"]
+			}
+			if id == g.id && meta.Local["type"] == "server" {
+				return name
+			}
 		}
 	}
 	return ""
@@ -104,7 +107,8 @@ func (a *app) badgeShown(n *network, b *core.Buffer) bool {
 	}
 	unread, _ := a.badgeCounts(n, b)
 	// The host's Irkki window is the exception: it shows that an answer came.
-	server := n.metadata[b.Name].Local["type"] == "server" && !n.isHostWindow(b.Name)
+	meta, _ := n.described(b.Name)
+	server := meta.Local["type"] == "server" && !n.isHostWindow(b.Name)
 	return b.Name != "Server" && !server && unread > 0 && (a.selected.n != n || a.selected.name != b.Name || a.view(a.selected).Hold)
 }
 
@@ -172,6 +176,22 @@ func (a *app) networkUnread(n *network) (unread, highlights int) {
 	}
 	return
 }
+
+// promotable reports whether a remote's rows can stand without its own: there
+// are some, and each is a network or the host's window.
+func promotable(n *network, node *tview.TreeNode) bool {
+	for _, child := range node.GetChildren() {
+		switch ref := child.GetReference().(type) {
+		case bufferGroup:
+		case selection:
+			if !n.isHostWindow(ref.name) {
+				return false
+			}
+		}
+	}
+	return len(node.GetChildren()) > 0
+}
+
 func (a *app) networkBuffers(n *network, node *tview.TreeNode, expanded map[any]bool) {
 	groups := map[string]*tview.TreeNode{}
 	groupText := map[string]string{}
@@ -180,7 +200,7 @@ func (a *app) networkBuffers(n *network, node *tview.TreeNode, expanded map[any]
 		if n.skipWeeChatBuffer(b.Name) {
 			continue
 		}
-		meta, known := n.metadata[b.Name]
+		meta, known := n.described(b.Name)
 		// The network row itself opens the status window, so it has no child row.
 		if b.Name == "Server" {
 			continue
@@ -268,6 +288,9 @@ func (a *app) groupNode(n *network, meta relay.Buffer, groups map[string]*tview.
 		name = id
 	}
 	ref := bufferGroup{n, id}
+	if a.flat(n) && n.status != "connected" {
+		name += " · offline"
+	}
 	groupText[id] = tview.Escape(clean(name))
 	open, ok := expanded[ref]
 	if !ok {

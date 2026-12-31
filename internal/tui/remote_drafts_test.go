@@ -10,9 +10,14 @@ import (
 	"github.com/rnocx/irkki/internal/relayapi"
 )
 
+// draftsBeside shows the Irkki window, which lists the host's networks beside
+// this computer's and makes that window their home.
+var draftsBeside bool
+
 func draftGuest(t *testing.T, classic bool) (*app, *network) {
 	t.Helper()
 	a, n := workflowFixture(t)
+	a.visual.HideIrkki = !draftsBeside
 	a.setClassic(classic)
 	n.profile.Backend = "irkki"
 	n.status = "connected"
@@ -73,13 +78,13 @@ func TestGuestDraftWaitsForItsChannel(t *testing.T) {
 	a.input.SetText("half written")
 
 	window(t, a, n, "one")
-	if a.selected.name != "Server" || a.input.GetText() != "" {
+	if a.selected != a.remoteHome(n) || a.input.GetText() != "" {
 		t.Fatalf("selected %q input %q", a.selected.name, a.input.GetText())
 	}
 	window(t, a, n, "one")
 	window(t, a, n, "one", hostChannel(9, "Libera", "#GO"))
 
-	if a.selected.name == "Server" || a.input.GetText() != "half written" {
+	if a.selected == a.remoteHome(n) || a.input.GetText() != "half written" {
 		t.Fatalf("selected %q input %q", a.selected.name, a.input.GetText())
 	}
 }
@@ -123,7 +128,7 @@ func TestGuestDraftIsNotPlacedByAmbiguousName(t *testing.T) {
 		a.selectBuffer(selection{n, n.ids[hostChannel(1, "", "").Binding()]})
 		a.input.SetText("secret plans")
 		window(t, a, n, "two", after...)
-		if a.selected.name != "Server" || a.input.GetText() != "secret plans" {
+		if a.selected != a.remoteHome(n) || a.input.GetText() != "secret plans" {
 			t.Fatalf("not parked on Server: %q in %q", a.input.GetText(), a.selected.name)
 		}
 		for name := range n.remote {
@@ -254,7 +259,7 @@ func TestGuestIsNotTakenBackToAChannelItLeft(t *testing.T) {
 	a.noteLeaving("/part")
 	window(t, a, n, "one")
 	window(t, a, n, "one", hostChannel(1, "Libera", "#go"))
-	if a.selected.name != "Server" {
+	if a.selected != a.remoteHome(n) {
 		t.Fatalf("moved to %q", a.selected.name)
 	}
 }
@@ -293,5 +298,21 @@ func TestGuestSplitSurvivesRestart(t *testing.T) {
 		if a.selected.name != named(t, n, "Libera", "#go") || a.splitSelection.name != named(t, n, "Libera", "#c") {
 			t.Fatalf("classic=%v: %q split %q", classic, a.selected.name, a.splitSelection.name)
 		}
+	}
+}
+
+func TestGuestDraftsBesideLocalNetworks(t *testing.T) {
+	draftsBeside = true
+	t.Cleanup(func() { draftsBeside = false })
+	for name, test := range map[string]func(*testing.T){
+		"restart": TestGuestDraftSurvivesListenerRestart, "waits": TestGuestDraftWaitsForItsChannel,
+		"busy": TestGuestDraftLeavesABusyUserAlone, "ambiguous": TestGuestDraftIsNotPlacedByAmbiguousName,
+		"reconnect": TestGuestLabelsAndDraftAcrossReconnect, "cannot send": TestGuestSaysWhyItCannotSend,
+		"offline": TestGuestOfflineDraftStillAsks, "own network": TestGuestDraftStaysWithItsOwnNetwork,
+		"command": TestGuestRestoredCommandNeedsASecondEnter, "left": TestGuestIsNotTakenBackToAChannelItLeft,
+		"ambiguous command": TestGuestDropsAnAmbiguousCommand, "flap": TestGuestRestoredCommandStaysGuardedAfterAFlap,
+		"split": TestGuestSplitSurvivesRestart,
+	} {
+		t.Run(name, test)
 	}
 }

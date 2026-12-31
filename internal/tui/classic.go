@@ -168,6 +168,9 @@ func (a *app) infoFields() []string {
 			where = a.selected.name
 		} else if a.selected.name != "Server" {
 			where += "/" + n.bufferLabel(a.selected.name)
+			if meta, ok := n.described(a.selected.name); ok && a.flat(n) && serverOf(meta) != "" && meta.Local["host"] == "" {
+				where = meta.Local["server"] + "/" + n.bufferLabel(a.selected.name)
+			}
 		}
 		for i, s := range a.jumpList() {
 			if s == a.selected {

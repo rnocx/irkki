@@ -192,6 +192,8 @@ type app struct {
 	consoleTarget                  *network // the remote the merged window types to
 	targetGeneration               int
 	targetHeld                     bool // hold one Enter after the target went away
+	homeUses                       int  // lines entered and targets picked in the Irkki window
+	heldByMove                     bool // the held Enter is only for an unasked move there
 	settingsChanged                func(string) // tells an open settings page what a command reported
 	scriptsCursor                  string
 	scriptCode                     *scripthost.Code // the code on screen in the Scripts buffer, when one is being read
@@ -753,6 +755,19 @@ func (a *app) render() {
 		a.orderBuffers(n)
 		node.SetExpanded(open)
 		a.networkBuffers(n, node, expanded)
+		if a.flat(n) && promotable(n, node) {
+			for _, child := range node.GetChildren() {
+				if _, group := child.GetReference().(bufferGroup); !group {
+					child.SetText(strings.TrimLeft(child.GetText(), " "))
+				}
+				root.AddChild(child)
+			}
+			continue
+		}
+		// With nothing to list, a remote that was let go has no row either.
+		if a.flat(n) && len(node.GetChildren()) == 0 && n.letGo() {
+			continue
+		}
 		root.AddChild(node)
 	}
 	if a.help.open {
@@ -804,6 +819,7 @@ func (a *app) render() {
 	}
 	if isConsole(a.selected) {
 		a.renderConsole()
+		a.renderSplit()
 		return
 	}
 	if a.selected.n == nil {
@@ -832,7 +848,7 @@ func (a *app) render() {
 	if a.chrome.cursor != "" && a.chatCache.position(a.chrome.cursor) < 0 {
 		a.chrome.cursor = ""
 	}
-	title := n.displayName() + " / " + n.bufferPath(b.Name)
+	title := a.place(selection{n, b.Name})
 	if !a.channelSelected() && b.Name != "Server" {
 		if info, ok := n.state.Roster.Info(b.Name); ok && info.OnlineKnown {
 			state := "Offline"
@@ -963,6 +979,9 @@ func (a *app) settingsHub() { _ = a.settingsScreen("") }
 // send takes a line the user entered. Plain chat goes through the scripts'
 // input handlers first; everything else is dispatched at once.
 func (a *app) send(text string) {
+	if isConsole(a.selected) {
+		a.homeUses++
+	}
 	if a.mergedInput(text) || a.hostInput(text) {
 		return
 	}
@@ -1487,6 +1506,13 @@ func (a *app) sendRelayInput(n *network, target, text string, explicit bool) {
 					where := "Server"
 					if status {
 						where = target
+					}
+					// A remote's Server buffer has no row beside this computer's
+					// networks, and a chat's lines are replaced by the next host
+					// update. Such a reply goes to the Irkki window.
+					if a.flat(n) && (!status || !n.state.Roster.Has(where) && n.metadata[where].Name == "") {
+						a.consoleWrite(false, []string{"[" + n.profile.Name + "] [reply] " + replies[i]})
+						continue
 					}
 					appendReply(n.state.Buffer(where), "[reply] "+replies[i])
 				}

@@ -171,7 +171,7 @@ func (a *app) findSplitSelection(name string) (selection, bool) {
 	}
 	for _, n := range a.networks {
 		for _, b := range n.state.Buffers {
-			if !n.hides(b.Name) && (b.Name == name || n.bufferPath(b.Name) == name) {
+			if !a.hidden(n, b.Name) && (b.Name == name || n.bufferPath(b.Name) == name) {
 				return selection{n, b.Name}, true
 			}
 		}
@@ -186,7 +186,7 @@ func (a *app) nextSplitSelection() (selection, bool) {
 	for _, n := range a.networks {
 		for _, b := range n.state.Buffers {
 			candidate := selection{n, b.Name}
-			if candidate != a.selected && !n.hides(b.Name) {
+			if candidate != a.selected && !a.hidden(n, b.Name) {
 				return candidate, true
 			}
 		}
@@ -239,7 +239,7 @@ func (a *app) renderSplit() {
 		previous = e.At
 		lines = append(lines, a.entryText(e))
 	}
-	label := n.displayName() + " / " + n.bufferPath(b.Name)
+	label := a.place(selection{n, b.Name})
 	if a.classic() {
 		if a.badgeShown(n, b) {
 			unread, highlights := a.badgeCounts(n, b)

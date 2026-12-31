@@ -112,6 +112,11 @@ func (a *app) presenceCommand(text string) bool {
 			return true
 		}
 		n := a.selected.n
+		if n != nil && n.profile.Backend == "irkki" && n.relay == nil {
+			a.message("Not connected to the host")
+			a.input.SetText(strings.Join(fields, " "))
+			return true
+		}
 		if n == nil {
 			a.message("Select a network")
 			return true

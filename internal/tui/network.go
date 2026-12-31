@@ -140,7 +140,9 @@ func (a *app) connectNetwork(p core.Profile, password, totp string, focus bool) 
 	ctx, cancel := context.WithCancel(parentContext)
 	n.ctx = ctx
 	n.cancel = cancel
-	if focus && !n.recovery.Active {
+	// A remote listed beside this computer's networks has nothing of its own to
+	// show, and the lookup above may finish while the user is typing elsewhere.
+	if focus && !n.recovery.Active && !(a.flat(n) && a.selected.n != nil) {
 		a.selectBuffer(selection{n, "Server"})
 	}
 	a.render()

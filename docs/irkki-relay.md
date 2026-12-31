@@ -98,7 +98,7 @@ A listener saved with no command flags allows all of them, the same as `-command
 
 Click a nickname or run `/nickmenu` to see the actions available for the current buffer, which also depend on your operator status. WHOIS results open on the requesting guest.
 
-On a direct IRC host, the guest also sees what the server says back to mode, moderation, invite, CTCP and service commands. The host collects replies for three seconds and prints them in the guest's status bar and Server buffer, so a slower answer doesn't get a reply line. The server's own line still shows in the [server buffer](#server-buffers) when the host shares it, so an answer can appear there twice. A matching reply to something the host did in those seconds can be included. WeeChat and Injected hosts don't report replies.
+On a direct IRC host, the guest also sees what the server says back to mode, moderation, invite, CTCP and service commands. The host collects replies for three seconds and prints them in the guest's status bar and `Irkki` window, or in the status buffer if you typed there, so a slower answer doesn't get a reply line. The server's own line still shows in the [server buffer](#server-buffers) when the host shares it, so an answer can appear there twice. A matching reply to something the host did in those seconds can be included. WeeChat and Injected hosts don't report replies.
 
 **Service commands act on your services account.** Anyone with the relay password can identify, change settings or change the account password. ChanServ commands work too, so leaving out `-moderate` doesn't stop a guest from moderating through it. Irkki doesn't echo the command into a host buffer. Use `-chat-only` if guests shouldn't have that access.
 
@@ -118,7 +118,7 @@ A bouncer can replay what you sent under an earlier nickname, where it looks lik
 
 ## Drafts and offline networks
 
-A half-written message stays with its channel when the channel drops out and comes back. Irkki matches it by network and channel name. After a listener restart it asks before sending or running it. If two buffers share that name, a message moves to the guest's Server buffer and a command is dropped with a note. Drafts are held in memory only.
+A half-written message stays with its channel when the channel drops out and comes back. Irkki matches it by network and channel name. After a listener restart it asks before sending or running it. If two buffers share that name, a message moves to the guest's `Irkki` window and a command is dropped with a note. Drafts are held in memory only.
 
 When the host uses the Classic layout and shares server buffers, sending to a directly connected IRC network it has lost tells you so. With the Bordered layout, or with a WeeChat or Injected host, the channel may disappear until the network is back.
 
@@ -144,13 +144,13 @@ On macOS the system may still ask for keychain access on the host's screen. Unti
 
 ## The host's window
 
-A guest that may run commands also gets the host's `Irkki` window, listed with that connection as `Irkki @ NAME`. It shows what the host shows there, including relay and web sign-ins, saved remote addresses and errors. Typing `/relay status`, `clients`, `logins` or `list` in it asks the host and adds the answer below. Other `/relay` and `/web` commands are refused there, so none of them acts on the wrong computer.
+A guest that may run commands also gets the host's `Irkki` window, listed as `Irkki @ NAME`. It shows what the host shows there, including relay and web sign-ins, saved remote addresses and errors. Typing `/relay status`, `clients`, `logins` or `list` in it asks the host and adds the answer below. Other `/relay` and `/web` commands are refused there, so none of them acts on the wrong computer.
 
 The window needs `-commands` and no `-network`, `-server` or `-channel` filter. Hiding the `Irkki` window on the host stops sharing it. The browser client never receives it, and neither does a guest running an older version.
 
 ## Commands from a network row
 
-Click a network's name under the remote to open its [server buffer](#server-buffers). You can run `/join`, `/nick`, `/away`, `/msg`, `/notice`, `/ctcp`, `/query` and `/whois` there, plus `/part`, `/mode` and `/invite` when you name the channel. The remote's own row works the same way when the host shares one network. Server replies appear in the buffer you typed in.
+The host's networks are listed beside the guest's own. Click one to open its [server buffer](#server-buffers). You can run `/join`, `/nick`, `/away`, `/msg`, `/notice`, `/ctcp`, `/query` and `/whois` there, plus `/part`, `/mode` and `/invite` when you name the channel. With the `Irkki` window hidden, the remote has a row of its own, which works the same way when the host shares one network. Server replies appear in the buffer you typed in.
 
 Each command travels through one of the network's shared channels, so the host's flags and filters still apply. `/msg`, `/query` and `/whois` need the person to be in one of those channels, except for services. Typing a command needs at least one shared channel on that network to carry it.
 
@@ -210,7 +210,7 @@ The conversation is on the guest like any other private chat, including a sessio
 
 If more messages arrive between live updates than fit in the 100-line window, the relay tries to recover intervening channel messages automatically. This requires a continuous incremental connection and a host that supports replay. Private conversations are excluded.
 
-If the host no longer has the previous cursor or the update exceeds the replay budget, the guest reports a gap in its status line and Server buffer. Use `/history` for any messages still available. A reconnect starts with a fresh window.
+If the host no longer has the previous cursor or the update exceeds the replay budget, the guest reports a gap in its status line and `Irkki` window. Use `/history` for any messages still available. A reconnect starts with a fresh window.
 
 ## Read older channel messages
 

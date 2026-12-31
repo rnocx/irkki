@@ -34,6 +34,8 @@ type keptDraft struct {
 	split     bool
 	settled   bool
 	visited   uint64
+	home      string // the composer after the user was moved home
+	uses      int    // lines entered in the Irkki window by then
 	at        time.Time
 }
 
@@ -127,9 +129,10 @@ func (a *app) keepDrafts(n *network, present map[string]bool) {
 func (a *app) leavePanes(n *network, present map[string]bool) {
 	if a.selected.n == n && !present[a.selected.name] {
 		a.selectBuffer(selection{n, "Server"})
+		a.movedHome()
 	}
 	if a.splitSelection.n == n && !present[a.splitSelection.name] {
-		a.splitSelection.name = "Server"
+		a.splitSelection = a.remoteHome(n)
 	}
 }
 
@@ -143,6 +146,7 @@ func (a *app) leftDrafts(n *network) {
 		v := a.view(selection{n, name})
 		v.Draft, v.heldDraft, v.rebound = "", false, false
 		d.settled, d.visited = true, a.chrome.visited
+		d.home, d.uses = a.input.GetText(), a.homeUses
 		n.kept[name] = d
 	}
 }
@@ -202,18 +206,24 @@ func (a *app) returnDrafts(n *network) {
 		if time.Since(d.at) >= returnWindow {
 			continue
 		}
-		if d.split && a.splitSelection == (selection{n, "Server"}) {
+		if d.split && a.splitSelection == a.remoteHome(n) {
 			a.splitSelection = s
 		}
-		if d.selected && a.selected == (selection{n, "Server"}) && a.chrome.visited == d.visited && a.input.GetText() == "" &&
-			!a.pages.HasPage("dialog") && a.chrome.panel.kind == panelClosed && a.ui.GetFocus() == a.input {
+		back := d.selected && a.untouchedHome(n, d) &&
+			!a.pages.HasPage("dialog") && a.chrome.panel.kind == panelClosed && a.ui.GetFocus() == a.input
+		if back {
 			a.selectBuffer(s)
+			// The window's own line was only held while it stood in for the chat.
+			if a.heldByMove {
+				a.targetHeld, a.heldByMove = false, false
+			}
 		}
 	}
 }
 
 // parkDraft handles a draft that could belong to more than one buffer. A plain
-// message goes to the Server buffer, where Enter can't send it. A command
+// message goes to the Server buffer or the Irkki window, where Enter can't send
+// it. A command
 // could run from there, so it is dropped.
 func (a *app) parkDraft(n *network, from string, d keptDraft, like string) {
 	if d.text == "" {
@@ -226,7 +236,7 @@ func (a *app) parkDraft(n *network, from string, d keptDraft, like string) {
 		a.message("Command typed in " + label + " not restored · more than one buffer has that name")
 		return
 	}
-	s := selection{n, "Server"}
+	s := a.remoteHome(n)
 	v := a.view(s)
 	if v.Draft != "" || a.selected == s && a.input.GetText() != "" {
 		return
@@ -236,5 +246,9 @@ func (a *app) parkDraft(n *network, from string, d keptDraft, like string) {
 	if a.selected == s {
 		a.input.SetText(d.text)
 	}
-	a.message("Draft for " + label + " moved to Server · more than one buffer has that name")
+	where := "Server"
+	if isConsole(s) {
+		where = "the Irkki window"
+	}
+	a.message("Draft for " + label + " moved to " + where + " · more than one buffer has that name")
 }
