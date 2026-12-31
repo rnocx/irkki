@@ -341,9 +341,9 @@ var (
 	// names the setting that would allow it.
 	guestChatCommands    = []string{"/notice", "/ctcp", "/mode", "/invite", "/op", "/deop", "/voice", "/devoice", "/kick", "/ban", "/unban"}
 	guestRefusedCommands = map[string]string{
-		"/relay":    "For the host's relay, type /relay status in the relay's Irkki window.",
-		"/server":   "For the host's saved servers, type /server in the relay's Irkki window.",
-		"/networks": "For the host's networks, type /networks in the relay's Irkki window.",
+		"/relay":    "For the host's relay, type /remote run NAME status.",
+		"/server":   "For the host's saved servers, type /remote run NAME server list.",
+		"/networks": "For the host's networks, type /remote run NAME networks.",
 		"/web":      "/web is only in the terminal app.",
 		"/ignore":   "Relayed lines carry no sender to ignore.",
 		"/unignore": "Relayed lines carry no sender to ignore.",
@@ -354,10 +354,14 @@ var (
 // refuseGuestCommand stops a command that may not run from a relay buffer and
 // says why.
 func (a *App) refuseGuestCommand(n *network, inv command.Invocation) bool {
+	// Menus and shortcuts come here without passing submit.
+	if n == nil && a.inHostWindow() && !slices.Contains(hostViewCommands, inv.Name) {
+		a.localNotice(hostWindowUsage)
+		return true
+	}
 	if n == nil || !n.Guest() {
 		return false
 	}
-	// Menus and shortcuts come here without passing submit.
 	if n.IsHostWindow(a.sel.name) && !slices.Contains(hostViewCommands, inv.Name) {
 		a.localNotice(hostWindowUsage)
 		return true

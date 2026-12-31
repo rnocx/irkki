@@ -100,6 +100,9 @@ func (a *App) submit(text string) {
 	if strings.TrimSpace(text) == "" {
 		return
 	}
+	if a.holdTarget(text) {
+		return
+	}
 	// First, so that no script, alias or local command sees what belongs to
 	// the host.
 	if a.inHostWindow() && a.hostInput(text) {
@@ -840,6 +843,9 @@ func (a *App) goCommand(arg string) {
 				return
 			}
 		}
+	}
+	if strings.EqualFold(arg, session.HostWindow) {
+		refs = slices.DeleteFunc(refs, func(r bufferRef) bool { return r.net.IsHostWindow(r.name) })
 	}
 	labels := make([]string, len(refs))
 	for i, r := range refs {

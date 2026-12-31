@@ -162,6 +162,8 @@ func DefaultsForOS(terminal bool, goos string) Bindings {
 			"connections": {"Cmd+N", "Ctrl+N", "Cmd+Shift+C", "Ctrl+Shift+C"},
 			"settings":    {"F2", "Cmd+,", "Ctrl+,"},
 			"close":       {"Cmd+W", "Ctrl+W"},
+			// Only acts in the merged Irkki window.
+			"switch_target": {"Cmd+T", "Ctrl+T"},
 		}
 	} else {
 		b = Bindings{
@@ -176,6 +178,8 @@ func DefaultsForOS(terminal bool, goos string) Bindings {
 			"connections": {"Ctrl+N", "Super+N", "Ctrl+Shift+C", "Super+Shift+C"},
 			"settings":    {"F2", "Ctrl+,"},
 			"close":       {"Ctrl+W", "Super+W"},
+			// Only acts in the merged Irkki window.
+			"switch_target": {"Ctrl+T", "Super+T"},
 		}
 	}
 	for i := 1; i <= 9; i++ {
@@ -234,17 +238,25 @@ func Decode(data []byte, terminal bool) (Bindings, error) {
 		}
 		// Do not invalidate an older custom keymap that already used a key
 		// which has since become a default.
-		for action, added := range map[string]string{"focus_split": "F4", "switch_target": "Ctrl+T"} {
-			taken, _ := Parse(added)
-			if _, configured := overrides[action]; terminal && !configured {
-				for _, keys := range overrides {
-					for _, key := range keys {
-						if stroke, err := Parse(key); err == nil && stroke == taken {
-							b[action] = nil
-						}
+		for _, action := range []string{"focus_split", "switch_target"} {
+			if _, ok := b[action]; !ok {
+				continue // not an action of this client
+			}
+			if _, configured := overrides[action]; configured {
+				continue
+			}
+			used := map[Stroke]bool{}
+			for _, keys := range overrides {
+				for _, key := range keys {
+					if stroke, err := Parse(key); err == nil {
+						used[stroke] = true
 					}
 				}
 			}
+			b[action] = slices.DeleteFunc(slices.Clone(b[action]), func(key string) bool {
+				stroke, err := Parse(key)
+				return err != nil || used[stroke]
+			})
 		}
 		for k, v := range overrides {
 			b[k] = v

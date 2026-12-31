@@ -193,7 +193,7 @@ func TestConsoleSideDoors(t *testing.T) {
 func TestSensitiveLine(t *testing.T) {
 	for _, line := range []string{
 		"/vault hunter2", "/remote ad home https://x.example hunter2", "/remote connect home hunter2",
-		"/remote add home https://x.example", "/irkki remote add x y", "/remote run home server ad x h -password=hunter2",
+		"/remote add home https://x.example", "/relay password hunter2", "/relay add home hunter2", "/web password hunter2", "/irkki remote add x y", "/remote run home server ad x h -password=hunter2",
 		"/remote run home server -password=hunter2 edit One", "/remote run home server add x irc.example.org",
 		"/remote run home status hunter2",
 	} {

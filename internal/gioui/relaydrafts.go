@@ -242,6 +242,8 @@ func (a *App) leaveOldHost(name, address string) {
 		}
 		for _, v := range n.views {
 			v.draft, v.held, v.rebound = "", false, false
+			// Up must not offer the old host's lines to the new one.
+			v.history, v.histIdx, v.histScratch = nil, -1, ""
 		}
 	}
 }

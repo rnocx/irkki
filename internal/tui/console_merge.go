@@ -10,6 +10,7 @@ import (
 
 	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/relayapi"
+	"github.com/rnocx/irkki/internal/remote"
 )
 
 // With merge_irkki on, the Irkki window also shows the host window of every
@@ -68,44 +69,28 @@ func (a *app) consoleTranscript() *core.Buffer {
 	if !a.merged() {
 		return own
 	}
-	type source struct {
-		tag     string
-		entries []core.Entry
-	}
-	sources := []source{{"", own.Entries}}
+	sources := []remote.Source{{Entries: own.Entries}}
 	width := 0
 	for _, n := range a.networks {
 		if name := n.hostWindowName(); name != "" {
 			tag := clean(n.profile.Name)
 			width = max(width, cellWidth(tag))
-			sources = append(sources, source{tag, n.state.Buffer(name).Entries})
+			sources = append(sources, remote.Source{Tag: tag, Entries: n.state.Buffer(name).Entries})
 		}
 	}
 	if len(sources) == 1 {
 		return own
 	}
 	view := &core.Buffer{Name: consoleName}
-	for {
-		// The earliest head goes next. Each source keeps its own order, so a
-		// host with a wrong clock can't scramble its lines.
-		next := -1
-		for i, s := range sources {
-			if len(s.entries) > 0 && (next < 0 || s.entries[0].At.Before(sources[next].entries[0].At)) {
-				next = i
-			}
+	for _, line := range remote.MergeWindows(sources) {
+		e := line.Entry
+		if line.Tag != "" {
+			e.ID, e.RelayCursor = fmt.Sprintf("%s:%s", line.Tag, e.ID), 0
 		}
-		if next < 0 {
-			return view
-		}
-		e := sources[next].entries[0]
-		sources[next].entries = sources[next].entries[1:]
-		tag := sources[next].tag
-		if tag != "" {
-			e.ID, e.RelayCursor = fmt.Sprintf("%s:%s", tag, e.ID), 0
-		}
-		e.Text = tag + strings.Repeat(" ", width-cellWidth(tag)+2) + e.Text
+		e.Text = line.Tag + strings.Repeat(" ", width-cellWidth(line.Tag)+2) + e.Text
 		view.Entries = append(view.Entries, e)
 	}
+	return view
 }
 
 // markConsoleRead marks the window read, with what is merged into it.

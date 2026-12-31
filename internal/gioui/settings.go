@@ -128,7 +128,7 @@ func (a *App) applyConfig(cfg core.Config) {
 			a.refreshAdaptive(true)
 		}
 		a.hideRows.mentions, a.hideRows.catchup, a.hideRows.saved, a.hideRows.scripts = d.HideMentionsRow, d.HideCatchupRow, d.HideSavedRow, d.HideScriptsRow
-		a.hideRows.irkki = d.HideIrkkiRow
+		a.hideRows.irkki, a.mergeIrkki = d.HideIrkkiRow, d.MergeIrkki
 		if d.SidebarWidth > 0 {
 			a.sideW = clampPanel(float32(d.SidebarWidth))
 		}
@@ -151,6 +151,7 @@ func (a *App) applyConfig(cfg core.Config) {
 			a.setFont(string(monoTypeface), d.FontSize)
 		}
 	}
+	a.syncMerged()
 }
 
 func (a *App) setPalette(p appearance.Palette) {
@@ -612,7 +613,7 @@ func (a *App) settingsSidebar() []layout.Widget {
 		spacer(0, 6),
 		row("row-irkki", "Irkki",
 			func() bool { return !a.hideRows.irkki },
-			func(on bool) { a.hideRows.irkki = !on },
+			func(on bool) { a.hideRows.irkki = !on; a.syncMerged() },
 			func(on bool, d *core.DesktopSettings) { d.HideIrkkiRow = !on }),
 		row("row-mentions", "Mentions",
 			func() bool { return !a.hideRows.mentions },
@@ -630,6 +631,10 @@ func (a *App) settingsSidebar() []layout.Widget {
 			func() bool { return !a.hideRows.scripts },
 			func(on bool) { a.hideRows.scripts = !on },
 			func(on bool, d *core.DesktopSettings) { d.HideScriptsRow = !on }),
+		row("merge-irkki", "Show relay hosts' Irkki windows in mine",
+			func() bool { return a.mergeIrkki },
+			func(on bool) { a.mergeIrkki = on; a.syncMerged() },
+			func(on bool, d *core.DesktopSettings) { d.MergeIrkki = on }),
 		a.sans(12, a.col.Muted, "A hidden view stays reachable with its key (Mentions: Ctrl+Shift+M) and its slash command (/go Irkki, /mentions, /catchup, /saved, /script).").Layout,
 	}
 }

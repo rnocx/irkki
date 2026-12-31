@@ -54,6 +54,7 @@ func (a *App) compactPromptRow(gtx layout.Context) layout.Dimensions {
 						l := a.mono(chatSize, a.col.Accent, nick+">")
 						return layout.Inset{Right: 8}.Layout(gtx, oneLine(l).Layout)
 					}).
+					rigid(a.targetChip).
 					flexed(1, func(gtx layout.Context) layout.Dimensions {
 						if gtx.Enabled() {
 							a.stop(&a.input)

@@ -12,6 +12,7 @@ import (
 	"gioui.org/widget"
 
 	"github.com/rnocx/irkki/internal/core"
+	"github.com/rnocx/irkki/internal/remote"
 )
 
 // searchRow is one result line.
@@ -78,10 +79,16 @@ func (a *App) runFind() {
 	s := &a.search
 	s.rows = nil
 	n, b := a.currentBuffer()
-	if a.onConsole() {
-		b = &a.console.buf
-	}
 	words := strings.Fields(strings.ToLower(s.ed.Text()))
+	if a.onConsole() {
+		for _, l := range a.consoleLines() {
+			if text := formatPlain(l.Entry, l.Tag); containsAll(text, words) && len(words) > 0 {
+				s.rows = append(s.rows, searchRow{text: text, at: l.At, name: consoleView, entry: l.Entry, found: true})
+			}
+		}
+		s.status = fmt.Sprintf("%d match(es) in %s", len(s.rows), a.bufferLabel())
+		return
+	}
 	if b == nil || len(words) == 0 {
 		s.status = "Type words to find in " + a.bufferLabel()
 		return
@@ -185,7 +192,7 @@ func (a *App) openSearchRow(r searchRow) {
 		if r.found && r.name == consoleView {
 			a.selectBuffer(nil, consoleView)
 			key := rowKey(r.entry)
-			if i := slices.IndexFunc(a.console.buf.Entries, func(e core.Entry) bool { return rowKey(e) == key }); i >= 0 {
+			if i := slices.IndexFunc(a.consoleLines(), func(l remote.Line) bool { return rowKey(l.Entry) == key }); i >= 0 {
 				a.console.view.list.Position = layout.Position{First: i, BeforeEnd: true}
 			}
 		}
@@ -272,4 +279,15 @@ func (a *App) layoutSearch(gtx layout.Context) {
 	}) {
 		a.closeSearch()
 	}
+}
+
+// containsAll reports whether every lower-case word is in the text.
+func containsAll(text string, words []string) bool {
+	plain := strings.ToLower(text)
+	for _, w := range words {
+		if !strings.Contains(plain, w) {
+			return false
+		}
+	}
+	return true
 }

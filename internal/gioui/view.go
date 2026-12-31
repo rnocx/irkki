@@ -140,7 +140,7 @@ type sbRow struct {
 func (a *App) sidebarRows() []sbRow {
 	var rows []sbRow
 	if !a.hideRows.irkki {
-		rows = append(rows, sbRow{key: consoleView, mentions: true, console: true, unread: a.console.buf.Unread})
+		rows = append(rows, sbRow{key: consoleView, mentions: true, console: true, unread: a.consoleUnread()})
 	}
 	if !a.hideRows.mentions {
 		rows = append(rows, sbRow{key: "mentions", mentions: true, hl: a.totalMentions()})
@@ -177,7 +177,7 @@ func (a *App) sidebarRows() []sbRow {
 		}
 		names := n.Buffers()
 		for i, name := range names {
-			if name == "Server" {
+			if name == "Server" || a.merged() && n.IsHostWindow(name) {
 				continue
 			}
 			b := n.State.Buffer(name)
@@ -265,7 +265,7 @@ func (a *App) layoutSidebar(gtx layout.Context, w int) layout.Dimensions {
 func (a *App) layoutSidebarFooter(gtx layout.Context) layout.Dimensions {
 	status := "not connected"
 	if a.onConsole() {
-		status = "this computer"
+		status = a.consoleStatus()
 	} else if n := a.statusNetwork(); n != nil {
 		status = n.StatusText()
 	}
@@ -566,7 +566,7 @@ func (a *App) bufferTitle() (title, sub string) {
 			return a.windowTitle(a.sel.name)
 		}
 		if a.sel.name == consoleView {
-			return "Irkki", "This computer · output from /remote"
+			return a.consoleTitle()
 		}
 		return "Mentions", "Lines that mention you, from every network"
 	}
@@ -1031,7 +1031,7 @@ func (a *App) inputHint() string {
 	case a.onHelp():
 		return "Type to filter commands"
 	case a.onConsole():
-		return "Type a command, e.g. /remote list"
+		return a.consoleHint()
 	case n == nil && isPane(a.sel.name):
 		return "This view is read-only"
 	case n == nil:
@@ -1066,6 +1066,7 @@ func (a *App) layoutInput(gtx layout.Context) layout.Dimensions {
 			layout.Stacked(func(gtx layout.Context) layout.Dimensions {
 				dims := layout.Inset{Left: 6, Right: 8, Top: 2, Bottom: 2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					return a.ordered().
+						rigid(a.targetChip).
 						rigid(a.attachButton).
 						rigid(spacer(8, 0)).
 						flexed(1, func(gtx layout.Context) layout.Dimensions {

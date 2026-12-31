@@ -233,6 +233,7 @@ func (a *App) frame(gtx layout.Context) layout.Dimensions {
 	a.scriptTick()
 	a.updateTitle()
 	a.handleInput(gtx)
+	a.typing.switched = false
 	switch {
 	case a.focusTag != nil:
 		gtx.Execute(key.FocusCmd{Tag: a.focusTag})

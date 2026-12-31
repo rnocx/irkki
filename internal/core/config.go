@@ -160,6 +160,8 @@ type DesktopSettings struct {
 	HideSavedRow    bool `toml:"hide_saved_row,omitempty"`
 	HideScriptsRow  bool `toml:"hide_scripts_row,omitempty"`
 	HideIrkkiRow    bool `toml:"hide_irkki_row,omitempty"`
+	// MergeIrkki shows relay hosts' Irkki windows in this computer's.
+	MergeIrkki bool `toml:"merge_irkki,omitempty"`
 	// CompactInput swaps the rounded message box for a one-line prompt with a
 	// status line under it.
 	CompactInput bool `toml:"compact_input,omitempty"`

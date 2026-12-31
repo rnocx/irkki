@@ -65,7 +65,7 @@ func (a *App) catchCount() int {
 	total := 0
 	for _, n := range a.networks() {
 		for _, name := range n.Buffers() {
-			if a.catchUp.unread(n, n.State.Buffer(name)) {
+			if !(a.merged() && n.IsHostWindow(name)) && a.catchUp.unread(n, n.State.Buffer(name)) {
 				total++
 			}
 		}
@@ -102,7 +102,7 @@ func (a *App) catchRows(tab int) []catchRow {
 	for _, n := range a.networks() {
 		for _, name := range n.Buffers() {
 			b := n.State.Buffer(name)
-			if !a.catchUp.includes(n, name) {
+			if a.merged() && n.IsHostWindow(name) || !a.catchUp.includes(n, name) {
 				continue
 			}
 			switch tab {

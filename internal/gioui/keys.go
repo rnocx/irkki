@@ -190,17 +190,24 @@ func (a *App) dispatchKey(gtx layout.Context, ke key.Event, sc []shortcut, overl
 		a.historyStep(-1)
 	case key.NameDownArrow:
 		a.historyStep(1)
-	case key.NamePageUp, key.NamePageDown:
-		if v := a.historyView(); v != nil {
-			// A fifth of the page stays on screen to keep your place. The list
-			// clamps an offset past either end on the next frame.
-			step := v.pageHeight * 4 / 5
-			if ke.Name == key.NamePageUp {
-				step = -step
-			}
-			v.list.Position.Offset += step
-			v.list.Position.BeforeEnd = true
-		}
+	case key.NamePageUp:
+		a.pageTranscript(-1)
+	case key.NamePageDown:
+		a.pageTranscript(1)
+	}
+}
+
+// pageTranscript moves the list on screen by a page. -1 goes up.
+func (a *App) pageTranscript(dir int) {
+	v := a.historyView()
+	if a.onConsole() {
+		v = &a.console.view // the list on screen, whoever is typed to
+	}
+	if v != nil {
+		// A fifth of the page stays on screen to keep your place. The list
+		// clamps an offset past either end on the next frame.
+		v.list.Position.Offset += dir * v.pageHeight * 4 / 5
+		v.list.Position.BeforeEnd = true
 	}
 }
 

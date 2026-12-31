@@ -228,3 +228,19 @@ func TestSplitCommaKey(t *testing.T) {
 		}
 	}
 }
+
+// A desktop keymap that used a key before it became a default keeps working.
+func TestDesktopKeymapUsingSwitchKey(t *testing.T) {
+	keys, err := Decode([]byte(`{"search":["Ctrl+T"]}`), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range keys["switch_target"] {
+		if key == "Ctrl+T" {
+			t.Fatal("assigned twice", keys["switch_target"])
+		}
+	}
+	if len(keys["switch_target"]) == 0 {
+		t.Error("lost the other key too")
+	}
+}

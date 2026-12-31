@@ -13,6 +13,7 @@ import (
 	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/remote"
 	"github.com/rnocx/irkki/internal/scripthost"
+	"github.com/rnocx/irkki/internal/session"
 )
 
 // The desktop's own Irkki window keeps what /remote says. It belongs to no
@@ -27,6 +28,9 @@ type console struct {
 	buf   core.Buffer
 	view  bufView
 	noted map[string]string // what was last written about each relay
+
+	merged    []remote.Line // the last merge with the hosts' windows
+	mergedKey string
 }
 
 const consoleChat = "Nothing is sent from this window · type a /command or pick a channel"
@@ -51,11 +55,17 @@ func (a *App) consoleAdd(lines ...string) {
 }
 
 func (a *App) markConsoleRead() {
-	if a.onConsole() && a.mgr.Focused {
-		b := &a.console.buf
-		b.SetCounts(0, 0)
-		for i := range b.Entries {
-			b.Entries[i].Unread = false
+	if !a.onConsole() || !a.mgr.Focused {
+		return
+	}
+	b := &a.console.buf
+	b.SetCounts(0, 0)
+	for i := range b.Entries {
+		b.Entries[i].Unread = false
+	}
+	for _, n := range a.mergedHosts() {
+		if b := n.State.Buffer(session.HostWindow); b.Unread > 0 || b.Highlights > 0 {
+			n.MarkRead(session.HostWindow)
 		}
 	}
 }
@@ -92,7 +102,7 @@ func (a *App) answerAt(asked selection, lines []string) {
 			a.consoleAdd(lines...)
 			a.hideRows.irkki = true
 		}
-	default:
+	case !(a.onConsole() && shown):
 		a.localNotice(note)
 	}
 }
@@ -154,6 +164,9 @@ func sensitiveLine(text string) bool {
 	case "server":
 		request, problem := remote.ParseServer(words[1:])
 		return problem != "" || request.Verb != "list" && request.Verb != "remove"
+	case "relay", "web":
+		// The desktop has neither, but a terminal user may type them.
+		return len(words) > 2 || verb == "password"
 	case "vault":
 		return len(words) > 2 || verb != "lock" && verb != "unlock" && verb != "passwd"
 	case "remote":
@@ -179,6 +192,11 @@ func sensitiveLine(text string) bool {
 // historyView is where the current selection keeps its input history, or nil.
 func (a *App) historyView() *bufView {
 	if a.onConsole() {
+		// A host's lines have their own history, so that Up never offers one
+		// meant for another computer.
+		if n := a.target(); n != nil {
+			return n.view(session.HostWindow)
+		}
 		return &a.console.view
 	}
 	if n, _ := a.currentBuffer(); n != nil {
@@ -200,17 +218,18 @@ func (a *App) remember(text string) {
 }
 
 func (a *App) layoutConsole(gtx layout.Context) layout.Dimensions {
-	b := &a.console.buf
+	lines := a.consoleLines()
 	const cols = 1 // there are no nicks, so only a gap after the time
 	list := &a.console.view.list
 	list.Axis, list.ScrollToEnd = layout.Vertical, true
 	a.markConsoleRead()
+	a.console.view.pageHeight = gtx.Constraints.Max.Y
 	return inset(18, 6, 12, 6, func(gtx layout.Context) layout.Dimensions {
-		if len(b.Entries) == 0 {
+		if len(lines) == 0 {
 			return layout.Center.Layout(gtx, a.sans(14, a.col.Muted, "Output from /remote is kept here until you quit.").Layout)
 		}
-		return material.List(a.th, list).Layout(gtx, len(b.Entries), func(gtx layout.Context, i int) layout.Dimensions {
-			return a.layoutLine(gtx, b.Entries[i], "", cols, nil)
+		return material.List(a.th, list).Layout(gtx, len(lines), func(gtx layout.Context, i int) layout.Dimensions {
+			return a.layoutLine(gtx, lines[i].Entry, lines[i].Tag, cols, nil)
 		})
 	})(gtx)
 }

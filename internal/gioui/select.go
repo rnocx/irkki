@@ -57,7 +57,11 @@ func (a *App) selectable(key string) *widget.Selectable {
 func (a *App) bufferText() string {
 	_, b := a.currentBuffer()
 	if a.onConsole() {
-		b = &a.console.buf
+		var out []string
+		for _, l := range a.consoleLines() {
+			out = append(out, formatPlain(l.Entry, l.Tag))
+		}
+		return strings.Join(out, "\n")
 	}
 	if b == nil {
 		var out []string

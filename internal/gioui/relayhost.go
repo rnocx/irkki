@@ -27,12 +27,21 @@ var hostCommandNames = []string{"/close", "/connect", "/disconnect", "/find", "/
 
 var hostWindowUsage = "Here: /relay " + strings.Join(relayapi.HostReports, "|") + ", /networks, /connect, /disconnect and /reconnect NETWORK, /join NETWORK #channel, /server"
 
-func (a *App) inHostWindow() bool { return a.sel.net != nil && a.sel.net.IsHostWindow(a.sel.name) }
+// hostNet is the host a typed line is for: the one whose window is selected, or
+// the one the merged window is typing to. Nil means this computer.
+func (a *App) hostNet() *network {
+	if a.sel.net != nil && a.sel.net.IsHostWindow(a.sel.name) {
+		return a.sel.net
+	}
+	return a.target()
+}
+
+func (a *App) inHostWindow() bool { return a.hostNet() != nil }
 
 // hostInput takes a line typed in the host's window. It reports whether the line
 // is dealt with; false lets a view command run as usual.
 func (a *App) hostInput(text string) bool {
-	n := a.sel.net
+	n := a.hostNet()
 	inv := command.Parse(text)
 	if slices.Contains(hostViewCommands, inv.Name) && (inv.Name != "/version" || inv.Rest == "") {
 		return false
@@ -41,7 +50,11 @@ func (a *App) hostInput(text string) bool {
 	// password.
 	refuse := func(why string) bool {
 		a.input.SetText(text)
-		a.localNotice(why)
+		if a.sel.net == nil {
+			a.hostSay(n, "Typing to "+n.Label()+" · "+why+" · Ctrl+T switches")
+		} else {
+			a.localNotice(why)
+		}
 		return true
 	}
 	words := strings.Fields(text)
@@ -53,7 +66,7 @@ func (a *App) hostInput(text string) bool {
 	}
 	verb := "/" + strings.ToLower(strings.TrimPrefix(words[0], "/"))
 	remember := func() {
-		v := n.view(a.sel.name)
+		v := n.view(session.HostWindow)
 		if len(v.history) == 0 || v.history[len(v.history)-1] != text {
 			v.history = append(v.history, text)
 		}
@@ -77,7 +90,7 @@ func (a *App) hostInput(text string) bool {
 		}
 		// A password typed into an add or edit by mistake would stay in history.
 		if request.Verb == "add" || request.Verb == "edit" {
-			v := n.view(a.sel.name)
+			v := n.view(session.HostWindow)
 			v.histIdx, v.histScratch, v.draft = -1, "", ""
 		} else {
 			remember()
@@ -128,7 +141,7 @@ type hostPlace struct {
 func (a *App) windowPlace(n *network) hostPlace {
 	return hostPlace{n: n, cmd: "/",
 		say:  func(lines ...string) { a.hostSay(n, lines...) },
-		here: func() bool { return a.inHostWindow() && a.sel.net == n && !a.overlayOpen() && a.input.Text() == "" }}
+		here: func() bool { return a.hostNet() == n && !a.overlayOpen() && a.input.Text() == "" }}
 }
 
 func (a *App) runPlace(n *network, alias string) hostPlace {

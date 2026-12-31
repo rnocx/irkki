@@ -132,13 +132,21 @@ func (a *App) useHelp() {
 	}
 	a.openChat()
 	// A line in the host's window may hold a password, so it isn't kept.
-	if draft := a.input.Text(); draft != "" && draft != text && a.historyView() != nil && !a.inHostWindow() && !sensitiveLine(draft) {
+	draft := a.input.Text()
+	if draft != "" && draft != text && a.historyView() != nil && !a.inHostWindow() && !sensitiveLine(draft) && !(a.onConsole() && draft == a.typing.hostDraft) {
 		v := a.historyView()
 		v.history = append(v.history, draft)
 		v.histIdx = -1
 		a.setFlash("Your draft is in the input history. Press Up to get it back.")
 	}
+	if draft != "" && draft != text && a.onConsole() && draft == a.typing.hostDraft {
+		a.setFlash("The line typed for the host was replaced.")
+	}
 	a.setInput(text)
+	// Help left the window, which gave up the host it was typing to.
+	if a.onConsole() && a.typing.left {
+		a.typing.held = true
+	}
 }
 
 // helpKey handles the keys that move around Help while the message box has the

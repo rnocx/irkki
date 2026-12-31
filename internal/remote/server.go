@@ -123,7 +123,7 @@ func ServerRefusal(code, where string) string {
 		HostChanged:       "It changed on " + where + " meanwhile · nothing was saved",
 		HostLocked:        "Saved passwords are locked on " + where,
 		HostStoreError:    "Passwords can't be saved or read on " + where + " · nothing was changed",
-		HostHasChild:      "That is a bouncer with networks open · do it under Connections on " + where,
+		HostHasChild:      underConnections(where),
 		ServerNameTaken:   "A server with that name exists on " + where,
 		ServerBadName:     "Use a name of up to 40 characters that doesn't start with - or /",
 		ServerBadAddress:  "That address can't be used · WeeChat takes wss://host:port/api, others host[:port], and a host's server needs a public host name",
@@ -144,6 +144,15 @@ func ServerRefusal(code, where string) string {
 	}[code]
 	if !ok {
 		return where + " refused the change"
+	}
+	return text
+}
+
+// underConnections names the other computer only when there is one.
+func underConnections(where string) string {
+	text := "That is a bouncer with networks open · do it under Connections"
+	if where != "this computer" {
+		text += " on " + where
 	}
 	return text
 }

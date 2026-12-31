@@ -69,7 +69,7 @@ func TestTabOrderInSettings(t *testing.T) {
 	for i := range s.tabBtn {
 		want = append(want, &s.tabBtn[i])
 	}
-	for _, k := range []string{"tabs", "flatnets", "row-irkki", "row-mentions", "row-catchup", "row-saved", "row-scripts"} {
+	for _, k := range []string{"tabs", "flatnets", "row-irkki", "row-mentions", "row-catchup", "row-saved", "row-scripts", "merge-irkki"} {
 		want = append(want, s.bools[k])
 	}
 	want = append(want, &s.close)

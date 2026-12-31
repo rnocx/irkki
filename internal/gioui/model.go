@@ -241,6 +241,9 @@ type App struct {
 	sidebarTabs   bool // the sidebar opens one network at a time
 	hideRows      struct{ mentions, catchup, saved, scripts, irkki bool }
 	console       console
+	mergeIrkki    bool
+	typing        typingTarget
+	targetBtn     widget.Clickable
 	saves         saveQueue // ordered writes to config.toml
 	// Saved profiles: those seen in config.toml, writes still queued, and
 	// those whose last write failed.
@@ -379,6 +382,10 @@ func bufferCounts(b *core.Buffer) (unread, mentions int) { return b.Unread, b.Hi
 // selectBuffer makes a buffer current, remembering the unread boundary so the
 // "New messages" marker can be drawn, and marks the buffer read.
 func (a *App) selectBuffer(n *network, name string) {
+	// A merged host window has no view of its own.
+	if n != nil && a.merged() && n.IsHostWindow(name) {
+		n, name = nil, consoleView
+	}
 	a.syncHelp()
 	a.saveDraft()
 	a.visits++
@@ -390,6 +397,7 @@ func (a *App) selectBuffer(n *network, name string) {
 	}
 	a.sel = selection{n, name}
 	a.resetCompletion()
+	a.target() // drops the host once its window is left
 	if n == nil {
 		a.mgr.SetViewing(nil, "")
 		a.mentions = a.collectMentions()
@@ -443,6 +451,10 @@ func (a *App) selectBuffer(n *network, name string) {
 func (a *App) saveDraft() {
 	if a.onConsole() {
 		a.console.view.draft = a.input.Text()
+		// A line naming a password is not kept once the window is left.
+		if strings.Contains(strings.ToLower(a.console.view.draft), "-password=") {
+			a.console.view.draft = ""
+		}
 	}
 	if n, _ := a.currentBuffer(); n != nil {
 		n.view(a.sel.name).draft = a.input.Text()
@@ -531,6 +543,9 @@ func (a *App) allBuffers() []bufferRef {
 	var out []bufferRef
 	for _, n := range a.listedNetworks() {
 		for _, name := range n.Buffers() {
+			if a.merged() && n.IsHostWindow(name) {
+				continue
+			}
 			out = append(out, bufferRef{n, name})
 		}
 	}
@@ -575,6 +590,10 @@ func (a *App) nextUnread(mentionsOnly bool) {
 			a.selectBuffer(r.net, r.name)
 			return
 		}
+	}
+	// What hosts have said is waiting in the merged window.
+	if !mentionsOnly && a.merged() && !a.onConsole() && a.consoleUnread() > 0 {
+		a.selectBuffer(nil, consoleView)
 	}
 }
 
