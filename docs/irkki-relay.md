@@ -246,7 +246,7 @@ If the host restarts or loses a network while you're writing, the text comes bac
 
 When the host shares its `Irkki` window, it appears as a buffer of the relay. It takes `/relay status`, `clients`, `logins` and `list`, `/networks`, `/connect`, `/disconnect` and `/reconnect NETWORK`, `/join NETWORK #channel` and `/server`, all of which run on the host. `/server` asks for passwords and asks before removing. `/join` in the server buffer of a network with nothing else shared asks the host to join, for the host's own connections. Apart from a few commands that only move around your own window, such as `/go`, `/find` and `/close`, nothing typed, pasted or attached there does anything on your computer. The app's own menus and buttons, such as Settings and Disconnect, work as they do everywhere.
 
-`/remote run` and a local `Irkki` window are not in the desktop app yet.
+The desktop app has its own `Irkki` window at the top of the sidebar, where `/remote` answers and relay connections are kept until you quit. `/remote run` works there and in any chat. Nothing typed in that window is sent to a server. `/go Irkki` opens it, and `/go Irkki @ NAME` brings back a host window you closed. Showing both windows as one is not in the desktop app yet.
 
 ## Manage remote connections
 

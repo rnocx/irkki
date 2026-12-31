@@ -68,6 +68,14 @@ func (a *App) quickConnect(name string) {
 
 // localNotice writes a note into the current buffer (Server for Mentions).
 func (a *App) localNotice(text string) {
+	if a.onConsole() {
+		// Kept even with the window hidden, as it is what is on screen.
+		hidden := a.hideRows.irkki
+		a.hideRows.irkki = false
+		a.consoleAdd(strings.Split(strings.TrimRight(text, "\n"), "\n")...)
+		a.hideRows.irkki = hidden
+		return
+	}
 	n, _ := a.currentBuffer()
 	if n == nil {
 		l := a.listedNetworks()
@@ -97,12 +105,14 @@ func (a *App) submit(text string) {
 	if a.inHostWindow() && a.hostInput(text) {
 		return
 	}
+	// Refused text stays in the input.
+	if a.onConsole() && consoleRefuses(text) {
+		a.input.SetText(text)
+		a.localNotice(consoleChat)
+		return
+	}
+	a.remember(text)
 	if n, _ := a.currentBuffer(); n != nil {
-		v := n.view(a.sel.name)
-		if len(v.history) == 0 || v.history[len(v.history)-1] != text {
-			v.history = append(v.history, text)
-		}
-		v.histIdx, v.histScratch, v.draft = -1, "", ""
 		n.TypingStop()
 	}
 	a.resetCompletion()
@@ -297,6 +307,9 @@ func (a *App) runCommand(inv command.Invocation) {
 		}
 		a.openHelp(name)
 	case "/clear":
+		if a.onConsole() {
+			a.console.buf = core.Buffer{}
+		}
 		if n != nil {
 			b := n.State.Buffer(a.sel.name)
 			b.Entries, b.Lines = nil, nil
@@ -305,6 +318,10 @@ func (a *App) runCommand(inv command.Invocation) {
 	case "/close":
 		if a.sel.net == nil && isWindowPane(a.sel.name) {
 			a.dropWindow(strings.TrimPrefix(a.sel.name, windowPrefix))
+			return
+		}
+		if a.onConsole() {
+			a.selectBuffer(nil, "")
 			return
 		}
 		a.closeBuffer()
@@ -749,6 +766,11 @@ func onOff(b bool) string {
 
 // vaultCommand handles /vault [lock|unlock].
 func (a *App) vaultCommand(arg string) {
+	// The demo must not open the real password store.
+	if a.demo {
+		a.localNotice("The demo has no password store.")
+		return
+	}
 	go func() {
 		_, vault, err := a.resolveStore()
 		a.update(func() {
@@ -801,10 +823,18 @@ func (a *App) goCommand(arg string) {
 		a.selectBuffer(refs[num-1].net, refs[num-1].name)
 		return
 	}
-	// The host's window can be closed, which hides it. This brings it back.
-	if strings.EqualFold(arg, session.HostWindow) {
+	// A chat of that name wins over this window when typed otherwise, and a
+	// host's window never does.
+	if arg == session.HostWindow || strings.EqualFold(arg, session.HostWindow) && !slices.ContainsFunc(refs, func(r bufferRef) bool {
+		return !r.net.IsHostWindow(r.name) && strings.EqualFold(strings.TrimLeft(r.name, "#&"), session.HostWindow)
+	}) {
+		a.selectBuffer(nil, consoleView)
+		return
+	}
+	// A host's window can be closed, which hides it. This brings it back.
+	if window, host, ok := strings.Cut(arg, " @ "); ok && strings.EqualFold(window, session.HostWindow) {
 		for _, n := range a.networks() {
-			if n.IsHostWindow(session.HostWindow) && n.HasBuffer(session.HostWindow) && n.IsHidden(session.HostWindow) {
+			if n.IsHostWindow(session.HostWindow) && n.HasBuffer(session.HostWindow) && strings.EqualFold(n.Label(), host) {
 				n.SetHidden(session.HostWindow, false)
 				a.selectBuffer(n, session.HostWindow)
 				return

@@ -14,7 +14,7 @@ On [WeeChat connections](connections.md#choosing-where-a-command-runs), `/wc com
 | `/msg nick message` | send a private message | Both |
 | `/me action` | send an action to this conversation | Both |
 | `/relay [add api\|tls.api … [-network=ID] [-server=NAME] [-channel=#NAME] [-read-only] [-chat-only] [-no-status] [-commands] [-moderate] [-queries] [-sync-reads] [-otr] [-trust-proxy]\|networks\|password\|start\|stop\|restart\|status\|list\|clients\|logins\|autostart on\|off\|disconnect <id>\|remove]` | host an Irkki relay | Terminal |
-| `/remote add <name> <url> [-allow-plain] \| list \| status [name] \| connect\|reconnect\|disconnect\|remove <name> \| autoconnect <name> on\|off \| run <name> status\|clients\|logins\|list\|networks\|connect\|disconnect\|reconnect\|join (run: terminal only)` | manage an Irkki relay connection | Both |
+| `/remote add <name> <url> [-allow-plain] \| list \| status [name] \| connect\|reconnect\|disconnect\|remove <name> \| autoconnect <name> on\|off \| run <name> status\|clients\|logins\|list\|networks\|connect\|disconnect\|reconnect\|join` | manage an Irkki relay connection | Both |
 | `/web [start\|stop\|restart\|status\|password\|sessions\|logins\|revoke <id\|all>\|help]` | manage local browser access | Terminal |
 | `/vault [lock\|unlock\|passwd]` | lock or unlock the encrypted password file, or change its master password (passwd is terminal only) | Both |
 | `/version [-o]` | show the Irkki release, commit and build time (-o: send it to this conversation) | Both |

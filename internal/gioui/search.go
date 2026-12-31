@@ -4,6 +4,7 @@ package gioui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -77,8 +78,11 @@ func (a *App) runFind() {
 	s := &a.search
 	s.rows = nil
 	n, b := a.currentBuffer()
+	if a.onConsole() {
+		b = &a.console.buf
+	}
 	words := strings.Fields(strings.ToLower(s.ed.Text()))
-	if n == nil || len(words) == 0 {
+	if b == nil || len(words) == 0 {
 		s.status = "Type words to find in " + a.bufferLabel()
 		return
 	}
@@ -96,6 +100,9 @@ func (a *App) runFind() {
 }
 
 func (a *App) bufferLabel() string {
+	if a.onConsole() {
+		return "Irkki"
+	}
 	if n, _ := a.currentBuffer(); n != nil {
 		return a.sel.name
 	}
@@ -175,6 +182,13 @@ func (a *App) hitRow(h core.SearchHit) searchRow {
 func (a *App) openSearchRow(r searchRow) {
 	a.closeSearch()
 	if r.net == nil {
+		if r.found && r.name == consoleView {
+			a.selectBuffer(nil, consoleView)
+			key := rowKey(r.entry)
+			if i := slices.IndexFunc(a.console.buf.Entries, func(e core.Entry) bool { return rowKey(e) == key }); i >= 0 {
+				a.console.view.list.Position = layout.Position{First: i, BeforeEnd: true}
+			}
+		}
 		return
 	}
 	a.selectBuffer(r.net, r.name)

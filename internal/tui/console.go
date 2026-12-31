@@ -8,7 +8,7 @@ import (
 	"github.com/rivo/tview"
 
 	"github.com/rnocx/irkki/internal/core"
-	"github.com/rnocx/irkki/internal/relayapi"
+	"github.com/rnocx/irkki/internal/remote"
 )
 
 // The Irkki window is a local buffer for output about the program itself, such
@@ -93,17 +93,12 @@ func commandEcho(cmd string, args []string) string {
 	if len(args) == 0 {
 		return "> " + cmd
 	}
-	// Only the verb: what follows names servers and accounts.
-	if cmd == "/server" {
-		if verb := strings.ToLower(args[0]); verb == "list" || slices.Contains(relayapi.ServerVerbs, verb) {
-			return "> /server " + verb
-		}
-		return "> /server …"
+	if cmd == "/server" || cmd == "/remote" {
+		return remote.Echo(cmd, args)
 	}
 	verbs := map[string][]string{
-		"/relay":  {"add", "networks", "password", "start", "restart", "stop", "list", "status", "clients", "logins", "autostart", "disconnect", "remove", "help"},
-		"/web":    {"start", "stop", "status", "sessions", "history", "revoke", "password", "help"},
-		"/remote": {"add", "connect", "reconnect", "disconnect", "remove", "status", "list", "autoconnect", "run"},
+		"/relay": {"add", "networks", "password", "start", "restart", "stop", "list", "status", "clients", "logins", "autostart", "disconnect", "remove", "help"},
+		"/web":   {"start", "stop", "status", "sessions", "history", "revoke", "password", "help"},
 	}
 	verb := strings.ToLower(args[0])
 	if !slices.Contains(verbs[cmd], verb) {
@@ -124,29 +119,6 @@ func commandEcho(cmd string, args []string) string {
 		shown, complete = append(shown, rest[0]), true
 	case cmd == "/relay" && verb == "autostart" && len(rest) == 1 && (rest[0] == "on" || rest[0] == "off"):
 		shown, complete = append(shown, rest[0]), true
-	case cmd == "/remote" && verb == "run":
-		if len(rest) > 1 && remoteAlias.MatchString(rest[0]) {
-			// The answer names the network, so what was typed isn't repeated.
-			if request, target, ok := hostRequest(rest[1:]); ok {
-				shown, complete = append(shown, rest[0], request), target == ""
-			}
-		}
-	case cmd == "/remote" && len(rest) > 0 && remoteAlias.MatchString(rest[0]):
-		shown = append(shown, rest[0])
-		tail := rest[1:]
-		complete = len(tail) == 0
-		if verb == "add" && len(tail) > 0 {
-			plain := len(tail) == 2 && tail[1] == "-allow-plain"
-			if u, err := relayapi.Endpoint(tail[0], plain); err == nil && (len(tail) == 1 || plain) {
-				shown, complete = append(shown, u.String()), true
-				if plain {
-					shown = append(shown, "-allow-plain")
-				}
-			}
-		}
-		if verb == "autoconnect" && len(tail) == 1 && (tail[0] == "on" || tail[0] == "off") {
-			shown, complete = append(shown, tail[0]), true
-		}
 	}
 	if !complete {
 		shown = append(shown, "…")

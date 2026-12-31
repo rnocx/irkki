@@ -163,6 +163,7 @@ func TestSidebarNetworkClickTargets(t *testing.T) {
 	a := r.a
 	a.mgr.Lock()
 	a.hideRows.mentions, a.hideRows.saved, a.hideRows.catchup, a.hideRows.scripts = true, true, true, true
+	a.hideRows.irkki = true
 	n := a.netOf(a.mgr.Network("demo-libera"))
 	a.selectBuffer(n, "#irkki")
 	a.mgr.Unlock()

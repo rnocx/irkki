@@ -141,6 +141,12 @@ func (a *App) flushForm(prompt bool, done func(ok bool)) {
 		finish(true)
 		return
 	}
+	// The demo must not open the real password store.
+	if a.demo {
+		a.commitProfile(base, p, secret, c.sig, false, nil)
+		finish(true)
+		return
+	}
 	built := c.sig // typing may go on while the store opens
 	go func() {
 		store, vault, err := a.resolveStore()

@@ -123,6 +123,7 @@ func (a *App) layoutRoot(gtx layout.Context) layout.Dimensions {
 // ---- sidebar --------------------------------------------------------------
 
 type sbRow struct {
+	console          bool
 	net              *network
 	name, key        string
 	notify           string
@@ -138,6 +139,9 @@ type sbRow struct {
 
 func (a *App) sidebarRows() []sbRow {
 	var rows []sbRow
+	if !a.hideRows.irkki {
+		rows = append(rows, sbRow{key: consoleView, mentions: true, console: true, unread: a.console.buf.Unread})
+	}
 	if !a.hideRows.mentions {
 		rows = append(rows, sbRow{key: "mentions", mentions: true, hl: a.totalMentions()})
 	}
@@ -260,7 +264,9 @@ func (a *App) layoutSidebar(gtx layout.Context, w int) layout.Dimensions {
 
 func (a *App) layoutSidebarFooter(gtx layout.Context) layout.Dimensions {
 	status := "not connected"
-	if n := a.statusNetwork(); n != nil {
+	if a.onConsole() {
+		status = "this computer"
+	} else if n := a.statusNetwork(); n != nil {
 		status = n.StatusText()
 	}
 	if a.flash != "" {
@@ -310,6 +316,9 @@ func (a *App) statusNetwork() *network {
 	if a.sel.net != nil {
 		return a.sel.net
 	}
+	if a.onConsole() {
+		return nil
+	}
 	if l := a.listedNetworks(); len(l) > 0 {
 		return l[0]
 	}
@@ -323,6 +332,8 @@ func (a *App) layoutSidebarRow(gtx layout.Context, r sbRow) layout.Dimensions {
 	btn := a.click(r.key)
 	selected := false
 	switch {
+	case r.console:
+		selected = a.onConsole()
 	case r.catchup:
 		selected = a.sel.net == nil && a.sel.name == catchupView
 	case r.saved:
@@ -338,6 +349,8 @@ func (a *App) layoutSidebarRow(gtx layout.Context, r sbRow) layout.Dimensions {
 	}
 	if btn.Clicked(gtx) {
 		switch {
+		case r.console:
+			a.selectBuffer(nil, consoleView)
 		case r.catchup:
 			a.selectBuffer(nil, catchupView)
 		case r.saved:
@@ -403,6 +416,8 @@ func (a *App) layoutSidebarRowBody(gtx layout.Context, r sbRow, btn *widget.Clic
 				}),
 				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 					switch {
+					case r.console:
+						return oneLine(a.sans(14, fg, "Irkki")).Layout(gtx)
 					case r.catchup:
 						return oneLine(a.sans(14, fg, "Catch up")).Layout(gtx)
 					case r.saved:
@@ -550,6 +565,9 @@ func (a *App) bufferTitle() (title, sub string) {
 		if isWindowPane(a.sel.name) {
 			return a.windowTitle(a.sel.name)
 		}
+		if a.sel.name == consoleView {
+			return "Irkki", "This computer · output from /remote"
+		}
 		return "Mentions", "Lines that mention you, from every network"
 	}
 	switch {
@@ -633,6 +651,8 @@ func (a *App) layoutTranscript(gtx layout.Context) layout.Dimensions {
 			return a.layoutSaved(gtx)
 		case helpView:
 			return a.layoutHelp(gtx)
+		case consoleView:
+			return a.layoutConsole(gtx)
 		}
 		if isWindowPane(a.sel.name) {
 			return a.layoutWindow(gtx)
@@ -1010,6 +1030,8 @@ func (a *App) inputHint() string {
 	switch {
 	case a.onHelp():
 		return "Type to filter commands"
+	case a.onConsole():
+		return "Type a command, e.g. /remote list"
 	case n == nil && isPane(a.sel.name):
 		return "This view is read-only"
 	case n == nil:

@@ -143,6 +143,7 @@ hide_mentions_row = false      # true hides the Mentions row above the networks
 hide_catchup_row = false
 hide_saved_row = false
 hide_scripts_row = false       # script window rows
+hide_irkki_row = false         # true hides the Irkki window, which keeps /remote output
 hide_timestamps = false        # true removes the time column
 compact_input = false          # true swaps the rounded message box for a one-line prompt and status line
 flat_nicklist = false          # true lists members without the rank headings

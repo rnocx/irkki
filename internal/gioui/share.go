@@ -122,10 +122,19 @@ func (a *App) pasteEvents(gtx layout.Context) {
 // onPaste is the text of a Ctrl+V. Plain single lines go into the input as
 // usual; multi-line, long or slash-prefixed text is reviewed first.
 func (a *App) onPaste(raw string) {
+	text := strings.TrimRight(raw, "\r\n")
+	if a.onConsole() && !a.overlayOpen() {
+		a.pasteForce = false
+		if strings.Contains(text, "\n") {
+			a.localNotice(consoleChat)
+			return
+		}
+		a.input.Insert(text)
+		return
+	}
 	if a.overlayOpen() || a.sel.net == nil {
 		return
 	}
-	text := strings.TrimRight(raw, "\r\n")
 	if strings.Contains(text, "\n") && a.inHostWindow() {
 		a.refuseInHostWindow(a.sel.net, a.sel.name)
 		return

@@ -228,6 +228,7 @@ func (a *App) frame(gtx layout.Context) layout.Dimensions {
 	a.keepSelectionListed()
 	a.viewMentions()
 	a.noteOutages()
+	a.noteRemotes()
 	a.pasteEvents(gtx)
 	a.scriptTick()
 	a.updateTitle()

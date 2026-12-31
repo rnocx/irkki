@@ -4,7 +4,7 @@
 
 ### Desktop
 
-- The desktop app can be a guest of an Irkki relay. Add one with `/remote add` or from **Irkki relays…** in the Connections window, then read and chat in the host's channels and private chats. It has its own autoconnect setting. WHOIS, the nickname menu, moderation and the other chat commands work through the relay, and typing notices are shown. OTR can be started, checked and verified on the host, and half-written messages come back after the host restarts. The host's `Irkki` window is there too, for its relay reports, networks and `/server`.
+- The desktop app can be a guest of an Irkki relay. Add one with `/remote add` or from **Irkki relays…** in the Connections window, then read and chat in the host's channels and private chats. It has its own autoconnect setting. WHOIS, the nickname menu, moderation and the other chat commands work through the relay, and typing notices are shown. OTR can be started, checked and verified on the host, and half-written messages come back after the host restarts. The host's `Irkki` window is there too, for its relay reports, networks and `/server`. The desktop app also has an `Irkki` window of its own for `/remote` output, and `/remote run` works in it.
 - Relay errors no longer show the host's address, and a part, topic change or delayed send can no longer reach the wrong chat when the host renames one.
 
 ### Terminal

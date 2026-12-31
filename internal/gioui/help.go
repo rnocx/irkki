@@ -96,6 +96,10 @@ func (a *App) leaveHelp() {
 // openChat goes to the last conversation, a network's status, or Mentions.
 func (a *App) openChat() {
 	back := a.helpPane.back
+	if back.net == nil && back.name == consoleView {
+		a.selectBuffer(nil, consoleView)
+		return
+	}
 	if back.net == nil || !back.net.Listed() {
 		if l := a.listedNetworks(); len(l) > 0 {
 			a.selectBuffer(l[0], "Server")
@@ -128,8 +132,8 @@ func (a *App) useHelp() {
 	}
 	a.openChat()
 	// A line in the host's window may hold a password, so it isn't kept.
-	if draft := a.input.Text(); draft != "" && draft != text && a.sel.net != nil && !a.inHostWindow() {
-		v := a.sel.net.view(a.sel.name)
+	if draft := a.input.Text(); draft != "" && draft != text && a.historyView() != nil && !a.inHostWindow() && !sensitiveLine(draft) {
+		v := a.historyView()
 		v.history = append(v.history, draft)
 		v.histIdx = -1
 		a.setFlash("Your draft is in the input history. Press Up to get it back.")

@@ -82,26 +82,28 @@ func (a *App) hostInput(text string) bool {
 		} else {
 			remember()
 		}
-		a.hostServer(n, request)
+		a.hostServer(a.windowPlace(n), request)
 		return true
 	}
 	if !ok {
 		return refuse(hostWindowUsage)
 	}
 	remember()
-	a.askHost(n, ask, target, "> "+scripthost.Clean(strings.Join(words, " ")))
+	a.hostSay(n, "> "+scripthost.Clean(strings.Join(words, " ")))
+	a.askHost(a.windowPlace(n), ask, target)
 	return true
 }
 
 // hostBegin claims the one request a relay may have out at a time.
-func (a *App) hostBegin(n *network) (*relayapi.Client, func() bool, bool) {
+func (a *App) hostBegin(p hostPlace) (*relayapi.Client, func() bool, bool) {
+	n := p.n
 	client, current, ok := n.HostLink()
 	switch {
 	case !ok:
-		a.hostSay(n, "Not connected to "+n.Label()+" · nothing was sent")
+		p.say("Not connected to " + n.Label() + " · nothing was sent")
 		return nil, nil, false
 	case a.hostBusy[n.Network]:
-		a.hostSay(n, "Still waiting for "+n.Label())
+		p.say("Still waiting for " + n.Label())
 		return nil, nil, false
 	}
 	if a.hostBusy == nil {
@@ -113,10 +115,41 @@ func (a *App) hostBegin(n *network) (*relayapi.Client, func() bool, bool) {
 
 func (a *App) hostSay(n *network, lines ...string) { n.HostSay(session.HostWindow, lines...) }
 
-// askHost sends a report or network request and writes the answer under it.
-func (a *App) askHost(n *network, verb, target, echo string) {
-	a.hostSay(n, echo)
-	client, current, ok := a.hostBegin(n)
+// hostPlace is where a request to a host was typed, so where it is answered:
+// the host's own window, or here with /remote run.
+type hostPlace struct {
+	n    *network
+	say  func(lines ...string)
+	here func() bool // still looking at it, so a question may be asked
+	cmd  string      // how a host command is typed there
+	name string      // put before the host's output
+}
+
+func (a *App) windowPlace(n *network) hostPlace {
+	return hostPlace{n: n, cmd: "/",
+		say:  func(lines ...string) { a.hostSay(n, lines...) },
+		here: func() bool { return a.inHostWindow() && a.sel.net == n && !a.overlayOpen() && a.input.Text() == "" }}
+}
+
+func (a *App) runPlace(n *network, alias string) hostPlace {
+	asked := a.sel
+	return hostPlace{n: n, cmd: "/remote run " + alias + " ", name: n.Label(),
+		say:  func(lines ...string) { a.answerAt(asked, lines) },
+		here: func() bool { return a.sel == asked && !a.overlayOpen() && a.input.Text() == "" }}
+}
+
+// named marks a line as being about the host, where the place doesn't say so.
+func (p hostPlace) named(sep, text string) string {
+	if p.name == "" {
+		return text
+	}
+	return p.name + sep + text
+}
+
+// askHost sends a report or network request and writes the answer.
+func (a *App) askHost(p hostPlace, verb, target string) {
+	n := p.n
+	client, current, ok := a.hostBegin(p)
 	if !ok {
 		return
 	}
@@ -128,13 +161,13 @@ func (a *App) askHost(n *network, verb, target, echo string) {
 			switch {
 			// Repeating a change that did happen would do it twice.
 			case change && (!current() || errors.Is(err, relayapi.ErrUncertain)):
-				a.hostSay(n, "The "+verb+" may have happened · check /networks")
+				p.say(p.named(": ", "the "+verb+" may have happened · check "+p.cmd+"networks"))
 			case !current():
-				a.hostSay(n, n.Label()+" reconnected before it answered · ask again")
+				p.say(n.Label() + " reconnected before it answered · ask again")
 			case err != nil:
-				a.hostSay(n, scripthost.Clean(err.Error()))
+				p.say(p.named(": ", scripthost.Clean(err.Error())))
 			default:
-				a.hostSay(n, append([]string{title}, rows...)...)
+				p.say(append([]string{p.named(" · ", title)}, rows...)...)
 			}
 		})
 	}()
@@ -142,9 +175,17 @@ func (a *App) askHost(n *network, verb, target, echo string) {
 
 // hostServer is /server for the host's saved servers: find the one named, ask
 // for a password or a confirmation, and make the change.
-func (a *App) hostServer(n *network, r remote.ServerRequest) {
+// hint makes a shared message name commands as they are typed for the host.
+func (p hostPlace) hint(text string) string {
+	if p.cmd == "/" {
+		return text
+	}
+	return strings.ReplaceAll(text, "/server ", p.cmd+"server ")
+}
+
+func (a *App) hostServer(p hostPlace, r remote.ServerRequest) {
+	n, say := p.n, p.say
 	host := n.Label()
-	say := func(lines ...string) { a.hostSay(n, lines...) }
 	if r.Plain {
 		say("A host's servers always use TLS · leave out -notls")
 		return
@@ -161,7 +202,7 @@ func (a *App) hostServer(n *network, r remote.ServerRequest) {
 			say("The link to " + host + " changed · nothing was done")
 			return
 		}
-		client, current, ok := a.hostBegin(n)
+		client, current, ok := a.hostBegin(p)
 		if !ok {
 			return
 		}
@@ -173,21 +214,21 @@ func (a *App) hostServer(n *network, r remote.ServerRequest) {
 				delete(a.hostBusy, n.Network)
 				switch {
 				case errors.Is(err, relayapi.ErrUncertain) || !current():
-					say("The change may have happened · check /server list")
+					say("The change may have happened · check " + p.cmd + "server list")
 				case err != nil:
 					say(scripthost.Clean(err.Error()))
 				case code != "":
-					say(remote.ServerRefusal(code, host))
+					say(p.hint(remote.ServerRefusal(code, host)))
 				default:
-					say(savedServer(r, name, host))
+					say(savedServer(r, name, host, p.cmd))
 				}
 			})
 		}()
 	}
 	ask := func(name string) {
 		// The answer may come after the user has gone back to a chat.
-		if !a.inHostWindow() || a.sel.net != n || a.overlayOpen() {
-			say("The question about " + scripthost.Clean(name) + " was not shown, as you had moved on · ask again")
+		if !p.here() {
+			say("The question about " + scripthost.Clean(name) + " was not shown, as you were typing or had moved on · ask again")
 			return
 		}
 		label := "Password"
@@ -223,7 +264,7 @@ func (a *App) hostServer(n *network, r remote.ServerRequest) {
 		ask(*r.Change.Name)
 		return
 	}
-	client, current, ok := a.hostBegin(n)
+	client, current, ok := a.hostBegin(p)
 	if !ok {
 		return
 	}
@@ -254,7 +295,7 @@ func (a *App) hostServer(n *network, r remote.ServerRequest) {
 				}
 				switch len(found) {
 				case 0:
-					say("No server by that name on " + host + " · /server list")
+					say("No server by that name on " + host + " · " + p.cmd + "server list")
 				case 1:
 					r.Change.ProfileID = found[0].ID
 					ask(found[0].Name)
@@ -267,11 +308,13 @@ func (a *App) hostServer(n *network, r remote.ServerRequest) {
 }
 
 // savedServer says what a change to a host's server did and when it applies.
-func savedServer(r remote.ServerRequest, name, host string) string {
+// cmd is how a host command is typed where the answer is shown, so that a hint
+// never names a command that would act on this computer.
+func savedServer(r remote.ServerRequest, name, host, cmd string) string {
 	name = scripthost.Clean(name)
 	switch r.Verb {
 	case "add":
-		return "Saved " + name + " on " + host + " · /connect " + name + " connects it"
+		return "Saved " + name + " on " + host + " · " + cmd + "connect " + name + " connects it"
 	case "remove":
 		return "Removed " + name + " from " + host
 	}
@@ -279,7 +322,7 @@ func savedServer(r remote.ServerRequest, name, host string) string {
 	if r.Change.Name != nil {
 		current = scripthost.Clean(*r.Change.Name)
 	}
-	text := "Saved " + name + " on " + host + " · a new address, nickname or account applies with /reconnect " + current + ", or on " + host + " for a bouncer with networks open"
+	text := "Saved " + name + " on " + host + " · a new address, nickname or account applies with " + cmd + "reconnect " + current + ", or on " + host + " for a bouncer with networks open"
 	if (r.Change.Address != nil || r.Change.Account != nil) && (r.Change.Password == nil || *r.Change.Password == "") {
 		if r.Change.Address != nil {
 			return text + " · its account and saved password were removed · add -account=NAME to set them"
@@ -332,4 +375,37 @@ func (a *App) refuseInHostWindow(n *network, buffer string) bool {
 	}
 	a.localNotice("The host's window takes commands only, so nothing is pasted or uploaded from it.")
 	return true
+}
+
+// remoteRun is /remote run NAME ...: one request to a relay's host, typed here
+// and answered here. It uses the open connection, so it needs no saved password.
+func (a *App) remoteRun(args []string) {
+	usage := "/remote run NAME " + strings.Join(relayapi.HostReports, "|") + "|networks|server, connect|disconnect|reconnect NETWORK, or join NETWORK #channel"
+	if len(args) < 2 || !remote.ValidName(args[0]) {
+		a.report(usage)
+		return
+	}
+	servers := strings.EqualFold(args[1], "server")
+	verb, target, ok := remote.HostRequest(args[1:])
+	if !ok && !servers {
+		a.report(usage)
+		return
+	}
+	name := strings.ToLower(args[0])
+	n := a.remoteNetwork(name)
+	if n == nil || !n.Listed() {
+		a.report(name + " is not connected · /remote connect " + name)
+		return
+	}
+	a.consoleAdd(remote.Echo("/remote", append([]string{"run"}, args...)))
+	if !servers {
+		a.askHost(a.runPlace(n, name), verb, target)
+		return
+	}
+	request, problem := remote.ParseServer(args[2:])
+	if problem != "" {
+		a.report(a.runPlace(n, name).hint(problem))
+		return
+	}
+	a.hostServer(a.runPlace(n, name), request)
 }

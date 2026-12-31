@@ -191,8 +191,7 @@ func (a *App) dispatchKey(gtx layout.Context, ke key.Event, sc []shortcut, overl
 	case key.NameDownArrow:
 		a.historyStep(1)
 	case key.NamePageUp, key.NamePageDown:
-		if n, _ := a.currentBuffer(); n != nil {
-			v := n.view(a.sel.name)
+		if v := a.historyView(); v != nil {
 			// A fifth of the page stays on screen to keep your place. The list
 			// clamps an offset past either end on the next frame.
 			step := v.pageHeight * 4 / 5
@@ -284,12 +283,8 @@ func (a *App) localCompletion(text string, caret int, back bool) {
 
 // historyStep walks the per-buffer input history. -1 goes to older lines.
 func (a *App) historyStep(dir int) {
-	n, _ := a.currentBuffer()
-	if n == nil {
-		return
-	}
-	v := n.view(a.sel.name)
-	if len(v.history) == 0 {
+	v := a.historyView()
+	if v == nil || len(v.history) == 0 {
 		return
 	}
 	switch {
@@ -332,7 +327,7 @@ func (a *App) submitInput() {
 		return
 	}
 	a.input.SetText("")
-	if a.sel.net == nil {
+	if a.sel.net == nil && !a.onConsole() {
 		// Mentions is read-only; commands still work.
 		if !strings.HasPrefix(text, "/") {
 			a.localNotice("Mentions is read-only. Select a channel to talk.")

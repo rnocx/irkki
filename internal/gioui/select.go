@@ -55,8 +55,11 @@ func (a *App) selectable(key string) *widget.Selectable {
 
 // bufferText is the plain transcript of the current buffer, one line each.
 func (a *App) bufferText() string {
-	n, b := a.currentBuffer()
-	if n == nil {
+	_, b := a.currentBuffer()
+	if a.onConsole() {
+		b = &a.console.buf
+	}
+	if b == nil {
 		var out []string
 		for _, m := range a.mentions {
 			out = append(out, formatPlain(m.entry, m.buffer))

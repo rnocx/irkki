@@ -37,6 +37,10 @@ func (a *App) newManager() {
 	m.OnOwnJoin = func(sn *session.Network, channel string) {
 		n := a.netOf(sn)
 		wasServer := a.sel.net == n && a.sel.name == "Server"
+		if a.onConsole() && a.input.Text() != "" {
+			n.JoinFocus = ""
+			return
+		}
 		// A relay's channel shows up when the host gets to it, by which time
 		// the user may be typing somewhere else.
 		if sn.Guest() && (a.sel != a.joinFrom || a.input.Text() != "") {
@@ -130,6 +134,9 @@ func (a *App) connectProfile(p core.Profile, password string) {
 		return
 	}
 	n := a.netOf(a.mgr.Connect(p, password, ""))
+	if a.onConsole() && a.input.Text() != "" {
+		return
+	}
 	a.selectBuffer(n, "Server")
 }
 
@@ -285,6 +292,9 @@ func (n *network) knownBuffers() []string {
 // completionCandidates picks what Tab completes at the cursor.
 func (a *App) completionCandidates(word string, atStart bool) []string {
 	n, _ := a.currentBuffer()
+	if a.onConsole() && strings.HasPrefix(word, "/") && atStart {
+		return matchPrefix(word, a.commandNames())
+	}
 	if n == nil {
 		return nil
 	}

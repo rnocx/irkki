@@ -128,6 +128,7 @@ func (a *App) applyConfig(cfg core.Config) {
 			a.refreshAdaptive(true)
 		}
 		a.hideRows.mentions, a.hideRows.catchup, a.hideRows.saved, a.hideRows.scripts = d.HideMentionsRow, d.HideCatchupRow, d.HideSavedRow, d.HideScriptsRow
+		a.hideRows.irkki = d.HideIrkkiRow
 		if d.SidebarWidth > 0 {
 			a.sideW = clampPanel(float32(d.SidebarWidth))
 		}
@@ -609,6 +610,10 @@ func (a *App) settingsSidebar() []layout.Widget {
 		spacer(0, 4),
 		a.bold(13, a.col.Muted, "Rows above the networks").Layout,
 		spacer(0, 6),
+		row("row-irkki", "Irkki",
+			func() bool { return !a.hideRows.irkki },
+			func(on bool) { a.hideRows.irkki = !on },
+			func(on bool, d *core.DesktopSettings) { d.HideIrkkiRow = !on }),
 		row("row-mentions", "Mentions",
 			func() bool { return !a.hideRows.mentions },
 			func(on bool) { a.hideRows.mentions = !on },
@@ -625,7 +630,7 @@ func (a *App) settingsSidebar() []layout.Widget {
 			func() bool { return !a.hideRows.scripts },
 			func(on bool) { a.hideRows.scripts = !on },
 			func(on bool, d *core.DesktopSettings) { d.HideScriptsRow = !on }),
-		a.sans(12, a.col.Muted, "A hidden view stays reachable with its key (Mentions: Ctrl+Shift+M) and its slash command (/mentions, /catchup, /saved, /script).").Layout,
+		a.sans(12, a.col.Muted, "A hidden view stays reachable with its key (Mentions: Ctrl+Shift+M) and its slash command (/go Irkki, /mentions, /catchup, /saved, /script).").Layout,
 	}
 }
 

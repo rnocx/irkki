@@ -41,7 +41,7 @@ var allCommands = []Spec{
 	{Name: "/msg", Usage: "nick message", Summary: "send a private message", Where: Both, Args: args(2, -1)},
 	{Name: "/me", Usage: "action", Summary: "send an action to this conversation", Where: Both, Args: args(1, -1)},
 	{Name: "/relay", Usage: "[add api|tls.api … [-network=ID] [-server=NAME] [-channel=#NAME] [-read-only] [-chat-only] [-no-status] [-commands] [-moderate] [-queries] [-sync-reads] [-otr] [-trust-proxy]|networks|password|start|stop|restart|status|list|clients|logins|autostart on|off|disconnect <id>|remove]", Summary: "host an Irkki relay", Where: TUI},
-	{Name: "/remote", Usage: "add <name> <url> [-allow-plain] | list | status [name] | connect|reconnect|disconnect|remove <name> | autoconnect <name> on|off | run <name> status|clients|logins|list|networks|connect|disconnect|reconnect|join (run: terminal only)", Summary: "manage an Irkki relay connection", Where: Both},
+	{Name: "/remote", Usage: "add <name> <url> [-allow-plain] | list | status [name] | connect|reconnect|disconnect|remove <name> | autoconnect <name> on|off | run <name> status|clients|logins|list|networks|connect|disconnect|reconnect|join", Summary: "manage an Irkki relay connection", Where: Both},
 	{Name: "/web", Usage: "[start|stop|restart|status|password|sessions|logins|revoke <id|all>|help]", Summary: "manage local browser access", Where: TUI},
 	{Name: "/vault", Usage: "[lock|unlock|passwd]", Summary: "lock or unlock the encrypted password file, or change its master password (passwd is terminal only)", Where: Both, Args: args(0, 1)},
 	{Name: "/version", Usage: "[-o]", Summary: "show the Irkki release, commit and build time (-o: send it to this conversation)", Where: Both, Args: args(0, 1)},

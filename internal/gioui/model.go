@@ -239,7 +239,8 @@ type App struct {
 	showModes     bool // put the speaker's status symbol before the nick
 	hideStamps    bool // no time column in the transcript
 	sidebarTabs   bool // the sidebar opens one network at a time
-	hideRows      struct{ mentions, catchup, saved, scripts bool }
+	hideRows      struct{ mentions, catchup, saved, scripts, irkki bool }
+	console       console
 	saves         saveQueue // ordered writes to config.toml
 	// Saved profiles: those seen in config.toml, writes still queued, and
 	// those whose last write failed.
@@ -381,7 +382,7 @@ func (a *App) selectBuffer(n *network, name string) {
 	a.syncHelp()
 	a.saveDraft()
 	a.visits++
-	if n == nil && name == helpView && a.sel.net != nil {
+	if n == nil && name == helpView && (a.sel.net != nil || a.onConsole()) {
 		a.helpPane.back = a.sel
 	}
 	if next := (selection{n, name}); next != a.sel {
@@ -398,8 +399,12 @@ func (a *App) selectBuffer(n *network, name string) {
 			a.viewMentions()
 		}
 		a.input.SetText("")
-		if name == helpView {
+		switch name {
+		case helpView:
 			a.setInput(a.helpPane.view.Query())
+		case consoleView:
+			a.setInput(a.console.view.draft)
+			a.markConsoleRead()
 		}
 		a.wantFocus = true
 		return
@@ -436,6 +441,9 @@ func (a *App) selectBuffer(n *network, name string) {
 }
 
 func (a *App) saveDraft() {
+	if a.onConsole() {
+		a.console.view.draft = a.input.Text()
+	}
 	if n, _ := a.currentBuffer(); n != nil {
 		n.view(a.sel.name).draft = a.input.Text()
 		n.TypingStop()
@@ -590,7 +598,7 @@ func (a *App) closeBuffer() {
 	a.noteLeaving(n, name)
 	n.CloseBuffer(name)
 	if n.IsHostWindow(name) {
-		n.Notice("Server", "Closed the host's window here. /go Irkki brings it back.")
+		n.Notice("Server", "Closed the host's window here. /go Irkki @ "+n.Label()+" brings it back.")
 	}
 	switch {
 	case name != "Server":

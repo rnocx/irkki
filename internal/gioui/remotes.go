@@ -72,13 +72,13 @@ func (a *App) nextRemote(name string) int {
 // show switches to it.
 func (a *App) openRemote(name string, show bool) {
 	if a.demo {
-		a.localNotice("The demo does not connect to servers.")
+		a.report("The demo does not connect to servers.")
 		return
 	}
 	gen := a.nextRemote(name)
 	fail := func(err error) {
 		if gen == a.remoteGen[name] {
-			a.localNotice("Cannot connect remote " + name + ": " + err.Error())
+			a.report("Cannot connect remote " + name + ": " + err.Error())
 		}
 	}
 	a.withStore(func(store credentials.Store) {
@@ -135,7 +135,7 @@ func (a *App) profileNetworks() []*network {
 func (a *App) saveRemote(name, address string, plain bool) {
 	u, err := relayapi.Endpoint(address, plain)
 	if err != nil {
-		a.localNotice(err.Error())
+		a.report(err.Error())
 		return
 	}
 	title := "Save " + name + " · " + core.ShortAddress(u.String(), 60)
@@ -151,10 +151,10 @@ func (a *App) saveRemote(name, address string, plain bool) {
 			}
 			a.storeRemote(name, remote.Login{URL: u.String(), Password: values[0], AllowPlain: plain}, func(err error) {
 				if err != nil {
-					a.localNotice("Cannot save remote " + name + ": " + err.Error())
+					a.report("Cannot save remote " + name + ": " + err.Error())
 					return
 				}
-				a.localNotice("Remote saved, password not checked yet · /remote connect " + name)
+				a.report("Remote saved, password not checked yet · /remote connect " + name)
 			})
 			return ""
 		}})
@@ -234,7 +234,7 @@ func remoteState(n *network) string {
 func (a *App) remoteCommand(args []string) {
 	cfg, err := core.LoadConfig()
 	if err != nil && !core.MissingProfiles(err) {
-		a.localNotice("Cannot load remotes")
+		a.report("Cannot load remotes")
 		return
 	}
 	if len(args) == 0 || len(args) == 1 && strings.EqualFold(args[0], "list") {
@@ -250,10 +250,10 @@ func (a *App) remoteCommand(args []string) {
 			rows = append(rows, row)
 		}
 		if len(rows) == 0 {
-			a.localNotice("No saved remotes · /remote add")
+			a.report("No saved remotes · /remote add")
 			return
 		}
-		a.localNotice("Remotes · " + strings.Join(rows, " · "))
+		a.report("Remotes · " + strings.Join(rows, " · "))
 		return
 	}
 	sub := strings.ToLower(args[0])
@@ -261,7 +261,7 @@ func (a *App) remoteCommand(args []string) {
 		return
 	}
 	if sub == "run" {
-		a.localNotice("/remote run is only in the terminal app for now.")
+		a.remoteRun(args[1:])
 		return
 	}
 	// In a relay buffer a bare status is about that relay.
@@ -275,7 +275,7 @@ func (a *App) remoteCommand(args []string) {
 		}
 	}
 	if len(args) < 2 || !remote.ValidName(args[1]) {
-		a.localNotice(remoteUsage)
+		a.report(remoteUsage)
 		return
 	}
 	name := strings.ToLower(args[1])
@@ -283,10 +283,10 @@ func (a *App) remoteCommand(args []string) {
 	report := func(what, ok string) func(error) {
 		return func(err error) {
 			if err != nil {
-				a.localNotice(what + " " + name + ": " + err.Error())
+				a.report(what + " " + name + ": " + err.Error())
 				return
 			}
-			a.localNotice(ok)
+			a.report(ok)
 		}
 	}
 	switch {
@@ -294,7 +294,7 @@ func (a *App) remoteCommand(args []string) {
 		a.saveRemote(name, args[2], len(args) == 4)
 	case sub == "autoconnect" && len(args) == 3 && (args[2] == "on" || args[2] == "off"):
 		if !saved {
-			a.localNotice("Save the remote with /remote add first")
+			a.report("Save the remote with /remote add first")
 			return
 		}
 		on := args[2] == "on"
@@ -305,7 +305,7 @@ func (a *App) remoteCommand(args []string) {
 			})
 		})
 	case len(args) != 2:
-		a.localNotice(remoteUsage)
+		a.report(remoteUsage)
 	case sub == "status":
 		n := a.remoteNetwork(name)
 		status := name + " · " + remoteState(n)
@@ -314,17 +314,17 @@ func (a *App) remoteCommand(args []string) {
 				status += " · " + access
 			}
 		}
-		a.localNotice(status)
+		a.report(status)
 	case sub == "connect" || sub == "reconnect":
 		a.openRemote(name, true)
 	case sub == "disconnect":
 		if !a.disconnectRemote(name) {
-			a.localNotice("Remote is not connected")
+			a.report("Remote is not connected")
 		}
 	case sub == "remove":
 		a.removeRemote(name, report("Cannot remove remote", "Removed remote "+name))
 	default:
-		a.localNotice(remoteUsage)
+		a.report(remoteUsage)
 	}
 }
 
