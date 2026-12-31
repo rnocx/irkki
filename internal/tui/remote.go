@@ -148,7 +148,7 @@ func (a *app) beginRemoteSave(name string) {
 }
 
 func (a *app) remoteCommand(args []string) {
-	const usage = "/remote add NAME URL [-allow-plain] | connect|reconnect|disconnect|remove|status NAME | list | autoconnect NAME on|off | run NAME status|clients|logins|list"
+	const usage = "/remote add NAME URL [-allow-plain] | connect|reconnect|disconnect|remove|status NAME | list | autoconnect NAME on|off | run NAME status|clients|logins|list|networks, connect|disconnect|reconnect NETWORK, or join NETWORK #channel"
 	if len(args) == 0 || len(args) == 1 && strings.EqualFold(args[0], "list") {
 		a.listRemotes()
 		return

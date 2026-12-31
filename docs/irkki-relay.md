@@ -134,6 +134,14 @@ From a guest, `/remote run NAME status` shows the host's version, how long the r
 
 This needs `-commands` and no `-channel` or `-server` filter, and both ends need this version. The default listener has it, so **anyone with the relay password can see who else connects and from which address**.
 
+## The host's networks
+
+A guest that may run commands can connect and disconnect the host's saved networks. In `Irkki @ NAME`, type `/networks` to list them, then `/connect`, `/disconnect` or `/reconnect` with a name. `/remote run NAME networks` and `/remote run NAME disconnect NETWORK` do the same from any buffer. `/join #channel` works in any of a connected network's buffers, and `/join NETWORK #channel` does it from `Irkki @ NAME`.
+
+Irkki never opens a dialog on the host for a guest. A change is refused, and the connection left alone, when it would need someone at the host. That covers locked or missing saved passwords, including an encrypted password file not yet unlocked since Irkki started, one-time codes and a bouncer account with networks open. Remotes and a bouncer's own networks aren't listed. A `-network` filter limits the list.
+
+On macOS the system may still ask for keychain access on the host's screen. Until that is answered, the guest is told the host is busy.
+
 ## The host's window
 
 A guest that may run commands also gets the host's `Irkki` window, listed with that connection as `Irkki @ NAME`. It shows what the host shows there, including relay and web sign-ins, saved remote addresses and errors. Typing `/relay status`, `clients`, `logins` or `list` in it asks the host and adds the answer below. Other `/relay` and `/web` commands are refused there, so none of them acts on the wrong computer.
@@ -280,6 +288,8 @@ Bind only to the host's tunnel IP. Restrict access to trusted devices in the tun
 ## API v1
 
 `GET host/status`, `host/clients`, `host/logins` and `host/list` answer with a title and rows. A host offers them as the `host-v1` capability.
+
+With `nets-v1`, `GET host/networks` lists networks and `POST host/connect`, `host/disconnect` and `host/reconnect` take `{"id": ...}`, and `host/join` takes `{"id": ..., "channel": ...}`. The reply's `code` is empty when the change is under way.
 
 The API uses JSON at the root of the configured origin. Pass the session token in the `Authorization: Bearer TOKEN` header. Tokens expire after 12 hours or when the listener stops. A native incremental session also releases its token when its last socket closes. Keep tokens out of URLs. Browser cookies are rejected.
 

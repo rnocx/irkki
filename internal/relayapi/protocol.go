@@ -116,6 +116,38 @@ const (
 	maxHostRow  = 256
 )
 
+// A guest that may look after the host can also list its saved networks and
+// connect or disconnect them. IDs are meaningful only to this listener.
+const netsVersion = "nets-v1"
+
+// HostVerbs change one of the host's networks.
+var HostVerbs = []string{"connect", "disconnect", "reconnect", "join"}
+
+type HostNet struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	State string `json:"state"`
+	// Network is the one in the guest's buffer list, while the network is open.
+	// Names alone can't tell it apart from a server inside another connection.
+	Network uint64 `json:"network,omitempty"`
+}
+
+type HostNets struct {
+	Networks []HostNet `json:"networks"`
+}
+
+type HostChange struct {
+	ID string `json:"id"`
+	// Channel is for join, which works before the network has any channel to
+	// carry a command.
+	Channel string `json:"channel,omitempty"`
+}
+
+// HostChanged carries no code when the change is under way.
+type HostChanged struct {
+	Code string `json:"code,omitempty"`
+}
+
 // HostReports are the reports a guest can ask for.
 var HostReports = []string{"status", "clients", "logins", "list"}
 

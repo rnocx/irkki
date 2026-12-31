@@ -4,8 +4,12 @@ package relayapi
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -81,6 +85,72 @@ func (s *Server) host(ctx context.Context, asking *session, w http.ResponseWrite
 	default:
 		w.WriteHeader(404)
 		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(reply)
+}
+
+// hostNetworks lists the networks this listener may change, keyed by an ID that
+// doesn't reveal the profile.
+func (s *Server) hostNetworks(ctx context.Context, control webbridge.HostControl) (HostNets, map[string]string, error) {
+	reply, profiles := HostNets{}, map[string]string{}
+	networks, err := control.HostNetworks(ctx)
+	if err != nil {
+		return reply, nil, err
+	}
+	for _, n := range networks {
+		if !s.access.Allows(n.ProfileID, "", "", true) {
+			continue
+		}
+		mac := hmac.New(sha256.New, s.salt)
+		mac.Write([]byte(n.ProfileID))
+		id := hex.EncodeToString(mac.Sum(nil)[:12])
+		profiles[id] = n.ProfileID
+		reply.Networks = append(reply.Networks, HostNet{id, n.Name, n.State, n.Network})
+	}
+	return reply, profiles, nil
+}
+
+// networks lists the host's networks, or with a verb changes one of them.
+func (s *Server) networks(ctx context.Context, w http.ResponseWriter, r *http.Request, verb string) {
+	control, ok := s.source.(webbridge.HostControl)
+	if !s.manages() || !ok {
+		w.WriteHeader(403)
+		return
+	}
+	var change HostChange
+	if verb == "" {
+		if r.ContentLength != 0 {
+			w.WriteHeader(400)
+			return
+		}
+	} else {
+		d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 512))
+		d.DisallowUnknownFields()
+		if d.Decode(&change) != nil || d.Decode(new(any)) != io.EOF || change.ID == "" ||
+			(verb == "join") != (change.Channel != "") || verb == "join" && !webbridge.ValidChannel(change.Channel) {
+			w.WriteHeader(400)
+			return
+		}
+	}
+	// Shorter than the guest's request timeout, longer than a password read.
+	ctx, stop := context.WithTimeout(ctx, 11*time.Second)
+	defer stop()
+	list, profiles, err := s.hostNetworks(ctx, control)
+	if err != nil {
+		w.WriteHeader(503) // nothing was changed
+		return
+	}
+	var reply any = list
+	if verb != "" {
+		changed := HostChanged{Code: "unknown-network"}
+		if profile, found := profiles[change.ID]; found {
+			if changed.Code, err = control.HostChange(ctx, verb, profile, change.Channel); err != nil {
+				refuse(w, codeUnknown)
+				return
+			}
+		}
+		reply = changed
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(reply)

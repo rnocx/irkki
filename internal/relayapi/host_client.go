@@ -1,6 +1,7 @@
 package relayapi
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -28,4 +29,47 @@ func (c *Client) Host(report string) (HostReply, error) {
 		return HostReply{}, errors.New("invalid relay host report")
 	}
 	return reply, nil
+}
+
+// HostNetworks lists the networks the host lets this guest change.
+func (c *Client) HostNetworks() ([]HostNet, error) {
+	var reply HostNets
+	err := c.nets("GET", "host/networks", nil, &reply)
+	return reply.Networks, err
+}
+
+// ChangeNetwork asks the host to connect, disconnect or reconnect a network
+// or to join a channel there. It returns the host's refusal code, empty when the
+// change is under way.
+func (c *Client) ChangeNetwork(verb, id, channel string) (string, error) {
+	if !slices.Contains(HostVerbs, verb) {
+		return "", errors.New("unknown host command")
+	}
+	var reply HostChanged
+	err := c.nets("POST", "host/"+verb, HostChange{id, channel}, &reply)
+	return reply.Code, err
+}
+
+func (c *Client) nets(method, path string, body, reply any) error {
+	if !c.Supports(netsVersion) {
+		return errors.New("not available · update the host, or allow commands on it without a channel or server filter")
+	}
+	var data []byte
+	if body != nil {
+		data, _ = json.Marshal(body)
+	}
+	req, err := http.NewRequestWithContext(c.ctx, method, c.base+path, bytes.NewReader(data))
+	if err != nil {
+		return err
+	}
+	if data, err = c.do(req, 200, 64<<10); err != nil {
+		if method == "POST" {
+			err = uncertain(err)
+		}
+		return err
+	}
+	if json.Unmarshal(data, reply) != nil {
+		return errors.New("invalid relay reply")
+	}
+	return nil
 }

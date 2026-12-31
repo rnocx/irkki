@@ -33,7 +33,9 @@ import (
 )
 
 type network struct {
-	hostBusy          bool   // a host report is on its way
+	hostBusy          bool // a host report is on its way
+	unattended        bool // connected from elsewhere
+	usedCode          bool // signed in with a one-time code
 	noted             string // the last relay state written to the Irkki window
 	whois             map[string]*irc.Roster
 	masks             *core.MaskList
@@ -124,6 +126,8 @@ type app struct {
 	redrawTimer                    *time.Timer
 	chatCache                      *transcriptCache
 	credentialStorePending         bool
+	hostReading                    bool            // a password read for a guest
+	hostChanging                   map[string]bool // networks a guest is changing
 	bannerNetworks                 []*network
 	retryWatch                     atomic.Bool
 	studio                         scriptStudio
@@ -1409,6 +1413,10 @@ func (a *app) sendRelayInput(n *network, target, text string, explicit bool) {
 	if status {
 		var err error
 		if id, err = n.statusRoute(target, text); err != nil {
+			// With no channel to carry it, the host can still be asked.
+			if a.joinThroughHost(n, target, fields, err.Error()) {
+				return
+			}
 			a.message(err.Error())
 			return
 		}

@@ -3,6 +3,7 @@
 package tui
 
 import (
+	"bufio"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -177,6 +178,93 @@ func testRelayTerminals(t *testing.T, shared, reports bool) {
 				t.Error(entryText(remote.state.Buffer(window)))
 			}
 		})
+		// The host's networks, from the guest. /connect and /disconnect in the
+		// window never act on the guest's own.
+		address, _ := silentServer(t)
+		host.ui.QueueUpdate(func() {
+			host.profiles = append(host.profiles, core.Profile{ID: "secret-id", Name: "Plain", Nick: "me", Address: address, DisableTLS: true})
+		})
+		ask := func(line, answer string) {
+			t.Helper()
+			send(guest, line)
+			waitSim(t, guest, func() bool {
+				return strings.Contains(entryText(remote.state.Buffer(window)), answer) && !remote.hostBusy
+			})
+		}
+		ask("/networks", "Plain                disconnected")
+		ask("/disconnect Libera", "Do Libera on the host")
+		ask("/connect libera", "Libera is already connected")
+		ask("/connect plain", "Connecting to Plain")
+		ask("/disconnect Plain", "Disconnected Plain")
+		ask("/reconnect nowhere", "nowhere isn't one of the host's networks")
+		send(guest, "/disconnect")
+		send(guest, "/connect")
+		send(guest, "/irkki disconnect")
+		// The host's own note arrives with its next update.
+		waitSim(t, guest, func() bool {
+			return strings.Contains(entryText(remote.state.Buffer(window)), "A relay guest asked to disconnect Plain")
+		})
+		guest.ui.QueueUpdate(func() {
+			if remote.status != "connected" || guest.frontForm() != nil {
+				t.Error("acted on the guest", remote.status, guest.statusBase)
+			}
+			text := entryText(remote.state.Buffer(window))
+			if strings.Contains(text, "secret-id") || strings.Contains(text, address) {
+				t.Error(text)
+			}
+		})
+		// A network that wasn't open shows up on the guest, ready for /join.
+		irc := welcomingServer(t)
+		host.ui.QueueUpdate(func() {
+			host.profiles = append(host.profiles, core.Profile{ID: "new-id", Name: "Fresh", Nick: "me", Address: irc, DisableTLS: true})
+		})
+		ask("/connect Fresh", "Connecting to Fresh")
+		var server string
+		waitSim(t, guest, func() bool {
+			for key, meta := range remote.metadata {
+				if meta.Local["server"] == "Fresh" && meta.Local["type"] == "server" && remote.state.Buffer(key).Topic == "" {
+					server = key
+				}
+			}
+			return server != ""
+		})
+		send(guest, "/join Fresh")
+		guest.ui.QueueUpdate(func() {
+			if !strings.Contains(guest.statusBase, "Here: /relay") {
+				t.Error(guest.statusBase)
+			}
+		})
+		guest.ui.QueueUpdateDraw(func() {
+			guest.input.SetText("")
+			guest.selectBuffer(selection{remote, server})
+		})
+		// The host's WeeChat server "network" must not be taken for a saved
+		// network of the same name.
+		namesake, _ := silentServer(t)
+		host.ui.QueueUpdate(func() {
+			host.profiles = append(host.profiles, core.Profile{ID: "namesake", Name: "network", Nick: "me", Address: namesake, DisableTLS: true})
+		})
+		guest.ui.QueueUpdate(func() {
+			for key, meta := range remote.metadata {
+				if meta.Local["server"] == "network" && meta.Local["type"] == "server" {
+					if guest.joinThroughHost(remote, key, []string{"/join", "#wrong"}, "no channel") {
+						t.Error("took a server inside another connection")
+					}
+				}
+			}
+		})
+		send(guest, "/join #x")
+		waitSim(t, guest, func() bool {
+			for _, meta := range remote.metadata {
+				if meta.Local["server"] == "Fresh" && meta.Local["channel"] == "#x" {
+					return true
+				}
+			}
+			return false
+		})
+		guest.ui.QueueUpdateDraw(func() { guest.selectBuffer(selection{remote, window}) })
+		send(guest, "/remote run home networks")
+		waitSim(t, guest, func() bool { return strings.Contains(consoleText(guest), "home · Host networks") && !remote.hostBusy })
 		var browser webbridge.HostReporter
 		host.ui.QueueUpdate(func() { browser = host.startWebView().(webbridge.HostReporter) })
 		if _, err := browser.HostList(t.Context()); err == nil {
@@ -568,4 +656,41 @@ func entryText(b *core.Buffer) string {
 		out.WriteString(e.Text + "\n")
 	}
 	return out.String()
+}
+
+// An IRC server that welcomes whoever signs in and lets them join.
+func welcomingServer(t *testing.T) string {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.Close() })
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			t.Cleanup(func() { c.Close() })
+			go func() {
+				lines := bufio.NewScanner(c)
+				for lines.Scan() {
+					switch word, rest, _ := strings.Cut(lines.Text(), " "); word {
+					case "CAP":
+						if strings.HasPrefix(rest, "LS") {
+							fmt.Fprint(c, ":s CAP * LS :\r\n")
+						}
+					case "USER":
+						fmt.Fprint(c, ":s 001 me :Welcome\r\n:s 376 me :End\r\n")
+					case "PING":
+						fmt.Fprintf(c, ":s PONG s %s\r\n", rest)
+					case "JOIN":
+						fmt.Fprintf(c, ":me!u@h JOIN %s\r\n:s 366 me %s :End\r\n", rest, rest)
+					}
+				}
+			}()
+		}
+	}()
+	return l.Addr().String()
 }

@@ -55,6 +55,7 @@ type Server struct {
 	transfers          int
 	nextID             uint64
 	started            time.Time
+	salt               []byte // for the network IDs guests see
 	// writeRate is in bytes per second.
 	writeRate         int
 	requests, streams chan struct{}
@@ -89,7 +90,7 @@ func Start(c Config, source webbridge.Session) (*Server, error) {
 		l = tls.NewListener(l, tc)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &Server{started: time.Now(),
+	s := &Server{started: time.Now(), salt: []byte(rand.Text()),
 		epoch: rand.Text(), URL: scheme + "://" + l.Addr().String(), ctx: ctx, cancel: cancel,
 		access: c.Access, queries: c.Queries, syncReads: c.SyncReads, source: source, verify: c.Verify, tokens: make(map[string]*session),
 		writeRate: 128 << 10, trustProxy: c.TrustProxy, onLogin: c.OnLogin, failures: make(map[string]failures),
@@ -165,6 +166,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.Method + " " + path {
 	case "GET " + prefix + "host/status", "GET " + prefix + "host/clients", "GET " + prefix + "host/logins", "GET " + prefix + "host/list":
 		s.host(ctx, session, w, r)
+	case "GET " + prefix + "host/networks":
+		s.networks(ctx, w, r, "")
+	case "POST " + prefix + "host/connect", "POST " + prefix + "host/disconnect", "POST " + prefix + "host/reconnect", "POST " + prefix + "host/join":
+		s.networks(ctx, w, r, strings.TrimPrefix(path, prefix+"host/"))
 	case "GET " + prefix + "state":
 		s.serveState(ctx, session, w, r)
 	case "GET " + prefix + "live":

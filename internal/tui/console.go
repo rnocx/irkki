@@ -108,8 +108,11 @@ func commandEcho(cmd string, args []string) string {
 	case cmd == "/relay" && verb == "autostart" && len(rest) == 1 && (rest[0] == "on" || rest[0] == "off"):
 		shown, complete = append(shown, rest[0]), true
 	case cmd == "/remote" && verb == "run":
-		if len(rest) == 2 && remoteAlias.MatchString(rest[0]) && slices.Contains(relayapi.HostReports, rest[1]) {
-			shown, complete = append(shown, rest...), true
+		if len(rest) > 1 && remoteAlias.MatchString(rest[0]) {
+			// The answer names the network, so what was typed isn't repeated.
+			if request, target, ok := hostRequest(rest[1:]); ok {
+				shown, complete = append(shown, rest[0], request), target == ""
+			}
 		}
 	case cmd == "/remote" && len(rest) > 0 && remoteAlias.MatchString(rest[0]):
 		shown = append(shown, rest[0])

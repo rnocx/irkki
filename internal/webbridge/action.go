@@ -23,6 +23,19 @@ type WhoisProvider interface {
 	Whois(context.Context, Action) ([]string, error)
 }
 
+// Network is the published row of an open network, or zero.
+type HostNetwork struct {
+	ProfileID, Name, State string
+	Network                uint64
+}
+
+// HostControl lets a relay connect and disconnect the host's saved networks.
+// HostChange answers with a fixed code, empty when the change is under way.
+type HostControl interface {
+	HostNetworks(context.Context) ([]HostNetwork, error)
+	HostChange(ctx context.Context, verb, profileID, channel string) (string, error)
+}
+
 // HostReporter describes the relay listener to a guest.
 type HostReporter interface {
 	HostList(context.Context) ([]string, error)

@@ -28,6 +28,11 @@ func (a *app) connect(p core.Profile, password, totp string) {
 		}
 	}
 	a.connectNetwork(p, password, totp, true)
+	for _, n := range a.networks {
+		if n.profile.ID == p.ID {
+			n.unattended = false
+		}
+	}
 }
 func (a *app) connectNetwork(p core.Profile, password, totp string, focus bool) {
 	if password == "" && p.Password != "" {
@@ -84,6 +89,7 @@ func (a *app) connectNetwork(p core.Profile, password, totp string, focus bool) 
 	a.loadPlayback(n, p)
 	n.znc.token = ""
 	n.secret = password
+	n.usedCode = totp != ""
 	n.status = "connecting"
 	if n.views == nil {
 		n.views = map[string]*bufferView{}
@@ -159,6 +165,13 @@ func (a *app) connectNetwork(p core.Profile, password, totp string, focus bool) 
 					}
 					var auth *relay.AuthError
 					if errors.As(e, &auth) && auth.TOTP {
+						if n.unattended {
+							cancel()
+							n.status = "needs TOTP"
+							n.state.Buffer("Server").Append(clean(e.Error()) + " · reconnect from this computer")
+							a.render()
+							return
+						}
 						form := tview.NewForm()
 						code := ""
 						form.AddPasswordField("Fresh TOTP", "", 6, '*', func(s string) { code = s })

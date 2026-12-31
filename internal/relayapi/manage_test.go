@@ -139,3 +139,62 @@ func TestHostWindowNeedsAsking(t *testing.T) {
 		t.Error("window lost", got.Networks, snap.Networks)
 	}
 }
+
+type fakeControl struct {
+	webbridge.Session
+	changed []string
+}
+
+func (f *fakeControl) HostNetworks(context.Context) ([]webbridge.HostNetwork, error) {
+	return []webbridge.HostNetwork{{ProfileID: "p-one", Name: "One"}, {ProfileID: "p-two", Name: "Two"}}, nil
+}
+func (f *fakeControl) HostChange(_ context.Context, verb, id, _ string) (string, error) {
+	f.changed = append(f.changed, verb+" "+id)
+	return "", nil
+}
+
+func TestHostNetworksKeepToTheFilter(t *testing.T) {
+	control := &fakeControl{}
+	s := &Server{source: control, salt: []byte("salt"), access: Access{Commands: true, Networks: []string{"p-one"}}}
+	list, profiles, err := s.hostNetworks(t.Context(), control)
+	if err != nil || len(list.Networks) != 1 || list.Networks[0].Name != "One" || strings.Contains(list.Networks[0].ID, "p-one") || profiles[list.Networks[0].ID] != "p-one" {
+		t.Fatal(list, profiles, err)
+	}
+	post := func(s *Server, body string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		s.networks(t.Context(), w, httptest.NewRequest("POST", prefix+"host/disconnect", strings.NewReader(body)), "disconnect")
+		return w
+	}
+	other := &Server{source: control, salt: []byte("salt"), access: Access{Commands: true}}
+	_, all, _ := other.hostNetworks(t.Context(), control)
+	for id, profile := range all {
+		if profile == "p-two" {
+			if w := post(s, `{"id":"`+id+`"}`); !strings.Contains(w.Body.String(), "unknown-network") || len(control.changed) != 0 {
+				t.Error("changed a filtered network", w.Body, control.changed)
+			}
+		}
+	}
+	join := func(body string) int {
+		w := httptest.NewRecorder()
+		s.networks(t.Context(), w, httptest.NewRequest("POST", prefix+"host/join", strings.NewReader(body)), "join")
+		return w.Code
+	}
+	for body, want := range map[string]int{`{"id":"x","channel":"#go"}`: 200, `{"id":"x"}`: 400, `{"id":"x","channel":"#a b"}`: 400, `{"id":"x","channel":"nick"}`: 400} {
+		if got := join(body); got != want {
+			t.Error(body, got)
+		}
+	}
+	if w := post(s, `{"id":"x","channel":"#go"}`); w.Code != 400 {
+		t.Error("disconnect took a channel", w.Code)
+	}
+	for _, body := range []string{"", `{}`, `{"id":"x","more":1}`, `{"id":"x"} {}`, `{"id":"` + strings.Repeat("x", 600) + `"}`} {
+		if w := post(s, body); w.Code != 400 {
+			t.Error(body, w.Code)
+		}
+	}
+	for _, access := range []Access{{}, {ReadOnly: true, Commands: true}, {Commands: true, Channels: []string{"#go"}}, {Commands: true, Servers: []string{"x"}}} {
+		if w := post(&Server{source: control, access: access}, `{"id":"x"}`); w.Code != 403 {
+			t.Error(access, w.Code)
+		}
+	}
+}
