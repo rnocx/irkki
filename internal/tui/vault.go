@@ -45,9 +45,11 @@ func (a *app) chooseCredentialStore() {
 			if err != nil {
 				a.browser.storeFailed = true
 				a.message("Cannot open saved-password storage: " + err.Error())
+				a.resume()
 				return
 			}
 			a.keychain, a.vault = store, vault
+			a.resume()
 			a.startRemotes()
 			a.autostartRelay()
 		})

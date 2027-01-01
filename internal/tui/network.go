@@ -116,6 +116,7 @@ func (a *app) connectNetwork(p core.Profile, password, totp string, focus bool) 
 	if p.Backend == "irkki" || p.Backend == "weechat" || core.IsInjectedBackend(p.Backend) {
 		n.state.Roster.Apply(irc.Message{Command: "005", Params: []string{p.Nick, "PREFIX=(qaohv)~&@%+", "supported"}}, p.Nick)
 	}
+	a.takeCarried(n, p)
 	n.windows = relay.Windows{}
 	n.metadata = nil
 	n.parkedQueries = nil

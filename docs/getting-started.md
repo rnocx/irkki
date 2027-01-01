@@ -97,6 +97,31 @@ From v0.2.1, all three downloads require macOS 26 Tahoe or later. Apple silicon 
 
 For either disk image, open it and drag `Irkki.app` to Applications. For the terminal client, unpack the archive and put the `irkki` executable in `~/.local/bin` for your account or `/usr/local/bin` for all users. Run `irkki --version` to check the installation.
 
+### Upgrading without quitting
+
+The terminal app can restart into a newly installed build. Install the new version over the old one, then type:
+
+```text
+/upgrade check
+/upgrade
+```
+
+`/upgrade check` compares the installed file with the running one and changes nothing. `/upgrade` restarts into it if the two differ, in the same terminal and with the same process ID. It runs the new binary once as a test before it lets go of the old one. `/upgrade -force` restarts even when the build is the same, or when something would be lost.
+
+Server connections drop for a few seconds, because an open TLS connection can't move to a new process. Irkki sends QUIT, waits for the server to hang up and connects again. These come back:
+
+- connected networks and their channels, and private chats
+- drafts, the selected buffer and the split
+- scrollback, for direct IRC and bouncer networks (relay hosts send theirs again)
+- the unlocked password file and passwords typed this session, which are handed over in memory and never written to disk
+- the relay and web access, if they were running
+
+OTR conversations end, uploads stop, relay guests and web users sign in again, and Lua scripts start over. `/upgrade` refuses while an OTR conversation, upload or unsent message is open, and says which. Networks that signed in with a one-time code stay disconnected until you `/reconnect`.
+
+Unread counts on a WeeChat connection that keeps its own read state start from zero. On macOS only a small amount can be handed over, so a long scrollback is left behind. Windows and the desktop app don't have `/upgrade`. In a WeeChat buffer `/upgrade` goes to WeeChat, and `/irkki upgrade` is Irkki's. Only someone typing at the terminal can run it.
+
+If the new binary passes the test and then crashes, there is no automatic way back. Start the previous binary by hand.
+
 ## Choose an interface
 
 `irkki` starts the terminal client when run in a terminal. Desktop-enabled builds open the GUI when launched without a terminal, and Windows desktop builds also detect a double-click launch with a new console. `irkki --tui` and `irkki --gui` explicitly choose an interface, and `irkki --version` (or `-v`) prints the build. On macOS, double-click `Irkki.app` in Applications; Finder can open a bare executable through Terminal, where Irkki keeps the terminal default. Terminal-only release archives and `CGO_ENABLED=0` builds print an error for `--gui`.

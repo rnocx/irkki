@@ -22,6 +22,8 @@ import (
 	"github.com/rnocx/irkki/internal/script"
 	"github.com/rnocx/irkki/internal/scripthost"
 	"github.com/rnocx/irkki/internal/termquery"
+	"github.com/rnocx/irkki/internal/tunnel"
+	"github.com/rnocx/irkki/internal/upgrade"
 	"github.com/rnocx/irkki/internal/webbridge"
 	"os"
 	"runtime"
@@ -33,41 +35,41 @@ import (
 )
 
 type network struct {
-	hostBusy          bool // a host report is on its way
-	unattended        bool // connected from elsewhere
+	hostBusy   bool // a host report is on its way
+	unattended bool // connected from elsewhere
 	// askCert marks a connection attempt made from here, until it first fails.
-	askCert bool
-	askedAt askState
-	usedCode          bool // signed in with a one-time code
-	hideHost          bool // its host window is shown in the merged Irkki window
-	noted             string // the last relay state written to the Irkki window
-	whois             map[string]*irc.Roster
-	masks             *core.MaskList
-	maskServer        string
-	merged            core.TranscriptCache
-	windows           relay.Windows
-	loadingUnread     map[relay.ID]*core.Buffer
-	weeChatClock      string
-	diagnostics       core.Diagnostics
-	monitors          map[string]bool
-	metadata          map[string]relay.Buffer
-	secret            string
-	retry             core.Reconnector
-	recovery          core.Recovery
-	status            string
-	away              bool // set by the server's 305 and 306 replies, read by scripts
-	connectionError   string
-	offlineBuffers    []*core.Buffer
-	resumeBuffer      string
+	askCert         bool
+	askedAt         askState
+	usedCode        bool   // signed in with a one-time code
+	hideHost        bool   // its host window is shown in the merged Irkki window
+	noted           string // the last relay state written to the Irkki window
+	whois           map[string]*irc.Roster
+	masks           *core.MaskList
+	maskServer      string
+	merged          core.TranscriptCache
+	windows         relay.Windows
+	loadingUnread   map[relay.ID]*core.Buffer
+	weeChatClock    string
+	diagnostics     core.Diagnostics
+	monitors        map[string]bool
+	metadata        map[string]relay.Buffer
+	secret          string
+	retry           core.Reconnector
+	recovery        core.Recovery
+	status          string
+	away            bool // set by the server's 305 and 306 replies, read by scripts
+	connectionError string
+	offlineBuffers  []*core.Buffer
+	resumeBuffer    string
 	// shown and kept serve a relay guest: labels and drafts that outlive a
 	// reconnect. See remote_drafts.go.
 	shown map[string]relay.Buffer
 	kept  map[string]keptDraft
 	// forgetDrafts is set when the remote's address changes. leaving is the
 	// buffer the user last closed, at leftAt.
-	forgetDrafts bool
-	leaving      string
-	leftAt       time.Time
+	forgetDrafts      bool
+	leaving           string
+	leftAt            time.Time
 	resumeSplitBuffer string
 	views             map[string]*bufferView
 	closed            core.ClosedBuffers
@@ -195,10 +197,10 @@ type app struct {
 	consoleTarget                  *network // the remote the merged window types to
 	pressed                        uint     // keys pressed, to tell whether anything was done
 	targetGeneration               int
-	targetHeld                     bool // hold one Enter after the target went away
-	homeUses                       int  // lines entered and targets picked in the Irkki window
-	heldByMove                     bool // the held Enter is only for an unasked move there
-	serverSaving                   bool // one change to the saved servers at a time
+	targetHeld                     bool         // hold one Enter after the target went away
+	homeUses                       int          // lines entered and targets picked in the Irkki window
+	heldByMove                     bool         // the held Enter is only for an unasked move there
+	serverSaving                   bool         // one change to the saved servers at a time
 	settingsChanged                func(string) // tells an open settings page what a command reported
 	scriptsCursor                  string
 	scriptCode                     *scripthost.Code // the code on screen in the Scripts buffer, when one is being read
@@ -214,13 +216,18 @@ type app struct {
 	cancel                         context.CancelFunc
 	showBuffers, showNicks         bool
 	widths                         [2]int
-	glyphCells                     map[[2]int]bool  // screen cells holding a collapse glyph, from the last draw
-	resizing                       int              // panel being dragged: 0 buffers, 1 users, -1 none
-	chrome                         classicChrome    // separators and title bars used by the classic layout
-	root, composerRow              *tview.Flex      // the screen: panes, then the bars and input below them
-	now                            func() time.Time // replaces the clock in the infobar when set
-	rowNickWidth, rowWidth         int              // classic row metrics for the view being rendered
-	wrapWidths                     [2]int           // chat and split view widths the text was last wrapped to
+	glyphCells                     map[[2]int]bool    // screen cells holding a collapse glyph, from the last draw
+	resizing                       int                // panel being dragged: 0 buffers, 1 users, -1 none
+	chrome                         classicChrome      // separators and title bars used by the classic layout
+	root, composerRow              *tview.Flex        // the screen: panes, then the bars and input below them
+	now                            func() time.Time   // replaces the clock in the infobar when set
+	upgrading                      bool               // /upgrade is looking, or on its way out
+	quitting                       bool               // the goodbyes for a restart are going out
+	restart                        *upgrade.Request   // what Run returns once closed down
+	resumption                     *handoff           // what the last program left, until it is put back
+	carried                        map[string]carried // by remote name, until it connects
+	rowNickWidth, rowWidth         int                // classic row metrics for the view being rendered
+	wrapWidths                     [2]int             // chat and split view widths the text was last wrapped to
 }
 
 func Run() error {
@@ -235,6 +242,10 @@ func Run() error {
 	a.profiles = profiles
 	a.profileBase = core.CloneProfiles(profiles)
 	a.persist = true
+	if Resume != nil {
+		a.takeOver(Resume)
+		Resume = nil
+	}
 	a.chooseCredentialStore()
 	// Before the screen starts: the terminal answers on its input.
 	if colors, ok := termquery.Query(time.Second); ok {
@@ -253,7 +264,11 @@ func Run() error {
 	if a.scripts != nil {
 		defer a.scripts.Close()
 	}
-	return a.ui.Run()
+	if err := a.ui.Run(); err != nil || a.restart == nil {
+		return err
+	}
+	tunnel.Drain(2 * time.Second)
+	return a.restart
 }
 func newApp() *app {
 	ctx, cancel := context.WithCancel(context.Background())
@@ -985,6 +1000,12 @@ func (a *app) settingsHub() { _ = a.settingsScreen("") }
 // send takes a line the user entered. Plain chat goes through the scripts'
 // input handlers first; everything else is dispatched at once.
 func (a *app) send(text string) {
+	// A line sent now would go down a connection that is closing.
+	if a.quitting && text != "" {
+		a.input.SetText(text)
+		a.message("Restarting · this line was not sent")
+		return
+	}
 	if isConsole(a.selected) {
 		a.homeUses++
 	}
@@ -992,6 +1013,11 @@ func (a *app) send(text string) {
 		return
 	}
 	if cmd, args, ok := a.localCommand(text); ok {
+		if cmd == "/upgrade" {
+			a.consoleWrite(false, []string{commandEcho(cmd, args)})
+			a.upgradeCommand(args)
+			return
+		}
 		if cmd == "/server" {
 			// Server names and addresses aren't for this computer's guests.
 			a.consoleWrite(false, []string{commandEcho(cmd, args)})

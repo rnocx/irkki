@@ -14,6 +14,10 @@ func (a *app) localCommand(text string) (string, []string, bool) {
 	if ok && cmd == "/server" && a.selected.n != nil && core.IsWeeChatBackend(a.selected.n.profile.Backend) {
 		return "", nil, false
 	}
+	// WeeChat has an /upgrade of its own, reached the same way.
+	if ok && cmd == "/upgrade" && a.selected.n != nil && core.IsWeeChatBackend(a.selected.n.profile.Backend) && !strings.HasPrefix(strings.ToLower(text), "/irkki ") {
+		return "", nil, false
+	}
 	return cmd, args, ok
 }
 
@@ -28,7 +32,7 @@ func localAccess(text string) (string, []string, bool) {
 	}
 	cmd := strings.ToLower(f[0])
 	switch cmd {
-	case "/web", "/relay", "/remote", "/server":
+	case "/web", "/relay", "/remote", "/server", "/upgrade":
 		if strings.ContainsAny(text, "\r\n\x00") {
 			return cmd, []string{"help"}, true
 		}

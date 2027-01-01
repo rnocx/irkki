@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `/upgrade` restarts the terminal app into a newly installed build, in the same terminal. It puts back your buffers, drafts and selection and reconnects. `/upgrade check` only compares the two builds.
+
 - A build from source now names itself after the last release and its commit, such as `0.4.1-dev-f78841c`, instead of plain `dev`.
 
 ### Certificates

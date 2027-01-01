@@ -96,6 +96,7 @@ type Client struct {
 	otr                                  *otr.Account
 	otrJoin                              otr.Joiner
 	closeOnce                            sync.Once
+	gone                                 chan struct{} // closed when Run returns
 	closeErr                             error
 	monitorSupported, monitorReady, whox bool
 	monitorLimit                         int
@@ -159,7 +160,7 @@ func Connect(ctx context.Context, cfg Config) (*Client, error) {
 		}
 		conn = secure
 	}
-	c := &Client{conn: conn}
+	c := &Client{conn: conn, gone: make(chan struct{})}
 	if cfg.OTRAccount != "" {
 		c.otrWireEvery = 200 * time.Millisecond
 		c.otr, err = newOTRAccount(cfg)
@@ -268,9 +269,23 @@ func (c *Client) Close() error {
 	return c.closeErr
 }
 
+// Quit says goodbye and returns a channel that is closed once the server has
+// hung up, so the nickname is free again. Don't wait on it for long.
+func (c *Client) Quit(reason string) <-chan struct{} {
+	if err := c.write("QUIT :" + reason); err != nil || c.gone == nil {
+		closed := make(chan struct{})
+		close(closed)
+		return closed
+	}
+	return c.gone
+}
+
 // Run owns reads. The caller must consume events; cancellation closes the socket
 // and also releases a producer blocked on event delivery. Events closes on return.
 func (c *Client) Run(ctx context.Context, events chan<- Event) {
+	if c.gone != nil {
+		defer close(c.gone)
+	}
 	defer close(events)
 	defer c.Close()
 	done := make(chan struct{})

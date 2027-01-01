@@ -171,8 +171,24 @@ func start(ctx context.Context, cfg Config, target string, trace bool) (net.Conn
 	c := &conn{Conn: local, cancel: cancel, log: log, done: make(chan struct{})}
 	go func() { io.Copy(input, peer); input.Close() }()
 	go func() { io.Copy(peer, output); peer.Close() }()
-	go func() { cmd.Wait(); close(c.done); peer.Close(); cancel() }()
+	running.Add(1)
+	go func() { cmd.Wait(); running.Done(); close(c.done); peer.Close(); cancel() }()
 	return c, nil
+}
+
+// running counts the ssh processes that haven't been reaped.
+var running sync.WaitGroup
+
+// Drain waits, for at most the time given, until every tunnel has exited. It is
+// for a process about to replace itself, which would otherwise keep them as
+// zombies.
+func Drain(limit time.Duration) {
+	done := make(chan struct{})
+	go func() { running.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(limit):
+	}
 }
 
 // Askpass is checked before creating any GUI. Only password/passphrase prompts

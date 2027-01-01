@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -8,6 +9,7 @@ import (
 	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/tui"
 	"github.com/rnocx/irkki/internal/tunnel"
+	"github.com/rnocx/irkki/internal/upgrade"
 	v "github.com/rnocx/irkki/internal/version"
 	"golang.org/x/term"
 )
@@ -30,11 +32,22 @@ func main() {
 		return
 	}
 	fs := flag.NewFlagSet("irkki", flag.ExitOnError)
+	// Read first, so that no child process is handed any of it.
+	resume, resumeErr := upgrade.Inherited()
+	upgrade.Remember()
+	canUpgrade := fs.Bool(upgrade.CheckFlag, false, "say whether this program can take over a running Irkki")
 	useTUI := fs.Bool("tui", false, "start the terminal interface (default in a terminal)")
 	useGUI := fs.Bool("gui", false, "start the desktop interface")
 	showVersion := fs.Bool("version", false, "print the version and exit")
 	fs.BoolVar(showVersion, "v", false, "print the version and exit")
 	fs.Parse(os.Args[1:])
+	if *canUpgrade {
+		fmt.Print(upgrade.Answer(v.Get().Release))
+		return
+	}
+	if resumeErr != nil {
+		fmt.Fprintln(os.Stderr, "irkki:", resumeErr)
+	}
 	if *showVersion {
 		fmt.Println(v.Get())
 		return
@@ -52,8 +65,16 @@ func main() {
 	if shouldUseGUI(*useTUI, *useGUI, env) {
 		run = runGUI
 	}
+	// The program that handed over was running in this terminal.
+	if resume != nil {
+		tui.Resume, run = resume, tui.Run
+	}
 	err := run()
 	core.CloseHistory()
+	var restart *upgrade.Request
+	if errors.As(err, &restart) {
+		err = restart.Exec(os.Args[1:])
+	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
