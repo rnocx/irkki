@@ -224,6 +224,9 @@ func TestLinesSentAfterAnUpgradeShow(t *testing.T) {
 // Servers that never hang up don't keep the restart waiting for more than the
 // one limit.
 func TestGoodbyesGiveUp(t *testing.T) {
+	if !upgrade.Supported {
+		t.Skip("no /upgrade here")
+	}
 	privateHome(t)
 	address := welcomingServer(t)
 	profiles := []core.Profile{
