@@ -269,6 +269,9 @@ func TestDebugVariableAndWeeChatIrkkiDebug(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("IRKKI_DEBUG", "1")
 	a, _, _ := relayApp(t)
+	// Again, now that the folder the trace goes in exists: Windows can't delete
+	// an open file.
+	t.Cleanup(core.DebugDisable)
 	a.demo = true
 	a.traceFromEnv()
 	if core.DebugOn() {

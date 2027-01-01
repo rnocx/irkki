@@ -19,6 +19,9 @@ func consoleText(a *App) string { return strings.Join(a.console.buf.Lines, "\n")
 func TestConsoleSendsNothing(t *testing.T) {
 	a, h, s := relayApp(t)
 	alpha := openChannel(t, a, s.URL)
+	// /debug below opens a file, which Windows can't delete while it is open.
+	// Cleanups run last first, so this closes it before the folder goes.
+	t.Cleanup(core.DebugDisable)
 	// /config would open the file in an editor.
 	opener := openFile
 	openFile = func(string) error { return nil }
