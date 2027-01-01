@@ -237,7 +237,7 @@ is AGPL-3.0 as a whole. In releases that means the `irkki-desktop-otr`
 downloads on macOS and Linux. The disk image, Linux archives and
 AppImages carry the AGPL text and a note on where
 the source is. The `irkki` and `irkki-desktop` downloads, default builds and
-builds with only `-tags libotr` do not include libsignal and stay MIT. This
+builds with only `-tags libotr` do not include libsignal and are GPL-3.0. This
 protocol has automated tests, including two accounts talking through the real
 code path, but it has only been tested against itself and has not been audited.
 

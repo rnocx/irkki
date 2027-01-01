@@ -181,4 +181,6 @@ Irkki is in early development. Run `irkki` for the terminal client or `irkki --g
 
 ## License
 
-[MIT](LICENSE). The `irkki-desktop-otr` downloads (archives, AppImage and disk image) link Signal's libsignal, so those binaries are AGPL-3.0 as a whole. Bundled themes and fonts keep their own licenses, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Copyright (c) 2026 Ronny Nordstrand. Irkki is free software under the [GNU General Public License, version 3](LICENSE) (`GPL-3.0-only`), and comes with no warranty. Version 0.5.0 and earlier were released under the MIT license.
+
+The `irkki-desktop-otr` downloads (archives, AppImage and disk image) link Signal's libsignal, so those binaries are AGPL-3.0 as a whole. Bundled themes and fonts keep their own licenses, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

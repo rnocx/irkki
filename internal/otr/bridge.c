@@ -1,6 +1,6 @@
 //go:build libotr && cgo
 
-// This adapter is MIT licensed, like Irkki. libotr is dynamically linked.
+// This adapter is GPL-3.0 licensed, like Irkki. libotr is dynamically linked.
 #include "bridge.h"
 #include <stdlib.h>
 #include <string.h>

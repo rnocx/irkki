@@ -198,6 +198,8 @@ On GitHub, pushing the tag in step 1 starts the release workflow, which builds a
 - one [third-party source archive](#third-party-sources) for the LGPL libraries in the OTR builds
 - one `SHA256SUMS-<version>` file for all of them
 
+After publishing, the workflow asks [the Homebrew tap](https://github.com/rnocx/homebrew-irkki) to pick up the new version. That needs a repository secret named `HOMEBREW_TAP_TOKEN`: a fine-grained token limited to `rnocx/homebrew-irkki` with read and write access to Actions. Without it the tap updates on its own schedule, which GitHub often delays by hours.
+
 `scripts/otr-licenses.sh`, run by `bundle-otr.sh`, puts each bundled library's license texts from `packaging/licenses` into the download as `LICENSE-*` files, with a note of the version and source. It fails the build if a bundled library has no license there, or if its version can't be traced to a Homebrew or Debian package. When a new library turns up in the bundle, add its upstream license under `packaging/licenses`.
 
 Each macOS runner builds both desktop variants. The Intel runner uploads its two archives, then one Apple silicon runner builds both native apps, creates both universal disk images and packages the universal terminal archive. Only the universal archive and two disk images appear on the release page for macOS.

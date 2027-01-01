@@ -55,7 +55,7 @@ def offline(binary, home):
     # Exercise the actual command semantics without opening sockets.
     script = home / "check.lua"
     script.write_text(r'''
-weechat.register("check", "Irkki", "1", "MIT", "read test", "", "")
+weechat.register("check", "Irkki", "1", "GPL3", "read test", "", "")
 local b = weechat.buffer_new("scratch", "", "", "", "")
 weechat.print(b, "first")
 weechat.print(b, "second")

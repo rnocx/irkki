@@ -240,3 +240,20 @@ jobs:
           notes="On macOS 26 Tahoe or later, choose the universal terminal archive or one of the two universal desktop disk images. All three support Apple silicon and Intel. The [third-party source archive]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/$archive) contains the LGPL library sources, patches and build recipes for the OTR downloads. You can skip it when installing Irkki."
           gh release create "$GITHUB_REF_NAME" dist/* \
             --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes --notes "$notes"
+
+  # The tap checks on a schedule that GitHub delays by hours, so ask it now.
+  homebrew:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Ask the Homebrew tap to update
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::notice::HOMEBREW_TAP_TOKEN is not set, so the tap updates on its own schedule"
+            exit 0
+          fi
+          gh workflow run update.yml --repo rnocx/homebrew-irkki

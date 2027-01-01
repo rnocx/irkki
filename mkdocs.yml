@@ -41,7 +41,7 @@ extra_css:
 extra:
   generator: false
 
-copyright: MIT license. The irkki-desktop-otr downloads are AGPL-3.0 as a whole.
+copyright: GPL-3.0 license. The irkki-desktop-otr downloads are AGPL-3.0 as a whole.
 
 markdown_extensions:
   - tables

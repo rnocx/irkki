@@ -81,7 +81,7 @@ runs:
         corresponding source is the irkki repository at tag v$version
         (https://github.com/rnocx/irkki) and libsignal v0.109.1
         (https://github.com/signalapp/libsignal). The pure-Go terminal archives
-        do not include libsignal and stay under the MIT license.
+        do not include libsignal and are licensed under GPL-3.0.
         NOTE
         if [ "${{ steps.target.outputs.goos }}" = darwin ]; then
           # The app gets its own copy of the libraries, the bare binary another.

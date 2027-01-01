@@ -1077,7 +1077,7 @@ Builds using `-tags libotr` and CGO link against the system
 libotr's library sources are licensed under LGPL-2.1; its standalone toolkit
 has separate GPL terms and is not included or used here. libgcrypt's library
 is LGPL-2.1-or-later. No upstream source is copied into Irkki. The adapter in
-`internal/otr` is covered by Irkki's MIT license. Default builds do not link
+`internal/otr` is covered by Irkki's GPL-3.0 license. Default builds do not link
 these libraries.
 
 The `irkki-desktop-otr` downloads ship libotr, libgcrypt and libgpg-error as
@@ -1105,7 +1105,7 @@ through its C interface. libsignal is licensed under the GNU Affero General
 Public License version 3. A binary that includes it is therefore distributed
 under AGPL-3.0 as a whole, and the release archives that include it carry
 the license text and say where the corresponding source is. Builds without
-this tag do not contain libsignal and remain under Irkki's MIT license.
+this tag do not contain libsignal and remain under Irkki's GPL-3.0 license.
 `internal/signalproto` is Irkki's own wrapper code. `scripts/build-signal-deps.sh`
 pins the libsignal release it builds.
 
