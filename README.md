@@ -16,7 +16,7 @@ Irkki is an IRC client for the terminal and desktop. Keep channels, private mess
 - **A terminal layout you can tune.** Classic opens with numbered buffers and a channel nicklist. Enable **Catch up** in `/settings layout` to review unread buffers and mentions together. Use `/catchup filter` to include or exclude channels by network. Click a timestamp to bookmark a line and return to it with `/saved`. Click a nickname for private messages, WHOIS and author search. Customize the status bar with `/status`. Save a channel pair with `/layout` and switch focus with `F4`. You can also switch to a bordered layout, use the terminal palette, or import a Ghostty theme.
 - **Upgrade without quitting.** After installing a new build, `/upgrade` restarts the terminal client into it in the same terminal, reconnects and brings back your buffers and drafts. It is not available on Windows. See [Upgrading without quitting](docs/getting-started.md#upgrading-without-quitting).
 - **Connection and sharing controls.** Use TLS by default, pin a server's certificate when it can't pass the usual checks, add an SSH tunnel when needed, and store passwords in the OS keychain or an encrypted file. The paste guard lets you review long or multi-line text, with an encrypted PrivateBin option. File uploads require confirmation.
-- **Encrypted private messages.** The `irkki-desktop-otr` downloads can run OTRv3 and Signal-protocol conversations, controlled by the official `otr` script. Read [what it covers and what it doesn't](docs/otr.md) before you rely on it.
+- **Encrypted private messages.** The `irkki-desktop-otr` downloads can run OTRv3 conversations, controlled by the official `otr` script. Read [what it covers and what it doesn't](docs/otr.md) before you rely on it.
 - **Lua scripting.** React to IRC events and add slash commands. In Classic and on desktop, open `/script` to browse scripts, edit Lua, try sample events and inspect callbacks. See the [Lua scripting guide](docs/writing-scripts.md).
 
 ## Screenshots
@@ -47,7 +47,7 @@ The [Irkki tap](https://github.com/rnocx/homebrew-irkki) also offers two desktop
 | Desktop app | Install command |
 | --- | --- |
 | Standard | `brew install --cask rnocx/irkki/irkki-desktop` |
-| With OTR and Signal | `brew install --cask rnocx/irkki/irkki-desktop-otr` |
+| With OTR | `brew install --cask rnocx/irkki/irkki-desktop-otr` |
 
 **Other installation methods**
 
@@ -65,7 +65,7 @@ export PATH="$HOME/.local/bin:$PATH"
 | --- | --- | --- |
 | Terminal only | `irkki_<version>_macos-universal.tar.gz` | `irkki_<version>_<os>_<arch>` |
 | Desktop | `irkki-desktop_<version>_macos-universal.dmg` | `irkki-desktop_<version>_<os>_<arch>` |
-| Desktop with OTRv3 and Signal | `irkki-desktop-otr_<version>_macos-universal.dmg` | `irkki-desktop-otr_<version>_linux_<arch>` (Linux only) |
+| Desktop with OTRv3 | `irkki-desktop-otr_<version>_macos-universal.dmg` | `irkki-desktop-otr_<version>_linux_<arch>` (Linux only) |
 
 Check your download against `SHA256SUMS-<version>` from the same release. On macOS, open the disk image and drag `Irkki.app` to Applications. For the terminal client, unpack the archive and put `irkki` in `~/.local/bin`.
 
@@ -82,7 +82,7 @@ irkki --version
 
 The binaries are not notarized or signed with a developer certificate. If macOS refuses to open one you downloaded in a browser, run `xattr -d com.apple.quarantine irkki` once.
 
-**Linux AppImage.** The AppImage is the OTR build, so it includes OTRv3 and Signal. Pass `--gui` to the AppImage to open the desktop window from a terminal. See [running the Linux AppImage](docs/getting-started.md#run-the-linux-appimage) for the commands.
+**Linux AppImage.** The AppImage is the OTR build, so it includes OTRv3. Pass `--gui` to the AppImage to open the desktop window from a terminal. See [running the Linux AppImage](docs/getting-started.md#run-the-linux-appimage) for the commands.
 
 **With Go.** You need Go 1.26 or newer. Check the active toolchain before building:
 
@@ -168,7 +168,7 @@ In Classic and on desktop, open [network diagnostics](docs/connections.md#networ
 - [Commands](docs/commands.md) lists every slash command
 - [Writing scripts](docs/writing-scripts.md) is a short guide to Lua scripting, with examples
 - [Scripting reference](docs/scripting.md) has every event, function and permission
-- [Encrypted messages](docs/otr.md) covers OTR, Signal and their limits
+- [Encrypted messages](docs/otr.md) covers OTR and its limits
 - [Connections](docs/connections.md) explains bouncers, SSH, TLS, WeeChat Relay and the keychain
 - [Configuration](docs/configuration.md) covers themes, key bindings, layout and the files Irkki writes
 - [`config.toml.example`](config.toml.example) shows the default shared configuration
@@ -183,4 +183,4 @@ Irkki is in early development. Run `irkki` for the terminal client or `irkki --g
 
 Copyright (c) 2026 Ronny Nordstrand. Irkki is free software under the [GNU General Public License, version 3](LICENSE) (`GPL-3.0-only`), and comes with no warranty. Version 0.5.0 and earlier were released under the MIT license.
 
-The `irkki-desktop-otr` downloads (archives, AppImage and disk image) link Signal's libsignal, so those binaries are AGPL-3.0 as a whole. Bundled themes and fonts keep their own licenses, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Bundled themes and fonts keep their own licenses, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

@@ -131,28 +131,11 @@ CGO_ENABLED=1 go test -race -tags 'ci libotr' ./internal/otr ./internal/irc ./in
 ```
 
 The `otr` job in `.github/workflows/test.yml` runs the OTR-related packages with
-`-tags 'ci libotr'` on Linux and macOS, then with libsignal as well.
+`-tags 'ci libotr'` on Linux and macOS.
 
 Builds without libotr report OTR unavailable and retain the plaintext
 guard for protected contacts. `scripts/release.sh` does not
 produce OTR-enabled archives, but the release workflow does (below). See [OTR](otr.md) for session controls and limits.
-
-## Optional Signal build
-
-`-tags libsignal` adds Signal-protocol private messages next to OTR (see
-[otr.md](otr.md#signal-protocol-optional-build)). It links Signal's libsignal,
-which is AGPL-3.0, so a binary built this way is AGPL-3.0 as well. Default and
-OTR builds are unaffected. You need git, rustup, protoc and cmake:
-
-```sh
-scripts/build-signal-deps.sh "$HOME/.local/irkki-signal"
-P="$HOME/.local/irkki-signal"
-CGO_ENABLED=1 CGO_CFLAGS="-I$P/include" CGO_LDFLAGS="-L$P/lib" go build -tags libsignal -o irkki ./cmd/irkki
-```
-
-The helper pins libsignal v0.109.1 and builds its static C library. The first
-build downloads Rust crates and takes several minutes. Tests run the same
-way with `-tags 'ci libsignal'`. The encrypted desktop release uses `-tags 'gui libotr libsignal'` with both native libraries installed.
 
 ## Version information
 
@@ -194,7 +177,7 @@ On GitHub, pushing the tag in step 1 starts the release workflow, which builds a
 - `irkki_<version>_macos-universal.tar.gz` for the terminal on Apple silicon and Intel. The macOS packaging job combines the two Darwin executables from `scripts/release.sh` with `lipo` and compares each architecture with the original binary
 - terminal and desktop archives for Linux (amd64 and arm64) and Windows (amd64). The desktop archives also support `irkki --gui`
 - `irkki-desktop_<version>_macos-universal.dmg` and `irkki-desktop-otr_<version>_macos-universal.dmg`: one disk image per variant with a universal `Irkki.app` that runs on Apple silicon and Intel. `scripts/make-universal-dmg.sh` joins the arm64 and amd64 apps with `lipo`, including every bundled library, signs the result ad hoc and wraps it with `hdiutil`. The apps are not notarized, so macOS asks for confirmation the first time. Both disk images and the universal terminal archive require macOS 26.0 or later as of v0.2.1
-- `irkki-desktop-otr_<version>_linux_<arch>` archives next to the plain Linux ones: the same OTR build with the libraries in `lib/`, found through `$ORIGIN`. They need the glibc of Ubuntu 24.04 or newer. Each also ships as `irkki-desktop-otr_<version>_linux_<arch>.AppImage` with OTRv3 and Signal in one file. `chmod +x` it and run it. Started from a launcher it opens the window, and from a shell it takes the usual arguments, so `./Irkki.AppImage --gui` opens the window and no arguments gives the terminal client. It needs FUSE 2 (`libfuse2` on Ubuntu 24.04) or `--appimage-extract-and-run`. `scripts/build-appimage.sh` makes it from a built binary, after the same libsignal build the tarball uses. Windows has no OTR build yet
+- `irkki-desktop-otr_<version>_linux_<arch>` archives next to the plain Linux ones: the same OTR build with the libraries in `lib/`, found through `$ORIGIN`. They need the glibc of Ubuntu 24.04 or newer. Each also ships as `irkki-desktop-otr_<version>_linux_<arch>.AppImage` with OTRv3 in one file. `chmod +x` it and run it. Started from a launcher it opens the window, and from a shell it takes the usual arguments, so `./Irkki.AppImage --gui` opens the window and no arguments gives the terminal client. It needs FUSE 2 (`libfuse2` on Ubuntu 24.04) or `--appimage-extract-and-run`. `scripts/build-appimage.sh` makes it from a built binary, after the same OTR build the tarball uses. Windows has no OTR build yet
 - one [third-party source archive](#third-party-sources) for the LGPL libraries in the OTR builds
 - one `SHA256SUMS-<version>` file for all of them
 
@@ -224,8 +207,6 @@ These versions apply to [Irkki v0.2.0’s source archive](https://github.com/rno
 | [libgcrypt](https://gnupg.org/related_software/libgcrypt/) | 1.10.3-2ubuntu0.2 | 1.12.5 | LGPL-2.1-or-later |
 | [libgpg-error](https://www.gnupg.org/related_software/libgpg-error/) | 1.47-3build2.1 | 1.62 | LGPL-2.1-or-later |
 | [libintl from GNU gettext](https://www.gnu.org/software/gettext/) | Not bundled | 1.0 | LGPL-2.1-or-later |
-
-The OTR builds also link [libsignal v0.109.1](https://github.com/signalapp/libsignal/tree/v0.109.1) under AGPL-3.0. Its source is separate from the LGPL bundle. See [Third-party notices](https://github.com/rnocx/irkki/blob/main/THIRD_PARTY_NOTICES.md#optional-otrv3-support) for attribution and licensing.
 
 ## Icon and installers
 

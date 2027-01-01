@@ -7,28 +7,32 @@ import (
 	"time"
 )
 
-// sigPrefix starts every Signal frame. The OTR prefix stays "?OTR", so each
-// engine only ever sees frames meant for it.
+// sigPrefix starts every Signal frame. Irkki no longer speaks Signal, and still
+// has to recognise these so they never show as chat.
 const sigPrefix = "?SIG1|"
 
-// IsFrame reports whether text is an end-to-end protocol frame from either
-// engine, as opposed to something a person typed. Transports use it to keep
+// IsFrame reports whether text is an end-to-end protocol frame, as opposed to something a person typed. Transports use it to keep
 // ciphertext out of chat and plaintext out of the protocol path.
 func IsFrame(text string) bool {
 	return strings.HasPrefix(text, "?OTR") || strings.HasPrefix(text, sigPrefix)
 }
 
-// IsSignalFrame reports whether text belongs to the Signal engine.
+// IsSignalFrame reports whether text is a Signal frame.
 func IsSignalFrame(text string) bool { return strings.HasPrefix(text, sigPrefix) }
 
-// Protocols a contact can use.
+// Marks a contact can carry. ProtoSignal is kept to read older state.
 const (
 	ProtoOTR    = "otr"
 	ProtoSignal = "signal"
 )
 
-// ErrSignalUnavailable is what a build without libsignal reports.
-var ErrSignalUnavailable = errors.New("Signal is unavailable in this build; it needs CGO_ENABLED=1 and -tags libsignal")
+// ErrSignalRetired answers a request for Signal.
+var ErrSignalRetired = errors.New("Irkki no longer supports Signal; use /otr start for OTR")
+
+// retiredNotice tells the user what to do about a contact that used Signal.
+func retiredNotice(peer string) string {
+	return peer + " used Signal, which Irkki no longer supports; use /otr start or /otr off"
+}
 
 // Joiner puts back OTR frames that something on the way split in two. A
 // backend that caps message text below the frame size sends the head as one

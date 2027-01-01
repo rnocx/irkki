@@ -18,7 +18,7 @@ On macOS 26 Tahoe or later, choose one desktop cask. Both install `Irkki.app` an
 | Desktop app | Install command |
 | --- | --- |
 | Standard | `brew install --cask rnocx/irkki/irkki-desktop` |
-| With OTR and Signal | `brew install --cask rnocx/irkki/irkki-desktop-otr` |
+| With OTR | `brew install --cask rnocx/irkki/irkki-desktop-otr` |
 
 To update, run `brew update` followed by `brew upgrade rnocx/irkki/irkki` for the standard terminal client. For another variant, use its package name, for example `brew upgrade --cask rnocx/irkki/irkki-desktop`.
 
@@ -93,7 +93,7 @@ From v0.2.1, all three downloads require macOS 26 Tahoe or later. Apple silicon 
 | --- | --- |
 | Irkki in Terminal | `irkki_<version>_macos-universal.tar.gz` |
 | The desktop app | `irkki-desktop_<version>_macos-universal.dmg` |
-| The desktop app with [OTRv3 and Signal](otr.md) | `irkki-desktop-otr_<version>_macos-universal.dmg` |
+| The desktop app with [OTRv3](otr.md) | `irkki-desktop-otr_<version>_macos-universal.dmg` |
 
 For either disk image, open it and drag `Irkki.app` to Applications. For the terminal client, unpack the archive and put the `irkki` executable in `~/.local/bin` for your account or `/usr/local/bin` for all users. Run `irkki --version` to check the installation.
 
@@ -128,7 +128,7 @@ If the new binary passes the test and then crashes, there is no automatic way ba
 
 ### Run the Linux AppImage
 
-Download the `.AppImage` for your architecture (`amd64` or `arm64`) from the [releases page](https://github.com/rnocx/irkki/releases). It is the OTR build (`irkki-desktop-otr`), with [OTR and Signal encryption](otr.md) included and licensed AGPL-3.0 as a whole. In a terminal, go to the folder where you saved it and substitute its filename for `Irkki.AppImage` in both commands.
+Download the `.AppImage` for your architecture (`amd64` or `arm64`) from the [releases page](https://github.com/rnocx/irkki/releases). It is the OTR build (`irkki-desktop-otr`), with [OTR encryption](otr.md) included. In a terminal, go to the folder where you saved it and substitute its filename for `Irkki.AppImage` in both commands.
 
 ```sh
 chmod +x ./Irkki.AppImage

@@ -47,8 +47,6 @@ runs:
         fi
     - uses: ./.github/actions/libotr-deps
       if: inputs.variant != 'standard'
-    - uses: ./.github/actions/signal-deps
-      if: inputs.variant != 'standard'
     - name: Enable package sources
       if: runner.os == 'Linux' && inputs.variant != 'standard'
       shell: bash
@@ -56,33 +54,22 @@ runs:
         # apt-get source needs them, for the LGPL libraries the build ships.
         sudo sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/ubuntu.sources
         sudo apt-get update
-    - name: Build desktop with OTR and Signal
+    - name: Build desktop with OTR
       if: inputs.variant != 'standard'
       shell: bash
       env:
         CGO_ENABLED: "1"
         IRKKI_OTR_SOURCES: ${{ github.workspace }}/dist/otr-source
-        CGO_CFLAGS: -I${{ github.workspace }}/.signal-prefix/include
-        CGO_LDFLAGS: -L${{ github.workspace }}/.signal-prefix/lib
       run: |
         version=${IRKKI_VERSION#v}
         built=$(date -u +%Y-%m-%dT%H:%M:%SZ)
         pkg=github.com/rnocx/irkki
         name=irkki-desktop-otr_${version}_${{ steps.target.outputs.goos }}_${{ steps.target.outputs.goarch }}
         mkdir -p "dist/$name"
-        go build -trimpath -tags "gui libotr libsignal" \
+        go build -trimpath -tags "gui libotr" \
           -ldflags "-s -w -X main.version=$version -X $pkg/internal/version.Version=$version -X $pkg/internal/version.BuildDate=$built" \
           -o irkki ./cmd/irkki
         cp LICENSE THIRD_PARTY_NOTICES.md README.md docs/otr.md "dist/$name/"
-        cp .signal-prefix/share/libsignal-LICENSE "dist/$name/LICENSE-libsignal-AGPL-3.0"
-        cat >"dist/$name/LICENSE-BINARY.txt" <<NOTE
-        This build links libsignal (AGPL-3.0), so this binary is distributed
-        under the GNU Affero General Public License version 3. The complete
-        corresponding source is the irkki repository at tag v$version
-        (https://github.com/rnocx/irkki) and libsignal v0.109.1
-        (https://github.com/signalapp/libsignal). The pure-Go terminal archives
-        do not include libsignal and are licensed under GPL-3.0.
-        NOTE
         if [ "${{ steps.target.outputs.goos }}" = darwin ]; then
           # The app gets its own copy of the libraries, the bare binary another.
           scripts/install.sh --binary "$PWD/irkki" --apps "$PWD/dist/$name"
@@ -110,7 +97,7 @@ runs:
           # The same build as one self-contained file.
           case "${{ steps.target.outputs.goarch }}" in amd64) appimage_arch=x86_64 ;; *) appimage_arch=aarch64 ;; esac
           scripts/build-appimage.sh irkki "dist/$name.AppImage" "$appimage_arch" \
-            LICENSE THIRD_PARTY_NOTICES.md "dist/$name/LICENSE-libsignal-AGPL-3.0" "dist/$name/LICENSE-BINARY.txt"
+            LICENSE THIRD_PARTY_NOTICES.md
           # It has to start with the build prefix hidden from the loader.
           env -u LD_LIBRARY_PATH -u PKG_CONFIG_PATH APPIMAGE_EXTRACT_AND_RUN=1 "dist/$name.AppImage" --version
         fi

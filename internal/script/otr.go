@@ -29,8 +29,9 @@ func (s *Script) apiOTR(L *lua.LState) int {
 	arg := L.OptString(3, "")
 	switch op {
 	case "start":
-		if arg != "" && arg != otr.ProtoOTR && arg != otr.ProtoSignal {
-			L.ArgError(3, "start takes otr or signal")
+		// Refused here, before start blocks plaintext to the contact.
+		if arg != "" && arg != otr.ProtoOTR {
+			L.ArgError(3, "start takes otr")
 		}
 	case "stop", "status", "off", "trust":
 		if arg != "" {
@@ -41,7 +42,7 @@ func (s *Script) apiOTR(L *lua.LState) int {
 		raw, err := hex.DecodeString(arg)
 		digits := len(arg) == 60 && strings.Trim(arg, "0123456789") == ""
 		if !digits && (err != nil || (len(raw) != 20)) {
-			L.ArgError(3, "enter the full fingerprint (40 hex digits) or the 60-digit Signal safety number checked out of band")
+			L.ArgError(3, "enter the full fingerprint (40 hex digits) checked out of band")
 		}
 	default:
 		L.ArgError(2, "use start, stop, status, verify, trust or off")

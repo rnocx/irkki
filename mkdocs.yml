@@ -41,7 +41,7 @@ extra_css:
 extra:
   generator: false
 
-copyright: GPL-3.0 license. The irkki-desktop-otr downloads are AGPL-3.0 as a whole.
+copyright: GPL-3.0 license.
 
 markdown_extensions:
   - tables
@@ -70,7 +70,7 @@ nav:
       - Connections: connections.md
       - Troubleshooting: recovery.md
       - IRCv3 support: ircv3.md
-      - OTR and Signal: otr.md
+      - OTR: otr.md
   - Lua scripting:
       - Your first script: writing-scripts.md
       - Examples and debugging: recipes.md

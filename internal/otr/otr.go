@@ -55,10 +55,11 @@ type Account struct {
 	// why says what last ended the engine, so a later "not established" can
 	// name the cause instead of leaving it a mystery.
 	why string
-	// sig is the Signal engine, started the first time a contact uses it.
-	sig driver
-	// proto remembers which engine each contact uses. Absent means OTR.
+	// proto marks the contacts that used an encryption Irkki no longer has.
+	// Absent means OTR.
 	proto map[string]string
+	// told holds the contacts already warned about that.
+	told map[string]bool
 	// sessions is the last known state of each contact's session, readable
 	// without mu so a frontend can draw it while the engine is busy.
 	sessions sync.Map
@@ -90,8 +91,8 @@ func (a *Account) Session(peer string) (lock Lock, known bool) {
 // fingerprint, which /otr trust relies on.
 func (a *Account) noteSession(peer string) {
 	lock := LockNone
-	if drv := a.driverFor(peer); drv != nil {
-		if s, ok := drv.(interface{ session(string) Lock }); ok {
+	if a.engine != nil {
+		if s, ok := a.engine.(interface{ session(string) Lock }); ok {
 			lock = s.session(strings.ToLower(peer))
 		}
 	}
@@ -297,10 +298,6 @@ func (a *Account) reset() {
 		a.engine.close()
 		a.engine = nil
 	}
-	if a.sig != nil {
-		a.sig.close()
-		a.sig = nil
-	}
 	a.live = nil
 	a.sessions.Range(func(k, v any) bool {
 		if v.(Lock) != LockNone {
@@ -337,31 +334,47 @@ func (a *Account) protocols() (map[string]string, error) {
 	return m, nil
 }
 
-// protoOf is the engine a contact uses.
+// protoOf is the mark kept for a contact, ProtoOTR when there is none.
 func (a *Account) protoOf(peer string) (string, error) {
 	m, err := a.protocols()
 	if err != nil {
 		return "", err
 	}
-	if m[Fold(peer)] == ProtoSignal {
-		return ProtoSignal, nil
+	if v, ok := m[Fold(peer)]; ok {
+		return v, nil
 	}
 	return ProtoOTR, nil
 }
 
-func (a *Account) setProto(peer, proto string) error {
+// retired reports whether a contact is protected and was last encrypted with
+// something Irkki can no longer speak. Such a contact stays blocked until the
+// user starts OTR or turns protection off. A mark on an unprotected contact is
+// left over and means nothing.
+func (a *Account) retired(peer string, required map[string]bool) (bool, error) {
+	if !required[Fold(peer)] {
+		return false, nil
+	}
+	proto, err := a.protoOf(peer)
+	return proto != ProtoOTR, err
+}
+
+// mark records proto for a contact, or drops the record for ProtoOTR.
+func (a *Account) mark(peer, proto string) error {
 	m, err := a.protocols()
 	if err != nil {
 		return err
+	}
+	if _, ok := m[Fold(peer)]; !ok && proto == ProtoOTR {
+		return nil
 	}
 	next := make(map[string]string, len(m)+1)
 	for k, v := range m {
 		next[k] = v
 	}
-	if proto == ProtoSignal {
-		next[Fold(peer)] = ProtoSignal
-	} else {
+	if proto == ProtoOTR {
 		delete(next, Fold(peer))
+	} else {
+		next[Fold(peer)] = proto
 	}
 	b, err := json.Marshal(next)
 	if err != nil {
@@ -374,40 +387,16 @@ func (a *Account) setProto(peer, proto string) error {
 	return nil
 }
 
-// driverFor is the running engine for a contact, or nil if it hasn't started.
-func (a *Account) driverFor(peer string) driver {
-	if proto, err := a.protoOf(peer); err == nil && proto == ProtoSignal {
-		return a.sig
+// once reports the first time something is said about a contact.
+func (a *Account) once(key string) bool {
+	if a.told[key] || len(a.told) >= 512 {
+		return false
 	}
-	return a.engine
-}
-
-// ensure starts the engine a contact uses.
-func (a *Account) ensure(peer string) error {
-	proto, err := a.protoOf(peer)
-	if err != nil {
-		return err
+	if a.told == nil {
+		a.told = map[string]bool{}
 	}
-	if proto != ProtoSignal {
-		return a.init()
-	}
-	if a.sig != nil {
-		return nil
-	}
-	if err := a.acquire(); err != nil {
-		return err
-	}
-	for _, name := range []string{"signal-state", "signal-state.tmp", "signal-meta.json", "signal-meta.json.tmp"} {
-		if err := regular(filepath.Join(a.dir, name)); err != nil {
-			return err
-		}
-	}
-	d, err := newSignalDriver(a.dir, a.nick)
-	if err != nil {
-		return err
-	}
-	a.sig = d
-	return nil
+	a.told[key] = true
+	return true
 }
 func (a *Account) Close() {
 	a.mu.Lock()
@@ -488,7 +477,7 @@ func (a *Account) remember(peer string, notices []string) {
 }
 
 func (a *Account) dispatch(op, peer, text string, budget int, write func(string, string) error) (string, []string, error) {
-	drv := a.driverFor(peer)
+	drv := a.engine
 	if drv == nil {
 		if a.why != "" {
 			return "", nil, errors.New("OTR session is not established (" + a.why + "); use /otr start")
@@ -549,53 +538,50 @@ func (a *Account) Control(op, peer, arg string, budget int, write func(string, s
 	if op == "stop" || op == "off" {
 		a.allowed.Add(1)
 	}
-	proto, err := a.protoOf(peer)
+	if op == "start" {
+		switch arg {
+		case "", ProtoOTR:
+			arg = ""
+		case ProtoSignal:
+			return nil, ErrSignalRetired
+		default:
+			return nil, errors.New("start takes otr")
+		}
+	}
+	required, err := a.policy()
 	if err != nil {
 		return nil, err
 	}
-	var switchTo string
-	if op == "start" {
-		switch arg {
-		case "":
-		case ProtoOTR, ProtoSignal:
-			switchTo, arg = arg, ""
-			if switchTo == ProtoSignal && !SignalAvailable() {
-				return nil, ErrSignalUnavailable
-			}
-		default:
-			return nil, errors.New("start takes otr or signal")
-		}
+	old, err := a.retired(peer, required)
+	if err != nil {
+		return nil, err
 	}
-	if switchTo != "" {
-		proto = switchTo
+	if old {
+		switch op {
+		case "status":
+			return []string{retiredNotice(peer)}, nil
+		case "verify", "trust":
+			return nil, ErrSignalRetired
+		}
 	}
 	if op == "trust" {
 		if arg != "" {
 			return nil, errors.New("trust takes no fingerprint; use verify <fingerprint> to type one")
 		}
-		if a.driverFor(peer) == nil && proto != ProtoSignal {
+		if a.engine == nil {
 			return nil, errors.New("start OTR and complete negotiation before verifying")
 		}
-		if proto != ProtoSignal {
-			if arg = a.shown[Fold(peer)]; arg == "" {
-				return nil, errors.New("no peer fingerprint has been shown yet; run /otr status, compare it with " + peer + " another way, then /otr trust")
-			}
-			op = "verify"
+		if arg = a.shown[Fold(peer)]; arg == "" {
+			return nil, errors.New("no peer fingerprint has been shown yet; run /otr status, compare it with " + peer + " another way, then /otr trust")
 		}
+		op = "verify"
 	} else if op == "verify" {
 		v := strings.ReplaceAll(arg, " ", "")
-		if proto == ProtoSignal {
-			if len(v) != 60 || strings.Trim(v, "0123456789") != "" {
-				return nil, errors.New("enter the complete 60-digit safety number checked with your contact")
-			}
-			arg = v
-		} else {
-			b, err := hex.DecodeString(v)
-			if err != nil || (len(b) != 20) {
-				return nil, errors.New("enter the complete 40-hex-digit fingerprint checked with your contact")
-			}
-			arg = strings.ToUpper(v)
+		b, err := hex.DecodeString(v)
+		if err != nil || (len(b) != 20) {
+			return nil, errors.New("enter the complete 40-hex-digit fingerprint checked with your contact")
 		}
+		arg = strings.ToUpper(v)
 	}
 	if err := a.acquire(); err != nil {
 		return nil, err
@@ -607,36 +593,20 @@ func (a *Account) Control(op, peer, arg string, budget int, write func(string, s
 	if op == "start" || op == "off" {
 		delete(a.stopped, Fold(peer))
 	}
-	if switchTo != "" {
-		if cur, _ := a.protoOf(peer); cur != switchTo {
-			// End whatever the old engine had going before the contact moves.
-			if a.driverFor(peer) != nil {
-				_, _, _ = a.dispatch("stop", peer, "", budget, write)
-			}
-			if err = a.setProto(peer, switchTo); err != nil {
-				return nil, err
-			}
-		}
-	}
 	if op == "start" {
 		p[Fold(peer)] = true
 		if err = a.save(p); err != nil {
 			return nil, err
 		}
 		a.pending.Delete(Fold(peer))
+		// Only now, so the contact is never unprotected in between.
+		if err = a.mark(peer, ProtoOTR); err != nil {
+			return nil, err
+		}
 	}
 	if op == "off" {
-		stopOp := "stop"
-		if proto == ProtoSignal {
-			// Turning Signal off also forgets the contact's key, so a new one
-			// starts unverified.
-			stopOp = "off"
-			if err = a.ensure(peer); err != nil {
-				return nil, err
-			}
-		}
-		if a.driverFor(peer) != nil {
-			if _, _, err = a.dispatch(stopOp, peer, "", budget, write); err != nil {
+		if a.engine != nil {
+			if _, _, err = a.dispatch("stop", peer, "", budget, write); err != nil {
 				return nil, err
 			}
 		}
@@ -645,22 +615,25 @@ func (a *Account) Control(op, peer, arg string, budget int, write func(string, s
 			return nil, err
 		}
 		a.pending.Delete(Fold(peer))
+		if err = a.mark(peer, ProtoOTR); err != nil {
+			return nil, err
+		}
 		return []string{"OTR disabled for " + peer + "; plaintext sends are now allowed"}, nil
 	}
-	if op == "status" && a.driverFor(peer) == nil && proto != ProtoSignal {
+	if op == "status" && a.engine == nil {
 		if p[Fold(peer)] {
 			return []string{"OTR required for " + peer + "; no session, plaintext sends blocked; use /otr start"}, nil
 		}
 		return []string{"OTR disabled for " + peer}, nil
 	}
-	if op == "stop" && a.driverFor(peer) == nil && proto != ProtoSignal {
+	if op == "stop" && (old || a.engine == nil) {
 		a.markStopped(peer, p)
 		return []string{"No active OTR session. Messages to " + peer + " will be sent as plaintext and marked unencrypted"}, nil
 	}
-	if op == "verify" && a.driverFor(peer) == nil && proto != ProtoSignal {
+	if op == "verify" && a.engine == nil {
 		return nil, errors.New("start OTR and complete negotiation before verifying")
 	}
-	if err = a.ensure(peer); err != nil {
+	if err = a.init(); err != nil {
 		return nil, err
 	}
 	_, notices, err := a.dispatch(op, peer, arg, budget, write)
@@ -700,13 +673,10 @@ func (a *Account) Send(peer, text string, budget int, write func(string, string)
 	if !Peer(peer) || len(text) > 8000 || strings.ContainsAny(text, "\r\n\x00") {
 		return true, errors.New("invalid OTR peer or text")
 	}
-	if proto, perr := a.protoOf(peer); perr != nil {
-		return true, perr
-	} else if proto == ProtoSignal {
-		// Signal sessions survive a restart, so bring the engine back up.
-		if err = a.ensure(peer); err != nil {
-			return true, err
-		}
+	if old, err := a.retired(peer, p); err != nil {
+		return true, err
+	} else if old {
+		return true, errors.New(retiredNotice(peer))
 	}
 	if strings.ContainsRune(text, '\x01') && !(strings.HasPrefix(text, "\x01ACTION ") && strings.HasSuffix(text, "\x01") && strings.Count(text, "\x01") == 2) {
 		return true, errors.New("OTR supports encrypted chat and ACTION only")
@@ -726,6 +696,25 @@ func (a *Account) Receive(peer, text string, budget int, write func(string, stri
 	if err != nil {
 		return "", nil, err
 	}
+	if IsSignalFrame(text) {
+		// Nothing here can read it. Say so once and change nothing, so that a
+		// stranger's line can't start protecting them.
+		if !Peer(peer) || !a.once("sig "+Fold(peer)) {
+			return "", nil, nil
+		}
+		return "", []string{peer + " sent a Signal message, which Irkki no longer supports; ask them to use OTR"}, nil
+	}
+	old, err := a.retired(peer, p)
+	if err != nil {
+		return "", nil, err
+	}
+	if old {
+		// Their OTR request is no reason to switch without the user.
+		if !IsFrame(text) || !a.once("otr "+Fold(peer)) {
+			return "", nil, nil
+		}
+		return "", []string{retiredNotice(peer)}, nil
+	}
 	if IsFrame(text) && !strings.HasPrefix(text, "?OTR Error") {
 		delete(a.stopped, Fold(peer)) // they want encryption again
 	}
@@ -738,48 +727,31 @@ func (a *Account) Receive(peer, text string, budget int, write func(string, stri
 		if !Peer(peer) || !IsFrame(text) || strings.HasPrefix(text, "?OTR Error") {
 			return "", nil, nil
 		}
-		if IsSignalFrame(text) && !SignalAvailable() {
-			return "", nil, nil // we can't speak it, so don't claim to
-		}
 		if err = a.acquire(); err != nil {
 			return "", nil, err
-		}
-		// The first frame picks the engine. After that the contact keeps it, so
-		// a stray frame from the other engine can't move a protected contact.
-		if IsSignalFrame(text) {
-			if err = a.setProto(peer, ProtoSignal); err != nil {
-				return "", nil, err
-			}
 		}
 		p[Fold(peer)] = true
 		if err = a.save(p); err != nil {
 			return "", nil, err
 		}
 		a.pending.Delete(Fold(peer))
-		accepted = []string{"OTR request from " + peer + " accepted; plaintext sends to them are now blocked"}
-		if IsSignalFrame(text) {
-			accepted = []string{"Signal request from " + peer + " accepted; plaintext sends to them are now blocked"}
+		// A leftover mark must not block them after all.
+		if err = a.mark(peer, ProtoOTR); err != nil {
+			return "", nil, err
 		}
+		accepted = []string{"OTR request from " + peer + " accepted; plaintext sends to them are now blocked"}
 	}
-	proto, perr := a.protoOf(peer)
-	if perr != nil {
-		return "", nil, perr
-	}
-	// A frame from the other engine would be read as plain text by this one.
-	if IsFrame(text) && IsSignalFrame(text) != (proto == ProtoSignal) {
-		return "", accepted, nil
-	}
-	if a.driverFor(peer) == nil {
+	if a.engine == nil {
 		if err = a.acquire(); err != nil {
 			return "", nil, err
 		}
-		if err = a.ensure(peer); err != nil {
+		if err = a.init(); err != nil {
 			return "", nil, err
 		}
 	}
 	// Our request only crossed theirs if it is recent. An old one that nobody
 	// answered must not make the engine ignore them now.
-	if at, ok := a.started[Fold(peer)]; ok && proto != ProtoSignal && time.Since(at) > crossWindow {
+	if at, ok := a.started[Fold(peer)]; ok && time.Since(at) > crossWindow {
 		delete(a.started, Fold(peer))
 		if _, err = a.engine.run("forget", strings.ToLower(peer), "", budget); err != nil {
 			return "", nil, err
@@ -803,11 +775,6 @@ func (a *Account) Poll(write func(string, string) error) error {
 			a.noteSession(peer)
 		}
 	}()
-	if a.sig != nil {
-		if _, err := a.sig.run("poll", "", "", 80); err != nil {
-			return err
-		}
-	}
 	if a.engine == nil {
 		return nil
 	}
@@ -834,12 +801,9 @@ func (a *Account) Rename(old, next string) error {
 	if err = a.acquire(); err != nil {
 		return err
 	}
+	oldRetired, markErr := a.retired(old, p)
+	wasRequired := p[Fold(next)]
 	p[Fold(next)] = true
-	if proto, _ := a.protoOf(old); proto == ProtoSignal {
-		if err = a.setProto(next, ProtoSignal); err != nil {
-			return err
-		}
-	}
 	if pending {
 		a.pending.Store(Fold(next), true)
 	}
@@ -848,6 +812,22 @@ func (a *Account) Rename(old, next string) error {
 	}
 	a.why = old + " changed nickname to " + next + ", which needs a new session"
 	a.reset()
+	// The new nick is protected by now, so a damaged file of marks can't leave
+	// it open.
+	if markErr != nil {
+		return markErr
+	}
+	if oldRetired {
+		proto, err := a.protoOf(old)
+		if err != nil {
+			return err
+		}
+		return a.mark(next, proto)
+	}
+	if !wasRequired {
+		// A mark left over on this nick must not come back to life.
+		return a.mark(next, ProtoOTR)
+	}
 	return nil
 }
 
@@ -872,9 +852,6 @@ func (a *Account) SetNick(nick string) {
 	a.nick = strings.ToLower(nick)
 	if a.engine != nil {
 		_, _ = a.engine.run("nick", "", a.nick, 120)
-	}
-	if a.sig != nil {
-		_, _ = a.sig.run("nick", "", a.nick, 120)
 	}
 }
 

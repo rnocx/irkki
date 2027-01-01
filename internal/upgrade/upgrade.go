@@ -164,7 +164,7 @@ func lost(own, other string) []string {
 		return false
 	}
 	var out []string
-	for _, f := range []struct{ tag, name string }{{"libotr", "OTR"}, {"gui", "the desktop interface"}, {"libsignal", "Signal"}} {
+	for _, f := range []struct{ tag, name string }{{"libotr", "OTR"}, {"gui", "the desktop interface"}} {
 		if has(own, f.tag) && !has(other, f.tag) {
 			out = append(out, f.name)
 		}

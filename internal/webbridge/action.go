@@ -126,7 +126,7 @@ func (m Action) ValidRelayTopic() bool {
 
 var (
 	modeChange = regexp.MustCompile(`^[+-]?[a-zA-Z][a-zA-Z+-]{0,31}$`)
-	// An OTR fingerprint or a Signal safety number, spaces allowed.
+	// An OTR fingerprint, spaces allowed.
 	fingerprint = regexp.MustCompile(`^[0-9A-Fa-f][0-9A-Fa-f ]{38,80}$`)
 	banMask     = regexp.MustCompile(`^[^\s,:-][^\s,]{0,199}$`)
 )
@@ -171,7 +171,7 @@ func (m Action) ValidRelayCommand() bool {
 		case "status":
 			return m.Args == ""
 		case "start":
-			return m.Args == "" || m.Args == "otr" || m.Args == "signal"
+			return m.Args == "" || m.Args == "otr"
 		case "verify":
 			return fingerprint.MatchString(m.Args)
 		}

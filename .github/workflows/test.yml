@@ -91,16 +91,6 @@ jobs:
         run: |
           go test -race -p 2 -tags 'ci libotr' ./internal/otr ./internal/irc ./internal/injected ./internal/script ./internal/scripthost ./internal/tui
           go test -race -p 2 -tags 'gui libotr' ./internal/gioui
-      - uses: ./.github/actions/signal-deps
-      - name: Signal protocol (libsignal)
-        env:
-          CGO_CFLAGS: -I${{ github.workspace }}/.signal-prefix/include
-          CGO_LDFLAGS: -L${{ github.workspace }}/.signal-prefix/lib
-        run: |
-          go test -race -p 2 -tags 'ci libsignal' ./internal/signalproto ./internal/otr
-          go test -race -p 2 -tags 'ci libotr libsignal' ./internal/otr ./internal/irc ./internal/injected ./internal/script
-          go build -tags 'ci libotr libsignal' -o /dev/null ./cmd/irkki
-          go build -tags 'gui libotr libsignal' -o /dev/null ./cmd/irkki
       - name: Build
         run: go build -tags libotr -o /dev/null ./cmd/irkki
       - name: Bundle and run the OTR libraries

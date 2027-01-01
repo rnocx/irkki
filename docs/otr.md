@@ -8,7 +8,7 @@ sends independently of Lua. There is no helper process or encryption service.
 
 Use CGO and the system libotr for OTRv3. Build with `-tags libotr` for the
 terminal or `-tags 'gui libotr'` for both interfaces. The `irkki-desktop-otr` downloads for macOS (universal disk image) and Linux (archives and AppImages) are built that way and
-carry libotr and its libraries with them, along with Signal support. The other
+carry libotr and its libraries with them. The other
 archives do not. See [development.md](development.md#optional-otr-builds) for
 dependencies and build commands. Builds without libotr retain the plaintext
 guard for protected contacts but cannot negotiate OTR.
@@ -194,52 +194,18 @@ Injected allows 30 messages a minute, and every OTR frame is one message, so
 the first negotiation can take a while. Irkki waits for a free slot and never
 drops a frame. Chat you send during that time queues behind the handshake.
 
-## Signal protocol (optional build)
+## Signal is gone
 
-A build made with `-tags libsignal` can also talk to a contact over the Signal
-protocol (X3DH with a post-quantum Kyber prekey, then the Double Ratchet),
-using Signal's own libsignal library. Pick it per contact:
+Irkki 0.5.0 and earlier could also talk Signal in the `irkki-desktop-otr`
+downloads. That has been removed. A contact you used it with stays protected, so
+nothing goes to them in plaintext, and Irkki tells you what to do:
 
-```
-/otr start signal
-```
+- `/otr start` moves them to OTR. Compare fingerprints again before you send.
+- `/otr off` drops the protection.
 
-Both people need a build with Signal support. This is not the Signal
-messenger. It is the same cryptography carried inside ordinary IRC private
-messages, so a Signal app cannot be the other end. Contacts that still use OTR
-keep using it, and each contact sticks to the engine it began with. An
-incoming Signal request is accepted automatically, like an OTR one, and
-plaintext sends to that person are blocked from then on.
-
-The handshake is interactive, so both people must be online. There are no
-offline prekeys. Frames look like `?SIG1|<id>|<n>|<total>|<data>` and are split
-to fit your line limit. A key bundle takes several lines, so the first
-handshake is slower on a rate-limited backend like Injected.
-
-Verification works like OTR but with a 60-digit safety number instead of a
-fingerprint. `/otr status` shows it in twelve groups of five. Compare it with
-your contact over another channel, then run `/otr trust` or
-`/otr verify <number>`. Chat stays blocked until you have. The number does not
-change when someone changes nickname. If a contact's identity key changes,
-nothing from the new key is accepted. Run `/otr off`, which forgets the old
-key and its verification, then `/otr start signal` and verify again.
-`/otr stop` ends the session but keeps the key and your verification.
-
-Ratchet state survives restarts, so a conversation resumes without a new
-handshake. It lives in `signal-state` in the account directory (mode 0600,
-written atomically after every message) next to `signal-meta.json` and
-`protocols.json`. Unlike the rest of this page, that file holds session keys
-in the clear on disk, as libotr's key files do. Encrypting it with the OS
-keychain is a possible follow-up. Group chats are not supported.
-
-**License.** libsignal is AGPL-3.0, so any binary built with `-tags libsignal`
-is AGPL-3.0 as a whole. In releases that means the `irkki-desktop-otr`
-downloads on macOS and Linux. The disk image, Linux archives and
-AppImages carry the AGPL text and a note on where
-the source is. The `irkki` and `irkki-desktop` downloads, default builds and
-builds with only `-tags libotr` do not include libsignal and are GPL-3.0. This
-protocol has automated tests, including two accounts talking through the real
-code path, but it has only been tested against itself and has not been audited.
+Their old `?SIG1|` frames are recognised and never shown as chat. The session
+keys that Signal saved stay in `signal-state` and `signal-meta.json` in the
+account directory, unencrypted. Nothing reads them now, so you can delete both.
 
 ## Storage and scope
 

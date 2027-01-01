@@ -272,7 +272,7 @@ a second old.
 requires the `encryption` permission; `buffer` has the same form as `irkki.send`
 and must name an existing private query. Operations are `start`, `status`,
 `verify`, `trust`, `stop`, and `off`. Only `verify` takes a fingerprint: the
-complete 40 hexadecimal digits, or the 60-digit safety number of a Signal contact, checked over a separate
+complete 40 hexadecimal digits, checked over a separate
 trusted channel. `trust` takes none and verifies the peer fingerprint Irkki last
 showed for that query. Results are printed in the query, with negotiation notices also
 appearing in Server.
