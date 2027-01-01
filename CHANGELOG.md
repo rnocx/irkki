@@ -4,6 +4,9 @@
 
 ### Desktop
 
+- `/vault passwd` changes the master password, and `/debug` writes the same kind of trace as in the terminal.
+- `Cmd+L` on macOS and `Alt+L` elsewhere go back to the last buffer, and bare `/go` can now return to views such as `Irkki` and Mentions.
+- `/numbers on` shows each buffer's number in the sidebar. `/go`, the number shortcuts and next or previous now follow the sidebar order, which can change the numbers under a bouncer or relay.
 - The desktop app can be a guest of an Irkki relay. Add one with `/remote add` or from **Irkki relays…** in the Connections window, then read and chat in the host's channels and private chats. It has its own autoconnect setting. WHOIS, the nickname menu, moderation and the other chat commands work through the relay, and typing notices are shown. OTR can be started, checked and verified on the host, and half-written messages come back after the host restarts. The host's `Irkki` window is there too, for its relay reports, networks and `/server`. The desktop app also has an `Irkki` window of its own for `/remote` output, and `/remote run` works in it. It can show relay hosts' `Irkki` windows too, with `Ctrl+T` to switch which computer you type to. `/server` adds, edits and removes this computer's saved servers there too.
 - Relay errors no longer show the host's address, and a part, topic change or delayed send can no longer reach the wrong chat when the host renames one.
 

@@ -172,7 +172,12 @@ func (a *App) submit(text string) {
 			inv = command.Parse(local)
 		}
 	}
-	if spec, ok := command.Lookup(inv.Name); ok {
+	// WeeChat's /debug takes arguments of its own.
+	theirs := false
+	if n, _ := a.currentBuffer(); !localOnly && n != nil && inv.Name == "/debug" {
+		theirs = core.IsWeeChatBackend(n.Profile.Backend)
+	}
+	if spec, ok := command.Lookup(inv.Name); ok && !theirs {
 		if err := spec.Check(inv); err != nil {
 			a.localNotice(err.Error())
 			return
@@ -189,6 +194,10 @@ func (a *App) submit(text string) {
 	// "/irkki server" in a WeeChat buffer means this app's, not WeeChat's.
 	if localOnly && inv.Name == "/server" {
 		a.serverCommand(typed, inv.Fields)
+		return
+	}
+	if localOnly && inv.Name == "/debug" {
+		a.debugCommand(inv.Rest)
 		return
 	}
 	a.typedLine = typed
@@ -585,6 +594,15 @@ func (a *App) runCommand(inv command.Invocation) {
 		}
 	case "/vault":
 		a.vaultCommand(rest)
+	case "/numbers":
+		a.numbersCommand(rest)
+	case "/debug":
+		// WeeChat has a /debug of its own.
+		if n != nil && core.IsWeeChatBackend(n.Profile.Backend) {
+			a.forwardCommand(n, inv.Raw)
+			return
+		}
+		a.debugCommand(rest)
 	case "/server":
 		// In a WeeChat buffer /server is WeeChat's own command.
 		// It never falls through to this computer, sent or not.
@@ -799,6 +817,16 @@ func (a *App) vaultCommand(arg string) {
 				a.localNotice(err.Error())
 			case vault == nil:
 				a.localNotice("Passwords are kept in the system credential store; there is no vault to lock.")
+			case strings.TrimSpace(arg) == "passwd" || strings.TrimSpace(arg) == "password":
+				if !vault.Exists() {
+					a.localNotice("No master password yet; it is created when you first save a password.")
+					return
+				}
+				a.unlockVault(vault, func(ok bool) {
+					if ok {
+						a.changeVaultPassword(vault, "")
+					}
+				})
 			case strings.TrimSpace(arg) == "lock":
 				vault.Lock()
 				a.localNotice("Saved passwords are locked.")
@@ -809,7 +837,7 @@ func (a *App) vaultCommand(arg string) {
 					}
 				})
 			default:
-				a.localNotice("Usage: /vault [lock|unlock]")
+				a.localNotice("Usage: /vault [lock|unlock|passwd]")
 			}
 		})
 	}()
@@ -822,17 +850,7 @@ func (a *App) goCommand(arg string) {
 	arg = strings.TrimSpace(arg)
 	refs := a.allBuffers()
 	if arg == "" {
-		if a.prevSel.net == nil || a.prevSel == a.sel {
-			a.localNotice("No previous buffer.")
-			return
-		}
-		for _, r := range refs {
-			if r.net == a.prevSel.net && r.net.State.Roster.Same(r.name, a.prevSel.name) {
-				a.selectBuffer(r.net, r.name)
-				return
-			}
-		}
-		a.localNotice("The previous buffer is gone.")
+		a.jumpLast()
 		return
 	}
 	if num, err := strconv.Atoi(arg); err == nil {

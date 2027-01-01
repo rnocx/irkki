@@ -164,6 +164,8 @@ func DefaultsForOS(terminal bool, goos string) Bindings {
 			"close":       {"Cmd+W", "Ctrl+W"},
 			// Only acts in the merged Irkki window.
 			"switch_target": {"Cmd+T", "Ctrl+T"},
+			// Option types characters on a Mac keyboard.
+			"last": {"Cmd+L", "Ctrl+L"},
 		}
 	} else {
 		b = Bindings{
@@ -180,6 +182,7 @@ func DefaultsForOS(terminal bool, goos string) Bindings {
 			"close":       {"Ctrl+W", "Super+W"},
 			// Only acts in the merged Irkki window.
 			"switch_target": {"Ctrl+T", "Super+T"},
+			"last":          {"Alt+L", "Alt+/"},
 		}
 	}
 	for i := 1; i <= 9; i++ {
@@ -238,7 +241,11 @@ func Decode(data []byte, terminal bool) (Bindings, error) {
 		}
 		// Do not invalidate an older custom keymap that already used a key
 		// which has since become a default.
-		for _, action := range []string{"focus_split", "switch_target"} {
+		added := []string{"focus_split", "switch_target"}
+		if !terminal {
+			added = append(added, "last")
+		}
+		for _, action := range added {
 			if _, ok := b[action]; !ok {
 				continue // not an action of this client
 			}

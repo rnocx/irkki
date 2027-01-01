@@ -129,6 +129,7 @@ func (a *App) applyConfig(cfg core.Config) {
 		}
 		a.hideRows.mentions, a.hideRows.catchup, a.hideRows.saved, a.hideRows.scripts = d.HideMentionsRow, d.HideCatchupRow, d.HideSavedRow, d.HideScriptsRow
 		a.hideRows.irkki, a.mergeIrkki = d.HideIrkkiRow, d.MergeIrkki
+		a.showNumbers = d.ShowNumbers
 		if d.SidebarWidth > 0 {
 			a.sideW = clampPanel(float32(d.SidebarWidth))
 		}
@@ -608,6 +609,10 @@ func (a *App) settingsSidebar() []layout.Widget {
 			func() bool { return a.flatNetworks },
 			func(on bool) { a.flatNetworks = on },
 			func(on bool, d *core.DesktopSettings) { d.FlatNetworkList = on }),
+		row("numbers", "Number the buffers, as /go and the number shortcuts count them",
+			func() bool { return a.showNumbers },
+			func(on bool) { a.showNumbers = on },
+			func(on bool, d *core.DesktopSettings) { d.ShowNumbers = on }),
 		spacer(0, 4),
 		a.bold(13, a.col.Muted, "Rows above the networks").Layout,
 		spacer(0, 6),

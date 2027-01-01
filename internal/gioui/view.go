@@ -135,6 +135,7 @@ type sbRow struct {
 	window           string // a script window: its key
 	unread, hl       int
 	pos, count       int // a buffer's place among its network's listed buffers, Server not counted
+	num              int // its number for /go, or 0 with numbers off
 }
 
 func (a *App) sidebarRows() []sbRow {
@@ -163,6 +164,7 @@ func (a *App) sidebarRows() []sbRow {
 		rows = append(rows, sbRow{key: "empty", empty: true})
 	}
 	open := a.tabOpen()
+	numbers := a.bufferNumbers()
 	for _, n := range a.sidebarNetworks() {
 		if !a.sidebarTabs && !a.flatNetworks && n.Parent != nil && a.netOf(n.Parent).collapsed {
 			continue
@@ -171,7 +173,7 @@ func (a *App) sidebarRows() []sbRow {
 		if n.Muted("Server") {
 			unread = 0
 		}
-		rows = append(rows, sbRow{net: n, name: "Server", key: "net:" + n.ID, header: true, unread: unread, hl: hl})
+		rows = append(rows, sbRow{net: n, name: "Server", key: "net:" + n.ID, header: true, unread: unread, hl: hl, num: numbers[numberKey(n, "Server")]})
 		if a.sidebarTabs && n != open || !a.sidebarTabs && n.collapsed {
 			continue
 		}
@@ -185,7 +187,7 @@ func (a *App) sidebarRows() []sbRow {
 			if n.Muted(name) {
 				unread = 0 // a muted buffer shows mentions only
 			}
-			rows = append(rows, sbRow{net: n, name: name, notify: n.WeeChatMetadata(name).Notify, key: "buf:" + n.ID + "\x00" + n.State.Roster.Fold(name), unread: unread, hl: hl, pos: i - 1, count: len(names) - 1})
+			rows = append(rows, sbRow{net: n, name: name, notify: n.WeeChatMetadata(name).Notify, key: "buf:" + n.ID + "\x00" + n.State.Roster.Fold(name), unread: unread, hl: hl, pos: i - 1, count: len(names) - 1, num: numbers[numberKey(n, name)]})
 		}
 	}
 	return rows
@@ -413,6 +415,12 @@ func (a *App) layoutSidebarRowBody(gtx layout.Context, r sbRow, btn *widget.Clic
 						fillRound(gtx, c, image.Pt(size, size), size/2)
 						return layout.Dimensions{Size: image.Pt(size, size)}
 					})
+				}),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					if r.num == 0 {
+						return layout.Dimensions{}
+					}
+					return layout.Inset{Right: 6}.Layout(gtx, a.sans(11, a.col.Muted, strconv.Itoa(r.num)).Layout)
 				}),
 				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 					switch {

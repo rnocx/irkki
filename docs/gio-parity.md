@@ -107,6 +107,7 @@ Status: **Done** works like the old client or better. **Partial** works with a s
 | Close buffer (`Ctrl+W`) | yes | Done | Configurable. |
 | Settings (`F2`) | yes | Done | Configurable. |
 | Buffer 1 to 9 (`Alt+1`..`9`) | yes | Done | Configurable. |
+| Last buffer (`Alt+L`, `Alt+/`; `Cmd+L`, `Ctrl+L` on macOS) | yes | Done | Configurable. |
 | `Super` / `Cmd` variants | yes | Partial | Mapped to Gio's Super (Linux, Windows) and Command (macOS). Not run on macOS. |
 | `Ctrl+G` / `Ctrl+Y` next unread / next mention | terminal | Done | Fixed in Gio, like the terminal keys. |
 | `Ctrl+Q`, `F4`, `Page Up` select, `Esc` digit, `last`, `nick_actions` | terminal | n/a | Not in the desktop defaults. The window close button quits. |

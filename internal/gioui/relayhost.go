@@ -19,8 +19,9 @@ import (
 // few commands that only move around this window, nothing typed there does
 // anything on this computer, connected or not.
 
-// hostViewCommands only look at what this app already holds.
-var hostViewCommands = []string{"/help", "/go", "/mentions", "/find", "/saved", "/version", "/close"}
+// hostViewCommands only look at what this app already holds, or change how it
+// shows it.
+var hostViewCommands = []string{"/help", "/go", "/mentions", "/find", "/saved", "/version", "/close", "/numbers"}
 
 // hostCommandNames are what completion offers there.
 var hostCommandNames = []string{"/close", "/connect", "/disconnect", "/find", "/go", "/help", "/join", "/mentions", "/networks", "/reconnect", "/relay", "/saved", "/server", "/version"}

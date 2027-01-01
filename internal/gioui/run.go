@@ -66,6 +66,14 @@ func Run(opts Options) error {
 	return <-done
 }
 
+// traceFromEnv starts the trace for IRKKI_DEBUG=1. It stays on until the
+// program ends, as in the terminal.
+func (a *App) traceFromEnv() {
+	if !a.demo && os.Getenv("IRKKI_DEBUG") == "1" {
+		_, _ = core.DebugEnable()
+	}
+}
+
 // New builds the client. It does not open a window.
 func New(opts Options) (*App, error) {
 	a, err := newApp()
@@ -73,6 +81,7 @@ func New(opts Options) (*App, error) {
 		return nil, err
 	}
 	a.demo = opts.Demo
+	a.traceFromEnv()
 	if strings.TrimSpace(opts.CrashReport) != "" {
 		a.showCrash(opts.CrashReport, opts.CrashPath)
 	}

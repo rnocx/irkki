@@ -94,7 +94,7 @@ func (a *App) newManager() {
 			}
 		}
 		if a.prevSel.net == n && n.State.Roster.Same(a.prevSel.name, name) {
-			a.prevSel = selection{}
+			a.prevSel, a.hasPrev = selection{}, false
 		}
 	}
 	m.OnNetworkRemoved = func(sn *session.Network) {

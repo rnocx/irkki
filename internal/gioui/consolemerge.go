@@ -32,10 +32,17 @@ type typingTarget struct {
 	hostDraft string // what was typed for a host that was then left
 }
 
-// stayPut reports whether the view must not move by itself: the Irkki window
-// has a line being typed, or is typing to a host.
+// stayPut reports whether the view must not move by itself: the input goes to
+// a host, or the Irkki window has a line typed or an Enter being held.
 func (a *App) stayPut() bool {
-	return a.onConsole() && (a.input.Text() != "" || a.target() != nil)
+	// Asked first, as it drops a host that has been lost and holds the Enter.
+	host := a.hostNet() != nil
+	// A buffer the input was moved to by a lost host holds its Enter only while
+	// it stays on screen.
+	if n, _ := a.currentBuffer(); n != nil && n.view(a.sel.name).rebound {
+		return true
+	}
+	return host || a.onConsole() && (a.input.Text() != "" || a.typing.held)
 }
 
 // merged reports whether the windows are shown as one. A hidden Irkki window

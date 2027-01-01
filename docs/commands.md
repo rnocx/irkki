@@ -16,7 +16,7 @@ On [WeeChat connections](connections.md#choosing-where-a-command-runs), `/wc com
 | `/relay [add api\|tls.api … [-network=ID] [-server=NAME] [-channel=#NAME] [-read-only] [-chat-only] [-no-status] [-commands] [-moderate] [-queries] [-sync-reads] [-otr] [-trust-proxy]\|networks\|password\|start\|stop\|restart\|status\|list\|clients\|logins\|autostart on\|off\|disconnect <id>\|remove]` | host an Irkki relay | Terminal |
 | `/remote add <name> <url> [-allow-plain] \| list \| status [name] \| connect\|reconnect\|disconnect\|remove <name> \| autoconnect <name> on\|off \| run <name> status\|clients\|logins\|list\|networks\|connect\|disconnect\|reconnect\|join` | manage an Irkki relay connection | Both |
 | `/web [start\|stop\|restart\|status\|password\|sessions\|logins\|revoke <id\|all>\|help]` | manage local browser access | Terminal |
-| `/vault [lock\|unlock\|passwd]` | lock or unlock the encrypted password file, or change its master password (passwd is terminal only) | Both |
+| `/vault [lock\|unlock\|passwd]` | lock or unlock the encrypted password file, or change its master password | Both |
 | `/version [-o]` | show the Irkki release, commit and build time (-o: send it to this conversation) | Both |
 | `/nick nickname` | change your nickname | Both |
 | `/whois nickname` | look up a nickname (results in Server) | Both |
@@ -36,14 +36,14 @@ On [WeeChat connections](connections.md#choosing-where-a-command-runs), `/wc com
 | `/hide` | hide this buffer | Desktop |
 | `/close` | close this buffer (on Server, the network; on an Injected network in the desktop client, only its sidebar entry) | Both |
 | `/go [number\|name]` | jump to a buffer by number or name, or back to the last one | Both |
-| `/numbers [on\|off]` | show or hide buffer numbers in the buffer list | Terminal |
+| `/numbers [on\|off]` | show or hide buffer numbers in the buffer list | Both |
 | `/move N` | move this buffer to position N | Both |
 | `/ignore [nick or mask]` | ignore a nickname or mask | Both |
 | `/unignore [nick or mask]` | stop ignoring a nickname or mask | Both |
 | `/events [on\|off]` | show or hide join/part/quit lines, or toggle with no argument | Both |
 | `/mentionwin [on\|off]` | show or hide the Mentions window (not shown when a highmon buffer exists) | Terminal |
 | `/script [list\|available\|upgrade\|install\|update\|load\|unload\|reload\|enable\|disable\|autoload\|unautoload\|revoke\|view\|edit\|events\|settings] [name]` | manage Lua scripts, edit source and inspect events in Classic and desktop | Both |
-| `/debug [on\|off\|state]` | trace unread/mention handling to a local file for troubleshooting | Terminal |
+| `/debug [on\|off\|state]` | trace unread/mention handling to a local file for troubleshooting | Both |
 | `/catchup [filter]` | browse unread buffers and mentions or choose channels | Both |
 | `/saved` | open saved lines | Both |
 | `/find [words]` | find text in the current buffer | Both |

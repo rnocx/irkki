@@ -240,4 +240,4 @@ On a machine with no keychain service, such as a server or a minimal Linux insta
 - **Commands.** `/vault` shows its state, `/vault lock` forgets the key until you enter it again, `/vault unlock` asks now, and `/vault passwd` changes the master password.
 - **Forgotten master password.** It cannot be recovered. Delete `credentials.enc` and enter your passwords again.
 
-The desktop client uses the encrypted file as well. It asks for the master password when a connect needs it, and `/vault lock` and `/vault unlock` work there; `/vault passwd` is terminal only.
+The desktop client uses the encrypted file as well. It asks for the master password when a connect needs it, and `/vault lock`, `/vault unlock` and `/vault passwd` work there too.

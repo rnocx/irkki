@@ -13,7 +13,7 @@
 | `Ctrl+N` | Open Connections in either client. On desktop `Ctrl+Shift+C` does the same |
 | `Alt+1` to `Alt+9`, `Alt+0` | Jump to buffer 1 to 9, and 10. `Esc` then the digit works too |
 | `Alt+Left` / `Alt+Right`, `F5` / `F6` | Previous / next buffer, wrapping at the ends. On desktop `Ctrl+Up` / `Ctrl+Down` do the same |
-| `Alt+/`, `Alt+L`, bare `/go` | Back to the buffer you were just in |
+| `Alt+/`, `Alt+L`, bare `/go` | Back to the buffer you were just in. On desktop under macOS the keys are `Cmd+L` and `Ctrl+L` |
 | `/go 12`, `/go libera #chan` | Jump to buffer 12, or to the best match for a name |
 | `Ctrl+G`, `Alt+A`, `/next` | Next unread buffer. On desktop `Ctrl+G` and `Ctrl+K` |
 | `Ctrl+Y`, `/mentions` | Next buffer with a mention or private message. On desktop `/mentions` and `Ctrl+Shift+M` open the Mentions view |
@@ -27,7 +27,7 @@
 | `Up/Down` | Recall the last 100 inputs in this buffer |
 | `Tab` | Complete nicks, channels, commands and emoji. `Shift+Tab` cycles backward |
 
-Buffers are numbered in the order the buffer list shows them, with the Irkki, Mentions and network Server rows included. Folding a network never renumbers anything. Classic always shows numbers. In the bordered layout, turn on **Number buffers** in `/settings layout` or run `/numbers on`. The `Alt+number` keys work either way. Past 10, use `/go N`, `Alt+Left/Right` or `Ctrl+P`.
+Buffers are numbered in the order the buffer list shows them, with the Irkki, Mentions and network Server rows included. Folding a network never renumbers anything. Classic always shows numbers. The desktop sidebar numbers network and chat rows only, so `Irkki`, Mentions and the other rows above the networks have no number there. In the bordered layout, turn on **Number buffers** in `/settings layout` or run `/numbers on`. The `Alt+number` keys work either way. Past 10, use `/go N`, `Alt+Left/Right` or `Ctrl+P`.
 
 Drafts survive buffer switches but live in memory only, as does input history. Closing a channel parts it, and it stays closed across reconnects until you `/join` or `/query` it again. `/move 1` puts the current buffer first, and the order is saved per network.
 
@@ -103,7 +103,7 @@ Use **Channels** to switch between all conversations, only selected channels or 
 
 `-notls` turns TLS off for IRC, bouncers and WeeChat. Passwords and tokens are asked for in a hidden box, so never type one on the line. `-account=NAME` opens that box, as does `add` for every type but plain IRC, and `edit NAME -password` replaces a saved one. Changing a server's address or account drops the old password. `-join` is for plain IRC only, and a WeeChat relay takes no `-nick`. A server keeps the type it was added with.
 
-`add` saves without connecting, so follow it with `/connect NAME`. `remove` asks first, then disconnects the server and deletes it with any networks inside it and its saved passwords. Relays of your own are managed with `/remote`. In a WeeChat buffer, `/server` is WeeChat's own. Both apps take the command. In the desktop app the answers are also kept in its `Irkki` window, and in a relay chat `/server` is refused because it would change the servers on this computer.
+`add` saves without connecting, so follow it with `/connect NAME`. `remove` asks first, then disconnects the server and deletes it with any networks inside it and its saved passwords. Relays of your own are managed with `/remote`. In a WeeChat buffer, `/server` is WeeChat's own. Both apps take the command. On desktop `/debug` in a WeeChat buffer is WeeChat's too, and `/irkki debug` is this app's. In the desktop app the answers are also kept in its `Irkki` window, and in a relay chat `/server` is refused because it would change the servers on this computer.
 
 **A remote's networks.** While the `Irkki` window is shown, a relay host's networks are listed beside your own, by their network names. The remote has no row or `Server` buffer of its own: connection notices go to the `Irkki` window, and so do replies to commands you run in a chat. If the link drops, its chats stay listed, marked offline, and a message typed in one is kept. Manage the remote with `/remote`. After `/remote disconnect`, `/close` on one of its chats clears it from the list. Hide the `Irkki` window and the remote's own row comes back.
 

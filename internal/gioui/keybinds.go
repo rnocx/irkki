@@ -77,6 +77,7 @@ func (a *App) keyActions() map[string]func(*App) {
 		"previous":    func(a *App) { a.step(-1) },
 		"next":        func(a *App) { a.step(1) },
 		"mentions":    func(a *App) { a.selectBuffer(nil, "") },
+		"last":        func(a *App) { a.jumpLast() },
 		"connections": func(a *App) { a.openConnect("") },
 		"settings":    func(a *App) { a.openSettings("") },
 		"close":       func(a *App) { a.closeBuffer() },
@@ -151,7 +152,7 @@ func (a *App) boundShortcuts() []shortcut {
 // keyLabels name the actions in the editor.
 var keyLabels = map[string]string{
 	"switcher": "Switch buffer", "search": "Find in buffer", "unread": "Next unread", "buffers": "Show or hide buffers",
-	"nicks": "Show or hide nicklist", "previous": "Previous buffer", "next": "Next buffer", "mentions": "Mentions view",
+	"nicks": "Show or hide nicklist", "previous": "Previous buffer", "next": "Next buffer", "last": "Back to the last buffer", "mentions": "Mentions view",
 	"connections": "Connections", "settings": "Settings", "close": "Close buffer",
 	"switch_target": "Irkki window: type to the next host",
 }
@@ -213,7 +214,7 @@ func jsonIndent(v any) ([]byte, error) { return json.MarshalIndent(v, "", "  ") 
 // orderedKeyNames puts the actions in a sensible order: the named ones first,
 // then the numbered buffer shortcuts.
 func orderedKeyNames(all []string) []string {
-	first := []string{"switcher", "search", "unread", "previous", "next", "mentions", "buffers", "nicks", "connections", "settings", "close", "switch_target"}
+	first := []string{"switcher", "search", "unread", "previous", "next", "last", "mentions", "buffers", "nicks", "connections", "settings", "close", "switch_target"}
 	var out []string
 	for _, n := range first {
 		if slices.Contains(all, n) {

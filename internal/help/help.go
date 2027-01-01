@@ -50,7 +50,7 @@ var terminalKeys = []keyLabel{
 
 var desktopKeys = []keyLabel{
 	{"switcher", "Switch buffer"}, {"unread", "Next unread buffer"}, {"mentions", "Mentions view"},
-	{"previous", "Previous buffer"}, {"next", "Next buffer"}, {"close", "Close buffer"},
+	{"previous", "Previous buffer"}, {"next", "Next buffer"}, {"last", "Back to the last buffer"}, {"close", "Close buffer"},
 	{"search", "Find in buffer"}, {"buffers", "Show or hide the buffer list"},
 	{"nicks", "Show or hide the nicklist"}, {"connections", "Connections"}, {"settings", "Settings"},
 	{"switch_target", "In the merged Irkki window, type to the next host"},

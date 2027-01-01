@@ -8,7 +8,7 @@ import (
 	"gioui.org/font"
 	"image"
 	"net/http"
-	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -127,9 +127,12 @@ type App struct {
 	col         colors
 
 	sel selection
-	// prevSel is the buffer shown before the current one, for /go with no argument.
-	prevSel  selection
-	helpPane helpPane
+	// prevSel is the view shown before the current one, for /go with no
+	// argument and its shortcut. hasPrev says there is one.
+	prevSel     selection
+	hasPrev     bool
+	showNumbers bool
+	helpPane    helpPane
 	// nickSel is the member picked in the nicklist with a left click. It only
 	// marks the row; menus belong to the right click.
 	nickSel nickPick
@@ -396,9 +399,10 @@ func (a *App) selectBuffer(n *network, name string) {
 		a.helpPane.back = a.sel
 	}
 	if next := (selection{n, name}); next != a.sel {
-		a.prevSel = a.sel
+		a.prevSel, a.hasPrev = a.sel, true
 	}
 	a.sel = selection{n, name}
+	core.Debugf("select %q network=%t", name, n != nil)
 	a.resetCompletion()
 	a.target() // drops the host once its window is left
 	if n == nil {
@@ -451,13 +455,11 @@ func (a *App) selectBuffer(n *network, name string) {
 	}
 }
 
-var passwordOption = regexp.MustCompile(`(?i)(^|\s)-pass[a-z-]*[=:]`)
-
 func (a *App) saveDraft() {
 	// A command that may hold a password is not kept once its buffer is left.
 	// Chat text is always kept.
 	draft := a.input.Text()
-	if sensitiveLine(draft) || strings.HasPrefix(draft, "/") && passwordOption.MatchString(draft) {
+	if sensitiveLine(draft) {
 		draft = ""
 	}
 	if a.onConsole() {
@@ -548,7 +550,14 @@ type bufferRef struct {
 // allBuffers lists every visible buffer across networks in sidebar order.
 func (a *App) allBuffers() []bufferRef {
 	var out []bufferRef
+	// The order of the sidebar. A network whose parent isn't listed comes last.
+	nets := a.sidebarNetworks()
 	for _, n := range a.listedNetworks() {
+		if !slices.Contains(nets, n) {
+			nets = append(nets, n)
+		}
+	}
+	for _, n := range nets {
 		for _, name := range n.Buffers() {
 			if a.merged() && n.IsHostWindow(name) {
 				continue

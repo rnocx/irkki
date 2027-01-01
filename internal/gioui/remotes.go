@@ -333,7 +333,7 @@ func (a *App) remoteCommand(args []string) {
 // What a command typed in a relay buffer may do. Anything not named here is
 // refused, so that nothing typed there acts on this computer by accident.
 var (
-	guestLocalCommands = []string{"/help", "/go", "/mentions", "/find", "/search", "/catchup", "/saved", "/settings", "/theme", "/keybinds",
+	guestLocalCommands = []string{"/help", "/go", "/numbers", "/debug", "/mentions", "/find", "/search", "/catchup", "/saved", "/settings", "/theme", "/keybinds",
 		"/version", "/events", "/quiet", "/buffer", "/hide", "/mute", "/hideevents", "/notify", "/script", "/vault", "/config", "/typing",
 		"/history", "/paste", "/share", "/netstatus", "/connect", "/move", "/close", "/save", "/disconnect", "/reconnect", "/remote"}
 	guestHostCommands = []string{"/me", "/msg", "/query", "/join", "/part", "/topic", "/nick", "/away", "/whois"}
