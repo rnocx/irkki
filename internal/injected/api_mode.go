@@ -15,6 +15,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/rnocx/irkki/internal/certpin"
 	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/irc"
 	"github.com/rnocx/irkki/internal/otr"
@@ -40,7 +41,7 @@ func authenticate(ctx context.Context, cfg relay.Config) (*apiClient, error) {
 	tlsConfig := &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}
 	if cfg.TLS != nil {
 		tlsConfig = cfg.TLS.Clone()
-		tlsConfig.InsecureSkipVerify = false
+		certpin.Harden(tlsConfig)
 		tlsConfig.MinVersion = max(tlsConfig.MinVersion, tls.VersionTLS12)
 		if tlsConfig.ServerName == "" {
 			tlsConfig.ServerName = host

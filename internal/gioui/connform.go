@@ -360,6 +360,7 @@ func copyEdited(dst *core.Profile, src core.Profile) {
 	dst.SSHHost, dst.SSHPort, dst.SSHKey, dst.SSHKnownHosts, dst.SSHAuth = src.SSHHost, src.SSHPort, src.SSHKey, src.SSHKnownHosts, src.SSHAuth
 	dst.SSHSecret, dst.RememberSSH = src.SSHSecret, src.RememberSSH
 	dst.CAFile, dst.TLSName, dst.BindAddress = src.CAFile, src.TLSName, src.BindAddress
+	dst.TLSPin, dst.TLSPinFor = src.TLSPin, src.TLSPinFor
 	dst.PublicOnly = src.PublicOnly
 }
 

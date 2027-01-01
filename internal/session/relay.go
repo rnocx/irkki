@@ -104,7 +104,7 @@ func (n *Network) dialRelay(ctx context.Context, gen int, p core.Profile, passwo
 		}
 		n.relayS = names
 		n.Client = n.newRelayClient(true)
-		n.Ready = true
+		n.Ready, n.askCert = true, false
 		n.Diag.Connected(nil)
 		n.Retry.Reset()
 		n.Status = "Connected · synchronizing " + n.Label()

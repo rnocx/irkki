@@ -102,6 +102,7 @@ Each `[[profiles]]` block is one connection. The connection editor writes them f
 | `reconnect` | Retry after a dropped connection |
 | `connect_on_start` | Desktop only, connect at launch |
 | `disable_tls`, `ca_file`, `tls_name` | Turn TLS off, trust a private CA (PEM file), or set the server name to verify |
+| `tls_pin`, `tls_pin_for` | SHA-256 of one certificate to [trust despite failed checks](connections.md#trusting-a-certificate-that-fails-the-checks), and the route it was pinned for. Leave `tls_pin_for` out when writing a pin by hand |
 | `bind_address` | Local address or interface to connect from |
 | `ssh_host`, `ssh_port` | Connect through an [SSH tunnel](connections.md#ssh-tunnels) |
 | `ssh_auth`, `ssh_key`, `ssh_known_hosts` | `"agent"`, `"key"` or `"password"`, the key file, and the known-hosts file |

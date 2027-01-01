@@ -179,7 +179,7 @@ func sensitiveLine(text string) bool {
 	switch strings.ToLower(strings.TrimPrefix(words[0], "/")) {
 	case "server":
 		request, problem := remote.ParseServer(words[1:])
-		return problem != "" || request.Verb != "list" && request.Verb != "remove"
+		return problem != "" || request.Verb != "list" && request.Verb != "remove" && !remote.CertVerb(request.Verb)
 	case "relay", "web":
 		// The desktop has neither, but a terminal user may type them.
 		return len(words) > 2 || verb == "password"
@@ -192,7 +192,7 @@ func sensitiveLine(text string) bool {
 		case verb == "autoconnect" && len(words) == 4 && (words[3] == "on" || words[3] == "off"):
 		case verb == "run" && len(words) > 3 && strings.EqualFold(words[3], "server"):
 			request, problem := remote.ParseServer(words[4:])
-			return problem != "" || request.Verb != "list" && request.Verb != "remove"
+			return problem != "" || request.Verb != "list" && request.Verb != "remove" && !remote.CertVerb(request.Verb)
 		case verb == "run" && len(words) > 3:
 			request, _, ok := remote.HostRequest(words[3:])
 			// A join or a change names a network and nothing else.

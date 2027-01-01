@@ -35,6 +35,9 @@ import (
 type network struct {
 	hostBusy          bool // a host report is on its way
 	unattended        bool // connected from elsewhere
+	// askCert marks a connection attempt made from here, until it first fails.
+	askCert bool
+	askedAt askState
 	usedCode          bool // signed in with a one-time code
 	hideHost          bool // its host window is shown in the merged Irkki window
 	noted             string // the last relay state written to the Irkki window
@@ -190,6 +193,7 @@ type app struct {
 	windowsNet                     *network // hidden home of script windows
 	consoleNet                     *network // home of the Irkki window
 	consoleTarget                  *network // the remote the merged window types to
+	pressed                        uint     // keys pressed, to tell whether anything was done
 	targetGeneration               int
 	targetHeld                     bool // hold one Enter after the target went away
 	homeUses                       int  // lines entered and targets picked in the Irkki window
@@ -332,6 +336,7 @@ func newApp() *app {
 	})
 	a.ui.SetMouseCapture(a.chatMouse)
 	a.ui.SetInputCapture(func(e *tcell.EventKey) *tcell.EventKey {
+		a.pressed++
 		if a.pages.HasPage("dialog") {
 			return e
 		}

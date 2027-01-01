@@ -279,6 +279,11 @@ type App struct {
 	hostBusy map[*session.Network]bool
 	// visits counts the views chosen.
 	visits int
+	// certAsked holds, for each connection attempt made from here, how many
+	// views had been chosen when it started.
+	certAsked map[string]int
+	// starting marks the profiles connected because Irkki started.
+	starting map[string]bool
 	// moved holds the next Enter in a view with no buffer of its own.
 	moved bool
 	// quietUntil swallows an Enter that is still being held down, up to

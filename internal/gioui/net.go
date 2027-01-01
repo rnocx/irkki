@@ -68,6 +68,7 @@ func (a *App) newManager() {
 		}
 	}
 	m.OnRelayState = a.returnDrafts
+	m.OnCertificate = a.certificateFailed
 	m.OnRelayClosing = func(sn *session.Network, name string) {
 		n := a.netOf(sn)
 		if a.sel.net == n && n.IsHostWindow(a.sel.name) && n.IsHostWindow(name) {
@@ -142,7 +143,9 @@ func (a *App) connectClicked(p core.Profile, password string, at clickState) {
 		a.connectProfile(p, password)
 		return
 	}
-	a.showAsked(a.netOf(a.mgr.Connect(p, password, "")), "Server", at)
+	sn := a.mgr.Connect(p, password, "")
+	a.showAsked(a.netOf(sn), "Server", at)
+	a.askForCertificate(sn)
 }
 
 // demoNoConnect answers a connect request in demo mode, whose profiles carry
@@ -185,7 +188,10 @@ func (a *App) connectSaved(n *network) {
 	go func() {
 		store, vault, err := a.resolveStore()
 		a.update(func() {
-			fail := func(err error) { n.Notice("Server", "Cannot read the saved password: "+err.Error()) }
+			fail := func(err error) {
+				delete(a.starting, n.ID)
+				n.Notice("Server", "Cannot read the saved password: "+err.Error())
+			}
 			if err != nil {
 				fail(err)
 				return
@@ -203,6 +209,7 @@ func (a *App) connectSaved(n *network) {
 						}
 						p.SSHSecret = ssh
 						if !a.stillSaved(n, p) {
+							delete(a.starting, n.ID)
 							a.localNotice(p.Name + " changed while its password was being read. Connect again.")
 							return
 						}
@@ -213,6 +220,7 @@ func (a *App) connectSaved(n *network) {
 			if vault != nil && !vault.Unlocked() {
 				a.unlockVault(vault, func(ok bool) {
 					if !ok {
+						delete(a.starting, n.ID)
 						n.Notice("Server", "Saved passwords are locked; not connecting.")
 						return
 					}

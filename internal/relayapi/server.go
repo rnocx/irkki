@@ -60,6 +60,9 @@ type Server struct {
 	writeRate         int
 	requests, streams chan struct{}
 	loginSlot         chan struct{}
+	// One certificate is read at a time, and not in quick succession.
+	certBusy bool
+	certAt   time.Time
 }
 
 func Start(c Config, source webbridge.Session) (*Server, error) {
@@ -172,6 +175,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.networks(ctx, w, r, strings.TrimPrefix(path, prefix+"host/"))
 	case "POST " + prefix + "host/server-add", "POST " + prefix + "host/server-edit", "POST " + prefix + "host/server-remove":
 		s.servers(ctx, w, r, strings.TrimPrefix(path, prefix+"host/server-"))
+	case "POST " + prefix + "host/server-cert", "POST " + prefix + "host/server-pin", "POST " + prefix + "host/server-unpin":
+		s.certificate(ctx, session, w, r, strings.TrimPrefix(path, prefix+"host/server-"))
 	case "GET " + prefix + "state":
 		s.serveState(ctx, session, w, r)
 	case "GET " + prefix + "live":
@@ -320,6 +325,7 @@ type session struct {
 	streams  int
 	since    time.Time // when the first of those streams opened
 	pages    *transfer
+	offer    *certOffer // the certificate last shown to this guest
 }
 
 // Caller holds s.mu.

@@ -17,7 +17,7 @@ func Echo(cmd string, args []string) string {
 	verb := strings.ToLower(args[0])
 	// Only the verb: what follows names servers and accounts.
 	if cmd == "/server" {
-		if verb == "list" || slices.Contains(relayapi.ServerVerbs, verb) {
+		if verb == "list" || verb == "cert" || verb == "unpin" || slices.Contains(relayapi.ServerVerbs, verb) {
 			return "> /server " + verb
 		}
 		return "> /server …"

@@ -79,6 +79,8 @@ type Network struct {
 	// userOff is set when the user disconnected a bouncer child, so it stays
 	// off until its parent connects again.
 	userOff bool
+	// askCert marks an attempt made by someone here, until it fails.
+	askCert bool
 
 	Typing *core.Typing
 	sender core.TypingSender

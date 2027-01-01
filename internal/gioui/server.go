@@ -73,6 +73,20 @@ func (a *App) serverCommand(line string, words []string) {
 		say(rows...)
 		return
 	}
+	if remote.CertVerb(r.Verb) {
+		p, problem := a.serverByName(r.Target)
+		switch {
+		case problem != "":
+			say(a.serverHint(problem))
+		case r.Verb == "cert":
+			a.showCertificate(p, say)
+		case p.TLSPin == "":
+			say(scripthost.Clean(p.Name) + " has no pinned certificate")
+		default:
+			a.setPin(p, nil)
+		}
+		return
+	}
 	c := serverChange{ServerRequest: r, asked: asked}
 	if r.Verb == "add" {
 		c.name = *r.Change.Name

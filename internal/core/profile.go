@@ -40,6 +40,8 @@ type Profile struct {
 	SSHAuth          string                    `toml:"ssh_auth,omitempty" json:"SSHAuth,omitempty"`
 	CAFile           string                    `toml:"ca_file,omitempty" json:"CAFile,omitempty"`
 	TLSName          string                    `toml:"tls_name,omitempty" json:"TLSName,omitempty"`
+	TLSPin           string                    `toml:"tls_pin,omitempty" json:"TLSPin,omitempty"`
+	TLSPinFor        string                    `toml:"tls_pin_for,omitempty" json:"TLSPinFor,omitempty"`
 	SSHPort          int                       `toml:"ssh_port,omitempty" json:"SSHPort,omitempty"`
 	BindAddress      string                    `toml:"bind_address,omitempty" json:"BindAddress,omitempty"`
 	SSHSecret        string                    `toml:"-" json:"-"`

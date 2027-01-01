@@ -133,7 +133,7 @@ func (n *Network) handleIRC(gen int, e irc.Event) {
 // registered runs once the server accepts us.
 func (n *Network) registered(gen int) {
 	retried := n.Retry.Attempts > 0
-	n.Ready = true
+	n.Ready, n.askCert = true, false
 	n.Diag.Connected(n.IRC)
 	n.emit("connect")
 	n.Retry.Reset()

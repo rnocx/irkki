@@ -55,7 +55,23 @@ A silently dead network takes a timeout to notice. SSH sends a keepalive every 1
 
 ## TLS
 
-**Enable TLS** is on by default for every backend. Irkki always verifies certificates and hostnames, and there is no bypass. For a private CA, point **More… → SSH / TLS** at a PEM file (1 MiB max) and set a TLS server name if needed. Unticking TLS gives you plain IRC or `ws://`. If you see "first record does not look like a TLS handshake", the TLS setting doesn't match the listener.
+**Enable TLS** is on by default for every backend. Irkki verifies certificates and hostnames, and the one exception is a certificate you [pin](#trusting-a-certificate-that-fails-the-checks). For a private CA, point **More… → SSH / TLS** at a PEM file (1 MiB max) and set a TLS server name if needed. Unticking TLS gives you plain IRC or `ws://`. If you see "first record does not look like a TLS handshake", the TLS setting doesn't match the listener.
+
+### Trusting a certificate that fails the checks
+
+Some servers present a certificate that has expired, is self-signed or names another host. `/server cert NAME` reads it without sending a password and shows who issued it, which names and dates it carries, its SHA-256 fingerprint and what is wrong with it. You are then asked whether to trust it. The terminal app wants `y` followed by `Enter`, and in the desktop app `Cancel` is the default button. A connection you start yourself that is refused over its certificate asks the same question. Retries and connections made at startup only print a line.
+
+A pinned certificate is accepted whatever its dates, issuer and names say. Any other certificate is refused, including a valid one, and you see both fingerprints. `/server unpin NAME` goes back to the normal checks. A pin made this way belongs to the address and TLS name it was made for, so editing either one brings the normal checks back.
+
+**Compare the fingerprint with the server's operator first.** If someone is intercepting the connection while you pin, you pin their certificate and send them your password. `openssl x509 -noout -fingerprint -sha256` prints the same value on the server.
+
+You can also write the pin into the server's block in `config.toml`:
+
+```toml
+tls_pin = "1F:0C:F6:…"
+```
+
+Give the full 64 hex digits, with or without colons. A pin written by hand has no `tls_pin_for` line and applies to whatever address the block has. A pin made in the app stops applying when you change the address, the TLS name or the SSH server. Pins work for IRC, soju, ZNC, WeeChat and Injected, including through SSH. Saved `/remote` relays can't be pinned.
 
 ## soju and ZNC
 

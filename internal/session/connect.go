@@ -147,6 +147,7 @@ func (n *Network) lost(gen int, err error) {
 	n.teardown()
 	n.emit("disconnect")
 	n.Notice("Server", "Connection lost: "+err.Error())
+	n.certificateRefused(err)
 	n.pauseChildren()
 	// A snapshot the host can't fit would be refused again.
 	decision, delay := n.Retry.Next(err, n.Profile.Reconnect && !errors.Is(err, relayapi.ErrSnapshotTooLarge))

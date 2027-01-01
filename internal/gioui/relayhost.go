@@ -240,6 +240,11 @@ func (a *App) hostServer(p hostPlace, r remote.ServerRequest) {
 		}()
 	}
 	ask := func(name string) {
+		// A certificate is read first, and asked about only if still looking.
+		if remote.CertVerb(r.Verb) {
+			a.hostCert(p, r.Verb, r.Change.ProfileID, name)
+			return
+		}
 		// The answer may come after the user has gone back to a chat.
 		if !p.here() {
 			say("The question about " + scripthost.Clean(name) + " was not shown, as you were typing or had moved on · ask again")

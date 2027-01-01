@@ -181,6 +181,8 @@ func EditedServer(old core.Profile, c webbridge.ServerChange, plain, guest bool,
 					return p, ServerTunnelled
 				}
 				p.DisableTLS, p.TLSName, p.CAFile = false, "", ""
+				// Even one written by hand, which names no address.
+				p.Unpin()
 			}
 			p.PublicOnly = guest
 		}
@@ -254,7 +256,7 @@ func EditedServer(old core.Profile, c webbridge.ServerChange, plain, guest bool,
 func SameConnection(x, y core.Profile) bool {
 	return x.Name == y.Name && x.Address == y.Address && x.Nick == y.Nick && x.SASLUser == y.SASLUser && x.DisableTLS == y.DisableTLS &&
 		x.Backend == y.Backend && x.Bouncer == y.Bouncer && x.PublicOnly == y.PublicOnly && x.RememberPassword == y.RememberPassword &&
-		x.Password == y.Password && x.TLSName == y.TLSName && x.CAFile == y.CAFile && x.SSHHost == y.SSHHost
+		x.Password == y.Password && x.TLSName == y.TLSName && x.TLSPin == y.TLSPin && x.TLSPinFor == y.TLSPinFor && x.CAFile == y.CAFile && x.SSHHost == y.SSHHost
 }
 
 // CopyServerEdit puts what EditedServer changed onto a profile as it is saved
@@ -262,6 +264,7 @@ func SameConnection(x, y core.Profile) bool {
 func CopyServerEdit(saved, p core.Profile, join bool) core.Profile {
 	saved.Name, saved.Address, saved.Nick, saved.SASLUser = p.Name, p.Address, p.Nick, p.SASLUser
 	saved.DisableTLS, saved.TLSName, saved.CAFile, saved.PublicOnly = p.DisableTLS, p.TLSName, p.CAFile, p.PublicOnly
+	saved.TLSPin, saved.TLSPinFor = p.TLSPin, p.TLSPinFor
 	saved.RememberPassword, saved.Password = p.RememberPassword, p.Password
 	if join {
 		saved.Channels = p.Channels

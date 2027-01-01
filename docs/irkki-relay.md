@@ -230,6 +230,12 @@ The guest opens each channel with up to 100 recent lines. Scroll to the top with
 
 The guest can page through up to 1,000 lines retained in the host terminal. It cannot retrieve messages from the host’s database or ask an upstream server for more. A new connection starts with the latest window again. If the channel reconnects or its oldest messages expire during a request, the guest discards the stale page.
 
+## Certificates of the host's servers
+
+`/server cert NAME` and `/server unpin NAME` work for the host's saved servers too, typed wherever you run `/server` for the host: its `Irkki` window, your merged window after `Ctrl+T`, or `/remote run NAME server cert SERVER`. The host connects to the server, reads the certificate without sending a password, and reports it to you. You see the server's address, who issued the certificate, its names and dates, the fingerprint and what is wrong with it.
+
+Trusting it pins it on the host. The host accepts only a certificate it showed your connection in the last five minutes, reads one certificate at a time with a few seconds in between, and refuses to pin over an unencrypted relay link unless the link is on the same machine or behind a proxy it trusts. It notes every pin and removal in its `Irkki` window. Pinning doesn't reconnect anything, so connect the server on the host afterwards. Anyone with the relay password can do this, and it is a bigger power than editing a server. Changing a server's address or account drops the saved password, while pinning keeps it. Someone who holds the relay password and can also intercept the host's traffic could pin their own certificate, reconnect the server and receive that password. Compare the fingerprint with the server's operator before you trust it. [Trusting a certificate](connections.md#trusting-a-certificate-that-fails-the-checks) explains what a pin does.
+
 ## The desktop app as a guest
 
 The desktop app can be a guest too. It can't host a relay. Open the Connections window and choose **Irkki relays…**, or type `/remote add home https://irc.example.com:9000` and enter the password when asked. Saved relays are shared with the terminal app. Each app has its own autoconnect setting, so two that are open don't both join unless you ask them to.

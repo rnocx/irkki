@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Certificates
+
+- `/server cert NAME` shows a server's certificate and can pin it, so an expired or self-signed one can be trusted on purpose. `/server unpin NAME` removes the pin, and `tls_pin` in `config.toml` does the same by hand. A connection you start that is refused over its certificate offers this. Both apps have it.
+- A relay guest can do the same for the host's saved servers with `/server cert` and `/server unpin`. The host reads the certificate, and only one it has just shown that guest can be pinned. Both the host and the guest need this version.
+
 ### Desktop
 
 - `/vault passwd` changes the master password, and `/debug` writes the same kind of trace as in the terminal.

@@ -6,6 +6,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/rnocx/irkki/internal/certpin"
 )
 
 // Action describes a single operation. Name is a channel for join and a
@@ -53,6 +55,25 @@ type ServerChange struct {
 // with a fixed code, empty when the change was saved.
 type HostServers interface {
 	HostServer(context.Context, ServerChange) (string, error)
+}
+
+// Certificate is what a saved server presented to the host. Code is set instead
+// when there is nothing to show.
+type Certificate struct {
+	Code   string
+	Report certpin.Report
+	Pinned string
+	// Seen is the host's own note of the server as it was, handed back when the
+	// certificate is pinned. It never leaves the host.
+	Seen any
+}
+
+// HostCertificates lets a relay guest trust a certificate for one of the host's
+// saved servers. The changes answer with a fixed code, empty when saved.
+type HostCertificates interface {
+	HostCertificate(ctx context.Context, profileID string) (Certificate, error)
+	HostPin(ctx context.Context, profileID string, seen any, f certpin.Fingerprint) (string, error)
+	HostUnpin(ctx context.Context, profileID string) (string, error)
 }
 
 // HostReporter describes the relay listener to a guest.

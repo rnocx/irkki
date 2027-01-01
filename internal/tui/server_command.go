@@ -41,6 +41,8 @@ type serverPlace struct {
 	change func(serverRequest, func(string))
 	// say adds lines where the command was typed, and alert shows a refusal.
 	say func(...string)
+	// cert is /server cert or unpin for the server found, on a host.
+	cert func(verb, id, name string)
 }
 
 func (p serverPlace) where() string {
@@ -62,6 +64,10 @@ func (a *app) runServer(p serverPlace, words []string) {
 	answer := func(text string) {
 		p.say(text)
 		a.message(text)
+	}
+	if remote.CertVerb(r.Verb) && p.name == "" {
+		a.certCommand(r.Verb, r.Target, p.say)
+		return
 	}
 	apply := func(name string) {
 		p.change(r, func(refusal string) {
@@ -93,6 +99,8 @@ func (a *app) runServer(p serverPlace, words []string) {
 	}
 	ask := func(name string) {
 		switch {
+		case remote.CertVerb(r.Verb):
+			p.cert(r.Verb, r.Change.ProfileID, name)
 		case r.Verb == "remove":
 			form := tview.NewForm()
 			form.AddTextView("", clean("Disconnect "+name+" and delete it, any networks inside it and its saved passwords from "+p.where()+"?"), 58, 3, false, false)
@@ -239,6 +247,7 @@ func (a *app) serverOnHost(n *network, words []string, say func(...string)) {
 	a.runServer(serverPlace{
 		name: name,
 		say:  say,
+		cert: func(verb, id, server string) { a.hostCert(n, client, verb, id, server, say) },
 		list: func(done func([]serverEntry, string)) {
 			c, problem := client()
 			if problem != "" {
@@ -299,4 +308,95 @@ func (a *app) serverOnHost(n *network, words []string, say func(...string)) {
 // computer types another address.
 func publicAddressKept(old, edited core.Profile) bool {
 	return old.PublicOnly && edited.Address == old.Address
+}
+
+// hostCerts is what a relay client offers for the certificates of the host's
+// saved servers.
+type hostCerts interface {
+	HostCertificate(string) (relayapi.HostCertificate, error)
+	HostPin(id, offer, sha256 string) (string, error)
+	HostUnpin(string) (string, error)
+}
+
+// hostCert shows, pins or unpins the certificate of one of a host's servers.
+// The host reads it, and this computer only sees what it reports.
+func (a *app) hostCert(n *network, client func() (hostServers, string), verb, id, server string, say func(...string)) {
+	host, generation := n.profile.Name, n.generation
+	answer := func(text string) {
+		say(text)
+		a.message(text)
+	}
+	_, problem := client()
+	c, ok := n.relay.(hostCerts)
+	switch {
+	case problem != "":
+		answer(problem)
+		return
+	case !ok:
+		answer("This relay has no certificates to show")
+		return
+	}
+	// send runs one request, unless the link has changed or is busy.
+	send := func(request func() (string, error), done string) {
+		if _, problem := client(); problem != "" {
+			answer(problem)
+			return
+		}
+		n.hostBusy = true
+		go func() {
+			code, err := request()
+			a.post(func() {
+				n.hostBusy = false
+				switch {
+				case errors.Is(err, relayapi.ErrUncertain) || n.generation != generation:
+					answer(host + ": the change may have happened · run /server cert " + clean(server) + " again")
+				case err != nil:
+					answer(host + ": " + clean(err.Error()))
+				case code != "":
+					answer(serverRefusal(code, host))
+				default:
+					answer(done)
+				}
+			})
+		}()
+	}
+	if verb == "unpin" {
+		send(func() (string, error) { return c.HostUnpin(id) }, "Pin removed on "+host+" · "+clean(server)+" is checked as usual from its next connection")
+		return
+	}
+	asked := a.askState()
+	n.hostBusy = true
+	answer("Asking " + host + " for the certificate of " + clean(server) + "…")
+	go func() {
+		reply, err := c.HostCertificate(id)
+		a.post(func() {
+			n.hostBusy = false
+			switch {
+			case n.generation != generation:
+				answer(host + " reconnected before it answered · ask again")
+				return
+			case err != nil:
+				answer(host + ": " + clean(err.Error()))
+				return
+			case reply.Code != "":
+				answer(serverRefusal(reply.Code, host))
+				return
+			}
+			report, err := remote.HostReport(reply)
+			if err != nil {
+				answer(host + " sent a certificate this app can't read")
+				return
+			}
+			say(remote.CertLines(report, reply.Pinned, clean)...)
+			again := "the same server cert command"
+			a.offerPin(server, reply.Pinned, report, asked, again, "/server unpin "+clean(server), answer, func() {
+				if reply.Offer == "" {
+					answer("Nothing to pin")
+					return
+				}
+				send(func() (string, error) { return c.HostPin(id, reply.Offer, reply.SHA256) },
+					"Pinned on "+host+" · connect "+clean(server)+" there to use it")
+			})
+		})
+	}()
 }

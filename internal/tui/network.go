@@ -30,7 +30,8 @@ func (a *app) connect(p core.Profile, password, totp string) {
 	a.connectNetwork(p, password, totp, true)
 	for _, n := range a.networks {
 		if n.profile.ID == p.ID {
-			n.unattended = false
+			// Someone here asked, so a refused certificate may be asked about.
+			n.unattended, n.askCert, n.askedAt = false, true, a.askState()
 		}
 	}
 }

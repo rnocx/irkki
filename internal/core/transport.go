@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
+	"github.com/rnocx/irkki/internal/certpin"
 	"github.com/rnocx/irkki/internal/tunnel"
 	"io"
 	"net"
@@ -39,6 +40,13 @@ func Transport(p Profile) (func(context.Context, string, string) (net.Conn, erro
 			return nil, nil, errors.New("CA file contains no PEM certificates")
 		}
 		tlsConfig.RootCAs = roots
+	}
+	if pin := p.PinnedCertificate(); pin != "" {
+		want, err := certpin.Parse(pin)
+		if err != nil {
+			return nil, nil, err
+		}
+		certpin.Apply(tlsConfig, want)
 	}
 	if err := ValidateBind(p.BindAddress); err != nil {
 		return nil, nil, err

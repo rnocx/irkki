@@ -78,7 +78,7 @@ func (s *Server) capabilities() []string {
 		caps = append(caps, "service")
 	}
 	if s.manages() {
-		caps = append(caps, hostVersion, netsVersion, serversVersion, serverTypesVersion)
+		caps = append(caps, hostVersion, netsVersion, serversVersion, serverTypesVersion, certVersion)
 	}
 	// Closing needs -commands for a channel and -queries for a private chat.
 	if s.access.Commands || s.queries {

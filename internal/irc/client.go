@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/rnocx/irkki/internal/certpin"
 	"github.com/rnocx/irkki/internal/otr"
 )
 
@@ -132,7 +133,7 @@ func Connect(ctx context.Context, cfg Config) (*Client, error) {
 	tlsConfig := &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}
 	if cfg.TLSConfig != nil {
 		tlsConfig = cfg.TLSConfig.Clone()
-		tlsConfig.InsecureSkipVerify = false
+		certpin.Harden(tlsConfig)
 		if tlsConfig.ServerName == "" {
 			tlsConfig.ServerName = host
 		}

@@ -21,15 +21,17 @@ import (
 // connectDialog is the Connections window: a list of profiles on the left and
 // the editor of the selected one on the right. Edits save themselves.
 type connectDialog struct {
-	open   bool
-	filter widget.Editor
-	sel    string        // id of the selected profile
-	draft  *core.Profile // a new profile that has no name and server yet
-	base   core.Profile  // what the form was filled from
-	clean  string        // the form's signature when it last matched the file
-	loaded string        // id the form currently holds
-	form   connForm
-	tab    int
+	// The pinned certificate's buttons.
+	showCert, unpin widget.Clickable
+	open            bool
+	filter          widget.Editor
+	sel             string        // id of the selected profile
+	draft           *core.Profile // a new profile that has no name and server yet
+	base            core.Profile  // what the form was filled from
+	clean           string        // the form's signature when it last matched the file
+	loaded          string        // id the form currently holds
+	form            connForm
+	tab             int
 
 	list, body, tabList        widget.List
 	tabBtns                    [tabCount]widget.Clickable
@@ -636,6 +638,11 @@ func (a *App) startupConnections() int {
 	started := 0
 	for _, n := range a.profileNetworks() {
 		if n.Parent == nil && n.Profile.ConnectOnStart {
+			// A refused certificate isn't asked about for these.
+			if a.starting == nil {
+				a.starting = map[string]bool{}
+			}
+			a.starting[n.ID] = true
 			a.connectSaved(n)
 			if first == nil {
 				first = n

@@ -933,6 +933,7 @@ func (a *App) sshItems(r connRow) []layout.Widget {
 		func(gtx layout.Context) layout.Dimensions { return hline(gtx, a.col.Border) },
 		a.cols(a.lf("Trusted CA file", "", a.field(&f.ca, "PEM file, optional")), a.lf("TLS server name", "", a.field(&f.tlsName, "optional, when it differs from the host"))),
 	}
+	items = append(items, a.pinItems(r.p)...)
 	if n := a.liveNote(r); n != nil {
 		items = append(items, n)
 	}

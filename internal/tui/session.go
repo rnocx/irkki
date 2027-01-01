@@ -68,6 +68,9 @@ func (a *app) lost(n *network, generation int, err error) {
 	n.state.Buffer("Server").Add(core.Entry{Text: "Connection lost: " + err.Error(), Unread: true,
 		Upstream: strings.HasPrefix(err.Error(), "server closed the connection")})
 	n.status = "disconnected"
+	asked := n.askCert
+	n.askCert = false
+	a.certificateFailed(n, err, asked)
 	a.emit("disconnect", map[string]any{"network": n.profile.Name})
 	oversized := n.profile.Backend == "irkki" && errors.Is(err, relayapi.ErrSnapshotTooLarge)
 	decision, delay := n.retry.Next(err, n.profile.Reconnect && !oversized)
@@ -184,6 +187,7 @@ func (a *app) ircMessage(n *network, m irc.Message) {
 		retried := n.retry.Attempts > 0 || n.recovery.Active
 		n.retry.Reset()
 		n.status = "connected"
+		n.askCert = false
 		n.diagnostics.Connected(n.irc)
 		n.connectionError = ""
 		a.announceConnected(n)

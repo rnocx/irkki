@@ -30,7 +30,7 @@ const (
 	ServerNoNickname  = "no-nickname"
 )
 
-const ServerUsage = "/server list | add NAME ADDRESS [-type=soju|znc|weechat|injected] [-nick=NICK] [-join=#a,#b] [-account=NAME] [-notls] | edit NAME [-name=NEW] [-address=ADDRESS] [-nick=NICK] [-join=#a,#b] [-account=NAME] [-password] | remove NAME"
+const ServerUsage = "/server list | add NAME ADDRESS [-type=soju|znc|weechat|injected] [-nick=NICK] [-join=#a,#b] [-account=NAME] [-notls] | edit NAME [-name=NEW] [-address=ADDRESS] [-nick=NICK] [-join=#a,#b] [-account=NAME] [-password] | remove NAME | cert NAME | unpin NAME"
 
 type ServerRequest struct {
 	Verb, Target string // Target is the server to edit or remove
@@ -103,7 +103,7 @@ func ParseServer(words []string) (ServerRequest, string) {
 		r.Change.Name = &names[0]
 	case r.Verb == "edit" && len(names) > 0 && flagged && !r.Plain:
 		r.Target = strings.Join(names, " ")
-	case r.Verb == "remove" && len(names) > 0 && !flagged && !r.Plain:
+	case (r.Verb == "remove" || r.Verb == "cert" || r.Verb == "unpin") && len(names) > 0 && !flagged && !r.Plain:
 		r.Target = strings.Join(names, " ")
 	default:
 		return r, ServerUsage
@@ -118,29 +118,33 @@ func ServerRefusal(code, where string) string {
 		return ""
 	}
 	text, ok := map[string]string{
-		HostUnknown:       "That server isn't on " + where + " any more",
-		HostBusyCode:      where + " is busy · try again",
-		HostChanged:       "It changed on " + where + " meanwhile · nothing was saved",
-		HostLocked:        "Saved passwords are locked on " + where,
-		HostStoreError:    "Passwords can't be saved or read on " + where + " · nothing was changed",
-		HostHasChild:      underConnections(where),
-		ServerNameTaken:   "A server with that name exists on " + where,
-		ServerBadName:     "Use a name of up to 40 characters that doesn't start with - or /",
-		ServerBadAddress:  "That address can't be used · WeeChat takes wss://host:port/api, others host[:port], and a host's server needs a public host name",
-		ServerBadNick:     "That nickname can't be used",
-		ServerBadJoin:     "List channels as -join=#one,#two",
-		ServerBadAccount:  "That account name or password can't be used · bouncers need -account, and a guest gives it with its password",
-		ServerNoNick:      "Add -nick=NICK",
-		ServerUnsupported: "Relays of your own are managed with /remote, and a network inside another goes with it",
-		ServerBadType:     "A server keeps the type it was added with",
-		ServerNeedsSecret: "That needs its password again · add -password, and -account=NAME for a bouncer",
-		ServerNeedsTLS:    "Injected needs TLS · leave out -notls",
-		ServerNoAccount:   "That type has no account · leave out -account",
-		ServerNoChannels:  "Only plain IRC servers take -join",
-		ServerNoNickname:  "A WeeChat relay has its own nickname · leave out -nick",
-		ServerTunnelled:   "That server is reached through SSH · change its address on " + where,
-		ServerSaveFailed:  "The settings file on " + where + " couldn't be written · nothing was changed",
-		ServerSecretLeft:  "The change was made, but an old saved password couldn't be deleted on " + where,
+		HostUnknown:        "That server isn't on " + where + " any more",
+		HostBusyCode:       where + " is busy · try again",
+		"no-tls":           "That server on " + where + " doesn't use TLS, so there is no certificate",
+		"cert-unreachable": where + " couldn't read the certificate · check the server's address there",
+		"offer-expired":    "Too long has passed since the certificate was shown · run /server cert again",
+		"not-pinned":       "That server on " + where + " has no pinned certificate",
+		HostChanged:        "It changed on " + where + " meanwhile · nothing was saved",
+		HostLocked:         "Saved passwords are locked on " + where,
+		HostStoreError:     "Passwords can't be saved or read on " + where + " · nothing was changed",
+		HostHasChild:       underConnections(where),
+		ServerNameTaken:    "A server with that name exists on " + where,
+		ServerBadName:      "Use a name of up to 40 characters that doesn't start with - or /",
+		ServerBadAddress:   "That address can't be used · WeeChat takes wss://host:port/api, others host[:port], and a host's server needs a public host name",
+		ServerBadNick:      "That nickname can't be used",
+		ServerBadJoin:      "List channels as -join=#one,#two",
+		ServerBadAccount:   "That account name or password can't be used · bouncers need -account, and a guest gives it with its password",
+		ServerNoNick:       "Add -nick=NICK",
+		ServerUnsupported:  "Relays of your own are managed with /remote, and a network inside another goes with it",
+		ServerBadType:      "A server keeps the type it was added with",
+		ServerNeedsSecret:  "That needs its password again · add -password, and -account=NAME for a bouncer",
+		ServerNeedsTLS:     "Injected needs TLS · leave out -notls",
+		ServerNoAccount:    "That type has no account · leave out -account",
+		ServerNoChannels:   "Only plain IRC servers take -join",
+		ServerNoNickname:   "A WeeChat relay has its own nickname · leave out -nick",
+		ServerTunnelled:    "That server is reached through SSH · change its address on " + where,
+		ServerSaveFailed:   "The settings file on " + where + " couldn't be written · nothing was changed",
+		ServerSecretLeft:   "The change was made, but an old saved password couldn't be deleted on " + where,
 	}[code]
 	if !ok {
 		return where + " refused the change"

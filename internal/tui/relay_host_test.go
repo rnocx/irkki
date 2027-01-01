@@ -129,6 +129,8 @@ func testRelayTerminals(t *testing.T, shared, reports bool) {
 		guest.selectBuffer(selection{remote, name})
 	})
 	if reports {
+		// The guest reads and pins the certificate the host sees.
+		testGuestCertificate(t, host, guest, remote, send)
 		// Every report the host offers, and what the guest must not learn from it.
 		for _, report := range [][2]string{{"status", "Running since"}, {"clients", "this connection"}, {"logins", "127.0.0.1"}, {"list", "Guests can"}} {
 			send(guest, "/remote run home "+report[0])
@@ -825,4 +827,66 @@ func welcomingServer(t *testing.T) string {
 		}
 	}()
 	return l.Addr().String()
+}
+
+// testGuestCertificate runs /server cert on a host from a guest.
+func testGuestCertificate(t *testing.T, host, guest *app, remote *network, send func(*app, string)) {
+	t.Helper()
+	address := expiredServer(t)
+	host.ui.QueueUpdate(func() {
+		host.persist = true
+		host.profiles = append(host.profiles, core.Profile{ID: "guarded", Name: "guarded", Address: address, Nick: "me"})
+		if err := host.commitProfiles(); err != nil {
+			t.Error(err)
+		}
+	})
+	pin := func() string {
+		var out string
+		host.ui.QueueUpdate(func() {
+			p, _ := host.savedProfile("guarded")
+			out = p.PinnedCertificate()
+		})
+		return out
+	}
+	send(guest, "/remote run home server cert guarded")
+	waitSim(t, guest, func() bool { return trustField(guest) != nil })
+	guest.ui.QueueUpdate(func() {
+		text := consoleText(guest)
+		if !strings.Contains(text, "expired") || !strings.Contains(text, address) || strings.Contains(text, "guarded-id") {
+			t.Error(text)
+		}
+	})
+	if pin() != "" {
+		t.Fatal("pinned before being trusted")
+	}
+	guest.ui.QueueUpdateDraw(func() {
+		field := trustField(guest)
+		field.SetText("y")
+		trustKey(field, tcell.KeyEnter)
+	})
+	waitSim(t, guest, func() bool { return strings.Contains(consoleText(guest), "Pinned on home") && !remote.hostBusy })
+	if pin() == "" {
+		t.Fatal("not pinned on the host")
+	}
+	host.ui.QueueUpdate(func() {
+		if !strings.Contains(consoleText(host), "A relay guest pinned a certificate for guarded") {
+			t.Error("not noted", consoleText(host))
+		}
+		if host.pages.HasPage("dialog") {
+			t.Error("the host was asked something")
+		}
+	})
+	send(guest, "/remote run home server unpin guarded")
+	waitSim(t, guest, func() bool { return strings.Contains(consoleText(guest), "Pin removed on home") && !remote.hostBusy })
+	if pin() != "" {
+		t.Error("still pinned on the host")
+	}
+	// The rest of the caller counts the host's servers.
+	host.ui.QueueUpdate(func() {
+		host.profiles = slices.DeleteFunc(host.profiles, func(p core.Profile) bool { return p.ID == "guarded" })
+		if err := host.commitProfiles(); err != nil {
+			t.Error(err)
+		}
+		host.persist = false
+	})
 }

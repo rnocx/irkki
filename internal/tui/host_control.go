@@ -215,7 +215,8 @@ func (a *app) hostConnect(id string, reconnect bool, valid func() bool, done fun
 		}
 		a.connectNetwork(p, secret, "", false)
 		if n, _, ok := a.hostTarget(p.ID); ok && n != nil {
-			n.unattended = true
+			// Nobody here asked, whatever an earlier attempt left behind.
+			n.unattended, n.askCert = true, false
 		}
 		return ""
 	})

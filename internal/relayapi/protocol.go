@@ -126,6 +126,37 @@ const serversVersion = "srv-v1"
 // Hosts that name this also add bouncer, WeeChat and Injected servers.
 const serverTypesVersion = "srv-v2"
 
+// Hosts that name this also show, pin and unpin a saved server's certificate.
+const certVersion = "cert-v1"
+
+// The most names of a certificate that go into a reply.
+const maxCertNames = 16
+
+// HostCertificate is what the host's handshake with one of its servers showed.
+// Code is set instead when there is nothing to show.
+type HostCertificate struct {
+	Code      string    `json:"code,omitempty"`
+	Server    string    `json:"server,omitempty"`
+	Subject   string    `json:"subject,omitempty"`
+	Issuer    string    `json:"issuer,omitempty"`
+	Names     []string  `json:"names,omitempty"`
+	NotBefore time.Time `json:"not_before,omitzero"`
+	NotAfter  time.Time `json:"not_after,omitzero"`
+	SHA256    string    `json:"sha256,omitempty"`
+	// Problems holds fixed codes, never the certificate's or an error's text.
+	Problems []string `json:"problems,omitempty"`
+	Pinned   string   `json:"pinned,omitempty"`
+	// Offer names this showing. A pin has to quote it.
+	Offer string `json:"offer,omitempty"`
+}
+
+// HostPin asks about one server's certificate. Offer and SHA256 are for a pin.
+type HostPin struct {
+	ID     string `json:"id"`
+	Offer  string `json:"offer,omitempty"`
+	SHA256 string `json:"sha256,omitempty"`
+}
+
 // ServerVerbs change the host's list of saved servers.
 var ServerVerbs = []string{"add", "edit", "remove"}
 

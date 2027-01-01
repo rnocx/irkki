@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/rnocx/irkki/internal/certpin"
 	"github.com/rnocx/irkki/internal/core"
 )
 
@@ -75,6 +76,9 @@ type Manager struct {
 	// OnOwnJoin runs, with the lock held, when we join a channel.
 	OnOwnJoin      func(n *Network, channel string)
 	OnCommandError func(*Network, string)
+	// OnCertificate runs, with the lock held, after a connection was refused
+	// over its certificate. asked is set for an attempt someone here made.
+	OnCertificate func(n *Network, report certpin.Report, asked bool)
 	// JoinWait is how long ConfirmJoin waits for the channel. Zero means
 	// joinWait.
 	JoinWait time.Duration

@@ -90,7 +90,7 @@ var allCommands = []Spec{
 	{Name: "/unsplit", Summary: "close the secondary buffer pane", Where: TUI, Args: args(0, 0)},
 	{Name: "/connect", Usage: "[profile name]", Summary: "connect to a saved profile, or open Connections (Ctrl+N) without a name", Where: Both, Args: args(0, -1)},
 	{Name: "/disconnect", Summary: "disconnect this network", Where: Both, Args: args(0, 0)},
-	{Name: "/server", Usage: "[list|add NAME ADDRESS|edit NAME|remove NAME] [-type=soju|znc|weechat|injected] [-nick=NICK] [-join=#a,#b] [-account=NAME] [-password]", Summary: "add, edit or remove saved servers", Where: Both},
+	{Name: "/server", Usage: "[list|add NAME ADDRESS|edit NAME|remove NAME|cert NAME|unpin NAME] [-type=soju|znc|weechat|injected] [-nick=NICK] [-join=#a,#b] [-account=NAME] [-password]", Summary: "add, edit or remove saved servers, and pin a certificate", Where: Both},
 	{Name: "/netstatus", Summary: "inspect latency, IRCv3 capabilities, connection events, reports and recovery controls", Where: Both, Args: args(0, 0)},
 	{Name: "/reconnect", Summary: "reconnect this network", Where: Both, Args: args(0, 0)},
 	{Name: "/settings", Usage: "[appearance|chat|layout|notifications|keys|connections|sharing|history|relay|access|web|weechat|classic]", Summary: "open settings, or jump straight to a section", Where: Both, Args: args(0, 1)},

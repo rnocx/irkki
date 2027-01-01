@@ -25,6 +25,8 @@ import (
 	"unicode"
 
 	"golang.org/x/net/websocket"
+
+	"github.com/rnocx/irkki/internal/certpin"
 )
 
 type ID int64
@@ -267,7 +269,7 @@ func Connect(ctx context.Context, cfg Config) (*Client, error) {
 		t := &tls.Config{ServerName: u.Hostname(), MinVersion: tls.VersionTLS12}
 		if cfg.TLS != nil {
 			t = cfg.TLS.Clone()
-			t.InsecureSkipVerify = false
+			certpin.Harden(t)
 			if t.ServerName == "" {
 				t.ServerName = u.Hostname()
 			}
@@ -753,7 +755,7 @@ func probe(ctx context.Context, cfg Config, u *url.URL, dial func(context.Contex
 	t := &tls.Config{MinVersion: tls.VersionTLS12}
 	if cfg.TLS != nil {
 		t = cfg.TLS.Clone()
-		t.InsecureSkipVerify = false
+		certpin.Harden(t)
 		t.MinVersion = max(t.MinVersion, tls.VersionTLS12)
 	}
 	transport := &http.Transport{DialContext: dial, TLSClientConfig: t, DisableKeepAlives: true, ResponseHeaderTimeout: 15 * time.Second, MaxResponseHeaderBytes: 64 << 10}
