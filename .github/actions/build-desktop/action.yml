@@ -1,9 +1,5 @@
 name: Build desktop archives
-description: Build the selected desktop variants natively and collect third-party sources.
-inputs:
-  variant:
-    description: standard, otr or both
-    required: true
+description: Build the desktop archive natively, with OTR except on Windows, and collect third-party sources.
 runs:
   using: composite
   steps:
@@ -19,8 +15,18 @@ runs:
       run: |
         sudo apt-get update
         sudo apt-get install -y gcc pkg-config libwayland-dev libx11-dev libx11-xcb-dev libxkbcommon-x11-dev libgles2-mesa-dev libegl1-mesa-dev libffi-dev libxcursor-dev libvulkan-dev
-    - name: Build standard desktop
-      if: inputs.variant != 'otr'
+    - uses: ./.github/actions/libotr-deps
+      if: runner.os != 'Windows'
+    - name: Enable package sources
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        # apt-get source needs them, for the LGPL libraries the build ships.
+        sudo sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/ubuntu.sources
+        sudo apt-get update
+    # libotr has no Windows build here, so that archive has the window and no OTR.
+    - name: Build desktop for Windows
+      if: runner.os == 'Windows'
       shell: bash
       env:
         CGO_ENABLED: "1"
@@ -28,34 +34,16 @@ runs:
         version=${IRKKI_VERSION#v}
         built=$(date -u +%Y-%m-%dT%H:%M:%SZ)
         pkg=github.com/rnocx/irkki
-        name=irkki-desktop_${version}_${{ steps.target.outputs.goos }}_${{ steps.target.outputs.goarch }}
-        bin=irkki
-        [ "${{ steps.target.outputs.goos }}" = windows ] && bin=irkki.exe
+        name=irkki-desktop_${version}_windows_${{ steps.target.outputs.goarch }}
         mkdir -p "dist/$name"
         go build -trimpath -tags gui \
           -ldflags "-s -w -X main.version=$version -X $pkg/internal/version.Version=$version -X $pkg/internal/version.BuildDate=$built" \
-          -o "dist/$name/$bin" ./cmd/irkki
+          -o "dist/$name/irkki.exe" ./cmd/irkki
         cp LICENSE THIRD_PARTY_NOTICES.md README.md "dist/$name/"
-        if [ "${{ steps.target.outputs.goos }}" = darwin ]; then
-          scripts/install.sh --binary "$PWD/dist/$name/$bin" --apps "$PWD/dist/$name"
-        fi
         cd dist
-        if [ "${{ steps.target.outputs.goos }}" = windows ]; then
-          7z a -tzip "$name.zip" "$name" >/dev/null
-        else
-          tar czf "$name.tar.gz" "$name"
-        fi
-    - uses: ./.github/actions/libotr-deps
-      if: inputs.variant != 'standard'
-    - name: Enable package sources
-      if: runner.os == 'Linux' && inputs.variant != 'standard'
-      shell: bash
-      run: |
-        # apt-get source needs them, for the LGPL libraries the build ships.
-        sudo sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/ubuntu.sources
-        sudo apt-get update
+        7z a -tzip "$name.zip" "$name" >/dev/null
     - name: Build desktop with OTR
-      if: inputs.variant != 'standard'
+      if: runner.os != 'Windows'
       shell: bash
       env:
         CGO_ENABLED: "1"
@@ -64,7 +52,7 @@ runs:
         version=${IRKKI_VERSION#v}
         built=$(date -u +%Y-%m-%dT%H:%M:%SZ)
         pkg=github.com/rnocx/irkki
-        name=irkki-desktop-otr_${version}_${{ steps.target.outputs.goos }}_${{ steps.target.outputs.goarch }}
+        name=irkki-desktop_${version}_${{ steps.target.outputs.goos }}_${{ steps.target.outputs.goarch }}
         mkdir -p "dist/$name"
         go build -trimpath -tags "gui libotr" \
           -ldflags "-s -w -X main.version=$version -X $pkg/internal/version.Version=$version -X $pkg/internal/version.BuildDate=$built" \
@@ -104,7 +92,7 @@ runs:
         cd dist
         tar czf "$name.tar.gz" "$name"
     - uses: actions/upload-artifact@v7
-      if: inputs.variant != 'standard'
+      if: runner.os != 'Windows'
       with:
         name: otr-source-${{ steps.target.outputs.goos }}-${{ steps.target.outputs.goarch }}
         path: dist/otr-source

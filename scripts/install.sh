@@ -37,6 +37,9 @@ while [ $# -gt 0 ]; do
 	esac
 done
 
+# A relative --binary means relative to where the user is, so settle it before
+# moving to the repository.
+case $binary in '' | /*) ;; *) binary=$PWD/$binary ;; esac
 cd "$(dirname "$0")/.."
 os=${IRKKI_INSTALL_OS:-$(uname -s)}
 id=local.irkki.irc
@@ -193,6 +196,12 @@ if [ -z "$binary" ]; then
 	binary=$work/irkki
 fi
 [ -f "$binary" ] || { echo "no such file: $binary" >&2; exit 1; }
+# A release desktop build for Linux loads libotr from the lib folder beside it,
+# so a copy of the file alone wouldn't start.
+if [ "$target" = linux ] && ls "$(dirname "$binary")"/lib/libotr.* >/dev/null 2>&1; then
+	echo "$binary needs the lib folder beside it. Keep the folder whole and link to it instead." >&2
+	exit 1
+fi
 
 "install_$target" "$binary"
 if [ "$target" = linux ] || [ "$link_cli" = 1 ]; then

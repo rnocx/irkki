@@ -33,15 +33,11 @@ jobs:
           name: tui
           path: dist/irkki_*
 
-  # Keep Linux variants independent. Windows has no OTR build.
   desktop:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm]
-        variant: [standard, otr]
-        include:
-          - { os: windows-latest, variant: standard }
+        os: [ubuntu-24.04, ubuntu-24.04-arm, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -50,19 +46,17 @@ jobs:
           go-version-file: go.mod
           cache-dependency-path: go.sum
       - uses: ./.github/actions/build-desktop
-        with:
-          variant: ${{ matrix.variant }}
       - uses: actions/upload-artifact@v7
         with:
-          name: desktop-${{ matrix.os }}-${{ matrix.variant }}
+          name: desktop-${{ matrix.os }}
           path: |
             dist/irkki-desktop*.tar.gz
             dist/irkki-desktop*.AppImage
             dist/irkki-desktop*.zip
           if-no-files-found: error
 
-  # Request only one runner of each architecture. Build both variants
-  # before releasing the machine, and package on the same arm64 host.
+  # Request only one runner of each architecture, and package on the same
+  # arm64 host that builds its half.
   macos-intel:
     runs-on: macos-26-intel
     steps:
@@ -72,8 +66,6 @@ jobs:
           go-version-file: go.mod
           cache-dependency-path: go.sum
       - uses: ./.github/actions/build-desktop
-        with:
-          variant: both
       - uses: actions/upload-artifact@v7
         with:
           name: macos-intel
@@ -94,49 +86,43 @@ jobs:
           go-version-file: go.mod
           cache-dependency-path: go.sum
       - uses: ./.github/actions/build-desktop
-        with:
-          variant: both
       - uses: actions/download-artifact@v8
         with:
           name: macos-intel
           path: intel
-      - name: Build and verify both universal disk images
+      - name: Build and verify the universal disk image
         run: |
           version=${IRKKI_VERSION#v}
           mkdir amd
-          for kind in desktop desktop-otr; do
-            tar -xzf "intel/irkki-${kind}_${version}_darwin_amd64.tar.gz" -C amd
-            armdir=dist/irkki-${kind}_${version}_darwin_arm64
-            out=dist/irkki-${kind}_${version}_macos-universal.dmg
-            scripts/make-universal-dmg.sh "$armdir/Irkki.app" "amd/irkki-${kind}_${version}_darwin_amd64/Irkki.app" \
-              "$out" "$armdir"/LICENSE* "$armdir/THIRD_PARTY_NOTICES.md"
-            # A subshell detaches each image before the next mount.
-            (
-              hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg" "$out" >/dev/null
-              trap 'hdiutil detach "$RUNNER_TEMP/dmg" >/dev/null || true' EXIT
-              app="$RUNNER_TEMP/dmg/Irkki.app/Contents"
-              codesign --verify --deep --strict "$RUNNER_TEMP/dmg/Irkki.app"
-              test "$(plutil -extract LSMinimumSystemVersion raw "$app/Info.plist")" = "$MACOSX_DEPLOYMENT_TARGET"
-              for arch in arm64 x86_64; do
-                min=$(vtool -arch "$arch" -show-build "$app/MacOS/irkki-bin" | awk '/minos/ {print $2}')
-                test "$min" = "$MACOSX_DEPLOYMENT_TARGET"
-              done
-              arch -arm64 "$app/MacOS/irkki-bin" --version
-              if arch -x86_64 /usr/bin/true 2>/dev/null; then
-                arch -x86_64 "$app/MacOS/irkki-bin" --version
-              else
-                echo "::warning::Rosetta is not available here, so the x86_64 half was not run"
-              fi
-              if [ "$kind" = desktop-otr ]; then
-                leaks=$(otool -L "$app/MacOS/irkki-bin" "$app/Frameworks"/* | grep -E "/opt/homebrew|/usr/local" || true)
-                if [ -n "$leaks" ]; then
-                  echo "the image still references libraries outside itself:" >&2
-                  echo "$leaks" >&2
-                  exit 1
-                fi
-              fi
-            )
-          done
+          tar -xzf "intel/irkki-desktop_${version}_darwin_amd64.tar.gz" -C amd
+          armdir=dist/irkki-desktop_${version}_darwin_arm64
+          out=dist/irkki-desktop_${version}_macos-universal.dmg
+          scripts/make-universal-dmg.sh "$armdir/Irkki.app" "amd/irkki-desktop_${version}_darwin_amd64/Irkki.app" \
+            "$out" "$armdir"/LICENSE* "$armdir/THIRD_PARTY_NOTICES.md"
+          # A subshell detaches each image before the next mount.
+          (
+            hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg" "$out" >/dev/null
+            trap 'hdiutil detach "$RUNNER_TEMP/dmg" >/dev/null || true' EXIT
+            app="$RUNNER_TEMP/dmg/Irkki.app/Contents"
+            codesign --verify --deep --strict "$RUNNER_TEMP/dmg/Irkki.app"
+            test "$(plutil -extract LSMinimumSystemVersion raw "$app/Info.plist")" = "$MACOSX_DEPLOYMENT_TARGET"
+            for arch in arm64 x86_64; do
+              min=$(vtool -arch "$arch" -show-build "$app/MacOS/irkki-bin" | awk '/minos/ {print $2}')
+              test "$min" = "$MACOSX_DEPLOYMENT_TARGET"
+            done
+            arch -arm64 "$app/MacOS/irkki-bin" --version
+            if arch -x86_64 /usr/bin/true 2>/dev/null; then
+              arch -x86_64 "$app/MacOS/irkki-bin" --version
+            else
+              echo "::warning::Rosetta is not available here, so the x86_64 half was not run"
+            fi
+            leaks=$(otool -L "$app/MacOS/irkki-bin" "$app/Frameworks"/* | grep -E "/opt/homebrew|/usr/local" || true)
+            if [ -n "$leaks" ]; then
+              echo "the image still references libraries outside itself:" >&2
+              echo "$leaks" >&2
+              exit 1
+            fi
+          )
       - uses: actions/upload-artifact@v7
         with:
           name: macos-dmg
@@ -206,9 +192,7 @@ jobs:
           mv artifacts/*/irkki*_{linux,windows}_* dist/
           version=${GITHUB_REF_NAME#v}
           mv "artifacts/macos-tui/irkki_${version}_macos-universal.tar.gz" dist/
-          for kind in desktop desktop-otr; do
-            mv "artifacts/macos-dmg/irkki-${kind}_${version}_macos-universal.dmg" dist/
-          done
+          mv "artifacts/macos-dmg/irkki-desktop_${version}_macos-universal.dmg" dist/
           # Keep both architectures if the runners fetched different sources.
           for os in linux darwin; do
             platform=${os/darwin/macos}
@@ -228,7 +212,7 @@ jobs:
       - name: Checksums
         run: |
           cd dist
-          sha256sum irkki_*.tar.gz irkki_*.zip irkki-desktop_*.tar.gz irkki-desktop_*.zip irkki-desktop-otr_*.tar.gz irkki-desktop-otr_*.AppImage irkki-desktop*_*.dmg \
+          sha256sum irkki_*.tar.gz irkki_*.zip irkki-desktop_*.tar.gz irkki-desktop_*.zip irkki-desktop_*.AppImage irkki-desktop_*.dmg \
             irkki-third-party-sources_*.tar.gz \
             >"SHA256SUMS-${GITHUB_REF_NAME#v}"
           cat "SHA256SUMS-${GITHUB_REF_NAME#v}"
@@ -237,7 +221,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           archive="irkki-third-party-sources_${GITHUB_REF_NAME#v}.tar.gz"
-          notes="On macOS 26 Tahoe or later, choose the universal terminal archive or one of the two universal desktop disk images. All three support Apple silicon and Intel. The [third-party source archive]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/$archive) contains the LGPL library sources, patches and build recipes for the OTR downloads. You can skip it when installing Irkki."
+          notes="On macOS 26 Tahoe or later, choose the universal terminal archive or the universal desktop disk image. Both support Apple silicon and Intel. The [third-party source archive]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/$archive) contains the LGPL library sources, patches and build recipes for the desktop downloads on macOS and Linux. You can skip it when installing Irkki."
           gh release create "$GITHUB_REF_NAME" dist/* \
             --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes --notes "$notes"
 

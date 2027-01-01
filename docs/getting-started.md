@@ -13,12 +13,11 @@ irkki
 
 The [web client](web.md) stays off until you start it. To omit it entirely, choose `brew install rnocx/irkki/irkki-noweb` instead. Both formulae install the same `irkki` command, so uninstall one before installing the other. If you also installed with Go, run `type -a irkki` to check which executable your shell uses.
 
-On macOS 26 Tahoe or later, choose one desktop cask. Both install `Irkki.app` and work on Apple silicon and Intel. You can keep a terminal formula installed alongside either app.
+On macOS 26 Tahoe or later, the desktop cask installs `Irkki.app`, which works on Apple silicon and Intel. You can keep a terminal formula installed alongside it.
 
-| Desktop app | Install command |
-| --- | --- |
-| Standard | `brew install --cask rnocx/irkki/irkki-desktop` |
-| With OTR | `brew install --cask rnocx/irkki/irkki-desktop-otr` |
+```sh
+brew install --cask rnocx/irkki/irkki-desktop
+```
 
 To update, run `brew update` followed by `brew upgrade rnocx/irkki/irkki` for the standard terminal client. For another variant, use its package name, for example `brew upgrade --cask rnocx/irkki/irkki-desktop`.
 
@@ -66,7 +65,7 @@ The CLI goes in `~/.local/bin` for your account or `/usr/local/bin` for all user
 - On Linux, the desktop entry and icons go under `~/.local/share` or `/usr/local/share`.
 - On macOS, the installer creates `~/Applications/Irkki.app` or `/Applications/Irkki.app` and links the CLI to the binary inside it. If a standalone binary or another link already occupies the CLI path, move it first. Keep the app in place so the link works. Use the same installer command for updates.
 
-To skip compilation, add `--binary /path/to/irkki` with a desktop-enabled executable. On Windows, run `scripts\install.ps1` in PowerShell to add a Start Menu shortcut.
+To skip compilation, add `--binary /path/to/irkki` with a desktop-enabled executable. The installer copies that one file, so it refuses the `irkki` from a Linux desktop archive, which needs the `lib` folder beside it. On Windows, run `scripts\install.ps1` in PowerShell to add a Start Menu shortcut.
 
 ### System-wide install
 
@@ -81,21 +80,20 @@ sudo install -m 755 ./irkki /usr/local/bin/irkki
 /usr/local/bin/irkki --version
 ```
 
-For desktop support, use `go build -tags gui -o irkki ./cmd/irkki` for the first step. If you already unpacked a release, skip the build and run the remaining commands from the directory containing `irkki`.
+For desktop support, use `go build -tags gui -o irkki ./cmd/irkki` for the first step. If you already unpacked a macOS release or the terminal archive, skip the build and run the remaining commands from the directory containing `irkki`. The Linux desktop archive needs its `lib` folder, so keep that folder whole and link to it with `sudo ln -sf "$PWD/irkki" /usr/local/bin/irkki`.
 
 Run `command -v irkki` to check which copy your shell will launch if you have both a user and a system-wide install.
 
 ### Choose a macOS download
 
-From v0.2.1, all three downloads require macOS 26 Tahoe or later. Apple silicon and Intel Macs use the same files. Pick one from the [releases page](https://github.com/rnocx/irkki/releases).
+From v0.2.1, both downloads require macOS 26 Tahoe or later. Apple silicon and Intel Macs use the same files. Pick one from the [releases page](https://github.com/rnocx/irkki/releases).
 
 | To use | Download |
 | --- | --- |
 | Irkki in Terminal | `irkki_<version>_macos-universal.tar.gz` |
-| The desktop app | `irkki-desktop_<version>_macos-universal.dmg` |
-| The desktop app with [OTRv3](otr.md) | `irkki-desktop-otr_<version>_macos-universal.dmg` |
+| The desktop app, with [OTRv3](otr.md) | `irkki-desktop_<version>_macos-universal.dmg` |
 
-For either disk image, open it and drag `Irkki.app` to Applications. For the terminal client, unpack the archive and put the `irkki` executable in `~/.local/bin` for your account or `/usr/local/bin` for all users. Run `irkki --version` to check the installation.
+For the disk image, open it and drag `Irkki.app` to Applications. For the terminal client, unpack the archive and put the `irkki` executable in `~/.local/bin` for your account or `/usr/local/bin` for all users. Run `irkki --version` to check the installation.
 
 ### Upgrading without quitting
 
@@ -128,7 +126,7 @@ If the new binary passes the test and then crashes, there is no automatic way ba
 
 ### Run the Linux AppImage
 
-Download the `.AppImage` for your architecture (`amd64` or `arm64`) from the [releases page](https://github.com/rnocx/irkki/releases). It is the OTR build (`irkki-desktop-otr`), with [OTR encryption](otr.md) included. In a terminal, go to the folder where you saved it and substitute its filename for `Irkki.AppImage` in both commands.
+Download the `.AppImage` for your architecture (`amd64` or `arm64`) from the [releases page](https://github.com/rnocx/irkki/releases). It is the desktop build, with [OTR encryption](otr.md) included. In a terminal, go to the folder where you saved it and substitute its filename for `Irkki.AppImage` in both commands.
 
 ```sh
 chmod +x ./Irkki.AppImage

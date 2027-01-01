@@ -16,7 +16,7 @@ Irkki is an IRC client for the terminal and desktop. Keep channels, private mess
 - **A terminal layout you can tune.** Classic opens with numbered buffers and a channel nicklist. Enable **Catch up** in `/settings layout` to review unread buffers and mentions together. Use `/catchup filter` to include or exclude channels by network. Click a timestamp to bookmark a line and return to it with `/saved`. Click a nickname for private messages, WHOIS and author search. Customize the status bar with `/status`. Save a channel pair with `/layout` and switch focus with `F4`. You can also switch to a bordered layout, use the terminal palette, or import a Ghostty theme.
 - **Upgrade without quitting.** After installing a new build, `/upgrade` restarts the terminal client into it in the same terminal, reconnects and brings back your buffers and drafts. It is not available on Windows. See [Upgrading without quitting](docs/getting-started.md#upgrading-without-quitting).
 - **Connection and sharing controls.** Use TLS by default, pin a server's certificate when it can't pass the usual checks, add an SSH tunnel when needed, and store passwords in the OS keychain or an encrypted file. The paste guard lets you review long or multi-line text, with an encrypted PrivateBin option. File uploads require confirmation.
-- **Encrypted private messages.** The `irkki-desktop-otr` downloads can run OTRv3 conversations, controlled by the official `otr` script. Read [what it covers and what it doesn't](docs/otr.md) before you rely on it.
+- **Encrypted private messages.** The desktop downloads for macOS and Linux can run OTRv3 conversations, controlled by the official `otr` script. Read [what it covers and what it doesn't](docs/otr.md) before you rely on it.
 - **Lua scripting.** React to IRC events and add slash commands. In Classic and on desktop, open `/script` to browse scripts, edit Lua, try sample events and inspect callbacks. See the [Lua scripting guide](docs/writing-scripts.md).
 
 ## Screenshots
@@ -42,12 +42,11 @@ irkki
 
 For a smaller build without browser access, use `brew install rnocx/irkki/irkki-noweb` instead. See [Homebrew installation and upgrades](docs/getting-started.md#homebrew) for details.
 
-The [Irkki tap](https://github.com/rnocx/homebrew-irkki) also offers two desktop apps for macOS 26 Tahoe and later. Choose one.
+The [Irkki tap](https://github.com/rnocx/homebrew-irkki) also offers the desktop app for macOS 26 Tahoe and later.
 
-| Desktop app | Install command |
-| --- | --- |
-| Standard | `brew install --cask rnocx/irkki/irkki-desktop` |
-| With OTR | `brew install --cask rnocx/irkki/irkki-desktop-otr` |
+```sh
+brew install --cask rnocx/irkki/irkki-desktop
+```
 
 **Other installation methods**
 
@@ -59,13 +58,12 @@ On Linux and macOS, the commands below install Irkki for your account in `~/.loc
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-**Prebuilt binaries.** Choose a download from the [releases page](https://github.com/rnocx/irkki/releases). Starting with v0.2.1, all three macOS downloads require macOS 26 Tahoe or later on Apple silicon or Intel. For Linux, choose amd64 or arm64. Windows builds are amd64.
+**Prebuilt binaries.** Choose a download from the [releases page](https://github.com/rnocx/irkki/releases). Starting with v0.2.1, both macOS downloads require macOS 26 Tahoe or later on Apple silicon or Intel. For Linux, choose amd64 or arm64. Windows builds are amd64.
 
 | Client | macOS | Linux and Windows |
 | --- | --- | --- |
 | Terminal only | `irkki_<version>_macos-universal.tar.gz` | `irkki_<version>_<os>_<arch>` |
 | Desktop | `irkki-desktop_<version>_macos-universal.dmg` | `irkki-desktop_<version>_<os>_<arch>` |
-| Desktop with OTRv3 | `irkki-desktop-otr_<version>_macos-universal.dmg` | `irkki-desktop-otr_<version>_linux_<arch>` (Linux only) |
 
 Check your download against `SHA256SUMS-<version>` from the same release. On macOS, open the disk image and drag `Irkki.app` to Applications. For the terminal client, unpack the archive and put `irkki` in `~/.local/bin`.
 
@@ -119,7 +117,7 @@ sudo install -m 755 ./irkki /usr/local/bin/irkki
 
 For a smaller terminal binary without the browser client or its HTTP server, use `go build -tags noweb -o irkki ./cmd/irkki`.
 
-For desktop support, use `go build -tags gui -o irkki ./cmd/irkki` for the first step. If you already unpacked a release, skip the build and run the remaining commands from the directory containing `irkki`.
+For desktop support, use `go build -tags gui -o irkki ./cmd/irkki` for the first step. If you already unpacked a macOS release or the terminal archive, skip the build and run the remaining commands from the directory containing `irkki`. The Linux desktop archive needs its `lib` folder, so keep that folder whole and link to it with `sudo ln -sf "$PWD/irkki" /usr/local/bin/irkki`.
 
 **Desktop installer.** From a checkout with the [Gio dependencies](docs/development.md#build-and-test) installed, run `scripts/install.sh` for your account or `scripts/install.sh --system` for all users. Run either command as your regular user. The installer builds first and uses `sudo` only for system-wide installation.
 

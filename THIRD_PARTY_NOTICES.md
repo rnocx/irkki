@@ -1080,7 +1080,7 @@ is LGPL-2.1-or-later. No upstream source is copied into Irkki. The adapter in
 `internal/otr` is covered by Irkki's GPL-3.0 license. Default builds do not link
 these libraries.
 
-The `irkki-desktop-otr` downloads ship libotr, libgcrypt and libgpg-error as
+The desktop downloads for macOS and Linux ship libotr, libgcrypt and libgpg-error as
 shared files, and the macOS ones also ship libintl from GNU gettext
 (LGPL-2.1-or-later). Each download carries the license texts and authors, kept
 under [packaging/licenses](packaging/licenses), and `LICENSE-OTR-LIBRARIES.txt`

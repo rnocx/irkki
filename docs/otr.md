@@ -7,9 +7,9 @@ sends independently of Lua. There is no helper process or encryption service.
 ## Build and load
 
 Use CGO and the system libotr for OTRv3. Build with `-tags libotr` for the
-terminal or `-tags 'gui libotr'` for both interfaces. The `irkki-desktop-otr` downloads for macOS (universal disk image) and Linux (archives and AppImages) are built that way and
-carry libotr and its libraries with them. The other
-archives do not. See [development.md](development.md#optional-otr-builds) for
+terminal or `-tags 'gui libotr'` for both interfaces. The desktop downloads for macOS (universal disk image) and Linux (archives and AppImages) are built that way and
+carry libotr and its libraries with them. The terminal-only
+archives and the Windows desktop download do not. See [development.md](development.md#optional-otr-builds) for
 dependencies and build commands. Builds without libotr retain the plaintext
 guard for protected contacts but cannot negotiate OTR.
 
@@ -197,7 +197,7 @@ drops a frame. Chat you send during that time queues behind the handshake.
 ## Signal is gone
 
 Irkki 0.5.0 and earlier could also talk Signal in the `irkki-desktop-otr`
-downloads. That has been removed. A contact you used it with stays protected, so
+downloads of the time. That has been removed. A contact you used it with stays protected, so
 nothing goes to them in plaintext, and Irkki tells you what to do:
 
 - `/otr start` moves them to OTR. Compare fingerprints again before you send.
