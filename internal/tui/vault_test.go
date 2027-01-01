@@ -17,6 +17,8 @@ func vaultApp(t *testing.T) (*app, *credentials.Vault) {
 	v.SetKDF(credentials.KDF{Time: 1, Memory: 8, Threads: 1})
 	a := newApp()
 	a.vault, a.keychain = v, v
+	// A write still running would race the removal of the vault's folder.
+	t.Cleanup(a.writes.Wait)
 	return a, v
 }
 

@@ -235,10 +235,12 @@ func (a *app) removeServer(old core.Profile, valid func() bool, done func(string
 		return
 	}
 	a.serverSaving = true
+	a.writes.Add(1)
 	go func() {
 		// Nothing is removed while its password can't be.
 		for _, key := range keys {
 			if _, err := store.Get(key); err != nil && !errors.Is(err, credentials.ErrNotFound) {
+				a.writes.Done()
 				a.post(func() { a.serverSaving = false; done(storeCode(err)) })
 				return
 			}
@@ -271,6 +273,7 @@ func (a *app) removeServer(old core.Profile, valid func() bool, done func(string
 				}
 			}
 		}
+		a.writes.Done()
 		a.post(func() {
 			a.serverSaving = false
 			a.render()

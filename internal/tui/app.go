@@ -197,11 +197,12 @@ type app struct {
 	consoleTarget                  *network // the remote the merged window types to
 	pressed                        uint     // keys pressed, to tell whether anything was done
 	targetGeneration               int
-	targetHeld                     bool         // hold one Enter after the target went away
-	homeUses                       int          // lines entered and targets picked in the Irkki window
-	heldByMove                     bool         // the held Enter is only for an unasked move there
-	serverSaving                   bool         // one change to the saved servers at a time
-	settingsChanged                func(string) // tells an open settings page what a command reported
+	targetHeld                     bool           // hold one Enter after the target went away
+	homeUses                       int            // lines entered and targets picked in the Irkki window
+	heldByMove                     bool           // the held Enter is only for an unasked move there
+	writes                         sync.WaitGroup // password and settings writes still running
+	serverSaving                   bool           // one change to the saved servers at a time
+	settingsChanged                func(string)   // tells an open settings page what a command reported
 	scriptsCursor                  string
 	scriptCode                     *scripthost.Code // the code on screen in the Scripts buffer, when one is being read
 	scriptCodeTop, scriptCodeLeft  int

@@ -280,14 +280,14 @@ func (a *App) saveScriptSettings() {
 	for k, v := range sc.keys {
 		keys[k] = v
 	}
-	go func() {
+	a.saves.add(func() {
 		if err := core.UpdateConfig(func(c *core.Config) error {
 			c.ScriptKeys, c.HideScriptStatus = keys, hidden
 			return nil
 		}); err != nil {
 			a.update(func() { sc.ui.status = err.Error() })
 		}
-	}()
+	})
 }
 
 func (a *App) scriptsSettings(gtx layout.Context) layout.Dimensions {

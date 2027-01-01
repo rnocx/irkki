@@ -219,14 +219,11 @@ func (a *App) saveSharingForm() {
 	if !a.mgr.Persist {
 		return
 	}
-	go func() {
-		err := core.SaveSharing(s)
-		a.update(func() {
-			if err != nil {
-				a.settings.note = "Not saved: " + err.Error()
-			}
-		})
-	}()
+	a.saves.add(func() {
+		if err := core.SaveSharing(s); err != nil {
+			a.update(func() { a.settings.note = "Not saved: " + err.Error() })
+		}
+	})
 }
 
 func (a *App) settingsSharing() []layout.Widget {

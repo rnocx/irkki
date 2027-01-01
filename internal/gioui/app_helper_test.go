@@ -14,6 +14,9 @@ func testApp(t testing.TB) *App {
 		t.Fatal(err)
 	}
 	t.Cleanup(a.unwatchOTR)
+	// A save still running when the folders go would write wherever the
+	// environment points by then.
+	t.Cleanup(a.saves.wait)
 	return a
 }
 
@@ -25,5 +28,6 @@ func demoNew(t testing.TB) *App {
 		t.Fatal(err)
 	}
 	t.Cleanup(a.unwatchOTR)
+	t.Cleanup(a.saves.wait)
 	return a
 }

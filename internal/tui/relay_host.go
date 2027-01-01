@@ -481,8 +481,10 @@ func (a *app) removeRelay() {
 		return
 	}
 	r.saving = true
+	a.writes.Add(1)
 	go func() {
 		err := store.Delete(relayPasswordKey)
+		a.writes.Done()
 		a.post(func() {
 			r.saving = false
 			if err != nil && !errors.Is(err, credentials.ErrNotFound) {
@@ -583,11 +585,13 @@ func (a *app) relayPassword() {
 		a.dismiss()
 		a.native.saving = true
 		store := a.keychain
+		a.writes.Add(1)
 		go func(secret string) {
 			verifier, err := web.NewPassword(secret)
 			if err == nil {
 				err = store.Set(relayPasswordKey, verifier)
 			}
+			a.writes.Done()
 			a.post(func() {
 				a.native.saving = false
 				if err != nil {

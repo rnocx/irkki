@@ -44,13 +44,13 @@ func (a *App) openHighlightWords() {
 				n.State.HighlightWords = append([]string(nil), w...)
 			}
 			if a.mgr.Persist {
-				go func() {
+				a.saves.add(func() {
 					_ = core.UpdateConfig(func(cfg *core.Config) error {
 						cfg.HighlightKeywords = append([]string(nil), w...)
 						cfg.IgnoreRules = append([]string(nil), rules...)
 						return nil
 					})
-				}()
+				})
 			}
 			a.closeDialog()
 			a.setFlash("Highlights and ignores saved")

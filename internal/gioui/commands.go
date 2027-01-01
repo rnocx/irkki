@@ -775,9 +775,9 @@ func (a *App) ignoreCommand(remove bool, rule string) {
 	}
 	a.mgr.Prefs.IgnoreRules = out
 	if a.mgr.Persist {
-		go func() {
+		a.saves.add(func() {
 			_ = core.UpdateConfig(func(cfg *core.Config) error { cfg.IgnoreRules = append([]string(nil), out...); return nil })
-		}()
+		})
 	}
 	if remove {
 		a.localNotice("No longer ignoring " + rule)

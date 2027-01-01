@@ -202,12 +202,14 @@ func ConfigPath() (string, error) {
 	return filepath.Join(dir, "irkki", "config.toml"), nil
 }
 
+const legacyProfiles = "connections.json"
+
 func LegacyProfilesPath() (string, error) {
 	dir, err := os.UserConfigDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "irkki", "connections.json"), nil
+	return filepath.Join(dir, "irkki", legacyProfiles), nil
 }
 
 func LoadConfig() (Config, error) {
@@ -215,6 +217,13 @@ func LoadConfig() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	return loadConfigFrom(path)
+}
+
+// loadConfigFrom reads the settings at path, or the profiles an older version
+// left beside it. An update reads and writes the same path through this, even if
+// the environment that names the settings folder changes meanwhile.
+func loadConfigFrom(path string) (Config, error) {
 	cfg, err := loadConfigAt(path)
 	if err == nil {
 		migrateSessionProfiles(cfg.Profiles)
@@ -223,10 +232,7 @@ func LoadConfig() (Config, error) {
 	if !errors.Is(err, os.ErrNotExist) {
 		return Config{}, err
 	}
-	legacy, err := LegacyProfilesPath()
-	if err != nil {
-		return Config{}, err
-	}
+	legacy := filepath.Join(filepath.Dir(path), legacyProfiles)
 	profiles, err := loadJSONProfiles(legacy)
 	if err != nil {
 		return cfg, err
@@ -276,7 +282,7 @@ func UpdateConfig(update func(*Config) error) error {
 		return err
 	}
 	defer unlock()
-	cfg, err := LoadConfig()
+	cfg, err := loadConfigFrom(path)
 	if err != nil && !MissingProfiles(err) {
 		return err
 	}

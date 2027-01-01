@@ -52,6 +52,7 @@ func (a *app) openRemote(name string, focus bool) {
 	}
 	a.remoteGeneration[name]++
 	generation, store := a.remoteGeneration[name], a.keychain
+	a.writes.Add(1)
 	go func() {
 		login, err := remote.Load(store, name)
 		// Older previews stored only the credential. Index it after the
@@ -62,6 +63,7 @@ func (a *app) openRemote(name string, focus bool) {
 				err = remote.SaveIndex(name, false, false)
 			}
 		}
+		a.writes.Done()
 		a.post(func() {
 			if generation != a.remoteGeneration[name] || !a.relayStoreReady() {
 				return
@@ -210,8 +212,10 @@ func (a *app) remoteCommand(args []string) {
 			a.dismiss()
 			a.beginRemoteSave(name)
 			login := remote.Login{URL: u.String(), Password: password, AllowPlain: plain}
+			a.writes.Add(1)
 			go func() {
 				err := remote.Save(store, name, login)
+				a.writes.Done()
 				a.post(func() {
 					delete(a.remoteSaving, name)
 					if err != nil {
@@ -249,8 +253,10 @@ func (a *app) remoteCommand(args []string) {
 				}
 			}
 		}
+		a.writes.Add(1)
 		go func() {
 			err := remote.Remove(store, name)
+			a.writes.Done()
 			a.post(func() {
 				delete(a.remoteSaving, name)
 				if err != nil {

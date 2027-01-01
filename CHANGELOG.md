@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Irkki is now licensed under GPL-3.0. Version 0.5.0 and earlier stay under the MIT license.
+- Changing ignore rules or highlight words twice in quick succession can no longer save them out of order in the desktop app, and quitting waits for the save.
 - `/disconnect NAME` disconnects a saved server by name, also from the `Irkki` window.
 
 ## [0.5.0](https://github.com/rnocx/irkki/releases/tag/v0.5.0) · 2027-01-01

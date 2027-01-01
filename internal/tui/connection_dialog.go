@@ -340,11 +340,13 @@ func (a *app) connectionDialog() {
 			return
 		}
 		old := original
+		a.writes.Add(1)
 		go func() {
 			store := a.keychain
 			for _, ssh := range []bool{false, true} {
 				if (ssh && old.RememberSSH) || (!ssh && old.RememberPassword) {
 					if e := store.Delete(core.CredentialKey(old, ssh)); e != nil {
+						a.writes.Done()
 						a.post(func() {
 							if lockedErr(e) {
 								a.dismiss()
@@ -362,6 +364,7 @@ func (a *app) connectionDialog() {
 					}
 				}
 			}
+			a.writes.Done()
 			a.post(func() {
 				p.RememberPassword = false
 				original.RememberPassword = false
@@ -400,10 +403,12 @@ func (a *app) connectionDialog() {
 			}
 		}
 		old := original
+		a.writes.Add(1)
 		go func() {
 			for _, ssh := range []bool{false, true} {
 				if (ssh && old.RememberSSH) || (!ssh && old.RememberPassword) {
 					if e := a.keychain.Delete(core.CredentialKey(old, ssh)); e != nil {
+						a.writes.Done()
 						a.post(func() {
 							if lockedErr(e) {
 								a.dismiss()
@@ -421,6 +426,7 @@ func (a *app) connectionDialog() {
 					}
 				}
 			}
+			a.writes.Done()
 			a.post(func() {
 				for i, saved := range a.profiles {
 					if saved.ID == old.ID {

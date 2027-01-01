@@ -161,11 +161,13 @@ func (a *app) webPasswordDialog() {
 		a.dismiss()
 		a.browser.saving = true
 		store := a.keychain
+		a.writes.Add(1)
 		go func(secret string) {
 			verifier, err := web.NewPassword(secret)
 			if err == nil {
 				err = store.Set(webPasswordKey, verifier)
 			}
+			a.writes.Done()
 			a.post(func() {
 				a.browser.saving = false
 				if err != nil {
