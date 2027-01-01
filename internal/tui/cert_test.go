@@ -63,13 +63,15 @@ func certApp(t *testing.T) (*app, func(func()), func(string, func() bool)) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Setenv("AppData", t.TempDir())
 	address := expiredServer(t)
 	a, do, wait := runZNC(t)
 	do(func() {
 		a.persist = true
 		a.profiles = []core.Profile{{ID: "c", Name: "cert", Address: address, Nick: "me"}}
+		// Fatal would stop the screen loop and hang the test.
 		if err := a.commitProfiles(); err != nil {
-			t.Fatal(err)
+			t.Error(err)
 		}
 	})
 	return a, do, wait

@@ -93,6 +93,7 @@ func sent(got <-chan string) string {
 func TestPinnedCertificate(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("AppData", t.TempDir())
 	cert := selfSigned(t, time.Now().Add(-time.Hour))
 	address, got := listen(t, cert)
 	p := Profile{ID: "one", Name: "one", Address: address, Nick: "me"}
@@ -114,8 +115,12 @@ func TestPinnedCertificate(t *testing.T) {
 	}
 
 	p.Pin(seen.SHA256)
-	if err := connect(t, p); err != nil && !strings.Contains(err.Error(), "EOF") {
-		t.Fatal("pinned", err)
+	// The server hangs up after the first read, which each system words its own
+	// way. Only a refusal over the certificate is a failure.
+	if err := connect(t, p); err != nil {
+		if _, refused := CertificateReport(p, err); refused {
+			t.Fatal("pinned", err)
+		}
 	}
 	if text := sent(got); !strings.Contains(text, "hunter2") && !strings.Contains(text, "CAP") {
 		t.Error("nothing sent", text)
@@ -163,6 +168,7 @@ func TestPinScopeAndHandWrittenPin(t *testing.T) {
 	}
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("AppData", t.TempDir())
 	c.Profiles[0].TLSPin = "nonsense"
 	if _, _, err := Transport(c.Profiles[0]); err == nil {
 		t.Error("a malformed pin was ignored")
