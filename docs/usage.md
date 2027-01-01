@@ -314,9 +314,13 @@ Drag across the chat and press `Ctrl+C`. `Esc` clears the selection. Copies keep
 
 Links in chat are OSC 8 hyperlinks. Cmd-click or Ctrl-click opens them, depending on your terminal.
 
+## Long messages
+
+A line of chat can carry about 400 bytes of text. Irkki works that out from your hostmask, which it learns once you join a channel. Before that it may split at about 150 bytes. A longer message is split between words, and the terminal and browser ask before sending more than three parts.
+
 ## Pasting
 
-Irkki reviews any paste that is multi-line, very long or starts with a slash. Nothing goes out until you choose.
+A single line goes into your input box as if you had typed it. Irkki reviews a paste with several lines, one that starts with a slash, or one line long enough to take more than three messages. The browser's limit for one line is 1,200 bytes and Injected's is 400. Nothing goes out until you choose.
 
 - **Send** posts the lines literally, two seconds apart, up to 200 of them. A pasted slash command is never executed.
 - **One line** flattens the text into your draft.
