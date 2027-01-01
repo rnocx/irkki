@@ -191,8 +191,12 @@ func consoleRefuses(text string) bool {
 	if !strings.HasPrefix(text, "/") || strings.HasPrefix(text, "//") {
 		return true
 	}
-	name, _, _ := strings.Cut(text, " ")
-	return slices.Contains([]string{"/me", "/part", "/topic", "/move", "/history", "/paste", "/upload", "/share", "/disconnect", "/query", "/msg"}, strings.ToLower(name))
+	name, rest, _ := strings.Cut(text, " ")
+	// With a name it says which server, which this window can't.
+	if strings.EqualFold(name, "/disconnect") {
+		return strings.TrimSpace(rest) == ""
+	}
+	return slices.Contains([]string{"/me", "/part", "/topic", "/move", "/history", "/paste", "/upload", "/share", "/query", "/msg"}, strings.ToLower(name))
 }
 
 const consoleChat = "Nothing is sent from this window · type a /command or pick a channel"

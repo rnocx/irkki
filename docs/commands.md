@@ -63,7 +63,7 @@ On [WeeChat connections](connections.md#choosing-where-a-command-runs), `/wc com
 | `/focus [mentions]` | focus the other split buffer or global Mentions | Terminal |
 | `/unsplit` | close the secondary buffer pane | Terminal |
 | `/connect [profile name]` | connect to a saved profile, or open Connections (Ctrl+N) without a name | Both |
-| `/disconnect` | disconnect this network | Both |
+| `/disconnect [server name]` | disconnect this network, or a saved server by name | Both |
 | `/server [list\|add NAME ADDRESS\|edit NAME\|remove NAME\|cert NAME\|unpin NAME] [-type=soju\|znc\|weechat\|injected] [-nick=NICK] [-join=#a,#b] [-account=NAME] [-password]` | add, edit or remove saved servers, and pin a certificate | Both |
 | `/netstatus` | inspect latency, IRCv3 capabilities, connection events, reports and recovery controls | Both |
 | `/reconnect` | reconnect this network | Both |

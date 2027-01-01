@@ -160,7 +160,11 @@ func consoleRefuses(text string) bool {
 		words = words[1:]
 	}
 	name := "/" + strings.ToLower(strings.TrimPrefix(words[0], "/"))
-	return slices.Contains([]string{"/me", "/part", "/topic", "/move", "/history", "/paste", "/upload", "/share", "/disconnect", "/reconnect", "/query", "/msg"}, name)
+	// With a name it says which server, which this window can't.
+	if name == "/disconnect" {
+		return len(words) == 1
+	}
+	return slices.Contains([]string{"/me", "/part", "/topic", "/move", "/history", "/paste", "/upload", "/share", "/reconnect", "/query", "/msg"}, name)
 }
 
 // sensitiveLine reports whether a command may carry a password, typed by

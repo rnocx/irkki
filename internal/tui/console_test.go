@@ -128,3 +128,22 @@ func TestEchoLeavesOutCertificatePaths(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+// The window has no network of its own, so /disconnect there names one.
+func TestConsoleDisconnectsByName(t *testing.T) {
+	a := newApp()
+	t.Cleanup(a.cancel)
+	p := core.Profile{ID: "one", Name: "Libera Chat", Address: "127.0.0.1:1", Nick: "me"}
+	n := &network{profile: p, state: core.NewState("me"), status: "connected"}
+	a.profiles, a.networks = []core.Profile{p}, []*network{n}
+	a.selectBuffer(a.consoleSelection())
+	a.dispatch("/disconnect")
+	if n.status != "connected" {
+		t.Fatal("bare /disconnect picked a network")
+	}
+	a.input.SetText("")
+	a.dispatch("/disconnect libera chat")
+	if n.status != "disconnected" {
+		t.Fatal("still", n.status, a.statusBase)
+	}
+}

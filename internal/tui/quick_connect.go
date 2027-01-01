@@ -57,6 +57,27 @@ func (a *app) quickConnect(name string) {
 	}
 }
 
+// quickDisconnect disconnects the saved server by that name.
+func (a *app) quickDisconnect(name string) {
+	names := a.profileNames()
+	found := core.FindName(names, name)
+	switch {
+	case len(found) == 0:
+		a.message("No saved server named " + clean(name))
+	case len(found) > 1:
+		a.message("Several servers are named " + clean(name) + " · rename one first")
+	default:
+		p := a.profiles[found[0]]
+		n := a.openNetwork(p.ID)
+		if n == nil || n.status == "disconnected" {
+			a.message(clean(p.Name) + " is not connected")
+			return
+		}
+		a.disconnectNetwork(n)
+		a.message("Disconnected " + clean(p.Name))
+	}
+}
+
 // connectSaved connects a saved profile. It reads remembered secrets first and
 // asks for a password when the profile needs one and none is stored.
 func (a *app) connectSaved(p core.Profile) {

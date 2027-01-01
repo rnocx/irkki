@@ -66,6 +66,23 @@ func (a *App) quickConnect(name string) {
 	}
 }
 
+// quickDisconnect disconnects the saved server by that name.
+func (a *App) quickDisconnect(name string) {
+	nets, names := a.savedNetworks()
+	found := core.FindName(names, name)
+	switch {
+	case len(found) == 0:
+		a.localNotice("No saved server named " + name + ".")
+	case len(found) > 1:
+		a.localNotice("Several servers are named " + name + ". Rename one first.")
+	case nets[found[0]].Phase() == session.PhaseOffline:
+		a.localNotice(names[found[0]] + " is not connected.")
+	default:
+		a.disconnect(nets[found[0]])
+		a.localNotice("Disconnected " + names[found[0]] + ".")
+	}
+}
+
 // localNotice writes a note into the current buffer (Server for Mentions).
 func (a *App) localNotice(text string) {
 	if a.onConsole() {
@@ -180,6 +197,11 @@ func (a *App) submit(text string) {
 	theirs := false
 	if n, _ := a.currentBuffer(); !localOnly && n != nil && inv.Name == "/debug" {
 		theirs = core.IsWeeChatBackend(n.Profile.Backend)
+	}
+	// As in the terminal, WeeChat has a /disconnect of its own.
+	if n, _ := a.currentBuffer(); !localOnly && n != nil && inv.Name == "/disconnect" && inv.Rest != "" && core.IsWeeChatBackend(n.Profile.Backend) {
+		a.forwardCommand(n, text)
+		return
 	}
 	if spec, ok := command.Lookup(inv.Name); ok && !theirs {
 		if err := spec.Check(inv); err != nil {
@@ -376,7 +398,9 @@ func (a *App) runCommand(inv command.Invocation) {
 			a.quickConnect(rest)
 		}
 	case "/disconnect":
-		if n != nil {
+		if rest != "" {
+			a.quickDisconnect(rest)
+		} else if n != nil {
 			if n.Guest() {
 				a.localNotice("Disconnecting this computer. The host stays connected to its servers.")
 			}

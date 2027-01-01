@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `/disconnect NAME` disconnects a saved server by name, also from the `Irkki` window.
+
 ## [0.5.0](https://github.com/rnocx/irkki/releases/tag/v0.5.0) · 2027-01-01
 
 ### Terminal and desktop

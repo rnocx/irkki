@@ -1132,6 +1132,13 @@ func (a *app) dispatch(text string) {
 	if a.typingCommand(text) || a.capCommand(text) || a.notifyCommand(text) || a.ignoreCommand(text) || a.bufferFlagCommand(text) {
 		return
 	}
+	// With a name, /disconnect means that saved server. WeeChat has its own,
+	// which a plain line in its buffers still reaches.
+	if f := strings.Fields(text); len(f) > 1 && strings.EqualFold(f[0], "/disconnect") &&
+		(localOnly || a.selected.n == nil || !core.IsWeeChatBackend(a.selected.n.profile.Backend)) {
+		a.quickDisconnect(strings.Join(f[1:], " "))
+		return
+	}
 	if a.classicCommand(text) || a.settingsCommand(text) || a.searchCommand(text, localOnly) || a.mentionsCommand(text) || a.debugCommand(text) || a.scriptCommand(text) {
 		return
 	}

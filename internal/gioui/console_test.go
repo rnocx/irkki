@@ -248,3 +248,23 @@ func TestDemoFormLeavesTheStore(t *testing.T) {
 		t.Error("opened the password store")
 	}
 }
+
+// With a name, /disconnect is taken from the Irkki window.
+func TestConsoleDisconnectNamesAServer(t *testing.T) {
+	a, _ := clockApp(t)
+	a.mgr.Lock()
+	defer a.mgr.Unlock()
+	a.mgr.Add(core.Profile{ID: "one", Name: "Libera", Address: "127.0.0.1:1", Nick: "me"})
+	a.selectBuffer(nil, consoleView)
+	a.submit("/disconnect libera")
+	if !a.onConsole() || a.input.Text() == "/disconnect libera" {
+		t.Fatal("refused", a.input.Text())
+	}
+	var said []string
+	for _, e := range a.console.buf.Entries {
+		said = append(said, e.Text)
+	}
+	if !strings.Contains(strings.Join(said, "\n"), "Libera is not connected") {
+		t.Fatal(said)
+	}
+}
