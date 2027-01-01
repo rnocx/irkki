@@ -25,6 +25,7 @@
 
 ### Terminal
 
+- Links are left to your terminal, which opens them on the computer you are sitting at, also over SSH. Use Cmd-click or Ctrl-click, with Shift if your terminal needs it. Irkki used to open them itself on a plain click, on the machine it ran on.
 - `/upgrade` restarts the terminal app into a newly installed build, in the same terminal. It puts back your buffers, drafts and selection and reconnects. `/upgrade check` only compares the two builds.
 - A new **Irkki** window at the top of the buffer list keeps the output of `/relay`, `/web` and `/remote`, along with sign-ins and remote connections. New output only marks it unread. It takes buffer number 1, so the buffers below move down by one. You can hide it in `/settings layout`.
 - From a relay guest, `/remote run NAME status|clients|logins|list` asks the host about its relay. Listeners that allow commands, which includes the default, now show guests who else is connected and recent sign-ins with their addresses.

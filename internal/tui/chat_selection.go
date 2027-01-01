@@ -301,13 +301,9 @@ func (a *app) chatMouse(e *tcell.EventMouse, action tview.MouseAction) (*tcell.E
 			if action == tview.MouseLeftUp {
 				s.dragging = false
 				if s.start == s.end {
-					if raw := a.linkAt(s.start.x+f.x, s.start.y+f.y); raw != "" {
+					// The terminal opens links, on the computer in front of the user.
+					if a.linkAt(s.start.x+f.x, s.start.y+f.y) != "" {
 						a.clearChatSelection()
-						go func() {
-							if err := openTerminalLink(raw); err != nil {
-								a.post(func() { a.message("Could not open link: " + err.Error()) })
-							}
-						}()
 						return nil, action
 					}
 					a.clearChatSelection()
@@ -367,13 +363,9 @@ func (a *app) mentionsSplitMouse(e *tcell.EventMouse, action tview.MouseAction) 
 			}
 			s.dragging = false
 			if s.start == s.end {
-				if raw := a.linkAt(s.start.x+s.frame.x, s.start.y+s.frame.y); raw != "" {
+				// The terminal opens links, on the computer in front of the user.
+				if a.linkAt(s.start.x+s.frame.x, s.start.y+s.frame.y) != "" {
 					a.clearChatSelection()
-					go func() {
-						if err := openTerminalLink(raw); err != nil {
-							a.post(func() { a.message("Could not open link: " + err.Error()) })
-						}
-					}()
 					return nil, action
 				}
 				a.clearChatSelection()

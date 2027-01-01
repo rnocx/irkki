@@ -1,14 +1,10 @@
 package tui
 
 import (
-	"context"
 	"github.com/rivo/tview"
 	"net/url"
-	"os/exec"
 	"regexp"
-	"runtime"
 	"strings"
-	"time"
 )
 
 var chatURL = regexp.MustCompile(`https?://[^\s<>]+`)
@@ -47,24 +43,4 @@ func terminalLinks(text, color, after string) string {
 	}
 	out.WriteString(tview.Escape(text[position:]))
 	return out.String()
-}
-
-func openTerminalLink(raw string) error {
-	u, err := url.Parse(raw)
-	if err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") {
-		return nil
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	var command string
-	var args []string
-	switch runtime.GOOS {
-	case "darwin":
-		command, args = "open", []string{u.String()}
-	case "windows":
-		command, args = "rundll32.exe", []string{"url.dll,FileProtocolHandler", u.String()}
-	default:
-		command, args = "xdg-open", []string{u.String()}
-	}
-	return exec.CommandContext(ctx, command, args...).Run()
 }

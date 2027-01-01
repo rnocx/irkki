@@ -312,7 +312,7 @@ Injected networks use Injected's own typing events instead of tags, in both dire
 
 Drag across the chat and press `Ctrl+C`. `Esc` clears the selection. Copies keep timestamps and nicknames and drop colors. Irkki writes to the clipboard through OSC 52 and a local helper when one exists, so over SSH your terminal has to allow OSC 52. `Ctrl+C` never quits while the chat pane has focus. Use `Ctrl+Q` for that. Most terminals also let you hold Shift to select text natively.
 
-Links in chat are OSC 8 hyperlinks. Cmd-click or Ctrl-click opens them, depending on your terminal.
+Links in chat are OSC 8 hyperlinks, and your terminal opens them on the computer you are sitting at, also over SSH. Cmd-click or Ctrl-click, depending on your terminal. Some need Shift as well, because Irkki uses the mouse. A plain click does nothing.
 
 ## Long messages
 
