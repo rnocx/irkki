@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A build from source now names itself after the last release and its commit, such as `0.4.1-dev-f78841c`, instead of plain `dev`.
+
 ### Certificates
 
 - `/server cert NAME` shows a server's certificate and can pin it, so an expired or self-signed one can be trusted on purpose. `/server unpin NAME` removes the pin, and `tls_pin` in `config.toml` does the same by hand. A connection you start that is refused over its certificate offers this. Both apps have it.

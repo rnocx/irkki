@@ -163,7 +163,7 @@ go build -ldflags "-X github.com/rnocx/irkki/internal/version.Version=0.3.0 \
   -X github.com/rnocx/irkki/internal/version.BuildDate=$(date -u +%Y-%m-%dT%H:%M:%SZ)" ./cmd/irkki
 ```
 
-Without them a binary says it was built from source and shows the commit and its date, because Go records no compile time. `go run` is detected and reported as such. `/version -o` sends the line to the current conversation.
+Without them a binary says it was built from source and names itself after the last release and its commit, such as `0.4.1-dev-f78841c`, with `+dirty` for uncommitted changes. This also works for a source tree unpacked from `git archive`. It shows the commit date in place of a compile time, because Go records none. `go run` is detected and reported as such. `/version -o` sends the line to the current conversation.
 
 ## Releasing
 
