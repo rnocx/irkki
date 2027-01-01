@@ -1,10 +1,10 @@
 # Changelog
 
-## Unreleased
+## [0.5.0](https://github.com/rnocx/irkki/releases/tag/v0.5.0) · 2027-01-01
+
+### Terminal and desktop
 
 - Long messages are no longer split after about 150 bytes. Irkki now uses your real hostmask to work out what fits in one line, and cuts at a space when it has to split. Pasting one long line no longer opens the paste review unless it would take more than three messages, or is over 400 bytes on Injected.
-- `/upgrade` restarts the terminal app into a newly installed build, in the same terminal. It puts back your buffers, drafts and selection and reconnects. `/upgrade check` only compares the two builds.
-
 - A build from source now names itself after the last release and its commit, such as `0.4.1-dev-f78841c`, instead of plain `dev`.
 
 ### Certificates
@@ -25,6 +25,7 @@
 
 ### Terminal
 
+- `/upgrade` restarts the terminal app into a newly installed build, in the same terminal. It puts back your buffers, drafts and selection and reconnects. `/upgrade check` only compares the two builds.
 - A new **Irkki** window at the top of the buffer list keeps the output of `/relay`, `/web` and `/remote`, along with sign-ins and remote connections. New output only marks it unread. It takes buffer number 1, so the buffers below move down by one. You can hide it in `/settings layout`.
 - From a relay guest, `/remote run NAME status|clients|logins|list` asks the host about its relay. Listeners that allow commands, which includes the default, now show guests who else is connected and recent sign-ins with their addresses.
 - A relay guest that may run commands now sees the host's `Irkki` window as `Irkki @ NAME`, and can ask the host from there. This includes the default listener. The window shows sign-ins and saved remote addresses.
