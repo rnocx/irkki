@@ -82,7 +82,7 @@ func (a *App) newManager() {
 			case a.input.Text() == "" && typed != "":
 				a.input.SetText(share.LiteralDraft(typed))
 			case typed != "":
-				v := n.view("Server")
+				v := a.homeView(n)
 				v.history = append(v.history, share.LiteralDraft(typed))
 				n.Notice("Server", "The line typed there is in the input history here. Press Up to get it.")
 			}
@@ -103,6 +103,7 @@ func (a *App) newManager() {
 	m.OnNetworkRemoved = func(sn *session.Network) {
 		n := a.netOf(sn)
 		a.keepDraft(n, "Server")
+		a.forgetMirror(n.ID)
 		if a.sel.net == n {
 			if sn.Parent != nil {
 				a.forceView(a.netOf(sn.Parent), "Server")

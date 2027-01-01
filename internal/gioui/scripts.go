@@ -451,7 +451,11 @@ func (a *App) scriptReport(name, msg string) {
 	line := label + " " + strings.TrimSpace(scripthost.Clean(msg))
 	go a.update(func() {
 		if len(a.networks()) > 0 {
-			a.networks()[0].Notice("Server", line)
+			if n := a.networks()[0]; a.flat(n) {
+				a.consoleAdd(line)
+			} else {
+				n.Notice("Server", line)
+			}
 		}
 		a.flashScript(line)
 	})

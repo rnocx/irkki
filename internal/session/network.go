@@ -317,7 +317,7 @@ func (n *Network) CloseBuffer(name string) {
 			n.closeGuest(name)
 		case n.relayChild():
 			n.userOff = true
-			n.Parent.Notice("Server", n.Label()+" is hidden. /reconnect brings it back.")
+			n.Parent.Notice("Server", n.Label()+" is hidden. /remote reconnect "+n.Parent.Label()+" brings it back.")
 		default:
 			n.UserDisconnect()
 		}

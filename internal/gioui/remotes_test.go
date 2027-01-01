@@ -466,6 +466,10 @@ func TestRelayChatCommands(t *testing.T) {
 func TestRelayFailedSendAndInsertAfterRename(t *testing.T) {
 	a, h, s := relayApp(t)
 	alpha := openChannel(t, a, s.URL)
+	// The relay keeps its own row, with its Server buffer, while the window is hidden.
+	a.mgr.Lock()
+	a.hideRows.irkki = true
+	a.mgr.Unlock()
 	a.mgr.Lock()
 	target := a.targetFor(alpha, "#go")
 	a.mgr.Unlock()
@@ -614,6 +618,10 @@ func TestRelayOTRStart(t *testing.T) {
 func TestRelayDroppedNetworkHoldsOldCommand(t *testing.T) {
 	a, h, s := relayApp(t)
 	alpha := openChannel(t, a, s.URL)
+	// The relay keeps its own row, with its Server buffer, while the window is hidden.
+	a.mgr.Lock()
+	a.hideRows.irkki = true
+	a.mgr.Unlock()
 	a.mgr.Lock()
 	root := a.netOf(alpha.Parent)
 	a.selectBuffer(root, "Server")

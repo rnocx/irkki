@@ -25,6 +25,7 @@ type typingTarget struct {
 	current func() bool // false once the link it was chosen on has gone
 	left    bool        // the input came back here without being asked to
 	held    bool        // the next Enter only says where the line would go
+	byMove  bool        // held only because the view moved here unasked
 	acked   bool        // a switch key has been used up on saying so
 	// switched is set for the frame in which the key moved the input, as an
 	// Enter in that frame was pressed for the computer named before.
@@ -88,7 +89,7 @@ func (a *App) dropTarget() {
 		line = a.input.Text()
 	}
 	a.typing.left, a.typing.acked, a.typing.hostDraft = true, false, line
-	a.typing.held = true
+	a.typing.held, a.typing.byMove = true, false
 }
 
 // holdTarget keeps back the first Enter after the input has come back to this
@@ -102,7 +103,7 @@ func (a *App) holdTarget(text string) bool {
 	typed := a.typing.n != nil
 	n := a.target()
 	held := a.typing.held || a.typing.switched || typed && n == nil
-	a.typing.held, a.typing.left, a.typing.switched = false, false, false
+	a.typing.held, a.typing.left, a.typing.switched, a.typing.byMove = false, false, false, false
 	if !held {
 		return false
 	}
@@ -148,6 +149,7 @@ func (a *App) switchTarget() {
 	if next != nil {
 		_, a.typing.current, _ = next.HostLink()
 	}
+	a.homeUses++
 	a.resetCompletion()
 	if v := a.historyView(); v != nil {
 		v.histIdx, v.histScratch = -1, ""
@@ -157,6 +159,16 @@ func (a *App) switchTarget() {
 // syncMerged follows the setting: it drops the target when the windows are
 // apart again, and moves off a host window that now has no row.
 func (a *App) syncMerged() {
+	// A remote's Server buffer on screen has just lost its row.
+	if n := a.sel.net; n != nil && a.flatHome(n, a.sel.name) {
+		focus := a.wantFocus
+		a.selectBuffer(nil, consoleView)
+		// What follows may have been meant for the remote.
+		a.typing.held, a.typing.byMove = true, false
+		if a.overlayOpen() {
+			a.wantFocus = focus
+		}
+	}
 	if !a.merged() {
 		a.dropTarget()
 		return

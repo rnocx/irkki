@@ -32,7 +32,11 @@ type keptDraft struct {
 	selected, ambiguous bool
 	// visit is the count of views chosen once the user had been moved away.
 	visit int
-	at    time.Time
+	// home is the Irkki window's input after the move there, and uses how much
+	// had been done in that window by then.
+	home string
+	uses int
+	at   time.Time
 }
 
 // hostRun is the part of a relay network's ID that one run of the host shares.
@@ -128,7 +132,10 @@ func (a *App) returnDrafts(owner *session.Network) {
 		if d.key.relay == owner.Profile.Name {
 			// Whatever moved the user away has happened by now.
 			if d.visit == 0 {
-				d.visit = a.visits
+				d.visit, d.home, d.uses = a.visits, "", a.homeUses
+				if a.onConsole() {
+					d.home = a.input.Text()
+				}
 			}
 			if a.returnDraft(owner, d) {
 				continue
@@ -184,10 +191,22 @@ func (a *App) returnDraft(owner *session.Network, d keptDraft) bool {
 		}
 	}
 	// Only someone who has chosen nothing else since being moved is taken back.
-	if d.selected && time.Since(d.at) < returnWindow && a.visits == d.visit && a.input.Text() == "" && !a.overlayOpen() {
+	if d.selected && time.Since(d.at) < returnWindow && a.visits == d.visit && a.untouched(d) && !a.overlayOpen() {
+		// The Irkki window's line was only held while it stood in for the chat.
+		if a.onConsole() && a.typing.byMove {
+			a.typing.held, a.typing.byMove = false, false
+		}
 		a.selectBuffer(n, name)
 	}
 	return true
+}
+
+// untouched reports that nothing has been done where the user was moved to.
+func (a *App) untouched(d keptDraft) bool {
+	if !a.onConsole() {
+		return a.input.Text() == ""
+	}
+	return a.input.Text() == d.home && a.typing.n == nil && a.homeUses == d.uses
 }
 
 // parkDraft puts a message where Enter can't send it. A command could run from
@@ -201,8 +220,15 @@ func (a *App) parkDraft(root *network, d keptDraft, command bool) bool {
 		root.Notice("Server", "Command typed in "+chat+" not restored · more than one chat has that name")
 		return true
 	}
-	v := root.view("Server")
-	selected := a.sel.net == root && a.sel.name == "Server"
+	v := a.homeView(root)
+	selected, where := a.sel.net == root && a.sel.name == "Server", "here"
+	if a.flat(root) {
+		// The window's input may be going to a host, which this wasn't for.
+		selected, where = a.onConsole(), "to the Irkki window"
+		if selected && a.typing.n != nil {
+			return false
+		}
+	}
 	if v.draft != "" || selected && a.input.Text() != "" {
 		return false
 	}
@@ -210,7 +236,7 @@ func (a *App) parkDraft(root *network, d keptDraft, command bool) bool {
 	if selected {
 		a.input.SetText(d.text)
 	}
-	root.Notice("Server", "Draft for "+chat+" moved here · more than one chat has that name")
+	root.Notice("Server", "Draft for "+chat+" moved "+where+" · more than one chat has that name")
 	return true
 }
 

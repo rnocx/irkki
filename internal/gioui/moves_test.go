@@ -193,6 +193,10 @@ func TestEnterAfterAViewChange(t *testing.T) {
 func TestSwappedHostNetworkHolds(t *testing.T) {
 	a, h, s := relayApp(t)
 	alpha := openChannel(t, a, s.URL)
+	// The relay keeps its own row, with its Server buffer, while the window is hidden.
+	a.mgr.Lock()
+	a.hideRows.irkki = true
+	a.mgr.Unlock()
 	a.mgr.Lock()
 	root := a.netOf(alpha.Parent)
 	a.selectBuffer(root, "Server")
@@ -460,6 +464,10 @@ func TestStartupWithASavedPassword(t *testing.T) {
 // Connecting a relay shows it, also from a view that a loss left held.
 func TestConnectClickShowsFromAHeldView(t *testing.T) {
 	a, _, s := relayApp(t)
+	// The relay keeps its own row, with its Server buffer, while the window is hidden.
+	a.mgr.Lock()
+	a.hideRows.irkki = true
+	a.mgr.Unlock()
 	a.mgr.Lock()
 	a.forceView(nil, "")
 	a.mgr.Unlock()

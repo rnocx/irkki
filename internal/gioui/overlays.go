@@ -189,7 +189,7 @@ func (a *App) refreshSwitcher() {
 	refs := a.allBuffers()
 	labels := make([]string, len(refs))
 	for i, r := range refs {
-		labels[i] = r.net.Label() + " · " + r.name
+		labels[i] = a.netLabel(r.net) + " · " + r.name
 	}
 	order := core.RankFuzzy(s.ed.Text(), labels)
 	s.results, s.labels = s.results[:0], s.labels[:0]

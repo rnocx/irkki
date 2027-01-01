@@ -71,10 +71,10 @@ func (a *App) sidebarNeed(gtx layout.Context) float32 {
 		case r.mentions:
 			text, indent = "Mentions", 10
 		case r.header:
-			text, indent = r.net.Label(), 10
+			text, indent = a.netLabel(r.net), 10
 			if r.net.Parent != nil {
 				text = strings.TrimPrefix(text, r.net.Parent.Label()+" / ")
-				if !a.flatNetworks {
+				if a.nested(r.net) {
 					indent = 22
 				}
 			}
@@ -82,7 +82,9 @@ func (a *App) sidebarNeed(gtx layout.Context) float32 {
 			indent += 6 + 7 + 8
 			extra += unit.Dp(float32(a.textWidth(gtx, 12, false, "▾")) / gtx.Metric.PxPerDp)
 		default:
-			if r.net.Parent != nil && !a.flatNetworks {
+			if r.loose {
+				text, indent = "Irkki @ "+r.net.Label(), 10
+			} else if a.nested(r.net) {
 				indent = 34
 			}
 			if _, ok := notifyIndicators[r.notify]; ok {

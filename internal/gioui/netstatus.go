@@ -55,6 +55,18 @@ func (a *App) closeNetstatus() {
 	a.wantFocus = true
 }
 
+// showStatus opens the overlay for one network, from its menu.
+func (a *App) showStatus(n *network) {
+	if a.flat(n) {
+		// It has no buffer to select first.
+		a.openNetstatus(0)
+		a.netstat.net = n
+		return
+	}
+	a.selectBuffer(n, "Server")
+	a.runLine("/netstatus")
+}
+
 // netstatNet is the network the overlay shows, falling back to the first
 // listed one when it left the sidebar.
 func (a *App) netstatNet() *network {

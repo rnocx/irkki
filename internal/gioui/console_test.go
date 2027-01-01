@@ -70,7 +70,7 @@ func TestConsoleKeepsRemoteOutput(t *testing.T) {
 	a.mgr.Lock()
 	a.noteRemotes()
 	a.noteRemotes()
-	if n := strings.Count(consoleText(a), "[home] connected"); n != 1 || a.console.buf.Unread == 0 {
+	if n := strings.Count(consoleText(a), "[home] Connected to home"); n != 1 || a.console.buf.Unread == 0 {
 		t.Error("connection noted", n, a.console.buf.Unread)
 	}
 	a.mgr.Focused = true

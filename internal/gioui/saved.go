@@ -81,8 +81,8 @@ func (a *App) savedRows() []savedRow {
 	return rows
 }
 
-func (r savedRow) label() string {
-	return r.net.Label() + " / " + r.buffer + "  ·  " + r.entry.At.Local().Format("Jan 2 15:04")
+func (a *App) savedLabel(r savedRow) string {
+	return a.netLabel(r.net) + " / " + r.buffer + "  ·  " + r.entry.At.Local().Format("Jan 2 15:04")
 }
 
 // jumpToLine opens a buffer and scrolls it to one line, selecting the line.
@@ -166,7 +166,7 @@ func (a *App) savedRowView(gtx layout.Context, r savedRow) layout.Dimensions {
 				return background(gtx, bg, 6, func(gtx layout.Context) layout.Dimensions {
 					return layout.Inset{Left: 10, Right: 10, Top: 5, Bottom: 5}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 						return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-							layout.Rigid(oneLine(a.bold(13, a.col.Fg, r.label())).Layout),
+							layout.Rigid(oneLine(a.bold(13, a.col.Fg, a.savedLabel(r))).Layout),
 							layout.Rigid(oneLine(a.mono(chatSize, a.col.Muted, line)).Layout),
 						)
 					})

@@ -328,6 +328,10 @@ func (a *App) submitInput() {
 		a.input.SetText("")
 		return
 	}
+	// An Enter that only acknowledges a hold still counts as using the window.
+	if a.onConsole() {
+		a.homeUses++
+	}
 	if a.holdSwapped(text) {
 		return
 	}

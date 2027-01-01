@@ -142,7 +142,7 @@ func (a *App) layoutDraftBar(gtx layout.Context) layout.Dimensions {
 	if a.draftEdit.Clicked(gtx) {
 		a.keepEditing()
 	}
-	label := "Unsent draft → " + n.Label() + " / " + a.sel.name
+	label := "Unsent draft → " + a.netLabel(n) + " / " + a.sel.name
 	return layout.Inset{Left: 14, Right: 14, Top: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return background(gtx, mix(a.col.Bg, a.col.ANSI[3], .16), 10, func(gtx layout.Context) layout.Dimensions {
 			return layout.Inset{Left: 14, Right: 10, Top: 6, Bottom: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {

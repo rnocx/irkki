@@ -83,8 +83,8 @@ type catchRow struct {
 	hasLine  bool
 }
 
-func (r catchRow) label() string {
-	text := r.net.Label() + " / " + r.buffer
+func (a *App) catchLabel(r catchRow) string {
+	text := a.netLabel(r.net) + " / " + r.buffer
 	if r.unread > 0 {
 		text += fmt.Sprintf("  ·  %d unread", r.unread)
 	}
@@ -237,7 +237,7 @@ func (a *App) catchRowView(gtx layout.Context, r catchRow) layout.Dimensions {
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
 		return background(gtx, bg, 6, func(gtx layout.Context) layout.Dimensions {
 			return layout.Inset{Left: 10, Right: 10, Top: 5, Bottom: 5}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				head := a.bold(13, a.col.Fg, r.label())
+				head := a.bold(13, a.col.Fg, a.catchLabel(r))
 				if r.priority {
 					head.Color = a.col.Accent
 				}
@@ -280,7 +280,7 @@ func (a *App) openCatchFilter(enable bool) {
 			match := func(o core.CatchUpChannel) bool {
 				return sameCatchChannel(n, o, ch)
 			}
-			add(ch, n.Label()+" / "+name, slices.ContainsFunc(remaining, match))
+			add(ch, a.netLabel(n)+" / "+name, slices.ContainsFunc(remaining, match))
 			remaining = slices.DeleteFunc(remaining, match)
 		}
 	}

@@ -44,10 +44,10 @@ func TestLastBuffer(t *testing.T) {
 // Leaving the merged window and coming back must not turn a host's line into
 // one for this computer.
 func TestLastBufferKeepsAHostLineHeld(t *testing.T) {
-	a, h, root, _ := mergedApp(t)
+	a, h, _, _ := mergedApp(t)
 	a.mgr.Lock()
 	defer a.mgr.Unlock()
-	a.selectBuffer(root, "Server")
+	a.selectBuffer(nil, "")
 	a.selectBuffer(nil, consoleView)
 	a.switchTarget()
 	a.input.SetText("/connect libera")
@@ -256,7 +256,8 @@ func TestViewStaysAfterTheHostWindowCloses(t *testing.T) {
 	a.input.SetText("/disconnect libera")
 	a.mgr.OnRelayClosing(root.Network, session.HostWindow)
 	a.connectProfile(core.Profile{ID: "late", Name: "late", Address: "127.0.0.1:1", Nick: "me"}, "")
-	if a.sel.net != root || a.sel.name != "Server" || !a.holdRebound() {
+	// The relay has no Server row, so the Irkki window stands in for it.
+	if !a.onConsole() || !a.typing.held {
 		t.Error("moved to", a.sel.name)
 	}
 }

@@ -152,7 +152,7 @@ func (a *App) useHelp() {
 	}
 	// Help left the window, which gave up the host it was typing to.
 	if a.onConsole() && a.typing.left {
-		a.typing.held = true
+		a.typing.held, a.typing.byMove = true, false
 	}
 }
 

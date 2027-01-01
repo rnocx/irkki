@@ -131,6 +131,7 @@ Missing: none. `/config` (GUI only) is new.
 | Sharing | Done (Sharing tab). |
 | Keybindings | Done (dialog). |
 | History | Done (History tab, shared `[history]` key). |
+| Relay host's networks beside your own | Done. A disconnected remote leaves the sidebar, where the terminal keeps its chats until `/close`. |
 | Dialogs: connect, vault unlock, TOTP, paste review, upload review, OTR verify, crash report, Catch up filter, channel browser, diagnostics, user info, nick menu, buffer manager, scripts studio, install review, key bindings | All present. The connect dialog has the SSH and TLS options on its own tab, and diagnostics is the paged `/netstatus` overlay. |
 
 ## Packaging

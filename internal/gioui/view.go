@@ -123,6 +123,7 @@ func (a *App) layoutRoot(gtx layout.Context) layout.Dimensions {
 // ---- sidebar --------------------------------------------------------------
 
 type sbRow struct {
+	loose            bool // a host window listed with no network row above it
 	console          bool
 	net              *network
 	name, key        string
@@ -166,11 +167,24 @@ func (a *App) sidebarRows() []sbRow {
 	open := a.tabOpen()
 	numbers := a.bufferNumbers()
 	for _, n := range a.sidebarNetworks() {
-		if !a.sidebarTabs && !a.flatNetworks && n.Parent != nil && a.netOf(n.Parent).collapsed {
+		if !a.sidebarTabs && a.nested(n) && a.netOf(n.Parent).collapsed {
+			continue
+		}
+		if a.rowless(n) {
+			for _, name := range n.Buffers() {
+				if a.hiddenRow(n, name) || name == "Server" {
+					continue
+				}
+				unread, hl := bufferCounts(n.State.Buffer(name))
+				if n.Muted(name) {
+					unread = 0
+				}
+				rows = append(rows, sbRow{net: n, name: name, loose: true, key: "buf:" + n.ID + "\x00" + n.State.Roster.Fold(name), unread: unread, hl: hl, num: numbers[numberKey(n, name)]})
+			}
 			continue
 		}
 		unread, hl := bufferCounts(n.State.Buffer("Server"))
-		if n.Muted("Server") {
+		if n.Muted("Server") || a.flat(n) {
 			unread = 0
 		}
 		rows = append(rows, sbRow{net: n, name: "Server", key: "net:" + n.ID, header: true, unread: unread, hl: hl, num: numbers[numberKey(n, "Server")]})
@@ -196,14 +210,16 @@ func (a *App) sidebarRows() []sbRow {
 // tabOpen is the network whose buffers the tabbed sidebar lists: the one
 // being viewed, else the last one viewed, else the first listed.
 func (a *App) tabOpen() *network {
-	if a.sel.net != nil && a.sel.net.Listed() {
+	if a.sel.net != nil && a.sel.net.Listed() && !a.rowless(a.sel.net) {
 		a.tabNet = a.sel.net
 	}
-	if a.tabNet != nil && a.tabNet.Listed() {
+	if a.tabNet != nil && a.tabNet.Listed() && !a.rowless(a.tabNet) {
 		return a.tabNet
 	}
-	if l := a.sidebarNetworks(); len(l) > 0 {
-		return l[0]
+	for _, n := range a.sidebarNetworks() {
+		if !a.rowless(n) {
+			return n
+		}
 	}
 	return nil
 }
@@ -398,7 +414,8 @@ func (a *App) layoutSidebarRowBody(gtx layout.Context, r sbRow, btn *widget.Clic
 		switch {
 		case r.header:
 			left = 0
-		case !r.mentions && r.net.Parent != nil && !a.flatNetworks:
+		case r.loose:
+		case !r.mentions && a.nested(r.net):
 			left = 34
 		case !r.mentions:
 			left = 22
@@ -441,11 +458,13 @@ func (a *App) layoutSidebarRowBody(gtx layout.Context, r sbRow, btn *widget.Clic
 					case r.mentions:
 						return oneLine(a.sans(14, fg, "Mentions")).Layout(gtx)
 					case r.header:
-						label := r.net.Label()
+						label := a.netLabel(r.net)
 						if r.net.Parent != nil {
 							label = strings.TrimPrefix(label, r.net.Parent.Label()+" / ")
 						}
 						return oneLine(a.bold(14, a.col.Fg, label)).Layout(gtx)
+					case r.loose:
+						return oneLine(a.sans(14, fg, "Irkki @ "+r.net.Label())).Layout(gtx)
 					case bold:
 						return oneLine(a.bold(14, a.col.Fg, r.name)).Layout(gtx)
 					}
@@ -478,7 +497,7 @@ func (a *App) layoutSidebarRowBody(gtx layout.Context, r sbRow, btn *widget.Clic
 	hovered := btn.Hovered()
 	if r.header {
 		left := unit.Dp(10)
-		if r.net.Parent != nil && !a.flatNetworks {
+		if a.nested(r.net) {
 			left = 22
 		}
 		arrow := "▾"
@@ -586,7 +605,7 @@ func (a *App) bufferTitle() (title, sub string) {
 		if n.UpstreamState != "" {
 			return n.Label(), n.Status + " · upstream " + n.UpstreamState
 		}
-		return n.Label(), n.Status
+		return a.netLabel(n), n.Status
 	case isChannel(a.sel.name):
 		if details := n.InjectedChannelDetails(a.sel.name); details != "" {
 			return a.sel.name + " · " + details, b.Topic
@@ -595,7 +614,7 @@ func (a *App) bufferTitle() (title, sub string) {
 	case n.IsHostWindow(a.sel.name):
 		return "Irkki @ " + n.Label(), "The host's own window · commands run on the host"
 	}
-	return a.sel.name, "Private conversation on " + n.Label()
+	return a.sel.name, "Private conversation on " + a.netLabel(n)
 }
 
 func (a *App) layoutHeader(gtx layout.Context) layout.Dimensions {

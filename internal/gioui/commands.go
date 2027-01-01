@@ -85,6 +85,10 @@ func (a *App) localNotice(text string) {
 		}
 		n = l[0]
 		a.notice = nil
+		if a.flat(n) {
+			a.consoleAdd(strings.Split(strings.TrimRight(text, "\n"), "\n")...)
+			return
+		}
 		n.Notice("Server", text)
 		return
 	}
@@ -553,7 +557,7 @@ func (a *App) runCommand(inv command.Invocation) {
 			return
 		}
 		n.SetHidden(a.sel.name, true)
-		a.selectBuffer(n, "Server")
+		a.closedTo(n)
 	case "/move":
 		pos, err := strconv.Atoi(fields[0])
 		if n == nil || a.sel.name == "Server" || err != nil || pos < 1 {
@@ -886,7 +890,7 @@ func (a *App) goCommand(arg string) {
 	}
 	labels := make([]string, len(refs))
 	for i, r := range refs {
-		labels[i] = r.net.Label() + " · " + r.name
+		labels[i] = a.netLabel(r.net) + " · " + r.name
 	}
 	hits := core.RankFuzzy(arg, labels)
 	if len(hits) == 0 {

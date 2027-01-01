@@ -295,6 +295,8 @@ type App struct {
 	// frameSel is the view in the last frame drawn, once drawn is set.
 	frameSel selection
 	drawn    bool
+	// homeUses counts lines entered and hosts picked in the Irkki window.
+	homeUses int
 	// joinFrom is where the user was when joining a relay's channel.
 	joinFrom     selection
 	cfgWatch     configWatch
@@ -408,6 +410,7 @@ func bufferCounts(b *core.Buffer) (unread, mentions int) { return b.Unread, b.Hi
 // selectBuffer makes a buffer current, remembering the unread boundary so the
 // "New messages" marker can be drawn, and marks the buffer read.
 func (a *App) selectBuffer(n *network, name string) {
+	n, name = a.resolveView(n, name)
 	// A merged host window has no view of its own.
 	var host *network
 	if n != nil && a.merged() && n.IsHostWindow(name) {
@@ -438,7 +441,7 @@ func (a *App) selectBuffer(n *network, name string) {
 	// Asking for a host's window doesn't say where the input goes, so the next
 	// Enter says.
 	if host != nil && a.typing.n != host {
-		a.typing.held = true
+		a.typing.held, a.typing.byMove = true, false
 	}
 	if n == nil {
 		a.mgr.SetViewing(nil, "")
@@ -602,7 +605,7 @@ func (a *App) allBuffers() []bufferRef {
 	}
 	for _, n := range nets {
 		for _, name := range n.Buffers() {
-			if a.merged() && n.IsHostWindow(name) {
+			if a.hiddenRow(n, name) {
 				continue
 			}
 			out = append(out, bufferRef{n, name})
@@ -680,9 +683,9 @@ func (a *App) closeBuffer() {
 	}
 	switch {
 	case name != "Server":
-		a.selectBuffer(n, "Server")
+		a.closedTo(n)
 	case n.InjectedGroup() || n.Guest() && n.Parent != nil:
-		a.selectBuffer(a.netOf(n.Parent), "Server")
+		a.closedTo(a.netOf(n.Parent))
 	}
 }
 
@@ -692,7 +695,7 @@ func (a *App) totalUnread() int {
 	total := 0
 	for _, n := range a.networks() {
 		for _, name := range n.Buffers() {
-			if !n.Muted(name) {
+			if !n.Muted(name) && !a.flatHome(n, name) {
 				u, _ := bufferCounts(n.State.Buffer(name))
 				total += u
 			}

@@ -28,6 +28,11 @@ type console struct {
 	buf   core.Buffer
 	view  bufView
 	noted map[string]string // what was last written about each relay
+	// mirrored counts the lines of each remote's Server buffer dealt with.
+	mirrored map[string]int
+	// outage holds what has been shown about each remote's link since it was
+	// last up.
+	outage map[string]map[string]bool
 
 	merged    []remote.Line // the last merge with the hosts' windows
 	mergedKey string
@@ -75,6 +80,10 @@ func (a *App) markConsoleRead() {
 func (a *App) report(text string) {
 	if !a.onConsole() {
 		a.consoleAdd(text)
+		if a.windowTakes() {
+			a.notice = nil
+			return
+		}
 	}
 	a.localNotice(text)
 }
@@ -94,6 +103,8 @@ func (a *App) answerAt(asked selection, lines []string) {
 		note = lines[0] + " · in the Irkki window"
 	}
 	switch {
+	// The window has it already.
+	case shown && a.flatHome(asked.net, asked.name):
 	case asked.net != nil && asked.net.Listed() && (asked.name == "Server" || asked.net.HasBuffer(asked.name)):
 		asked.net.Notice(asked.name, note)
 	case asked.name == consoleView && asked.net == nil:
@@ -102,13 +113,14 @@ func (a *App) answerAt(asked selection, lines []string) {
 			a.consoleAdd(lines...)
 			a.hideRows.irkki = true
 		}
-	case !(a.onConsole() && shown):
+	case !(shown && (a.onConsole() || a.windowTakes())):
 		a.localNotice(note)
 	}
 }
 
 // noteRemotes records when a relay connects, drops or gives up.
 func (a *App) noteRemotes() {
+	a.mirrorRemotes()
 	for _, n := range a.networks() {
 		if !n.Guest() || n.Parent != nil {
 			continue
@@ -130,7 +142,10 @@ func (a *App) noteRemotes() {
 			a.console.noted = map[string]string{}
 		}
 		a.console.noted[n.ID] = line
-		a.consoleAdd("[" + n.Label() + "] " + line)
+		// A remote listed beside this computer's says so in its mirrored lines.
+		if line != "connected" && line != "disconnected" || !a.flat(n) {
+			a.consoleAdd("[" + n.Label() + "] " + line)
+		}
 	}
 }
 

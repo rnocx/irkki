@@ -77,6 +77,10 @@ func (a *App) openRemote(name string, show bool) {
 		a.report("The demo does not connect to servers.")
 		return
 	}
+	// An attempt someone asked for is reported in full, unlike a retry.
+	if n := a.remoteNetwork(name); n != nil {
+		delete(a.console.outage, n.ID)
+	}
 	gen := a.nextRemote(name)
 	fail := func(err error) {
 		if gen == a.remoteGen[name] {
@@ -432,8 +436,13 @@ func (a *App) guestSend(n *network, target, text string, action bool, want relay
 			if n.Parent != nil {
 				root = a.netOf(n.Parent)
 			}
-			root.view("Server").history = append(root.view("Server").history, share.LiteralDraft(typed))
-			root.Notice("Server", "Not sent, and "+target+" changed on the host. Up in this buffer brings the text back.")
+			v := a.homeView(root)
+			v.history = append(v.history, share.LiteralDraft(typed))
+			where := "this buffer"
+			if a.flat(root) {
+				where = "the Irkki window"
+			}
+			root.Notice("Server", "Not sent, and "+target+" changed on the host. Up in "+where+" brings the text back.")
 			return
 		}
 		// Held until a deliberate second Enter if it can't go out right now.

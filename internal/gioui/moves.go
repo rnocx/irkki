@@ -38,6 +38,12 @@ func (a *App) clickState() clickState { return clickState{a.visits, a.input.Text
 // offerView shows a view when something finishes, unless the user is busy where
 // they are. It reports whether the view is now on screen.
 func (a *App) offerView(n *network, name string) bool {
+	// A remote has nothing of its own to show, so connecting one leaves a chat
+	// on screen.
+	if a.flatHome(n, name) && a.sel.net != nil {
+		return false
+	}
+	n, name = a.resolveView(n, name)
 	if a.sel == (selection{n, name}) {
 		return true
 	}
@@ -53,6 +59,10 @@ func (a *App) offerView(n *network, name string) bool {
 // offerUnasked is offerView for a move nothing the user just did leads to. They
 // may be about to type, so typing straight away is held.
 func (a *App) offerUnasked(n *network, name string) {
+	if a.flatHome(n, name) && a.sel.net != nil {
+		return
+	}
+	n, name = a.resolveView(n, name)
 	if a.sel != (selection{n, name}) && a.offerView(n, name) {
 		a.movedAt = time.Now()
 	}
@@ -76,6 +86,10 @@ func (a *App) showAsked(n *network, name string, at clickState) {
 		a.offerUnasked(n, name)
 		return
 	}
+	if a.flatHome(n, name) && a.sel.net != nil {
+		return
+	}
+	n, name = a.resolveView(n, name)
 	if a.sel != (selection{n, name}) {
 		a.selectBuffer(n, name)
 		a.holdArrival()
@@ -110,7 +124,11 @@ func (a *App) leaveView(n *network, name string, asked bool) {
 // holdHere makes the next Enter only say where the line would go.
 func (a *App) holdHere() {
 	if a.onConsole() {
-		a.typing.held = true
+		// Noted when nothing else was holding, so a draft that takes the user
+		// back can lift it.
+		if !a.typing.held {
+			a.typing.held, a.typing.byMove = true, true
+		}
 		return
 	}
 	if n, _ := a.currentBuffer(); n != nil {

@@ -189,6 +189,8 @@ func TestHostWindowSideDoors(t *testing.T) {
 	if all := strings.Join(append(root.view("Irkki").history, root.State.Buffer("Irkki").Lines...), "\n"); strings.Contains(all, "hunter2") {
 		t.Error("password kept")
 	}
+	// The relay keeps its own row, with its Server buffer, while the window is hidden.
+	a.hideRows.irkki = true
 	a.input.SetText("/connect one")
 	a.mgr.Unlock()
 	h.Publish([]webbridge.Network{{ID: 1, Name: "alpha", Buffers: []webbridge.Buffer{{ID: 2, Target: 4, Name: "#go", OwnNick: "me"}}}})
@@ -207,6 +209,10 @@ func TestHostWindowSideDoors(t *testing.T) {
 func TestRelayJoinThroughHost(t *testing.T) {
 	a, h, s := relayApp(t)
 	alpha := openChannel(t, a, s.URL)
+	// The relay keeps its own row, with its Server buffer, while the window is hidden.
+	a.mgr.Lock()
+	a.hideRows.irkki = true
+	a.mgr.Unlock()
 	h.Publish([]webbridge.Network{{ID: 1, Name: "alpha", Buffers: []webbridge.Buffer{{ID: 30, Status: true, Name: "alpha"}}}})
 	until(t, a, "the channel to go", func() bool { return !alpha.HasChat("#go") })
 	root := func() *network { return a.netOf(alpha.Parent) }

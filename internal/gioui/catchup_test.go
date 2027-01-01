@@ -39,8 +39,8 @@ func TestCatchUpListsUnreadAndMentionsWithFilter(t *testing.T) {
 			t.Error("highlighted buffers must come first")
 		}
 	}
-	if !strings.Contains(unread[0].label(), "unread") {
-		t.Errorf("label %q", unread[0].label())
+	if !strings.Contains(a.catchLabel(unread[0]), "unread") {
+		t.Errorf("label %q", a.catchLabel(unread[0]))
 	}
 	mentions := a.catchRows(1)
 	if len(mentions) == 0 {
