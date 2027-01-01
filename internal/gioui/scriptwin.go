@@ -63,14 +63,14 @@ func (a *App) openWindow(script, title string) *scriptWindow {
 }
 
 // dropWindow removes a window; if it is on screen the Mentions view returns.
-func (a *App) dropWindow(key string) {
+func (a *App) dropWindow(key string, asked bool) {
 	sc := &a.scripts
 	for i, w := range sc.windows {
 		if w.key != key {
 			continue
 		}
 		if a.sel.net == nil && a.sel.name == windowPrefix+key {
-			a.selectBuffer(nil, "")
+			a.leaveView(nil, "", asked)
 		}
 		sc.windows = append(sc.windows[:i], sc.windows[i+1:]...)
 		return
@@ -103,21 +103,19 @@ func (h scriptHost) WindowClear(script, title string) {
 func (h scriptHost) WindowShow(script, title string) {
 	h.a.later(func() {
 		key := h.a.openWindow(script, title).key
-		if !h.a.stayPut() {
-			h.a.selectBuffer(nil, windowPrefix+key)
-		}
+		h.a.offerUnasked(nil, windowPrefix+key)
 	})
 }
 
 func (h scriptHost) WindowClose(script, title string) {
-	h.a.later(func() { h.a.dropWindow(windowKey(script, title)) })
+	h.a.later(func() { h.a.dropWindow(windowKey(script, title), false) })
 }
 
 func (h scriptHost) WindowsClosed(name string) {
 	h.a.later(func() {
 		for _, w := range append([]*scriptWindow(nil), h.a.scripts.windows...) {
 			if w.script == name {
-				h.a.dropWindow(w.key)
+				h.a.dropWindow(w.key, false)
 			}
 		}
 	})

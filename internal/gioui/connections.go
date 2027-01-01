@@ -643,8 +643,9 @@ func (a *App) startupConnections() int {
 			started++
 		}
 	}
-	if first != nil {
-		a.selectBuffer(first, "Server") // connecting several leaves the first one showing
+	// One still waiting for its password is shown when it connects.
+	if first != nil && first.Listed() {
+		a.offerView(first, "Server") // connecting several leaves the first one showing
 	}
 	return started
 }

@@ -107,7 +107,8 @@ func (a *App) sendReviewed() {
 		a.setFlash("Wait for the channel to rejoin")
 		return
 	}
-	n.view(a.sel.name).held = false
+	v := n.view(a.sel.name)
+	v.held, v.rebound = false, false
 	a.input.SetText("")
 	a.submit(text)
 }

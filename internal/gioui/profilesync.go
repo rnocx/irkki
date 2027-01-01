@@ -141,7 +141,8 @@ func (a *App) applyProfiles(profiles []core.Profile) {
 		}
 	}
 	for _, p := range profiles {
-		if p.ID == "" || p.ParentID != "" {
+		// A relay is never a profile, whatever a hand edit says.
+		if p.ID == "" || p.ParentID != "" || p.Backend == "irkki" {
 			continue
 		}
 		if a.mgr.Network(p.ID) == nil && a.saving[p.ID] == 0 {

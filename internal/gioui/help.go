@@ -100,11 +100,12 @@ func (a *App) openChat() {
 		a.selectBuffer(nil, consoleView)
 		return
 	}
-	if back.net == nil || !back.net.Listed() {
+	if back.net == nil || !back.net.Listed() || a.mgr.Network(back.net.ID) != back.net.Network {
+		// A network that has gone leaves what follows to be checked.
 		if l := a.listedNetworks(); len(l) > 0 {
-			a.selectBuffer(l[0], "Server")
+			a.leaveView(l[0], "Server", back.net == nil)
 		} else {
-			a.selectBuffer(nil, "")
+			a.leaveView(nil, "", back.net == nil)
 		}
 		return
 	}
@@ -114,12 +115,14 @@ func (a *App) openChat() {
 			return
 		}
 	}
-	a.selectBuffer(back.net, "Server")
+	a.forceView(back.net, "Server")
 }
 
 // useHelp puts the selected command in the message box of the last
 // conversation. Nothing is sent until Enter is pressed there.
 func (a *App) useHelp() {
+	// A key still held down must not go on to run what is picked.
+	a.quiet()
 	a.syncHelp()
 	item, ok := a.helpPane.view.Selected()
 	if !ok {
@@ -143,6 +146,10 @@ func (a *App) useHelp() {
 		a.setFlash("The line typed for the host was replaced.")
 	}
 	a.setInput(text)
+	// The command was picked for somewhere that has since gone.
+	if back := a.helpPane.back; back.net != nil && a.sel.net != back.net {
+		a.holdHere()
+	}
 	// Help left the window, which gave up the host it was typing to.
 	if a.onConsole() && a.typing.left {
 		a.typing.held = true

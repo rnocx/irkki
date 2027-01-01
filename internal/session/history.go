@@ -8,6 +8,7 @@ import (
 	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/irc"
 	"github.com/rnocx/irkki/internal/relay"
+	"github.com/rnocx/irkki/internal/remote"
 )
 
 var errNotConnected = errors.New("not connected")
@@ -32,6 +33,17 @@ func (n *Network) TakeShift(buffer string) int {
 
 // CanLoadOlder reports whether scrolling to the top may fetch older lines.
 func (n *Network) CanLoadOlder(buffer string) bool {
+	if n.Profile.Backend == guestBackend {
+		if c := n.chatFor(buffer); c != nil && c.failed != 0 && c.failed == remote.OldestCursor(n.State.Buffer(buffer).Entries) {
+			return false
+		}
+	}
+	return n.CanRequestOlder(buffer)
+}
+
+// CanRequestOlder reports whether asking for older lines can do anything. Unlike
+// CanLoadOlder, it allows a request that failed to be tried again.
+func (n *Network) CanRequestOlder(buffer string) bool {
 	if n.Profile.Backend == guestBackend {
 		c := n.chatFor(buffer)
 		return n.Ready && c != nil && c.more && !c.pending && len(n.State.Buffer(buffer).Entries) < n.State.Limit()

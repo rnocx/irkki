@@ -147,6 +147,19 @@ func (a *App) openNickMenu(n *network, nick string) {
 			items = append(items, menuItem{label: strings.ToUpper(act[:1]) + act[1:] + " " + nick, rule: i == 0, run: func() { a.runLine("/" + act + " " + nick) }})
 		}
 	}
+	// The view can move while the menu is open, and these act on what is shown.
+	at := a.sel
+	for i := range items {
+		if run := items[i].run; items[i].label != "Copy nickname" {
+			items[i].run = func() {
+				if a.sel != at {
+					a.localNotice("Select a nickname again")
+					return
+				}
+				run()
+			}
+		}
+	}
 	if n.Guest() {
 		items = a.guestNickItems(n, buffer, nick, items)
 	}

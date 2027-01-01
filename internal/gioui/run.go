@@ -229,6 +229,7 @@ func (a *App) frame(gtx layout.Context) layout.Dimensions {
 			gtx.Execute(op.InvalidateCmd{})
 		}
 	}()
+	defer func() { a.frameSel, a.drawn = a.sel, true }()
 	a.handleKeys(gtx)
 	if a.copyNext {
 		a.copyNext = false
@@ -287,9 +288,11 @@ func (a *App) handleInput(gtx layout.Context) {
 		}
 		switch ev.(type) {
 		case widget.SubmitEvent:
-			a.submitInput()
+			a.enterPressed()
 		case widget.ChangeEvent:
 			a.trackDraft()
+			a.noteTyped()
+			a.typedAfterMove()
 			if n, _ := a.currentBuffer(); n != nil && !strings.HasPrefix(a.input.Text(), "/") {
 				n.TypingInput(a.sel.name, a.input.Text())
 			}

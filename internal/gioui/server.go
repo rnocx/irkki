@@ -263,6 +263,17 @@ func (a *App) writeServer(c serverChange, store credentials.Store, password, dro
 			}
 			var err error
 			if store != nil {
+				// The SSH secret held since connecting may have been replaced in
+				// the store since, so the stored one is what moves on.
+				if old.RememberSSH && p.RememberSSH {
+					saved, err := store.Get(core.CredentialKey(old, true))
+					if err != nil && !errors.Is(err, credentials.ErrNotFound) {
+						return err
+					}
+					if err == nil {
+						p.SSHSecret = saved
+					}
+				}
 				change, err = core.StageCredentials(store, old, &p, &password, false)
 			}
 			return err
@@ -428,7 +439,7 @@ func (a *App) dropServer(id string) {
 		return
 	}
 	if a.sel.net == n || a.sel.net != nil && a.sel.net.Parent == n.Network {
-		a.selectBuffer(nil, consoleView)
+		a.leaveView(nil, consoleView, true)
 	}
 	delete(a.onDisk, id)
 	delete(a.saveFailed, id)

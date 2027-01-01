@@ -152,6 +152,7 @@ func consoleRefuses(text string) bool {
 // mistake or not, so that it is kept out of the input history. A /remote or
 // /vault line is kept only in a form known to hold none.
 func sensitiveLine(text string) bool {
+	text = strings.TrimSpace(text)
 	words := strings.Fields(text)
 	if len(words) > 1 && strings.EqualFold(words[0], "/irkki") {
 		words = words[1:]

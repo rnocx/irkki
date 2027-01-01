@@ -102,6 +102,7 @@ func (a *App) layoutPrompt(gtx layout.Context) {
 					a.focusTag = &p.fields[i+1].editor
 				} else {
 					a.submitPrompt()
+					a.quiet()
 					return
 				}
 			}
@@ -231,6 +232,7 @@ func (a *App) unlockVault(v *credentials.Vault, done func(ok bool)) {
 				}
 				if a.prompt == p {
 					a.closePrompt(false)
+					a.quiet()
 				}
 				finish(true)
 			})

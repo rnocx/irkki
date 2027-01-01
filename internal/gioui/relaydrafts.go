@@ -96,6 +96,9 @@ func (a *App) keepDraft(n *network, name string) {
 		v.draft = a.input.Text()
 		a.input.SetText("")
 	}
+	if sensitiveLine(v.draft) {
+		v.draft = ""
+	}
 	key := a.relayKey(n, name)
 	left := time.Since(a.left[key]) < leaveWindow
 	// A server buffer is only worth coming back to for what was typed there.
@@ -214,12 +217,19 @@ func (a *App) parkDraft(root *network, d keptDraft, command bool) bool {
 // holdRebound swallows one Enter on a command that was moved to another buffer
 // without the user asking.
 func (a *App) holdRebound() bool {
+	where := "here"
 	n, _ := a.currentBuffer()
-	if n == nil || !n.view(a.sel.name).rebound {
+	switch {
+	case a.moved:
+		a.moved = false
+	case n != nil && n.view(a.sel.name).rebound:
+		n.view(a.sel.name).rebound = false
+		where = "in " + a.sel.name
+	default:
 		return false
 	}
-	n.view(a.sel.name).rebound = false
-	a.setFlash("Press Enter again to use this in " + a.sel.name)
+	a.quiet()
+	a.setFlash("Press Enter again to use this " + where)
 	return true
 }
 

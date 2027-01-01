@@ -225,6 +225,7 @@ func (a *App) layoutSwitcher(gtx layout.Context) {
 		case widget.SubmitEvent:
 			a.refreshSwitcher()
 			a.pickSwitcher(s.sel)
+			a.quiet()
 			return
 		case widget.ChangeEvent:
 			s.sel = 0

@@ -160,6 +160,9 @@ func (m *Manager) Add(p core.Profile) *Network {
 func (n *Network) reset(p core.Profile) {
 	n.List = nil
 	n.Masks = nil
+	// A relay's own layout isn't saved, so a closed host window is carried over
+	// a reconnect here.
+	closed := n.Profile.Backend == guestBackend && n.State != nil && n.Hidden[n.Fold(HostWindow)]
 	n.Profile = p
 	if n.State == nil {
 		n.State = core.NewState(p.Nick)
@@ -180,6 +183,9 @@ func (n *Network) reset(p core.Profile) {
 		if v {
 			n.Hidden[k] = true
 		}
+	}
+	if closed {
+		n.Hidden[n.Fold(HostWindow)] = true
 	}
 	n.read = map[string]time.Time{}
 	for k, at := range p.ReadMarkers {

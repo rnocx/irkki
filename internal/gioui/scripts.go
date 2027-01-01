@@ -325,9 +325,7 @@ func (h scriptHost) Query(network, nick string) {
 	go a.update(func() {
 		if n := a.scriptNetwork(network); n != nil {
 			n.Open(nick)
-			if !a.stayPut() {
-				a.selectBuffer(n, nick)
-			}
+			a.offerUnasked(n, nick)
 		}
 	})
 }
@@ -343,8 +341,8 @@ func (h scriptHost) Away(network, reason string) {
 
 func (h scriptHost) Switch(network, name string) {
 	go h.a.update(func() {
-		if n, target, ok := h.a.scriptTarget(network, name); ok && !h.a.stayPut() {
-			h.a.selectBuffer(n, target)
+		if n, target, ok := h.a.scriptTarget(network, name); ok {
+			h.a.offerUnasked(n, target)
 		}
 	})
 }

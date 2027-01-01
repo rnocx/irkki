@@ -155,6 +155,7 @@ func (a *App) changeVaultPassword(v *credentials.Vault, note string) {
 				if errors.Is(err, credentials.ErrLocked) {
 					// Locked meanwhile, perhaps by a change in the other app.
 					a.closePrompt(false)
+					a.quiet()
 					a.unlockVault(v, func(ok bool) {
 						if ok {
 							a.changeVaultPassword(v, "The passwords were locked meanwhile. Enter them again.")
@@ -167,6 +168,7 @@ func (a *App) changeVaultPassword(v *credentials.Vault, note string) {
 					return
 				}
 				a.closePrompt(false)
+				a.quiet()
 				a.localNotice("Master password changed.")
 			})
 		}()

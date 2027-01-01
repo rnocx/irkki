@@ -33,7 +33,7 @@ type typingTarget struct {
 }
 
 // stayPut reports whether the view must not move by itself: the input goes to
-// a host, or the Irkki window has a line typed or an Enter being held.
+// a host, a line is typed, or an Enter is being held.
 func (a *App) stayPut() bool {
 	// Asked first, as it drops a host that has been lost and holds the Enter.
 	host := a.hostNet() != nil
@@ -42,7 +42,7 @@ func (a *App) stayPut() bool {
 	if n, _ := a.currentBuffer(); n != nil && n.view(a.sel.name).rebound {
 		return true
 	}
-	return host || a.onConsole() && (a.input.Text() != "" || a.typing.held)
+	return host || a.moved || a.input.Text() != "" || a.onConsole() && a.typing.held
 }
 
 // merged reports whether the windows are shown as one. A hidden Irkki window
@@ -88,8 +88,7 @@ func (a *App) dropTarget() {
 		line = a.input.Text()
 	}
 	a.typing.left, a.typing.acked, a.typing.hostDraft = true, false, line
-	// Help is part of using the window, so coming back from it is held too.
-	a.typing.held = a.typing.held || a.onConsole() || a.sel.name == helpView || strings.TrimSpace(line) != ""
+	a.typing.held = true
 }
 
 // holdTarget keeps back the first Enter after the input has come back to this
@@ -107,6 +106,7 @@ func (a *App) holdTarget(text string) bool {
 	if !held {
 		return false
 	}
+	a.quiet()
 	// It was typed for a host, so Help must not put it in the history here.
 	a.typing.hostDraft = text
 	a.input.SetText(text)

@@ -47,6 +47,9 @@ type guestChat struct {
 	last relayapi.Buffer
 
 	more, expanded, writable, pending bool
+	// failed is the cursor whose older lines couldn't be fetched. Scrolling
+	// doesn't ask for them again, though /history does.
+	failed uint64
 
 	// Shared read state: the boundary of the installed window, the newest one
 	// asked for, and whether a request is out.

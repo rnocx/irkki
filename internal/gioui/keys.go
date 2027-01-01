@@ -314,6 +314,7 @@ func (a *App) historyStep(dir int) {
 	a.input.SetText(text)
 	end := len([]rune(text))
 	a.input.SetCaret(end, end)
+	a.noteTyped()
 }
 
 // submitInput sends the input line and clears it.
@@ -327,11 +328,17 @@ func (a *App) submitInput() {
 		a.input.SetText("")
 		return
 	}
+	if a.holdSwapped(text) {
+		return
+	}
 	if a.holdRebound() {
 		return
 	}
 	if a.holdOnSubmit(text) {
 		return
+	}
+	if n, _ := a.currentBuffer(); n != nil {
+		n.view(a.sel.name).typedFor = ""
 	}
 	a.input.SetText("")
 	if a.sel.net == nil && !a.onConsole() {

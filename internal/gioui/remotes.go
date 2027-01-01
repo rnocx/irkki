@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 
 	"gioui.org/widget"
@@ -71,6 +72,7 @@ func (a *App) nextRemote(name string) int {
 // openRemote connects a saved remote with the address and password it has now.
 // show switches to it.
 func (a *App) openRemote(name string, show bool) {
+	a.dropped = nil
 	if a.demo {
 		a.report("The demo does not connect to servers.")
 		return
@@ -81,6 +83,7 @@ func (a *App) openRemote(name string, show bool) {
 			a.report("Cannot connect remote " + name + ": " + err.Error())
 		}
 	}
+	at := a.clickState()
 	a.withStore(func(store credentials.Store) {
 		if gen != a.remoteGen[name] {
 			return
@@ -98,7 +101,7 @@ func (a *App) openRemote(name string, show bool) {
 				p := remote.Profile(name, login)
 				a.leaveOldHost(name, p.Address)
 				if show {
-					a.connectProfile(p, login.Password)
+					a.connectClicked(p, login.Password, at)
 					return
 				}
 				a.netOf(a.mgr.Connect(p, login.Password, ""))
@@ -188,6 +191,7 @@ func (a *App) disconnectRemote(name string) bool {
 	if n == nil || !n.Listed() {
 		return false
 	}
+	a.dropped, a.droppedAt = n.Network, time.Now()
 	n.UserDisconnect()
 	return true
 }
@@ -205,7 +209,7 @@ func (a *App) removeRemote(name string, done func(error)) {
 				// Its lines and counts go with it.
 				if n := a.remoteNetwork(name); err == nil && gen == a.remoteGen[name] && n != nil {
 					if a.sel.net == n || a.sel.net != nil && a.sel.net.Parent == n.Network {
-						a.selectBuffer(nil, "")
+						a.leaveView(nil, "", true)
 					}
 					a.mgr.Remove(n.Network)
 					a.forgetDrafts(name)
@@ -238,6 +242,11 @@ func (a *App) remoteCommand(args []string) {
 		return
 	}
 	if len(args) == 0 || len(args) == 1 && strings.EqualFold(args[0], "list") {
+		// Real names would end up in screenshots of the demo.
+		if a.demo {
+			a.report("The demo has no saved remotes")
+			return
+		}
 		var rows []string
 		for _, name := range remote.Names(cfg) {
 			row := name

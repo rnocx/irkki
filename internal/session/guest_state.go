@@ -536,6 +536,7 @@ func (n *Network) guestOlder(target string, before bool) {
 				return
 			}
 			if err != nil {
+				c.failed = cursor
 				n.Notice(name, "History: relay history unavailable")
 				return
 			}
@@ -550,7 +551,7 @@ func (n *Network) guestOlder(target string, before bool) {
 			entries = remote.KeepLocal(append(entries, b.Entries...), b.Entries)
 			b.ReplaceRemoteWindow(entries)
 			n.shift[key] += added
-			c.more, c.expanded = page.HasOlder, true
+			c.more, c.expanded, c.failed = page.HasOlder, true, 0
 		})
 	}()
 }

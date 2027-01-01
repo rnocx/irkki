@@ -50,6 +50,7 @@ func (a *App) connectEvents(gtx layout.Context) {
 		switch ev.(type) {
 		case widget.SubmitEvent:
 			a.primaryAction()
+			a.quiet()
 		case widget.ChangeEvent:
 			rows := a.connVisible()
 			found := false
@@ -70,6 +71,7 @@ func (a *App) connectEvents(gtx layout.Context) {
 			}
 			if _, is := ev.(widget.SubmitEvent); is {
 				submitted = true
+				a.quiet()
 			}
 		}
 	}

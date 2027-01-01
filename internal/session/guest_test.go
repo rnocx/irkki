@@ -620,3 +620,32 @@ func TestGuestJoinTargetKeepsToOwnNetworks(t *testing.T) {
 		t.Fatal("asked for a group of another connection")
 	}
 }
+
+// A refused request for older lines is not repeated by scrolling, and a closed
+// host window stays closed over a reconnect.
+func TestGuestFailedHistoryAndClosedWindow(t *testing.T) {
+	m, n := offlineGuest(t)
+	applyState(n, "e1", row(10, "#go", said(5, "<ann> hi")))
+	var child *Network
+	for _, c := range m.Children(n) {
+		child = c
+	}
+	child.Ready = true
+	c := child.chatFor("#go")
+	c.more = true
+	if !child.CanLoadOlder("#go") {
+		t.Fatal("no older lines to ask for")
+	}
+	c.failed = 5
+	if child.CanLoadOlder("#go") {
+		t.Error("would ask again")
+	}
+	if !child.CanRequestOlder("#go") {
+		t.Error("/history can't try again")
+	}
+	n.Hidden[n.Fold(HostWindow)] = true
+	n.reset(n.Profile)
+	if !n.IsHidden(HostWindow) {
+		t.Error("the window came back")
+	}
+}

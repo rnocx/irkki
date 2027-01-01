@@ -152,6 +152,16 @@ func (a *App) flushForm(prompt bool, done func(ok bool)) {
 		store, vault, err := a.resolveStore()
 		a.update(func() {
 			mine := c.loaded == id
+			// Opening the store takes a while, and the server may be removed
+			// elsewhere meanwhile. Saving it then would bring it back.
+			gone := func() bool {
+				if draft || a.mgr.Network(id) != nil {
+					return false
+				}
+				a.localNotice(p.Name + " was removed, so it was not saved.")
+				finish(false)
+				return true
+			}
 			lock := func(msg string) {
 				if mine {
 					c.unlock = vault
@@ -179,12 +189,18 @@ func (a *App) flushForm(prompt bool, done func(ok bool)) {
 					if mine {
 						c.unlock = nil
 					}
+					if gone() {
+						return
+					}
 					a.commitProfile(base, p, secret, built, true, store)
 					finish(true)
 				})
 			default:
 				if mine {
 					c.unlock = nil
+				}
+				if gone() {
+					return
 				}
 				a.commitProfile(base, p, secret, built, true, store)
 				finish(true)
@@ -250,7 +266,7 @@ func (a *App) commitProfile(old, p core.Profile, secret, sig string, heavy bool,
 	a.saving[p.ID]++
 	a.saves.add(func() {
 		var change *core.CredentialChange
-		var err error
+		var err, left error
 		// After a save that failed, this one is made from what the file holds,
 		// so that edit isn't lost.
 		old := old
@@ -268,12 +284,16 @@ func (a *App) commitProfile(old, p core.Profile, secret, sig string, heavy bool,
 				if err != nil {
 					err = errors.Join(err, change.Rollback())
 				} else {
-					err = change.Commit()
+					// The profile is written by now, so this is a warning.
+					left = change.Commit()
 				}
 			}
 		}
 		a.update(func() {
 			a.saving[p.ID]--
+			if left != nil {
+				a.localNotice(p.Name + " was saved. " + left.Error())
+			}
 			if err != nil {
 				a.saveFailed[p.ID] = true
 				if c.loaded == p.ID {

@@ -82,17 +82,19 @@ type bufView struct {
 	openAll     bool
 	held        bool // an unsent draft waiting for review
 	rebound     bool // the next Enter only says where the line would go
-	visible     []int
-	fits        bool
-	nearEnd     bool // the last frame showed the bottom, give or take a line
-	pageHeight  int  // height of the transcript in the last frame, in pixels
-	received    int  // lines ever held by the buffer when it was last drawn
-	visFor      visKey
-	dropped     int    // core.Buffer.Dropped when visible was last built
-	nickCols    int    // nickColumn of the entries when visible was built
-	nickFor     visKey // the visFor that nickCols belongs to
-	jumpKey     string // scroll to this line on the next frame
-	rows        *rowSel
+	// typedFor is the host network a line in a relay's buffer was begun for.
+	typedFor   string
+	visible    []int
+	fits       bool
+	nearEnd    bool // the last frame showed the bottom, give or take a line
+	pageHeight int  // height of the transcript in the last frame, in pixels
+	received   int  // lines ever held by the buffer when it was last drawn
+	visFor     visKey
+	dropped    int    // core.Buffer.Dropped when visible was last built
+	nickCols   int    // nickColumn of the entries when visible was built
+	nickFor    visKey // the visFor that nickCols belongs to
+	jumpKey    string // scroll to this line on the next frame
+	rows       *rowSel
 }
 
 type visKey struct {
@@ -277,6 +279,22 @@ type App struct {
 	hostBusy map[*session.Network]bool
 	// visits counts the views chosen.
 	visits int
+	// moved holds the next Enter in a view with no buffer of its own.
+	moved bool
+	// quietUntil swallows an Enter that is still being held down, up to
+	// quietEnd.
+	quietUntil, quietEnd time.Time
+	// swallowed is when an Enter was last swallowed.
+	swallowed time.Time
+	// movedAt is when the view last moved with nothing the user did leading to
+	// it.
+	movedAt time.Time
+	// dropped is what the user last disconnected, and droppedAt when.
+	dropped   *session.Network
+	droppedAt time.Time
+	// frameSel is the view in the last frame drawn, once drawn is set.
+	frameSel selection
+	drawn    bool
 	// joinFrom is where the user was when joining a relay's channel.
 	joinFrom     selection
 	cfgWatch     configWatch
@@ -344,11 +362,13 @@ func (a *App) keepSelectionListed() {
 	if a.sel.net == nil || a.sel.net.Listed() {
 		return
 	}
+	gone := a.sel.net.Network
+	asked := a.dropped != nil && (gone == a.dropped || gone.Parent == a.dropped) && time.Since(a.droppedAt) < 2*time.Second
 	if l := a.listedNetworks(); len(l) > 0 {
-		a.selectBuffer(l[0], "Server")
+		a.leaveView(l[0], "Server", asked)
 		return
 	}
-	a.selectBuffer(nil, "")
+	a.leaveView(nil, "", asked)
 }
 
 func (a *App) netOf(sn *session.Network) *network {
@@ -389,11 +409,21 @@ func bufferCounts(b *core.Buffer) (unread, mentions int) { return b.Unread, b.Hi
 // "New messages" marker can be drawn, and marks the buffer read.
 func (a *App) selectBuffer(n *network, name string) {
 	// A merged host window has no view of its own.
+	var host *network
 	if n != nil && a.merged() && n.IsHostWindow(name) {
-		n, name = nil, consoleView
+		host, n, name = n, nil, consoleView
 	}
 	a.syncHelp()
+	// Choosing the view already on screen leaves what is typed there alone.
+	if typed := a.input.Text(); a.sel == (selection{n, name}) && sensitiveLine(typed) {
+		defer func() { a.input.SetText(typed) }()
+	}
+	// A hold with no line waiting ends once the user goes elsewhere.
+	if old, _ := a.currentBuffer(); old != nil && a.sel != (selection{n, name}) && a.input.Text() == "" {
+		old.view(a.sel.name).rebound = false
+	}
 	a.saveDraft()
+	a.moved, a.movedAt = false, time.Time{}
 	a.visits++
 	if n == nil && name == helpView && (a.sel.net != nil || a.onConsole()) {
 		a.helpPane.back = a.sel
@@ -405,6 +435,11 @@ func (a *App) selectBuffer(n *network, name string) {
 	core.Debugf("select %q network=%t", name, n != nil)
 	a.resetCompletion()
 	a.target() // drops the host once its window is left
+	// Asking for a host's window doesn't say where the input goes, so the next
+	// Enter says.
+	if host != nil && a.typing.n != host {
+		a.typing.held = true
+	}
 	if n == nil {
 		a.mgr.SetViewing(nil, "")
 		a.mentions = a.collectMentions()
@@ -426,6 +461,7 @@ func (a *App) selectBuffer(n *network, name string) {
 	}
 	n.Show()
 	n.Reopen(name)
+	delete(a.left, a.relayKey(n, name))
 	b := n.State.Buffer(name)
 	v := n.view(name)
 	updateDivider := func() {
@@ -462,10 +498,17 @@ func (a *App) saveDraft() {
 	if sensitiveLine(draft) {
 		draft = ""
 	}
+	// Up keeps what was typed aside, where Down would bring it back.
+	if v := a.historyView(); v != nil && sensitiveLine(v.histScratch) {
+		v.histScratch, v.histIdx = "", -1
+	}
 	if a.onConsole() {
 		a.console.view.draft = draft
 	}
 	if n, _ := a.currentBuffer(); n != nil {
+		if draft == "" {
+			n.view(a.sel.name).typedFor = ""
+		}
 		n.view(a.sel.name).draft = draft
 		n.TypingStop()
 	}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"image/color"
 	"strings"
+	"time"
 
 	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/credentials"
@@ -42,14 +43,14 @@ func (a *App) newManager() {
 			return
 		}
 		// A relay's channel shows up when the host gets to it, by which time
-		// the user may be typing somewhere else.
-		if sn.Guest() && (a.sel != a.joinFrom || a.input.Text() != "") {
+		// the user may be somewhere else.
+		if sn.Guest() && a.sel != a.joinFrom {
 			n.JoinFocus = ""
 			return
 		}
 		if (n.JoinFocus != "" && n.State.Roster.Same(n.JoinFocus, channel)) || wasServer {
 			n.JoinFocus = ""
-			a.selectBuffer(n, channel)
+			a.offerView(n, channel)
 		}
 	}
 	m.OnRelayRename = func(sn *session.Network, oldName, newName string) {
@@ -76,22 +77,24 @@ func (a *App) newManager() {
 			n.view(name).draft = ""
 			a.selectBuffer(n, "Server")
 			switch {
-			case strings.HasPrefix(typed, "/server"):
-				n.Notice("Server", "The /server line typed there was dropped, as it may hold a password.")
+			case sensitiveLine(strings.TrimSpace(typed)):
+				n.Notice("Server", "The line typed there was dropped, as it may hold a password.")
 			case a.input.Text() == "" && typed != "":
 				a.input.SetText(share.LiteralDraft(typed))
+			case typed != "":
+				v := n.view("Server")
+				v.history = append(v.history, share.LiteralDraft(typed))
+				n.Notice("Server", "The line typed there is in the input history here. Press Up to get it.")
 			}
-			n.view("Server").rebound = true
+			a.holdHere()
 			n.Notice("Server", "The host stopped sharing its window, so nothing typed there was sent.")
 			return
 		}
+		// Read before keepDraft takes away what is typed.
+		asked := time.Since(a.left[a.relayKey(n, name)]) < leaveWindow && strings.TrimSpace(a.input.Text()) == ""
 		a.keepDraft(n, name)
 		if a.sel.net == n && n.State.Roster.Same(a.sel.name, name) {
-			a.selectBuffer(n, "Server")
-			// Enter was about to go to the chat, not to what was typed here.
-			if n.Guest() && a.input.Text() != "" {
-				n.view("Server").rebound = true
-			}
+			a.leaveView(n, "Server", asked)
 		}
 		if a.prevSel.net == n && n.State.Roster.Same(a.prevSel.name, name) {
 			a.prevSel, a.hasPrev = selection{}, false
@@ -102,13 +105,9 @@ func (a *App) newManager() {
 		a.keepDraft(n, "Server")
 		if a.sel.net == n {
 			if sn.Parent != nil {
-				a.selectBuffer(a.netOf(sn.Parent), "Server")
-				// Enter was about to go elsewhere, not to what was typed here.
-				if n.Guest() && a.input.Text() != "" {
-					a.netOf(sn.Parent).view("Server").rebound = true
-				}
+				a.forceView(a.netOf(sn.Parent), "Server")
 			} else {
-				a.selectBuffer(nil, "")
+				a.forceView(nil, "")
 			}
 		}
 		delete(a.wrap, sn)
@@ -133,11 +132,16 @@ func (a *App) connectProfile(p core.Profile, password string) {
 		a.demoNoConnect(a.netOf(a.mgr.Add(p)))
 		return
 	}
-	n := a.netOf(a.mgr.Connect(p, password, ""))
-	if a.stayPut() {
+	a.offerView(a.netOf(a.mgr.Connect(p, password, "")), "Server")
+}
+
+// connectClicked is connectProfile for a connection the user just asked for.
+func (a *App) connectClicked(p core.Profile, password string, at clickState) {
+	if a.demo {
+		a.connectProfile(p, password)
 		return
 	}
-	a.selectBuffer(n, "Server")
+	a.showAsked(a.netOf(a.mgr.Connect(p, password, "")), "Server", at)
 }
 
 // demoNoConnect answers a connect request in demo mode, whose profiles carry
@@ -152,6 +156,7 @@ func (a *App) demoNoConnect(n *network) {
 // file and still locked, the master-password prompt comes up before dialing,
 // and cancelling it aborts without connecting.
 func (a *App) connectSaved(n *network) {
+	a.dropped = nil
 	if a.demo {
 		a.demoNoConnect(n)
 		return
@@ -171,8 +176,9 @@ func (a *App) connectSaved(n *network) {
 	}
 	n.adoptSaved()
 	p, secret := n.Profile, n.Secret
+	at := a.clickState()
 	if !(p.RememberPassword || p.RememberSSH) || (secret != "" && !p.RememberSSH) {
-		a.connectProfile(p, secret)
+		a.connectClicked(p, secret, at)
 		return
 	}
 	go func() {
@@ -199,7 +205,7 @@ func (a *App) connectSaved(n *network) {
 							a.localNotice(p.Name + " changed while its password was being read. Connect again.")
 							return
 						}
-						a.connectProfile(p, secret)
+						a.connectClicked(p, secret, at)
 					})
 				}()
 			}
@@ -239,6 +245,7 @@ func loadSecrets(store credentials.Store, p core.Profile) (password, ssh string,
 // disconnect closes the session but keeps the transcript. For a network of an
 // Injected account it asks Injected to disconnect that network instead.
 func (a *App) disconnect(n *network) {
+	a.dropped, a.droppedAt = n.Network, time.Now()
 	// This also stops a connection still being set up.
 	if n.Guest() {
 		a.disconnectRemote(a.relayName(n))

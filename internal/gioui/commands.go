@@ -337,7 +337,7 @@ func (a *App) runCommand(inv command.Invocation) {
 		}
 	case "/close":
 		if a.sel.net == nil && isWindowPane(a.sel.name) {
-			a.dropWindow(strings.TrimPrefix(a.sel.name, windowPrefix))
+			a.dropWindow(strings.TrimPrefix(a.sel.name, windowPrefix), true)
 			return
 		}
 		if a.onConsole() {
@@ -570,7 +570,7 @@ func (a *App) runCommand(inv command.Invocation) {
 			a.localNotice("/history loads older lines of a channel or query")
 			return
 		}
-		if !n.CanLoadOlder(a.sel.name) {
+		if !n.CanRequestOlder(a.sel.name) {
 			a.localNotice("No older history is available here.")
 			return
 		}
@@ -847,6 +847,7 @@ func (a *App) vaultCommand(arg string) {
 // counted from 1. A name is matched the way the buffer switcher matches it, and
 // the best hit wins. With no argument it returns to the previous buffer.
 func (a *App) goCommand(arg string) {
+	a.quiet()
 	arg = strings.TrimSpace(arg)
 	refs := a.allBuffers()
 	if arg == "" {
@@ -875,6 +876,7 @@ func (a *App) goCommand(arg string) {
 			if n.IsHostWindow(session.HostWindow) && n.HasBuffer(session.HostWindow) && strings.EqualFold(n.Label(), host) {
 				n.SetHidden(session.HostWindow, false)
 				a.selectBuffer(n, session.HostWindow)
+				a.aimAt(n)
 				return
 			}
 		}

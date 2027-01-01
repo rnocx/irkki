@@ -128,6 +128,7 @@ func (a *App) layoutDialog(gtx layout.Context) {
 		}
 	}
 	if enter != nil {
+		a.quiet()
 		next := false
 		for _, r := range d.rows {
 			if next && r.ed != nil {
@@ -138,6 +139,7 @@ func (a *App) layoutDialog(gtx layout.Context) {
 			next = next || r == enter
 		}
 		if enter != nil {
+			a.quiet()
 			for _, act := range d.actions {
 				if act.primary && !act.disabled {
 					act.run()
