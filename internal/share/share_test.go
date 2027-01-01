@@ -16,16 +16,16 @@ import (
 )
 
 func TestPasteGuardAndUTF8Splitting(t *testing.T) {
-	for _, text := range []string{"one\ntwo", "one\r\ntwo", "/quit", strings.Repeat("a", 600)} {
-		if !NeedsGuard(text, "#go") {
+	for _, text := range []string{"one\ntwo", "one\r\ntwo", "/quit", strings.Repeat("a", InlineBytes+1)} {
+		if !NeedsGuard(text, InlineBytes) {
 			t.Fatal("unguarded", text)
 		}
 	}
-	if NeedsGuard("hello", "#go") {
+	if NeedsGuard("hello", InlineBytes) {
 		t.Fatal("ordinary paste intercepted")
 	}
 	input := " /quit\r\n\r\n" + strings.Repeat("🙂", 200)
-	messages, err := PasteMessages(input, "#go")
+	messages, err := PasteMessages(input, MessageBudget("#go"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,10 +43,10 @@ func TestPasteGuardAndUTF8Splitting(t *testing.T) {
 	if LiteralDraft("/quit") != "//quit" || OneLine(" a\n  b\t c ") != "a b c" {
 		t.Fatal("unsafe insertion")
 	}
-	if _, err := PasteMessages("bad\x00data", "#go"); err == nil {
+	if _, err := PasteMessages("bad\x00data", MessageBudget("#go")); err == nil {
 		t.Fatal("NUL accepted")
 	}
-	if _, err := PasteMessages(strings.Repeat("line\n", 201), "#go"); err == nil {
+	if _, err := PasteMessages(strings.Repeat("line\n", 201), MessageBudget("#go")); err == nil {
 		t.Fatal("unbounded queue")
 	}
 }
@@ -299,5 +299,20 @@ func TestLitterboxBareHostGetsStandardPath(t *testing.T) {
 		if err != nil || got != want {
 			t.Errorf("%q gave %q, %v; want %q", host, got, err, want)
 		}
+	}
+}
+
+// A line that will go out in a few messages is typed text, not a paste.
+func TestOneLongLineIsNotAPaste(t *testing.T) {
+	line := strings.Repeat("word ", 60)
+	if NeedsGuard(line, InlineLimit(nil, false, "#go")) || NeedsGuard(line, InlineLimit(nil, true, "#go")) {
+		t.Fatal("a 300 byte line was held for review")
+	}
+	if !NeedsGuard(strings.Repeat("x", InlineBytes+1), InlineLimit(nil, false, "#go")) || !NeedsGuard(strings.Repeat("x", RelayBytes), InlineLimit(nil, true, "#go")) {
+		t.Fatal("too long a line went straight in")
+	}
+	messages, err := PasteMessages(strings.Repeat("word ", 100)+"\nshort", RelayBytes)
+	if err != nil || len(messages) != 3 || !strings.HasSuffix(messages[0], "word ") {
+		t.Fatal(messages, err)
 	}
 }

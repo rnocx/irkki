@@ -203,7 +203,7 @@ func TestBrowserDirectSend(t *testing.T) {
 		return false
 	})
 	long := m
-	long.Text = strings.Repeat("🙂", 250)
+	long.Text = strings.Repeat("🙂", 500)
 	if err := v.Send(t.Context(), long); !errors.Is(err, webbridge.ErrConfirm) {
 		t.Fatal("long send", err)
 	}

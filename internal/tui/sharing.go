@@ -6,6 +6,7 @@ import (
 	"github.com/rivo/tview"
 	"github.com/rnocx/irkki/internal/core"
 	"github.com/rnocx/irkki/internal/injected"
+	"github.com/rnocx/irkki/internal/irc"
 	"github.com/rnocx/irkki/internal/share"
 	"os"
 	"slices"
@@ -133,8 +134,12 @@ func (a *app) pasteText(text string) {
 		a.uploadDialog(path)
 		return
 	}
-	target := pasteTarget(a.selected)
-	if share.NeedsGuard(text, target) {
+	var client *irc.Client
+	injected := false
+	if n := a.selected.n; n != nil {
+		client, injected = n.irc, core.IsInjectedBackend(n.profile.Backend)
+	}
+	if share.NeedsGuard(text, share.InlineLimit(client, injected, pasteTarget(a.selected))) {
 		a.reviewPaste(text)
 		return
 	}
@@ -168,7 +173,11 @@ func (a *app) reviewPaste(text string) {
 		if art {
 			return injected.ArtMessages(preview.GetText())
 		}
-		return share.PasteMessages(preview.GetText(), pasteTarget(destination))
+		var client *irc.Client
+		if destination.n != nil {
+			client = destination.n.irc
+		}
+		return share.PasteMessages(preview.GetText(), share.Room(client, isInjected, pasteTarget(destination)))
 	}
 	updateSummary := func() {
 		if strings.TrimSpace(preview.GetText()) == "" {

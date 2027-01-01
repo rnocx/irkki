@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Long messages are no longer split after about 150 bytes. Irkki now uses your real hostmask to work out what fits in one line, and cuts at a space when it has to split. Pasting one long line no longer opens the paste review unless it would take more than three messages, or is over 400 bytes on Injected.
 - `/upgrade` restarts the terminal app into a newly installed build, in the same terminal. It puts back your buffers, drafts and selection and reconnects. `/upgrade check` only compares the two builds.
 
 - A build from source now names itself after the last release and its commit, such as `0.4.1-dev-f78841c`, instead of plain `dev`.

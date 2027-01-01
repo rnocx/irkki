@@ -12,6 +12,37 @@ import (
 const MaxPasteBytes = 1 << 20
 const MaxPasteMessages = 200
 
+// RelayBytes is the most text one message carries over a relay. The host splits
+// it further if its server needs that.
+const RelayBytes = 400
+
+// InlineBytes is the most a single pasted line may hold and still go into the
+// input box like typed text.
+const InlineBytes = irc.ConfirmChatParts * RelayBytes
+
+// InlineLimit is that limit for one destination: never more than three
+// messages' worth, and one for Injected, which refuses long input.
+func InlineLimit(client *irc.Client, injected bool, target string) int {
+	if injected {
+		return RelayBytes - 1
+	}
+	return min(InlineBytes, irc.ConfirmChatParts*Room(client, injected, target))
+}
+
+// Room is how much text one message to target holds. client is nil unless this
+// is a direct IRC connection.
+func Room(client *irc.Client, injected bool, target string) int {
+	switch {
+	case client != nil:
+		return client.TextRoom(target)
+	case injected:
+		return MessageBudget(target)
+	}
+	return RelayBytes
+}
+
+// MessageBudget is the room to count on when nothing is known about our
+// hostmask.
 func MessageBudget(target string) int {
 	return 510 - irc.ChatPrefixBudget - len("PRIVMSG "+target+" :")
 }
@@ -24,19 +55,22 @@ func NormalizePaste(text string) (string, error) {
 	}
 	return strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n"), nil
 }
-func NeedsGuard(text, target string) bool {
-	return strings.ContainsAny(text, "\r\n") || strings.HasPrefix(strings.TrimSpace(text), "/") || len(text) > MessageBudget(target)
+
+// NeedsGuard reports whether pasted text should be reviewed before it can be
+// sent: several lines, something that reads as a command, or more than limit
+// bytes.
+func NeedsGuard(text string, limit int) bool {
+	return strings.ContainsAny(text, "\r\n") || strings.HasPrefix(strings.TrimSpace(text), "/") || len(text) > limit
 }
 
-// PasteMessages splits at UTF-8 boundaries, never through a character. Callers
+// PasteMessages cuts lines over budget bytes, never through a character. Callers
 // send these strings directly as PRIVMSG, never through a command interpreter.
-func PasteMessages(text, target string) ([]string, error) {
+func PasteMessages(text string, budget int) ([]string, error) {
 	normalized, err := NormalizePaste(text)
 	if err != nil {
 		return nil, err
 	}
-	budget := MessageBudget(target)
-	if budget < 4 {
+	if budget < utf8.UTFMax {
 		return nil, errors.New("invalid destination")
 	}
 	var messages []string
@@ -46,10 +80,7 @@ func PasteMessages(text, target string) ([]string, error) {
 			continue
 		}
 		for len(line) > 0 {
-			end := min(len(line), budget)
-			for end < len(line) && !utf8.RuneStart(line[end]) {
-				end--
-			}
+			end := irc.CutPoint(line, budget)
 			if end == 0 {
 				return nil, errors.New("cannot split text")
 			}

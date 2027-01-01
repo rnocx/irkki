@@ -20,11 +20,10 @@ func newOTRAccount(cfg Config) (*otr.Account, error) {
 	return otr.New(filepath.Join(dir, "irkki", "otr", fmt.Sprintf("%x", key)), cfg.Nick), nil
 }
 
-// otrBudget is how much text fits in one PRIVMSG to target after the server
-// adds our hostmask. Until the real hostmask has been seen it assumes the
-// longest one a server allows, which only leaves room for about 160 bytes and
-// turns a handshake into dozens of lines.
-func (c *Client) otrBudget(target string) int {
+// prefixRoom is how many bytes the server may put in front of our lines. Until
+// our real hostmask has been seen it assumes the longest one a server allows,
+// which only leaves room for about 150 bytes of text.
+func (c *Client) prefixRoom() int {
 	c.capMu.RLock()
 	nick, own := c.nick, c.ownPrefix
 	c.capMu.RUnlock()
@@ -32,7 +31,13 @@ func (c *Client) otrBudget(target string) int {
 	if own != "" {
 		prefix = min(prefix, otr.PrefixRoom(own))
 	}
-	return 510 - prefix - len("PRIVMSG "+target+" :")
+	return prefix
+}
+
+// TextRoom is how much text fits in one PRIVMSG to target after the server
+// adds our hostmask.
+func (c *Client) TextRoom(target string) int {
+	return 510 - c.prefixRoom() - len("PRIVMSG "+target+" :")
 }
 
 // learnPrefix keeps our own hostmask from what the server tells us: the welcome
@@ -65,7 +70,7 @@ func (c *Client) learnPrefix(m Message) {
 	}
 }
 func (c *Client) writeOTR(peer, text string) error {
-	if !otr.Peer(peer) || !otr.IsFrame(text) || len(text) > c.otrBudget(peer) {
+	if !otr.Peer(peer) || !otr.IsFrame(text) || len(text) > c.TextRoom(peer) {
 		return fmt.Errorf("invalid OTR frame")
 	}
 	// Handshakes can span dozens of frames. Pace them independently of Lua's
@@ -100,7 +105,7 @@ func (c *Client) OTRControl(peer, operation, fingerprint string) ([]string, erro
 	if c.otr == nil {
 		return nil, fmt.Errorf("OTR storage is not configured for this connection")
 	}
-	return c.otr.Control(operation, peer, fingerprint, c.otrBudget(peer), c.writeOTR)
+	return c.otr.Control(operation, peer, fingerprint, c.TextRoom(peer), c.writeOTR)
 }
 func (c *Client) sendOTR(target, text string, action bool, parts []string) (handled, echo bool, err error) {
 	if c.otr == nil {
@@ -121,7 +126,7 @@ func (c *Client) sendOTR(target, text string, action bool, parts []string) (hand
 	if action {
 		payload = "\x01ACTION " + text + "\x01"
 	}
-	_, err = c.otr.Send(target, payload, c.otrBudget(target), c.writeOTR, func() error {
+	_, err = c.otr.Send(target, payload, c.TextRoom(target), c.writeOTR, func() error {
 		var e error
 		echo, e = c.sendPlainChat(target, parts, action)
 		return e
@@ -165,7 +170,7 @@ func (c *Client) receiveOTR(m Message) (Message, []string, bool) {
 			return m, nil, false
 		}
 		c.traceOTR("recv", m.Nick(), text)
-		plain, notices, err := c.otr.Receive(m.Nick(), text, c.otrBudget(m.Nick()), c.writeOTR)
+		plain, notices, err := c.otr.Receive(m.Nick(), text, c.TextRoom(m.Nick()), c.writeOTR)
 		if c.config.Debugf != nil {
 			c.config.Debugf("otr handled peer=%s err=%v notices=%q decrypted=%t", m.Nick(), err, notices, plain != "")
 		}

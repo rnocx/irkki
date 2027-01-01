@@ -3,11 +3,12 @@ import assert from 'node:assert/strict'
 import { needsReview, review, literal, bytes } from '../src/sharing.ts'
 
 test('reviews command fragments, controls, line separators and combined byte length', () => {
-  for (const text of [' /part', 'x\r\n/quit', 'x\u2028y', 'x\0', '🙂'.repeat(40)]) {
+  for (const text of [' /part', 'x\r\n/quit', 'x\u2028y', 'x\0', '🙂'.repeat(301)]) {
     assert.ok(needsReview(text,text,'#chat'))
   }
   assert.ok(needsReview('art','/part','#chat'))
-  assert.ok(needsReview('a','a'.repeat(143),'#chat'))
+  assert.ok(needsReview('a','a'.repeat(1201),'#chat'))
+  assert.equal(needsReview('a','word '.repeat(60),'#chat'),false)
   assert.equal(needsReview('hi','hey hi','#chat'),false)
 })
 

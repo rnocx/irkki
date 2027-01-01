@@ -85,18 +85,18 @@ func TestOTRNoticesBelongToTheConversationAndSayHowToVerify(t *testing.T) {
 // doesn't exist. Until it's known the safe size stays.
 func TestOTRFramesGrowOnceOurHostmaskIsKnown(t *testing.T) {
 	c := &Client{nick: "me"}
-	worst := c.otrBudget("bob")
+	worst := c.TextRoom("bob")
 	c.learnPrefix(Message{Command: "001", Params: []string{"me", "Welcome to the Network me!~me@host.example.net"}})
-	known := c.otrBudget("bob")
+	known := c.TextRoom("bob")
 	if worst > 200 || known < 350 || known > 480 {
 		t.Fatalf("worst case %d, known %d", worst, known)
 	}
 	c.learnPrefix(Message{Prefix: "me!~me@host.example.net", Command: "CHGHOST", Params: []string{"~me", strings.Repeat("a", 90) + ".example.net"}})
-	if got := c.otrBudget("bob"); got >= known {
+	if got := c.TextRoom("bob"); got >= known {
 		t.Fatalf("a host past the assumed 63 characters left the budget at %d", got)
 	}
 	c.learnPrefix(Message{Prefix: "me!~me@" + strings.Repeat("a", 90) + ".example.net", Command: "CHGHOST", Params: []string{"~me", "a.very.long.cloak.example.net"}})
-	if got := c.otrBudget("bob"); got != known {
+	if got := c.TextRoom("bob"); got != known {
 		t.Fatalf("a host under 63 characters should not change the budget: %d vs %d", got, known)
 	}
 	c.nick = "newnick"

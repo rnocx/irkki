@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/rnocx/irkki/internal/core"
+	"github.com/rnocx/irkki/internal/irc"
 	"github.com/rnocx/irkki/internal/relay"
 	"github.com/rnocx/irkki/internal/webbridge"
 )
@@ -105,5 +106,26 @@ func TestOwnNickLinesStayHome(t *testing.T) {
 	}
 	if secretChat("ann") {
 		t.Fatal("ann")
+	}
+}
+
+// One long line is typed text. Only what would take many messages, or several
+// lines, is held for review.
+func TestPasteOfOneLongLineGoesIntoTheInput(t *testing.T) {
+	a := newApp()
+	t.Cleanup(a.cancel)
+	n := &network{profile: core.Profile{Name: "One"}, state: core.NewState("me"), irc: &irc.Client{}}
+	n.state.Buffer("#go")
+	a.networks = []*network{n}
+	a.selected = selection{n, "#go"}
+	line := strings.Repeat("word ", 50)
+	a.pasteText(line)
+	if a.pages.HasPage("dialog") || a.input.GetText() != line {
+		t.Fatal("a 250 byte line was held for review")
+	}
+	a.input.SetText("")
+	a.pasteText("one\ntwo")
+	if !a.pages.HasPage("dialog") {
+		t.Fatal("two lines went straight in")
 	}
 }

@@ -4,9 +4,13 @@ export const bytes = (text: string) => encoder.encode(text).length
 const budget = (target: string) => 510 - 353 - bytes('PRIVMSG ' + target + ' :')
 export const literal = (text: string) => text.trimStart().startsWith('/') ? '> ' + text : text
 
+// share.InlineBytes: a single line up to this goes into the draft, and the host
+// asks before it sends more than three messages.
+const inlineBytes = 1200
+
 export function needsReview(text: string, combined: string, target: string) {
   return /[\p{Cc}\u2028\u2029]/u.test(text) || literal(text) !== text ||
-    literal(combined) !== combined || bytes(combined) > budget(target)
+    literal(combined) !== combined || bytes(combined) > inlineBytes
 }
 
 export function review(text: string, target: string): { error?:string; draft?:string; warning?:string; lines?:string[] } {

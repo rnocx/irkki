@@ -14,13 +14,27 @@ const ConfirmChatParts = 3
 const ChatPrefixBudget = 1 + 64 + 1 + 32 + 1 + 253 + 1
 
 // ChatParts leaves room for the server-added :nick!user@host prefix as well
-// as the target and CTCP ACTION wrapper. A hostname can occupy 253 bytes.
+// as the target and CTCP ACTION wrapper. A text that doesn't fit in one line is
+// cut at a space where there is one.
 func (c *Client) ChatParts(target, text string, action bool) ([]string, error) {
-	c.capMu.RLock()
-	nick := c.nick
-	c.capMu.RUnlock()
-	prefix := 1 + max(64, len(nick)) + 1 + max(32, len(c.config.User)) + 1 + 253 + 1
-	return splitChat(target, text, action, prefix)
+	return splitChat(target, text, action, c.prefixRoom())
+}
+
+// CutPoint is where to end the first line of text when a line holds budget
+// bytes: after a space in its second half if there is one, and never inside a
+// character. The space stays with the first line, so the lines still add up.
+func CutPoint(text string, budget int) int {
+	end := min(budget, len(text))
+	if end == len(text) {
+		return end
+	}
+	for end > 0 && !utf8.RuneStart(text[end]) {
+		end--
+	}
+	if space := strings.LastIndexByte(text[:end], ' '); space >= end/2 {
+		end = space + 1
+	}
+	return end
 }
 
 func splitChat(target, text string, action bool, prefix int) ([]string, error) {
@@ -36,10 +50,8 @@ func splitChat(target, text string, action bool, prefix int) ([]string, error) {
 	}
 	var parts []string
 	for len(text) > 0 {
-		end := min(budget, len(text))
-		for end < len(text) && !utf8.RuneStart(text[end]) {
-			end--
-		}
+		var end int
+		end = CutPoint(text, budget)
 		parts = append(parts, text[:end])
 		if len(parts) > MaxChatParts {
 			return nil, errors.New("message exceeds 32 parts; share a paste or file instead")

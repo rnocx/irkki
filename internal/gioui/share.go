@@ -142,11 +142,19 @@ func (a *App) onPaste(raw string) {
 	t, _ := a.here()
 	force := a.pasteForce
 	a.pasteForce = false
-	if force || len(raw) > share.MaxPasteBytes || share.NeedsGuard(text, t.name) {
+	if force || len(raw) > share.MaxPasteBytes || share.NeedsGuard(text, pasteLimit(t)) {
 		a.reviewPaste(raw)
 		return
 	}
 	a.input.Insert(text)
+}
+
+// pasteLimit is the longest line that goes into the input box for t.
+func pasteLimit(t shareTarget) int {
+	if t.n == nil {
+		return share.InlineBytes
+	}
+	return share.InlineLimit(t.n.IRC, core.IsInjectedBackend(t.n.Profile.Backend), t.name)
 }
 
 // pasteCommand handles /paste [text or file path].
@@ -188,7 +196,7 @@ func (a *App) reviewPaste(raw string) {
 		return
 	}
 	lines := strings.Count(strings.TrimSuffix(text, "\n"), "\n") + 1
-	messages, sendErr := share.PasteMessages(text, t.name)
+	messages, sendErr := share.PasteMessages(text, share.Room(t.n.IRC, core.IsInjectedBackend(t.n.Profile.Backend), t.name))
 	d := &dialogState{title: "Review paste", width: 720,
 		preview: pastePreview(text),
 		paras:   []string{fmt.Sprintf("%d lines · %d bytes · destination %s\nPasted slash-prefixed lines are sent as text, never as commands.", lines, len(text), t.label())}}
